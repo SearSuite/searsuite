@@ -376,7 +376,7 @@ The browser entries define `destroy()` and register it with Vite hot updates. In
 
 Browser edits remain in memory and a page reload restores the seed data. `ExportSheetStateCommand` and `ExportWorkbookStateCommand` return runtime snapshots, not a durable file format. Use `serializeSheetDocumentState()` or `serializeWorkbookDocumentState()` before JSON encoding, then the matching `deserialize*DocumentState()` before creating a new editor. Your application owns storage. Additional state-owning plugins must supply their document codecs; CSV/XLSX import, server persistence and collaboration are not configured here.
 
-The default assembly installs its own feature bundle and Workbook history. Do not add a second history plugin or suppress runtime diagnostics. See the [example README](https://github.com/SearSuite/searsuite-browser/tree/main/examples/npm#plugins-and-lifecycle) for default plugins, cleanup and the scope of the npm checks.
+The default assembly installs its own feature bundle and Workbook history. Do not add a second history plugin or suppress runtime diagnostics.
 
 ## Repository
 
