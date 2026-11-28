@@ -96,13 +96,21 @@ describe('ScreenRenderStrategy', () => {
     expect(overlayNode.drawScene).not.toHaveBeenCalled();
   });
 
-  it('short-circuits when scroll does not change after off-screen is ready', () => {
+  it('restores the clean cached base on stationary frames without requerying scene nodes', () => {
     const strategy = createStrategy(true);
     strategy.setStates({ x: 5, y: 8, deltaX: 0, deltaY: 0 }, { x: 5, y: 8, deltaX: 0, deltaY: 0 });
+    const query = jest.fn(() => []);
+    const cacheTarget = {};
+    (strategy.offScreenRenderContext.getRenderTarget as unknown as jest.Mock).mockReturnValue(cacheTarget);
 
-    strategy.render(asNode({ query: jest.fn(() => []) }));
+    strategy.render(asNode({ query }));
+    strategy.render(asNode({ query }));
 
-    expect(strategy.renderContext.drawImage).not.toHaveBeenCalled();
+    expect(strategy.renderContext.clearRect).toHaveBeenCalledTimes(2);
+    expect(strategy.renderContext.drawImage).toHaveBeenCalledTimes(2);
+    expect(strategy.renderContext.drawImage).toHaveBeenLastCalledWith(cacheTarget, 0, 0, 200, 100, 0, 0, 200, 100);
+    expect(strategy.offScreenRenderContext.drawImage).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('copies the cached viewport and redraws the newly exposed area after scroll', () => {

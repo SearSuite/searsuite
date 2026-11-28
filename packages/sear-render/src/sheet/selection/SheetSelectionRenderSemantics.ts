@@ -2,4 +2,5 @@
 export const SheetSelectionRenderSemantics = {
   owner: 'sheet-selection',
   outlineRole: 'selection-outline',
+  shadeRole: 'selection-shade',
 } as const;

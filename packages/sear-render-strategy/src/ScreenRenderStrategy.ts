@@ -20,6 +20,7 @@ import { clearViewport, requiresViewportFrameRebuild } from './ViewportRenderHel
  *
  * Rendering modes:
  * - First frame: full draw to screen, then clone into off-screen buffer.
+ * - Stationary frame: restore the clean cached body before later passes composite overlays.
  * - Scroll frame: blit preserved region from off-screen, redraw only newly exposed strip,
  *   then sync back to off-screen.
  */
@@ -111,6 +112,16 @@ export class ScreenRenderStrategy<
     if (frameCache.isReady() && this.#runtime.forceFullRepaint?.() !== true) {
       const hasScrollChange = this.#resolveIsScrollStateChanged(scrollState);
       const blockCopyPlan = this.#runtime.consumeBlockRasterCopyPlan?.() ?? null;
+      if (!hasScrollChange) {
+        // The visible target still contains the previous sticky/overlay passes.
+        // Restore the clean base before compositing translucent visuals again.
+        clearViewport(this.renderContext, viewport);
+        this.#rasterCopyExecutor.copy(
+          this.offScreenRenderContext,
+          this.renderContext,
+          RasterCopyPlan.createViewportToCacheCopy(viewport),
+        );
+      }
       if (blockCopyPlan && !hasScrollChange) {
         this.#renderBlockCopyFrame(node, frameCache, blockCopyPlan, scrollState);
         return;

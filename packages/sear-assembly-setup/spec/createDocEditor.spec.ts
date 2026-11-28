@@ -1776,9 +1776,8 @@ describe('createDocEditor', () => {
         maxInvalidRectCount: 16,
       },
     });
-    renderContext.calls.length = 0;
-
     setCollapsedDocSelection(editor.commands, 0, 3);
+    renderContext.calls.length = 0;
     editor.commands.run(InsertDocTextCommand, { text: ' defghijklmnopqrstuvwxyz defghijklmnopqrstuvwxyz' });
 
     const blockRender = container.resolve<SearCoreDoc>(SearCoreDoc.symbol).getDocRenderLayoutState()?.blockRender;
@@ -1787,7 +1786,10 @@ describe('createDocEditor', () => {
     expect(blockRender?.incrementalRenderReason).toBe(IncrementalRenderDecisionReason.ExcessiveCopyCount);
     expect(blockRender?.incrementalRenderCandidate?.copyCount).toBeGreaterThan(0);
     expect(blockRender?.rasterCopies).toEqual([]);
-    expect(renderContext.calls.some((call) => call.name === 'drawImage')).toBe(false);
+    // Stationary frames may restore the clean viewport before drawing overlays;
+    // the rejected layout-shift copies must never be executed.
+    const copies = renderContext.calls.filter((call) => call.name === 'drawImage');
+    for (const copy of copies) expect(copy.args.slice(1)).toEqual([0, 0, 10, 120, 0, 0, 10, 120]);
 
     editor.destroy();
   });

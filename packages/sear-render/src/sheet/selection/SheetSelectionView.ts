@@ -18,7 +18,7 @@ import { activeFixedRowOffsets } from '../SheetFreezeLayout';
 import { Rect as RectRange, Point } from '@searsuite/sear-foundation-rect';
 import { Platform } from '@searsuite/sear-foundation-platform';
 
-import { Node } from '@searsuite/sear-render-node';
+import { FixBoxNode, Node } from '@searsuite/sear-render-node';
 
 import {
   ReadSheetCellDataQuery,
@@ -58,9 +58,10 @@ import {
   type SheetSelectRangeInput,
 } from '@searsuite/sear-plugin-selection';
 import { RestartSheetSelectionNavigationCommand } from './SelectionViewCommands';
+import { getSheetSelectionShadeRects } from './getSheetSelectionShadeRects';
 const sheetSelectionPluginConfig = {
   defaultBorderColor: 'rgba(56, 110, 246, 1)',
-  // defaultBackgroundColor: 'rgba(0, 120, 215, 0.3)',
+  defaultBackgroundColor: 'rgba(56, 110, 246, 0.12)',
 };
 
 interface SheetGeometryFields {
@@ -1087,13 +1088,54 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     const isFullColumnSelection = anchor[0] === 0 && focus[0] === lastRow;
     const shouldBeClipInDirtyRender = isFullRowSelection || isFullColumnSelection;
     const [viewportWidth, viewportHeight] = searCore.renderEngine.scrollManager.getShape();
+    const overlayClipRect =
+      frozenTop || frozenLeft
+        ? undefined
+        : {
+            x: scrollState.x + offset.x,
+            y: scrollState.y + offset.y,
+            width: Math.max(0, viewportWidth - offset.x),
+            height: Math.max(0, viewportHeight - offset.y),
+          };
+    const activePoint = selectionState[0].getPoint(0);
+    const activeMerge = this.#findMergedSelectionRange(activePoint);
+    const activeRect = getSheetRangePositionRect(activeMerge?.start ?? activePoint, activeMerge?.end ?? activePoint, {
+      rowSizes,
+      columnSizes,
+      offsetX: offset.x,
+      offsetY: offset.y,
+    });
+    if (activeRect && fixedY !== undefined) activeRect.y = fixedY;
+    const shades = getSheetSelectionShadeRects(positionRect, activeRect).map(
+      (bounds) =>
+        new FixBoxNode<CellProperties>(bounds, {
+          type: EmptyCell.symbol,
+          fill: pluginConfig.defaultBackgroundColor,
+          stroke: 'transparent',
+          strokeWidth: 0,
+          depth: this.depth + 3,
+          skipHit: true,
+          isEdit: true,
+          shouldBeClipInDirtyRender,
+          overlayClipRect,
+          semanticOwner: SheetSelectionRenderSemantics.owner,
+          semanticRole: SheetSelectionRenderSemantics.shadeRole,
+        }),
+    );
+    for (const shade of shades) {
+      if (frozenTop || frozenLeft)
+        shade.setStickyTree(true, {
+          ...(frozenTop ? { top: shade.y } : {}),
+          ...(frozenLeft ? { left: shade.x } : {}),
+        });
+    }
 
     const cell = renderCoordinatorManager.create({ type: EmptyCell.symbol }, positionRect, {
       type: EmptyCell.symbol,
       strokeWidth: 2,
       depth: this.depth + 4,
       stroke: pluginConfig.defaultBorderColor,
-      // Selection is stroke-only; clicks inside should pass through to underlying cells.
+      // Visual selection nodes let clicks pass through to underlying cells.
       skipHit: true,
       shouldBeClipInDirtyRender,
       semanticOwner: SheetSelectionRenderSemantics.owner,
@@ -1101,19 +1143,11 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
       // Selection is an overlay for the grid content, not for sticky UI.
       // Keep it below row/column headers even though OverlayRenderStrategy
       // renders edit nodes after the sticky pass.
-      overlayClipRect:
-        frozenTop || frozenLeft
-          ? undefined
-          : {
-              x: scrollState.x + offset.x,
-              y: scrollState.y + offset.y,
-              width: Math.max(0, viewportWidth - offset.x),
-              height: Math.max(0, viewportHeight - offset.y),
-            },
+      overlayClipRect,
     });
     const rect = cell?.render();
     if (rect) {
-      const nodes = [rect].flat();
+      const nodes: Node<CellProperties>[] = [rect].flat();
       nodes.forEach((n) => {
         (n.properties as Record<string, unknown>)['isEdit'] = true;
         if (frozenTop || frozenLeft)
@@ -1122,6 +1156,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
             ...(frozenLeft ? { left: positionRect.x } : {}),
           });
       });
+      nodes.unshift(...shades);
       if (!isFullRowSelection && !isFullColumnSelection) {
         const handleRect = {
           x: positionRect.x + positionRect.width - 4,
@@ -1136,15 +1171,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
           strokeWidth: 1,
           depth: this.depth + 5,
           skipHit: true,
-          overlayClipRect:
-            frozenTop || frozenLeft
-              ? undefined
-              : {
-                  x: scrollState.x + offset.x,
-                  y: scrollState.y + offset.y,
-                  width: Math.max(0, viewportWidth - offset.x),
-                  height: Math.max(0, viewportHeight - offset.y),
-                },
+          overlayClipRect,
         });
         const marker = handle?.render();
         if (marker) nodes.push(...[marker].flat());
