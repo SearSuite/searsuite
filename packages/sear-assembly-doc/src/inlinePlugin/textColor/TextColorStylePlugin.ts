@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
@@ -85,7 +87,8 @@ function applyTextColorMutation(input: {
 
 function normalizeTextColor(value: unknown): string | null {
   if (value === null || value === void 0) return null;
-  if (typeof value !== 'string') throw new TypeError('SetDocTextColorCommand.color must be a string or null.');
+  if (typeof value !== 'string')
+    throw new SearError('SetDocTextColorCommand.color must be a string or null.', { field: 'color', value });
   const color = value.trim();
   return color.length > 0 ? color : null;
 }

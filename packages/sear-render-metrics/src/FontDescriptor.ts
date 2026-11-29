@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 /** Structured font values supplied by editor configuration and host contexts. */
 export interface FontDescriptorInput {
   readonly fontSize: number;
@@ -7,9 +9,9 @@ export interface FontDescriptorInput {
 /** Creates the low-level font descriptor consumed by text shaping and rendering. */
 export function createFontDescriptor(input: FontDescriptorInput): string {
   if (!Number.isFinite(input.fontSize) || input.fontSize <= 0) {
-    throw new TypeError('Font size must be a positive finite number.');
+    throw new SearError('Font size must be a positive finite number.', { fontSize: input.fontSize });
   }
   const fontFamily = input.fontFamily.trim();
-  if (!fontFamily) throw new TypeError('Font family must be a non-empty string.');
+  if (!fontFamily) throw new SearError('Font family must be a non-empty string.', { fontFamily: input.fontFamily });
   return `${input.fontSize}px ${fontFamily}`;
 }

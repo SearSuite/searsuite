@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 /**
  * Transaction contracts for pipelines and operation ownership.
  *
@@ -41,7 +43,7 @@ export class Transaction<OperationType extends OTOperation = Operation> {
   /** @internal Transactions are constructed only by createTransaction(). */
   constructor(pluginKey: TransactionPluginKey, factoryToken: typeof transactionFactoryToken) {
     if (factoryToken !== transactionFactoryToken)
-      throw new TypeError('Transaction must be created through createTransaction().');
+      throw new SearError('Transaction must be created through createTransaction().', { pluginKey });
     this.pluginKey = pluginKey;
   }
 

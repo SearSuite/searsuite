@@ -153,7 +153,7 @@ function findViolations() {
   const violations = [];
 
   for (const [source, packageInfo] of workspacePackages) {
-    if (source === '@searsuite/sear-foundation-utils') inspectDependencyFreeUtils(violations, source, packageInfo);
+    if (source === '@searsuite/sear-foundation-utils') inspectFoundationUtilsDependencies(violations, source, packageInfo);
     const manifestDependencies = collectManifestDependencies(packageInfo.packageJson);
     for (const target of manifestDependencies) {
       inspectDependency(violations, source, target, `package.json`);
@@ -182,13 +182,14 @@ function findViolations() {
   return violations;
 }
 
-function inspectDependencyFreeUtils(violations, source, packageInfo) {
+function inspectFoundationUtilsDependencies(violations, source, packageInfo) {
+  const errorPackage = '@searsuite/sear-foundation-error';
   const rule = {
-    id: 'foundation-utils-must-be-dependency-free',
-    message: 'Foundation utilities may use ECMAScript built-ins and source modules inside their own package.',
+    id: 'foundation-utils-dependencies',
+    message: 'Foundation utilities may only depend on foundation-error and use modules inside their own package.',
   };
   for (const target of collectManifestDependencies(packageInfo.packageJson)) {
-    violations.push({ source, target, location: 'package.json', rule });
+    if (target !== errorPackage) violations.push({ source, target, location: 'package.json', rule });
   }
 
   const sourceRoot = join(packageInfo.directory, 'src');
@@ -198,6 +199,7 @@ function inspectDependencyFreeUtils(violations, source, packageInfo) {
 
     function inspectModule(specifier) {
       const target = specifier && ts.isStringLiteralLike(specifier) ? specifier.text : '<nonliteral import>';
+      if (target === errorPackage) return;
       const pathFromSource = relative(sourceRoot, resolve(dirname(file), target));
       if (/^\.\.?\//.test(target) && !isAbsolute(pathFromSource) &&
         pathFromSource !== '..' && !pathFromSource.startsWith(`..${sep}`)) return;

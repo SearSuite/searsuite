@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { columnIndexToLabel, columnLabelToIndex } from './SpreadsheetColumn';
 
 /** Zero-based coordinates and absolute-axis markers in an A1 reference. */
@@ -22,7 +24,7 @@ export function parseCellRef(reference: string): ParsedCellRef | null {
 /** Formats zero-based coordinates as an A1 cell reference. */
 export function toCellRef(row: number, col: number, absRow = false, absCol = false): string {
   if (!Number.isSafeInteger(row + 1) || row < 0 || !Number.isSafeInteger(col + 1) || col < 0) {
-    throw new RangeError('A1 cell coordinates must be non-negative integers with safe one-based indices.');
+    throw new SearError('A1 cell coordinates must be non-negative integers with safe one-based indices.', { row, col });
   }
   return `${absCol ? '$' : ''}${columnIndexToLabel(col)}${absRow ? '$' : ''}${row + 1}`;
 }

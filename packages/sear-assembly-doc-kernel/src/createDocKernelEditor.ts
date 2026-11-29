@@ -1,4 +1,4 @@
-import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { EditorLifecycleError, EditorLifecycleErrorCode, EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { Container } from '@searsuite/sear-foundation-di';
 import { prepareDocKernel } from './DocKernelAssembly';
 import { type DocKernelConfiguration, type DocKernelEditor } from './DocKernelContracts';
@@ -20,7 +20,12 @@ export function createDocKernelEditor(options: DocKernelConfiguration): DocKerne
     try {
       lifecycle.dispose();
     } catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], 'Doc runtime setup and cleanup failed.');
+      throw new EditorLifecycleError(
+        EditorLifecycleErrorCode.SetupAndCleanupFailed,
+        'Doc runtime setup and cleanup failed.',
+        { errors: [error, cleanupError] },
+        { cause: error },
+      );
     }
     throw error;
   }

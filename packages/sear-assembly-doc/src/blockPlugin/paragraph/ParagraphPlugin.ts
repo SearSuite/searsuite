@@ -140,11 +140,17 @@ function normalizeLineSpacing(value: RichTextLineSpacing | null | undefined): Ri
     !value ||
     (value.mode !== 'auto' && value.mode !== 'multiple' && value.mode !== 'atLeast' && value.mode !== 'exact')
   ) {
-    throw new TypeError('SetDocLineSpacingCommand.lineSpacing has an unsupported mode.');
+    throw new SearError('SetDocLineSpacingCommand.lineSpacing has an unsupported mode.', {
+      field: 'lineSpacing.mode',
+      mode: value?.mode,
+    });
   }
   if (value.mode === 'auto') return { mode: 'auto' };
   if (typeof value.value !== 'number' || !Number.isFinite(value.value) || value.value <= 0) {
-    throw new TypeError('SetDocLineSpacingCommand.lineSpacing.value must be a positive finite number.');
+    throw new SearError('SetDocLineSpacingCommand.lineSpacing.value must be a positive finite number.', {
+      field: 'lineSpacing.value',
+      value: value.value,
+    });
   }
   return { mode: value.mode, value: value.value };
 }
@@ -152,8 +158,9 @@ function normalizeLineSpacing(value: RichTextLineSpacing | null | undefined): Ri
 function normalizeSpacingAfter(value: number | null | undefined): number | undefined {
   if (value === null || value === void 0) return void 0;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw new TypeError(
+    throw new SearError(
       'SetDocParagraphSpacingAfterCommand.spacingAfter must be a non-negative finite number or null.',
+      { field: 'spacingAfter', value },
     );
   }
   return value;

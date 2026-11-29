@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
@@ -91,7 +93,8 @@ function readBold(input: { readonly attrs: Record<string, unknown> }): RichTextI
 
 function normalizeBold(value: unknown): boolean | null {
   if (value === null || value === void 0 || value === false) return null;
-  if (value !== true) throw new TypeError('SetDocBoldCommand.bold must be a boolean or null.');
+  if (value !== true)
+    throw new SearError('SetDocBoldCommand.bold must be a boolean or null.', { field: 'bold', value });
   return true;
 }
 

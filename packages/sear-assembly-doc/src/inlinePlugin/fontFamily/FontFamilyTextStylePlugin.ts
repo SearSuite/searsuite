@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
@@ -77,7 +79,8 @@ function readFontFamily(input: { readonly attrs: Record<string, unknown> }): Ric
 
 function normalizeFontFamily(value: string | null | undefined): string | null {
   if (value === null || value === void 0) return null;
-  if (typeof value !== 'string') throw new TypeError('SetDocFontFamilyCommand.fontFamily must be a string or null.');
+  if (typeof value !== 'string')
+    throw new SearError('SetDocFontFamilyCommand.fontFamily must be a string or null.', { field: 'fontFamily', value });
   const fontFamily = value.trim();
   return fontFamily.length > 0 ? fontFamily : null;
 }

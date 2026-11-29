@@ -1,3 +1,4 @@
+import { SearError } from '@searsuite/sear-foundation-error';
 import {
   escapeRegExp,
   gcd,
@@ -17,8 +18,8 @@ describe('shared spreadsheet algorithms', () => {
 
   it('formats only safely representable coordinates', () => {
     expect(toCellRef(1_048_575, 16_383, true, false)).toBe('XFD$1048576');
-    expect(() => toCellRef(0, -1)).toThrow(RangeError);
-    expect(() => toCellRef(Number.MAX_SAFE_INTEGER, 0)).toThrow(RangeError);
+    expect(() => toCellRef(0, -1)).toThrow(SearError);
+    expect(() => toCellRef(Number.MAX_SAFE_INTEGER, 0)).toThrow(SearError);
   });
 
   it('keeps significant spaces and escapes apostrophes in sheet names', () => {
@@ -45,8 +46,8 @@ describe('shared spreadsheet algorithms', () => {
   it('returns the non-negative GCD of safe integers', () => {
     expect(gcd(-24, 36)).toBe(12);
     expect(gcd(0, 0)).toBe(0);
-    expect(() => gcd(Infinity, 1)).toThrow(RangeError);
-    expect(() => gcd(2.5, 1)).toThrow(RangeError);
+    expect(() => gcd(Infinity, 1)).toThrow(SearError);
+    expect(() => gcd(2.5, 1)).toThrow(SearError);
   });
 
   it('recognizes object records without changing caller validation', () => {

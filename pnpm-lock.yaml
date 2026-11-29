@@ -1025,6 +1025,9 @@ importers:
       '@searsuite/sear-domain-ot':
         specifier: workspace:*
         version: link:../sear-domain-ot
+      '@searsuite/sear-foundation-error':
+        specifier: workspace:*
+        version: link:../sear-foundation-error
 
   packages/sear-domain-workbook:
     dependencies:
@@ -1096,7 +1099,11 @@ importers:
 
   packages/sear-foundation-user-interaction: {}
 
-  packages/sear-foundation-utils: {}
+  packages/sear-foundation-utils:
+    dependencies:
+      '@searsuite/sear-foundation-error':
+        specifier: workspace:*
+        version: link:../sear-foundation-error
 
   packages/sear-node-adapters:
     dependencies:
@@ -1715,6 +1722,9 @@ importers:
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di
+      '@searsuite/sear-foundation-error':
+        specifier: workspace:*
+        version: link:../sear-foundation-error
 
   packages/sear-plugin-format-painter:
     dependencies:

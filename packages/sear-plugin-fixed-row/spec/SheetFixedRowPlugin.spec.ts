@@ -1,3 +1,4 @@
+import { SearError } from '@searsuite/sear-foundation-error';
 import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { SheetDataEngine } from '@searsuite/sear-domain-sheet';
 import { MatrixOTActionName } from '@searsuite/sear-domain-ot';
@@ -36,8 +37,8 @@ describe('@searsuite/sear-plugin-fixed-row', () => {
     expect(createSetSheetRowsFixedOperations({ index: 1, fixed: false }, source)).toEqual([
       { p: [0, 1], [MatrixOTActionName.UpdateCell]: { value: null, prev: true } },
     ]);
-    expect(() => createSetSheetRowsFixedOperations({ index: -1, fixed: true }, source)).toThrow(RangeError);
-    expect(() => createSetSheetRowsFixedOperations({ index: 4, count: 2, fixed: true }, source)).toThrow(RangeError);
+    expect(() => createSetSheetRowsFixedOperations({ index: -1, fixed: true }, source)).toThrow(SearError);
+    expect(() => createSetSheetRowsFixedOperations({ index: 4, count: 2, fixed: true }, source)).toThrow(SearError);
 
     const commands = new SheetCommandBus();
     new SheetFixedRowPlugin({ fixedRows }).registerCommands(commands);

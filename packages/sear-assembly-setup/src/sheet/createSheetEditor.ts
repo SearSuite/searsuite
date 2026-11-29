@@ -20,7 +20,12 @@ import { bindSheetFormatPainterHighlight } from './runtimePlugin/formatPainter/b
 import { sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
 
 import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
-import { createRuntimeCapabilityReader, EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import {
+  createRuntimeCapabilityReader,
+  EditorLifecycleError,
+  EditorLifecycleErrorCode,
+  EditorLifecycleStack,
+} from '@searsuite/sear-assembly-plugin';
 import { Container, Scope } from '@searsuite/sear-foundation-di';
 
 import {
@@ -269,7 +274,12 @@ function disposeFailedSheetEditor(lifecycle: EditorLifecycleStack, setupError: u
   try {
     lifecycle.dispose();
   } catch (cleanupError) {
-    throw new AggregateError([setupError, cleanupError], 'SheetEditor setup and cleanup both failed.');
+    throw new EditorLifecycleError(
+      EditorLifecycleErrorCode.SetupAndCleanupFailed,
+      'SheetEditor setup and cleanup both failed.',
+      { errors: [setupError, cleanupError] },
+      { cause: setupError },
+    );
   }
   throw setupError;
 }

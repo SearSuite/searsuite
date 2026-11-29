@@ -3,7 +3,12 @@ import { ConfigEngine, type DocConfig, type EditorDefaultConfigOverrides } from 
 import { DocCompositionManager, DocCursorManager, SearCoreDoc } from '@searsuite/sear-assembly-core';
 import { FocusDocCommand as importFocusDocCommand, registerDocPluginCommands } from '@searsuite/sear-assembly-doc';
 import { prepareDocKernel } from '@searsuite/sear-assembly-doc-kernel';
-import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
+import {
+  EditorLifecycleError,
+  EditorLifecycleErrorCode,
+  EditorLifecycleStack,
+  sealSheetContributionWrites,
+} from '@searsuite/sear-assembly-plugin';
 import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
@@ -243,7 +248,12 @@ function disposeFailedDocEditor(lifecycle: EditorLifecycleStack, setupError: unk
   try {
     lifecycle.dispose();
   } catch (cleanupError) {
-    throw new AggregateError([setupError, cleanupError], 'DocEditor setup and cleanup both failed.');
+    throw new EditorLifecycleError(
+      EditorLifecycleErrorCode.SetupAndCleanupFailed,
+      'DocEditor setup and cleanup both failed.',
+      { errors: [setupError, cleanupError] },
+      { cause: setupError },
+    );
   }
   throw setupError;
 }
