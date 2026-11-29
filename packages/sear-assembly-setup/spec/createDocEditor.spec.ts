@@ -772,6 +772,39 @@ describe('createDocEditor', () => {
     }
   });
 
+  it.each([
+    { style: {}, font: '16px Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif' },
+    { style: { fontSize: 28, fontFamily: 'Georgia', bold: true, italic: true }, font: 'italic bold 28px Georgia' },
+  ])('paints IME composition using its measured insertion font ($font)', async ({ style, font }) => {
+    const { editor, renderContext } = createRecordingDocEditor({
+      viewport: { width: 320, height: 180 },
+      paragraphs: [],
+      document: createRichParagraph(['中文', style]),
+    });
+    try {
+      setCollapsedDocSelection(editor.commands, 0, 2);
+      editor.commands.run(SetDocCompositionCommand, { text: 'pinyin', caretOffset: 3 });
+      await nextAnimationFrame();
+      const assertCompositionFont = () => {
+        let activeFont: unknown;
+        const fonts: unknown[] = [];
+        for (const call of renderContext.calls) {
+          if (call.name === 'setFont') activeFont = call.args[0];
+          if ((call.name === 'fillText' || call.name === 'measureText') && call.args[0] === 'pinyin') fonts.push(activeFont);
+        }
+        expect(fonts.length).toBeGreaterThan(0);
+        expect([...new Set(fonts)]).toEqual([font]);
+      };
+      assertCompositionFont();
+      renderContext.calls.length = 0;
+      setCollapsedDocSelection(editor.commands, 0, 1);
+      await nextAnimationFrame();
+      assertCompositionFont();
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('routes IME composition updates through document commands', () => {
     const commandEvents: string[] = [];
     const editor = createDocEditor({

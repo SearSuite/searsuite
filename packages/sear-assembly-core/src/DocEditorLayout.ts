@@ -36,6 +36,8 @@ export interface DocEditorRenderLayoutInput {
   readonly padding?: number;
   /** Font descriptor used by the text shaper for this layout. */
   readonly font?: string;
+  /** Resolved insertion font used by both IME measurement and its overlay. */
+  readonly compositionFont?: string;
   /** Whether the transient text cursor should be visible in this frame. */
   readonly cursorVisible?: boolean;
   /** Optional minimum width needed to preserve pre-edit overflow sizing. */
@@ -147,7 +149,9 @@ export class DocEditorLayout {
     blockManager.setBaseFont?.(input.font ?? '16px sans-serif');
     this.#prepareLayoutDocument(resolved.input.document, blockManager);
     const frame = this.#prepareEditorLayoutFrame(resolved, blockManager);
-    const composition = resolved.compositionProvider.measure(resolved.input.font ?? '16px sans-serif');
+    const composition = resolved.compositionProvider.measure(
+      resolved.input.compositionFont ?? resolved.input.font ?? '16px sans-serif',
+    );
     this.#expandEditorFrameForComposition(resolved, frame, composition, blockManager);
     const prepared = this.#createPreparedEditorRenderLayout(resolved, frame, composition);
     if (mayCommit) {

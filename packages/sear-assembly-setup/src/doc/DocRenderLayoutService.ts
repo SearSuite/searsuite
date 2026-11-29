@@ -1,6 +1,6 @@
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { DocCommandBus } from '@searsuite/sear-assembly-commands';
-import { collectDocReflowBlockIds, collectDocRepaintBlockIds, DocCompositionManager, DocCursorManager, type DocCompositionProvider, type DocRenderOperations } from '@searsuite/sear-assembly-core';
+import { collectDocReflowBlockIds, collectDocRepaintBlockIds, DocCursorManager, type DocRenderOperations } from '@searsuite/sear-assembly-core';
 import { DocInputPlugin } from '@searsuite/sear-assembly-doc';
 import { DocLayoutCache, DocBlockLayoutDiff, DocLayoutEngine, DocPageMap, type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
@@ -54,7 +54,6 @@ export class DocRenderLayoutService {
   readonly #configuration: DocEditorRuntimeConfiguration;
   readonly #configEngine: ConfigEngine;
   readonly #cursorManager: DocCursorManager;
-  readonly #compositionProvider: DocCompositionProvider;
   readonly #layoutEngine: DocLayoutEngine;
   readonly #virtualLayouts: DocVirtualLayoutStore;
   readonly #commands: DocCommandBus;
@@ -88,8 +87,6 @@ export class DocRenderLayoutService {
     configEngine: ConfigEngine,
     @Inject(DocCursorManager.symbol)
     cursorManager: DocCursorManager,
-    @Inject(DocCompositionManager.symbol)
-    compositionProvider: DocCompositionProvider,
     @Inject(DocLayoutEngine.symbol)
     layoutEngine: DocLayoutEngine,
     @Inject(DocVirtualLayoutStore.symbol)
@@ -105,7 +102,6 @@ export class DocRenderLayoutService {
     this.#configuration = configuration;
     this.#configEngine = configEngine;
     this.#cursorManager = cursorManager;
-    this.#compositionProvider = compositionProvider;
     this.#layoutEngine = layoutEngine;
     this.#virtualLayouts = virtualLayouts;
     this.#commands = commands;
@@ -245,8 +241,9 @@ export class DocRenderLayoutService {
     if (!latest || !isSameContentRect(latest.documentRect, contentRect)) return null;
     const selection = this.#inputPlugin.session.docSelection;
     const cursorRelative = this.#layoutEngine.cursorToPoint(selection.head, latest.layoutCache.snapshot);
-    const composingCaretPixelOffset = this.#compositionProvider.measure(
+    const composingCaretPixelOffset = this.#virtualLayouts.measureComposition(
       createDocFontDescriptor(this.#configEngine.getDefaultConfig()),
+      selection.head,
     ).caretPixelOffset;
     this.#cursorManager.setCursor({
       x: latest.documentRect.x + cursorRelative.x,

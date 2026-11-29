@@ -32,6 +32,7 @@ export class DocCompositionManager implements DocCompositionProvider {
   #text = '';
   #caretOffset = 0;
   #caretPixelOffset = 0;
+  #font = '16px sans-serif';
   #isCommandExecuting: (() => boolean) | null = null;
   #teardownToken: object | null = null;
 
@@ -76,8 +77,14 @@ export class DocCompositionManager implements DocCompositionProvider {
     return this.#caretPixelOffset;
   }
 
+  /** Returns the font used to measure the current composition for painting. */
+  public getFont(): string {
+    return this.#font;
+  }
+
   /** Measures current composing text and records the caret pixel offset for rendering. */
   public measure(font: string = '16px sans-serif'): DocCompositionLayout {
+    this.#font = font;
     if (!this.#text) {
       this.#caretPixelOffset = 0;
       return { active: false, text: '', textWidth: 0, caretPixelOffset: 0 };

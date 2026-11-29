@@ -1,7 +1,7 @@
 import { DocCompositionManager, DocCursorManager, type DocCompositionProvider } from '@searsuite/sear-assembly-core';
 import { DocInputPlugin } from '@searsuite/sear-assembly-doc';
 import { isTextNode, RichTextInlineStyleRegistry, RichTextLineBoxRegistry, RichTextBlockFlowRegistry, defaultRichTextParagraphLayoutDefaults, resolveDocNodeId, type RichDocNode, type RichTextParagraphLayoutDefaults } from '@searsuite/sear-domain-doc';
-import { BlockManager, RichTextRunRenderRegistry } from '@searsuite/sear-render-node';
+import { BlockManager, RichTextRunRenderRegistry, resolveRichTextInsertionFont } from '@searsuite/sear-render-node';
 import { DocLayoutCache, DocLayoutEngine, DocPageMap, type DocBlockLayout, type LayoutLine, type LayoutSnapshot } from '@searsuite/sear-domain-editor';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { DocCommandBus } from '@searsuite/sear-assembly-commands';
@@ -117,6 +117,17 @@ export class DocVirtualLayoutStore {
     return this.#latestSummary;
   }
 
+  /** Measures the IME overlay with the insertion run's resolved typography. */
+  public measureComposition(font: string, position: DocCursorPos) {
+    return this.#compositionProvider.measure(resolveRichTextInsertionFont({
+      font,
+      document: this.#document ?? [],
+      position,
+      inlineStyles: this.#inlineStyleRegistry,
+      runRenderers: this.#runRenderRegistry,
+    }));
+  }
+
   public prepare(input: DocVirtualLayoutInput): DocVirtualLayoutResult {
     this.#assertCommandWrite();
     const totalStart = this.#platform.now();
@@ -156,8 +167,8 @@ export class DocVirtualLayoutStore {
     };
 
     const cursorRelative = this.#layoutEngine.cursorToPoint(input.selection.head, snapshot);
-    const composingCaretPixelOffset = this.#compositionProvider.measure(
-      input.font ?? '16px sans-serif',
+    const composingCaretPixelOffset = this.measureComposition(
+      input.font ?? '16px sans-serif', input.selection.head,
     ).caretPixelOffset;
 
     const cursorSelectionStart = this.#platform.now();

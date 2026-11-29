@@ -165,6 +165,7 @@ export class SearCoreEditSession implements SheetEditSession {
       toDocSelection(this.getSelection()),
       renderContext,
       options.cursorVisible ?? true,
+      this.getTypingStyle(),
     );
     return update;
   }
@@ -221,6 +222,9 @@ export class SearCoreEditSession implements SheetEditSession {
       this.getDocument(),
       toDocSelection(this.getSelection()),
       cursorVisible,
+      undefined,
+      undefined,
+      this.getTypingStyle(),
     );
     this.#model.setNavigationSnapshot(prepared.snapshot);
     return prepared;

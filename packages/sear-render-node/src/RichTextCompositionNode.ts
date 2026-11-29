@@ -7,6 +7,7 @@ import { RichTextVisualNode } from './RichTextVisualNode';
 /** Scene node that draws active IME composing text and underline. */
 export class RichTextCompositionNode extends RichTextVisualNode {
   readonly #text: string;
+  readonly #font: string;
   readonly #anchor: { readonly x: number; readonly y: number; readonly height: number };
   readonly #scroll: { readonly x: number; readonly y: number };
   readonly #viewportOverlay: boolean;
@@ -16,6 +17,7 @@ export class RichTextCompositionNode extends RichTextVisualNode {
     readonly nodeKey: string;
     readonly rect: PositionRectProps;
     readonly text: string;
+    readonly font: string;
     readonly anchor: { readonly x: number; readonly y: number; readonly height: number };
     readonly scroll?: { readonly x: number; readonly y: number };
     readonly viewportOverlay?: boolean | undefined;
@@ -30,6 +32,7 @@ export class RichTextCompositionNode extends RichTextVisualNode {
       isEdit: true,
     });
     this.#text = input.text;
+    this.#font = input.font;
     this.#anchor = input.anchor;
     this.#scroll = input.scroll ?? { x: 0, y: 0 };
     this.#viewportOverlay = input.viewportOverlay === true;
@@ -38,13 +41,14 @@ export class RichTextCompositionNode extends RichTextVisualNode {
   /** Draws composing text in world or viewport coordinates. */
   public drawScene(context: RenderContext): void {
     if (!this.#text) return;
+    this.beginScene(context, this.#viewportOverlay);
+    context.setFont(this.#font);
     const metrics = context.measureText(this.#text);
     const descent = metrics.fontDescent ?? this.#anchor.height * 0.2;
     const offset = this.resolveViewportOffset(this.#viewportOverlay, this.#scroll);
     const x = this.#anchor.x + offset.x;
     const y = this.#anchor.y + offset.y;
 
-    this.beginScene(context, this.#viewportOverlay);
     context.setFillStyle(StandardColor.Black);
     context.fillText(this.#text, x, y);
     context.setStrokeStyle(StandardColor.Black);

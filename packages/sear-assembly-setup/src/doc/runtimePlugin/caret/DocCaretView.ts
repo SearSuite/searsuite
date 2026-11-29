@@ -50,6 +50,7 @@ export class DocCaretView extends DocView {
         nodeKey: `${this.key.key}:composition`,
         rect,
         text: composition?.getText() ?? '',
+        font: composition?.getFont() ?? '16px sans-serif',
         anchor: { x: cursor.x, y: cursor.y, height: cursor.height || 10 },
         scroll,
         viewportOverlay: true,

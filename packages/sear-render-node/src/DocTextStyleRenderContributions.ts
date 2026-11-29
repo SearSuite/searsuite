@@ -38,8 +38,8 @@ function resolveFontFamily(font: string, style: Readonly<Record<string, unknown>
       ? style[FontFamilyTextStyleKey.FontFamily].trim()
       : '';
   if (!family) return font;
-  const separator = font.search(/\s/);
-  return separator < 0 ? font : `${font.slice(0, separator + 1)}${family}`;
+  const prefix = font.match(/^.*?\d*\.?\d+(?:px|pt|pc|in|cm|mm|em|rem|ex|ch|vh|vw|vmin|vmax|%)(?:\/\S+)?\s+/i)?.[0];
+  return prefix ? `${prefix}${family}` : font;
 }
 
 /** Creates the render-layer font-size contribution. */
@@ -54,8 +54,8 @@ function resolveFontSize(font: string, style: Readonly<Record<string, unknown>> 
   const fontSize = style?.[FontSizeTextStyleKey.FontSize];
   if (typeof fontSize !== 'number' || !Number.isFinite(fontSize) || fontSize <= 0) return font;
   const size = `${fontSize}px`;
-  const sizePattern = /^\s*\d*\.?\d+(?:px|pt|pc|in|cm|mm|em|rem|ex|ch|vh|vw|vmin|vmax|%)\b/i;
-  return sizePattern.test(font) ? font.replace(sizePattern, size) : `${size} ${font}`;
+  const sizePattern = /(^|\s)\d*\.?\d+(?:px|pt|pc|in|cm|mm|em|rem|ex|ch|vh|vw|vmin|vmax|%)(?=\s|\/|$)/i;
+  return sizePattern.test(font) ? font.replace(sizePattern, `$1${size}`) : `${size} ${font}`;
 }
 
 /** Creates the render-layer italic contribution. */

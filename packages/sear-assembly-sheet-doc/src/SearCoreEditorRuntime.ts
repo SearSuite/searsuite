@@ -26,6 +26,7 @@ import {
   RichTextInlineStyleRegistry,
   RichTextLineBoxRegistry,
   type DocSelection,
+  type RichTextInlineStyle,
 } from '@searsuite/sear-domain-doc';
 import { DocLayoutEngine } from '@searsuite/sear-domain-editor';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -48,6 +49,7 @@ import {
   RichTextRunRenderer,
   RichTextRunRenderRegistry,
   RichTextSelectionNode,
+  resolveRichTextInsertionFont,
 } from '@searsuite/sear-render-node';
 import type { SheetDocument, SheetEditorRect, SheetEmbeddedEditorContext } from '@searsuite/sear-sheet-editor-contract';
 import { cloneSheetDocument, lockSheetDocumentSnapshot } from './DocumentSnapshotBoundary';
@@ -195,12 +197,22 @@ export class SearCoreEditorRuntime {
     cursorVisible: boolean,
     renderContext = context.renderContext,
     font = this.fontDescriptor,
+    typingStyle?: RichTextInlineStyle,
   ): DocPreparedEditorRenderLayout {
     this.#assertLive();
+    const content = this.layout.materializeSnapshot(document);
+    const compositionFont = resolveRichTextInsertionFont({
+      font,
+      document: content,
+      position: selection.head,
+      inlineStyles: this.inlineStyles,
+      runRenderers: this.runRenderRegistry,
+      ...(typingStyle ? { typingStyle } : {}),
+    });
     return this.#withFont(renderContext, font, () =>
       this.#withFont(this.#measurementContext, font, () =>
         this.layout.prepareEditorRenderLayout({
-          document: this.layout.materializeSnapshot(document),
+          document: content,
           selection,
           origin: context.geometry.cellRect,
           minWidth: context.geometry.cellRect.width,
@@ -209,6 +221,7 @@ export class SearCoreEditorRuntime {
           fitContentWidth: false,
           verticalAlign: 'center',
           font,
+          compositionFont,
           cursorVisible,
           compositionProvider: this.composition,
         }),
@@ -224,10 +237,11 @@ export class SearCoreEditorRuntime {
     clipRect?: SheetEditorRect,
     cursorVisible = false,
     fontOverride?: string,
+    typingStyle?: RichTextInlineStyle,
   ): DocPreparedEditorRenderLayout {
     const font = fontOverride ?? this.#resolveContextFont(context);
     const prepared = this.#withFont(renderContext, font, () =>
-      this.prepare(context, document, selection, cursorVisible, renderContext, font),
+      this.prepare(context, document, selection, cursorVisible, renderContext, font, typingStyle),
     );
     const node = new RichTextContentNode({
       nodeKey: 'sheet-embedded-doc:content',
@@ -251,6 +265,7 @@ export class SearCoreEditorRuntime {
     selection: DocSelection,
     renderContext: RenderContext,
     cursorVisible = true,
+    typingStyle?: RichTextInlineStyle,
   ): DocPreparedEditorRenderLayout {
     // Keep the requested blink phase when preparing the frame. The read-only
     // draw path hides the caret by default, so editing passes its visibility
@@ -263,6 +278,7 @@ export class SearCoreEditorRuntime {
       context.geometry.clipRect,
       cursorVisible,
       this.fontDescriptor,
+      typingStyle,
     );
     const rect = prepared.positionRect;
     new RichTextSelectionNode({
@@ -276,6 +292,7 @@ export class SearCoreEditorRuntime {
       nodeKey: 'sheet-embedded-doc:composition',
       rect,
       text: this.composition.getText(),
+      font: this.composition.getFont(),
       anchor: { x: cursor.x, y: cursor.y, height: cursor.height || 10 },
       scroll: { x: 0, y: 0 },
       viewportOverlay: false,

@@ -86,6 +86,7 @@ export class DocImmediateRenderPainter {
         nodeKey: 'doc-immediate:composition',
         rect: createCursorRect(cursorInfo.x, cursorInfo.y, cursorInfo.height || 10, scroll),
         text: this.#compositionManager?.getText() ?? '',
+        font: this.#compositionManager?.getFont() ?? '16px sans-serif',
         anchor: { x: cursorInfo.x, y: cursorInfo.y, height: cursorInfo.height || 10 },
         scroll,
         viewportOverlay: true,

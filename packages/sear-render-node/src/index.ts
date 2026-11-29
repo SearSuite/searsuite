@@ -82,3 +82,4 @@ export { Octree } from './Octree';
 export { BVH } from './BVH';
 
 export * from './DocTextStyleRenderContributions';
+export { resolveRichTextInsertionFont } from './resolveRichTextInsertionFont';

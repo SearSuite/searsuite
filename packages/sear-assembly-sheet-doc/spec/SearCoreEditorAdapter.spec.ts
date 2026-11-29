@@ -36,6 +36,42 @@ class RecordingRenderContext extends HeadlessRenderContext {
   }
 }
 
+class FontAwareRenderContext extends RecordingRenderContext {
+  public readonly measured: { text: string; font: string; width: number }[] = [];
+  public readonly painted: { text: string; font: string }[] = [];
+  #font = '9px sans-serif';
+  readonly #savedFonts: string[] = [];
+
+  public get font(): string {
+    return this.#font;
+  }
+
+  public override save(): void {
+    this.#savedFonts.push(this.#font);
+  }
+
+  public override restore(): void {
+    this.#font = this.#savedFonts.pop() ?? this.#font;
+  }
+
+  public override setFont(font: string): void {
+    super.setFont(font);
+    this.#font = font;
+  }
+
+  public override measureText(text: string) {
+    const size = Number(this.#font.match(/(\d+(?:\.\d+)?)px/)?.[1] ?? 9);
+    const width = text.length * size;
+    this.measured.push({ text, font: this.#font, width });
+    return { width, height: size, fontAscent: size * 0.8, fontDescent: size * 0.2 };
+  }
+
+  public override fillText(text: string, x: number, y: number): void {
+    super.fillText(text, x, y);
+    this.painted.push({ text, font: this.#font });
+  }
+}
+
 function createContext(
   renderContext: RecordingRenderContext,
   document: SheetDocument,
@@ -65,6 +101,43 @@ const document: SheetDocument = [
 ];
 
 describe('SearCoreEditorAdapter', () => {
+  it.each([
+    { style: {}, typingStyle: {}, font: '18px Georgia' },
+    { style: { fontSize: 24, fontFamily: 'Arial', bold: true, italic: true }, typingStyle: {}, font: 'italic bold 24px Arial' },
+    { style: { fontSize: 24, bold: true }, typingStyle: { fontSize: 30, bold: null }, font: '30px Georgia' },
+  ])('uses $font for composition measurement and painting without leaking canvas state', ({ style, typingStyle, font }) => {
+    const renderContext = new FontAwareRenderContext();
+    const context = createContext(renderContext, [{
+      type: 'paragraph', content: [{ type: 'text', text: '中文', attrs: { textStyle: style } }],
+    }]);
+    const editor = createSheetEmbeddedSearCoreEditor({ embeddedDocConfig: { fontSize: 18, fontFamily: 'Georgia' } });
+    editor.initialize(context);
+    const session = editor.createEditSession(context);
+    try {
+      session.setInlineStyle({ attrs: typingStyle });
+      session.handleInput({ type: 'compositionUpdate', text: 'pinyin' });
+      const underlineEnd = jest.spyOn(renderContext, 'lineTo');
+      session.render(renderContext);
+      expect(renderContext.painted).toContainEqual({ text: 'pinyin', font });
+      const measurements = renderContext.measured.filter((entry) => entry.text === 'pinyin');
+      expect(measurements.length).toBeGreaterThan(1);
+      expect(measurements.every((entry) => entry.font === font)).toBe(true);
+      const cursor = session.getCursor()!;
+      expect(underlineEnd).toHaveBeenCalledWith(
+        context.geometry.cellRect.x + cursor.rect.x + measurements.at(-1)!.width,
+        expect.any(Number),
+      );
+      expect(renderContext.font).toBe('9px sans-serif');
+      session.handleInput({ type: 'compositionEnd' });
+      const paintCount = renderContext.painted.length;
+      session.render(renderContext);
+      expect(renderContext.painted.slice(paintCount).some((entry) => entry.text === 'pinyin')).toBe(false);
+    } finally {
+      session.dispose();
+      editor.dispose();
+    }
+  });
+
   it('INT15-015 measures rich text with its inline font styles without changing the document', () => {
     const context = new RecordingRenderContext();
     context.measureText = jest.fn((text) => ({

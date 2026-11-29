@@ -20,6 +20,15 @@ import {
 } from '@searsuite/sear-render-node';
 
 describe('inline text style contributions', () => {
+  it('preserves bold and italic prefixes when size and family contributions run afterwards', () => {
+    const registry = new RichTextRunRenderRegistry();
+    [createBoldRenderContribution, createItalicRenderContribution, createFontSizeRenderContribution,
+      createFontFamilyRenderContribution].forEach((create) => registry.register(create()));
+    expect(registry.resolveFont('16px sans-serif', {
+      bold: true, italic: true, fontSize: 28, fontFamily: 'Georgia',
+    })).toBe('italic bold 28px Georgia');
+  });
+
   it('registers built-in inline style contribution factories from their feature folders', () => {
     const registry = new RichTextInlineStyleRegistry();
     registry.register(createFontFamilyContribution());
