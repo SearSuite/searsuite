@@ -9,6 +9,10 @@ Provides shared algorithms and guards for spreadsheet and editor packages. Inval
 
 [API reference](https://searsuite.com/docs/ref/#sear-foundation-utils)
 
+## What belongs here
+
+Put reusable algorithms, conversions, or guards here when their behavior is independent of editor state, host services, and domain-specific policies. Use ECMAScript built-ins and package-local definitions, with `foundation-error` as the sole permitted package dependency for validation errors. Shared protocol types belong with their semantic owners.
+
 ## Repository
 
 Repository: [searsuite/packages/sear-foundation-utils](https://github.com/SearSuite/searsuite/tree/main/packages/sear-foundation-utils).

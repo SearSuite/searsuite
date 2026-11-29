@@ -1,3 +1,5 @@
+import { type HistoryStatus } from '@searsuite/sear-foundation-common';
+
 import { SearError } from '@searsuite/sear-foundation-error';
 import { DocInputPlugin, DocInputTransactionMeta } from '../input/DocInputPlugin';
 import { Pipeline, runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
@@ -31,10 +33,7 @@ export const UndoDocCommand = defineDocCommand<void>('doc.undo');
 export const RedoDocCommand = defineDocCommand<void>('doc.redo');
 
 /** Current document undo/redo availability. */
-export interface DocHistoryStatus {
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
-}
+export type DocHistoryStatus = HistoryStatus;
 
 /** Detached before/after snapshots for one committed document mutation. */
 export interface DocHistoryEntry {

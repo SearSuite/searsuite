@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@searsuite/sear-domain-ot": "workspace:*",
+    "@searsuite/sear-foundation-common": "workspace:*",
     "@searsuite/sear-foundation-error": "workspace:*"
   },
   "exports": {

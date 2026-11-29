@@ -1,17 +1,13 @@
+import { type CommandDefinition, defineCommand } from '@searsuite/sear-foundation-common';
+
 import { type SheetCommandResult } from './SheetCommand';
 
-declare const sheetCommandInputType: unique symbol;
-declare const sheetCommandResultType: unique symbol;
-
-/** A stable command identifier carrying its input and result contract. */
-export interface SheetCommandDefinition<Input, Result extends SheetCommandResult = SheetCommandResult> {
-  /** Globally stable command id owned by the feature package that defines it. */
-  readonly id: string;
-  /** Phantom field that preserves the command input type for callers. */
-  readonly [sheetCommandInputType]: Input;
-  /** Phantom field that preserves the command result type for callers. */
-  readonly [sheetCommandResultType]: Result;
-}
+/** Stable sheet command identifier carrying its input and result contract. */
+export type SheetCommandDefinition<Input, Result extends SheetCommandResult = SheetCommandResult> = CommandDefinition<
+  'sheet',
+  Input,
+  Result
+>;
 
 /** Extracts the input contract from a typed command definition. */
 export type SheetCommandInput<Definition> = Definition extends SheetCommandDefinition<infer Input, SheetCommandResult>
@@ -27,5 +23,5 @@ export type SheetCommandDefinitionResult<Definition> = Definition extends SheetC
 export function defineSheetCommand<Input = void, Result extends SheetCommandResult = SheetCommandResult>(
   id: string,
 ): SheetCommandDefinition<Input, Result> {
-  return Object.freeze({ id }) as SheetCommandDefinition<Input, Result>;
+  return defineCommand<'sheet', Input, Result>(id);
 }

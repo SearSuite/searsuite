@@ -1,3 +1,4 @@
+import { type OwnerKey } from '@searsuite/sear-foundation-common';
 import { SearError } from '@searsuite/sear-foundation-error';
 
 /**
@@ -26,10 +27,7 @@ const transactionFactoryToken = Symbol('TransactionFactory');
 // }
 
 /** Stable owner key accepted by a transaction. */
-export interface TransactionPluginKey {
-  /** String identity for the plugin or state owner receiving this transaction. */
-  readonly key: string;
-}
+export type TransactionPluginKey = OwnerKey;
 
 /** Transaction public API. */
 export class Transaction<OperationType extends OTOperation = Operation> {

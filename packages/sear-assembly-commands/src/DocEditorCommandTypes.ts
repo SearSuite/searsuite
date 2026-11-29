@@ -1,5 +1,5 @@
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
-import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
+import { type CommandExecutionEvent } from '@searsuite/sear-foundation-common';
 
 import {
   type DocCommandDefinition,
@@ -66,15 +66,9 @@ export type DocCommandFactory<Definition extends DocCommandDefinition<unknown, D
 export type DocCommandListener = (event: DocCommandEvent) => void;
 
 /** Lifecycle event emitted by the document command bus for diagnostics and host UI. */
-export interface DocCommandEvent {
-  /** Execution phase represented by this event. */
-  readonly phase: CommandExecutionPhase;
-  /** Stable command id being executed. */
-  readonly id: string;
+export interface DocCommandEvent extends CommandExecutionEvent {
   /** Result returned by a completed command. */
   readonly result?: DocCommandResult;
-  /** Original thrown value when the command failed. */
-  readonly error?: unknown;
 }
 
 export interface DocCommandRegistration {

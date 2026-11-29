@@ -9,9 +9,45 @@
  * - Real-world usage scenarios
  */
 
-import { BuildInStateName, SearDocumentType, SearKey, QuadTree, QuadTreeNode, printNameAndVersion } from '../src/index';
+import {
+  createKeyGenerator,
+  defineCommand,
+  BuildInStateName,
+  SearDocumentType,
+  SearKey,
+  QuadTree,
+  QuadTreeNode,
+  printNameAndVersion,
+} from '../src/index';
 
 describe('index.ts exports', () => {
+  it('keeps command scopes distinct in types and exposes only the frozen id at runtime', () => {
+    const sheet = defineCommand<'sheet', number, boolean>('shared.id');
+    const doc = defineCommand<'doc', number, boolean>('shared.id');
+    const workbook = defineCommand<'workbook', number, boolean>('shared.id');
+
+    const scopesOverlap: [
+      typeof sheet extends typeof doc ? true : false,
+      typeof doc extends typeof workbook ? true : false,
+      typeof workbook extends typeof sheet ? true : false,
+    ] = [false, false, false];
+
+    expect(scopesOverlap).toEqual([false, false, false]);
+    expect(Reflect.ownKeys(sheet)).toEqual(['id']);
+    expect(sheet.id).toBe('shared.id');
+    expect(Object.isFrozen(sheet)).toBe(true);
+  });
+
+  it('keeps counters independent and treats prototype names as ordinary keys', () => {
+    const first = createKeyGenerator();
+    const second = createKeyGenerator();
+
+    expect(first('__proto__')).toBe('__proto__$');
+    expect(first('__proto__')).toBe('__proto__$1');
+    expect(second('__proto__')).toBe('__proto__$');
+    expect(first('another')).toBe('another$');
+  });
+
   describe('Module exports', () => {
     it('should export BuildInStateName enum', () => {
       expect(BuildInStateName).toBeDefined();

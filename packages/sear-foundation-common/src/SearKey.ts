@@ -1,36 +1,7 @@
-/**
- * Global registry for tracking unique key instances.
- * This object maintains a counter for each key name to ensure uniqueness.
- * Structure: { 'keyName': counter, ... }
- *
- * Example: { 'plugin': 0, 'state': 2 }
- * When a new 'plugin' key is requested, it returns 'plugin$1', 'plugin$2', etc.
- */
-const keys = Object.create(null);
+import { createKeyGenerator } from './createKeyGenerator';
+import { type OwnerKey } from './OwnerKey';
 
-/**
- * Factory function for creating globally unique keys.
- *
- * The key generation strategy:
- * - First key of a name: returns 'name$'
- * - Subsequent keys: returns 'name$1', 'name$2', 'name$3', etc.
- *
- * This ensures that each key is unique across the entire application,
- * which is essential for:
- * - Plugin identification in the Sear suite
- * - State management key uniqueness
- * - Preventing naming conflicts in multi-plugin environments
- *
- * @param name - The base name for the key (e.g., 'plugin', 'state').
- * @returns A unique key string based on the provided name and its generation count.
- */
-function createKey(name: string) {
-  if (name in keys) {
-    return name + '$' + ++keys[name];
-  }
-  keys[name] = 0;
-  return name + '$';
-}
+const createKey = createKeyGenerator();
 
 /**
  * SearKey class for generating unique identifiers within the Sear framework.
@@ -54,7 +25,7 @@ function createKey(name: string) {
  * const key4 = new SearKey('state');  // Returns key='state$'
  * ```
  */
-export class SearKey {
+export class SearKey implements OwnerKey {
   /**
    * The unique key string generated for this instance.
    * Format: '{baseName}$' for the first instance, '{baseName}${count}' for subsequent ones.
