@@ -30,6 +30,7 @@
     "@searsuite/sear-domain-cell": "workspace:*",
     "@searsuite/sear-domain-cell-types": "workspace:*",
     "@searsuite/sear-domain-doc-schema": "workspace:*",
+    "@searsuite/sear-domain-format": "workspace:*",
     "@searsuite/sear-domain-formula-engine": "workspace:*",
     "@searsuite/sear-domain-formula-engine-ts": "workspace:*",
     "@searsuite/sear-domain-matrix": "workspace:*",

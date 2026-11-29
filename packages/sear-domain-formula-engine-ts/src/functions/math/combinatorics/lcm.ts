@@ -3,12 +3,11 @@
  * Example: =LCM(4,6) returns 12.
  */
 import { FormulaNodeKind, type FormulaFunction, type FormulaValue } from '@searsuite/sear-domain-formula-engine';
-import { isFormulaText } from '@searsuite/sear-foundation-utils';
+import { gcd, isFormulaText } from '@searsuite/sear-foundation-utils';
 import { resolveConditionalReference } from '../../shared/conditionalReference';
 import { numericDateText } from '../../shared/formulaNumericDateText';
 import { readArg } from '../../shared/helpers';
 import { collectReferenceCells, flatten, isFormulaErrorValue, isRangeCell, numericValue, numberError, valueError } from '../shared/mathUtils';
-import { gcd } from './combinatoricsUtils';
 
 export const LCM: FormulaFunction = {
   name: 'LCM',
@@ -37,14 +36,20 @@ export const LCM: FormulaFunction = {
         }
       }
     }
-    let result = 1;
+    let result = BigInt(1);
     for (const value of values) {
       const integer = Math.trunc(value);
-      if (!Number.isFinite(integer) || value < 0) return numberError();
-      if (result === 0 || integer === 0) result = 0;
-      else result = Math.abs((result / gcd(result, integer)) * integer);
-      if (!Number.isFinite(result)) return numberError();
+      if (!Number.isSafeInteger(integer) || value < 0) return numberError();
+      const factor = BigInt(integer);
+      if (integer === 0) {
+        result = factor;
+        continue;
+      }
+      // The remainder fits the GCD helper even when the accumulated LCM is larger than a safe integer.
+      const divisor = gcd(Number(result % factor), integer);
+      result = (result / BigInt(divisor)) * factor;
+      if (!Number.isFinite(Number(result))) return numberError();
     }
-    return result;
+    return Number(result);
   },
 };

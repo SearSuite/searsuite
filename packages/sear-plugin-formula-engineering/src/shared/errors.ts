@@ -6,6 +6,4 @@ export const numberError = (): FormulaError => createFormulaError(FormulaErrorCo
 export const divisionError = (): FormulaError => createFormulaError(FormulaErrorCode.DivisionByZero);
 export const notAvailableError = (): FormulaError => createFormulaError(FormulaErrorCode.NotAvailable);
 
-export function isFormulaError(value: unknown): value is FormulaError {
-  return typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'error';
-}
+export { isFormulaError } from '@searsuite/sear-domain-formula-engine';

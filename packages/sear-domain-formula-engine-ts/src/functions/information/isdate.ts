@@ -1,6 +1,7 @@
 import { type FormulaFunction, isFormulaError } from '@searsuite/sear-domain-formula-engine';
 import { scalar, lookupValueError } from '../lookup/lookupHelpers';
-import { LAST_EXCEL_DATE_SERIAL, parseExcelDateTime } from '../dateTime/shared/dateTimeUtils';
+import { LAST_EXCEL_DATE_SERIAL } from '@searsuite/sear-domain-format';
+import { parseExcelDateTime } from '../dateTime/shared/dateTimeUtils';
 import { dateTimeParseOptions } from '../dateTime/shared/dateTimeFunctionUtils';
 
 /** ISDATE reports whether a value is a valid date or date serial. Example: =ISDATE("2024-02-29") returns TRUE. */

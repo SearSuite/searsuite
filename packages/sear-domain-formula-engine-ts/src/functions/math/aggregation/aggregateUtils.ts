@@ -1,3 +1,4 @@
+import { percentile } from '../shared/numericAlgorithms';
 import {
   FormulaErrorCode,
   createFormulaError,
@@ -134,13 +135,13 @@ export function applyAggregate(functionNumber: number, items: AggregateItem[], k
     case 15:
       return orderStatistic(numbers, k, false);
     case 16:
-      return percentile(numbers, k, false);
+      return percentile(numbers, k, false) ?? numberError();
     case 17:
-      return percentile(numbers, typeof k === 'number' ? k / 4 : undefined, false);
+      return percentile(numbers, typeof k === 'number' ? k / 4 : undefined, false) ?? numberError();
     case 18:
-      return percentile(numbers, k, true);
+      return percentile(numbers, k, true) ?? numberError();
     case 19:
-      return percentile(numbers, typeof k === 'number' ? k / 4 : undefined, true);
+      return percentile(numbers, typeof k === 'number' ? k / 4 : undefined, true) ?? numberError();
     default:
       return valueError();
   }
@@ -191,18 +192,4 @@ function orderStatistic(values: number[], k: number | undefined, largest: boolea
   if (k === undefined || !Number.isInteger(k) || k < 1 || k > values.length) return valueError();
   const sorted = values.slice().sort((left, right) => (largest ? right - left : left - right));
   return sorted[k - 1]!;
-}
-
-function percentile(
-  values: number[],
-  k: number | undefined,
-  exclusive: boolean,
-): number | ReturnType<typeof numberError> {
-  if (k === undefined || k < 0 || k > 1 || values.length === 0) return numberError();
-  const sorted = values.slice().sort((left, right) => left - right);
-  const position = exclusive ? k * (sorted.length + 1) - 1 : k * (sorted.length - 1);
-  if (position < 0 || position > sorted.length - 1) return numberError();
-  const lower = Math.floor(position);
-  const upper = Math.ceil(position);
-  return sorted[lower]! + (sorted[upper]! - sorted[lower]!) * (position - lower);
 }

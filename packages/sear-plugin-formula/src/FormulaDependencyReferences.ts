@@ -1,5 +1,6 @@
+import { columnIndexToLabel, quoteWorkbookSheetName, toCellRef } from '@searsuite/sear-foundation-utils';
 import { FormulaNodeKind, type CellKey, type Dependency } from '@searsuite/sear-domain-formula-engine';
-import { fromCellKey, toCellRef } from '@searsuite/sear-domain-formula-engine-ts';
+import { fromCellKey } from '@searsuite/sear-domain-formula-engine-ts';
 import type { FormulaDependencyCellRef, FormulaDependencyReference } from './FormulaStatusCommands';
 
 export function toFormulaDependencyCellRef(row: number, col: number): FormulaDependencyCellRef {
@@ -21,20 +22,15 @@ export function toFormulaDependencyReference(dependency: Dependency): FormulaDep
       return { kind: FormulaNodeKind.Range, start, end, ref: `${start.ref}:${end.ref}` };
     }
     case FormulaNodeKind.WorkbookCell:
-      return { kind: FormulaNodeKind.WorkbookCell, sheetName: dependency.sheetName, ...toFormulaDependencyCellRef(dependency.row, dependency.col), ref: `${quoteSheetNameForFormula(dependency.sheetName)}!${toCellRef(dependency.row, dependency.col)}` };
+      return { kind: FormulaNodeKind.WorkbookCell, sheetName: dependency.sheetName, ...toFormulaDependencyCellRef(dependency.row, dependency.col), ref: `${quoteWorkbookSheetName(dependency.sheetName)}!${toCellRef(dependency.row, dependency.col)}` };
     case FormulaNodeKind.WorkbookRange: {
       const start = toFormulaDependencyCellRef(dependency.start[0], dependency.start[1]);
       const end = toFormulaDependencyCellRef(dependency.end[0], dependency.end[1]);
-      return { kind: FormulaNodeKind.WorkbookRange, sheetName: dependency.sheetName, start, end, ref: `${quoteSheetNameForFormula(dependency.sheetName)}!${start.ref}:${end.ref}` };
+      return { kind: FormulaNodeKind.WorkbookRange, sheetName: dependency.sheetName, start, end, ref: `${quoteWorkbookSheetName(dependency.sheetName)}!${start.ref}:${end.ref}` };
     }
     case FormulaNodeKind.ColumnRange:
-      return { kind: FormulaNodeKind.ColumnRange, startCol: dependency.startCol, endCol: dependency.endCol, ref: `${toCellRef(0, dependency.startCol).replace(/\d+$/, '')}:${toCellRef(0, dependency.endCol).replace(/\d+$/, '')}` };
+      return { kind: FormulaNodeKind.ColumnRange, startCol: dependency.startCol, endCol: dependency.endCol, ref: `${columnIndexToLabel(dependency.startCol)}:${columnIndexToLabel(dependency.endCol)}` };
     case FormulaNodeKind.RowRange:
       return { kind: FormulaNodeKind.RowRange, startRow: dependency.startRow, endRow: dependency.endRow, ref: `${dependency.startRow + 1}:${dependency.endRow + 1}` };
   }
-}
-
-function quoteSheetNameForFormula(sheetName: string): string {
-  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(sheetName)) return sheetName;
-  return `'${sheetName.replace(/'/g, "''")}'`;
 }

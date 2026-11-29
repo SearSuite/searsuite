@@ -325,7 +325,7 @@ function createInvertibleAlignmentStructureOperation(
     return createInsertColOTOperation(operation.p, Array(matrix.shape[0]).fill(null));
   }
   if (MatrixOTActionName.ColDelete in operation && operation.cd !== void 0) {
-    return createDeleteColOTOperation(operation.p, readSparseAlignmentColumn(matrix, operation.p[0]));
+    return createDeleteColOTOperation(operation.p, matrix.readStoredColumn(operation.p[0]));
   }
   if (MatrixOTActionName.ColMove in operation && operation.cm !== void 0) {
     return createMoveColOTOperation(operation.p, operation.cm);
@@ -343,10 +343,3 @@ function readSparseAlignmentRow(matrix: AlignmentMatrix, rowIndex: number): (str
 }
 
 /** Reads a dense structural column payload without materializing the default left alignment. */
-function readSparseAlignmentColumn(matrix: AlignmentMatrix, columnIndex: number): (string | null)[] {
-  const column: (string | null)[] = Array(matrix.shape[0]).fill(null);
-  matrix.forEachStored((value, row, columnIndexInMatrix) => {
-    if (columnIndexInMatrix === columnIndex) column[row] = value;
-  });
-  return column;
-}

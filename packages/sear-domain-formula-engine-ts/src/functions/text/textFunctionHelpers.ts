@@ -1,3 +1,4 @@
+import { escapeRegExp, parseSpreadsheetWildcard, spreadsheetWildcardRegExpSource } from '@searsuite/sear-foundation-utils';
 import {
   isFormulaArgumentKind,
   FormulaNodeKind,
@@ -52,14 +53,7 @@ export function scalarOrMatrix(arg: FormulaArg, context: EvalContext): FormulaVa
 }
 
 export function excelWildcardRegex(pattern: string, global = false): RegExp | undefined {
-  let source = '';
-  for (let index = 0; index < pattern.length; index++) {
-    const char = pattern[index];
-    if (char === '~' && ['*', '?', '~'].includes(pattern[index + 1] ?? '')) source += escapeRegex(pattern[++index]);
-    else if (char === '*') source += '.*';
-    else if (char === '?') source += '.';
-    else source += escapeRegex(char);
-  }
+  const source = spreadsheetWildcardRegExpSource(pattern);
   try {
     return new RegExp(source, `${global ? 'g' : ''}isu`);
   } catch {
@@ -69,16 +63,13 @@ export function excelWildcardRegex(pattern: string, global = false): RegExp | un
 
 export function excelWildcardSearch(pattern: string, text: string, from = 0): number | undefined {
   const folded = foldCase(text);
-  let source = '';
-  const characters = [...pattern];
-  for (let index = 0; index < characters.length; index++) {
-    const char = characters[index]!;
-    if (char === '~' && ['*', '?', '~'].includes(characters[index + 1] ?? '')) {
-      source += escapeRegex(foldCase(characters[++index]!).text);
-    } else if (char === '*') source += '.*';
-    else if (char === '?') source += '.';
-    else source += escapeRegex(foldCase(char).text);
-  }
+  const source = parseSpreadsheetWildcard(pattern)
+    .map((token) => {
+      if (token.kind === 'one') return '.';
+      if (token.kind === 'many') return '.*';
+      return escapeRegExp(foldCase(token.value).text);
+    })
+    .join('');
   const expression = new RegExp(source, 'gsu');
   const startIndex = folded.starts.findIndex((offset) => offset >= from);
   if (startIndex < 0) return from === text.length && source === '' ? from : undefined;
@@ -92,10 +83,6 @@ export function excelWildcardSearch(pattern: string, text: string, from = 0): nu
     return folded.starts[index] ?? text.length;
   }
   return undefined;
-}
-
-export function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function preserveError(value: FormulaValue): FormulaValue | undefined {

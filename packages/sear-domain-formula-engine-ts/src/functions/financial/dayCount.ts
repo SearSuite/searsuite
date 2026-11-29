@@ -1,6 +1,6 @@
 import { FormulaErrorCode, createFormulaError, type FormulaError } from '@searsuite/sear-domain-formula-engine';
 import { actualYearFrac, days360Serial } from '../dateTime/shared/dateTimeFunctionUtils';
-import { excelDatePartsFromSerial } from '../dateTime/shared/dateTimeUtils';
+import { excelDatePartsFromSerial } from '@searsuite/sear-domain-format';
 
 /** Excel financial day-count conventions. */
 export type FinancialDayCountBasis = 0 | 1 | 2 | 3 | 4;

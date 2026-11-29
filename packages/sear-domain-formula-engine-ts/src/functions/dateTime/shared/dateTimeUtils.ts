@@ -1,3 +1,4 @@
+import { excelDatePartsFromSerial, excelSerialFromDateParts, unixMillisToExcelSerial } from '@searsuite/sear-domain-format';
 /** Shared Excel-compatible date/time serial parsing and formatting helpers. */
 import {
   type EvalContext,
@@ -8,7 +9,7 @@ import {
   type FormulaTextLocale,
   type IFormulaLocaleProvider,
 } from '@searsuite/sear-domain-formula-engine';
-import { isFormulaText } from '@searsuite/sear-foundation-utils';
+import { escapeRegExp, isFormulaText } from '@searsuite/sear-foundation-utils';
 import { CjkFormulaTextLocale } from '../../text/dbcsTextLocale';
 import {
   BuiltInExcelDateTimeLocaleId,
@@ -16,10 +17,6 @@ import {
   EnglishExcelDateTimeSymbols,
   type BuiltInExcelDateTimeLocaleId as BuiltInExcelDateTimeLocaleIdType,
 } from './excelDateTimeSymbols';
-
-const DAY_MS = 86_400_000;
-const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 31);
-export const EXCEL_1904_SERIAL_OFFSET = 1462;
 
 interface NormalizedDateTimeSymbols {
   readonly months: ReadonlyMap<string, number>;
@@ -29,13 +26,6 @@ interface NormalizedDateTimeSymbols {
   readonly dayUnits: readonly string[];
   readonly meridiemPattern: RegExp | null;
   readonly unitDatePattern: RegExp | null;
-}
-
-export interface ExcelDateParts {
-  readonly year: number;
-  readonly month: number;
-  readonly day: number;
-  readonly phantomLeapDay?: boolean;
 }
 
 export interface ParsedExcelDateTime {
@@ -101,47 +91,6 @@ export function createDefaultFormulaLocaleProvider(): IFormulaLocaleProvider {
 
 export function currentExcelDateTimeSerial(context: EvalContext): number {
   return unixMillisToExcelSerial(context.currentDateTime?.() ?? Date.now());
-}
-
-export function unixMillisToExcelSerial(epochMs: number): number {
-  return epochMs / DAY_MS + 25_569;
-}
-
-export function excelSerialToUnixMillis(serial: number): number {
-  const dateSerial = Math.floor(serial);
-  const time = serial - dateSerial;
-  const adjustedDateSerial = dateSerial > 60 ? dateSerial - 1 : dateSerial;
-  return EXCEL_EPOCH_UTC + adjustedDateSerial * DAY_MS + time * DAY_MS;
-}
-
-export function excelSerialFromDateParts(year: number, month: number, day: number): number | null {
-  const normalizedYear = normalizeExcelYear(Math.trunc(year));
-  if (normalizedYear < 0 || normalizedYear > 9999) return null;
-  if (normalizedYear === 1900 && Math.trunc(month) === 2 && Math.trunc(day) === 29) return 60;
-
-  const date = createUtcDate(normalizedYear, Math.trunc(month) - 1, Math.trunc(day));
-  const fullYear = date.getUTCFullYear();
-  if (fullYear < 0 || fullYear > 9999) return null;
-
-  const days = Math.floor((date.getTime() - EXCEL_EPOCH_UTC) / DAY_MS);
-  return days >= 60 ? days + 1 : days;
-}
-
-export const LAST_EXCEL_DATE_SERIAL = 2_958_465;
-
-export function excelDatePartsFromSerial(serial: number): ExcelDateParts | null {
-  if (!Number.isFinite(serial) || serial < 0 || serial > LAST_EXCEL_DATE_SERIAL) return null;
-  const dateSerial = Math.floor(serial);
-  if (dateSerial === 0) return { year: 1900, month: 1, day: 0 };
-  if (dateSerial === 60) return { year: 1900, month: 2, day: 29, phantomLeapDay: true };
-
-  const adjustedSerial = dateSerial > 60 ? dateSerial - 1 : dateSerial;
-  const date = new Date(EXCEL_EPOCH_UTC + adjustedSerial * DAY_MS);
-  return {
-    year: date.getUTCFullYear(),
-    month: date.getUTCMonth() + 1,
-    day: date.getUTCDate(),
-  };
 }
 
 export function excelTimeFraction(hour: number, minute: number, second: number): number | null {
@@ -279,7 +228,7 @@ function parseStrictDateParts(year: number, month: number, day: number): number 
   if (date.getUTCFullYear() !== normalizedYear || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) {
     return null;
   }
-  return excelSerialFromDateParts(year, month, day);
+  return excelSerialFromDateParts(normalizedYear, month, day);
 }
 
 function parseTime(
@@ -391,10 +340,6 @@ function resolveMeridiemPeriod(meridiem: string, symbols: NormalizedDateTimeSymb
 
 function normalizeSymbolKey(symbol: string): string {
   return symbol.trim().toLocaleUpperCase();
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function removeSpan(text: string, start: number, end: number): string {

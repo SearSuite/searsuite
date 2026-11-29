@@ -18,7 +18,7 @@ import {
   sumOfYearsDepreciation,
   variableDecliningBalance,
 } from '../src/functions/financial';
-import { excelSerialFromDateParts } from '../src/functions/dateTime/shared/dateTimeUtils';
+import { excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import { FormulaErrorCode, type EvalContext, type FormulaValue } from '@searsuite/sear-domain-formula-engine';
 
 const date = (year: number, month: number, day: number): number => excelSerialFromDateParts(year, month, day)!;

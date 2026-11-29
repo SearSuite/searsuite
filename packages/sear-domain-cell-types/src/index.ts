@@ -72,3 +72,4 @@ export * from './SheetCellStyle';
 export { SheetCellStyleRegistry } from './SheetCellStyleRegistry';
 
 export * from './CellIconShape';
+export { cloneCellClipboardValue } from './CellClipboardCodecRegistry';

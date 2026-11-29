@@ -1,3 +1,4 @@
+import { parseCellRef, quoteWorkbookSheetName, toCellRef } from '@searsuite/sear-foundation-utils';
 import { WorkbookError } from './WorkbookError';
 import { WorkbookErrorCode } from './WorkbookErrorCode';
 import {
@@ -100,17 +101,10 @@ export function normalizeWorkbookRowRangeReference(reference: WorkbookRowRangeRe
   };
 }
 
-/** Returns a formula-safe display name for a workbook sheet. */
-export function quoteWorkbookSheetName(name: string): string {
-  const normalized = name.trim();
-  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(normalized)) return normalized;
-  return `'${normalized.replace(/'/g, "''")}'`;
-}
-
 /** Formats a workbook-qualified cell reference using a caller-provided sheet name. */
 export function formatWorkbookCellReference(reference: WorkbookCellReference, sheetName: string): string {
   assertCellReference(reference);
-  return `${quoteWorkbookSheetName(sheetName)}!${formatA1Cell(
+  return `${quoteWorkbookSheetName(sheetName)}!${toCellRef(
     reference[WorkbookReferenceField.row],
     reference[WorkbookReferenceField.col],
   )}`;
@@ -121,8 +115,8 @@ export function formatWorkbookRangeReference(reference: WorkbookRangeReference, 
   const normalized = normalizeWorkbookRangeReference(reference);
   const [startRow, startCol] = normalized[WorkbookReferenceField.start];
   const [endRow, endCol] = normalized[WorkbookReferenceField.end];
-  const start = formatA1Cell(startRow, startCol);
-  const end = formatA1Cell(endRow, endCol);
+  const start = toCellRef(startRow, startCol);
+  const end = toCellRef(endRow, endCol);
   const prefix = `${quoteWorkbookSheetName(sheetName)}!`;
   return start === end ? `${prefix}${start}` : `${prefix}${start}:${end}`;
 }
@@ -348,10 +342,6 @@ function createCoordinateDiagnosticField(
   return `${field}.${axis}`;
 }
 
-function formatA1Cell(row: number, col: number): string {
-  return `${columnLabel(col)}${row + 1}`;
-}
-
 function parseDisplayedWorkbookRangeReference(reference: string): {
   sheetName: string;
   start: readonly [number, number];
@@ -417,36 +407,11 @@ function parseQuotedSheetName(reference: string): { sheetName: string; nextIndex
 }
 
 function parseA1Cell(reference: string): { row: number; col: number } {
-  const match = /^\$?([A-Za-z]+)\$?([1-9][0-9]*)$/.exec(reference);
-  if (!match) {
+  const cell = parseCellRef(reference);
+  if (!cell) {
     throw new WorkbookError(WorkbookErrorCode.invalidReference, 'Workbook formula reference has an invalid cell.', {
       reference,
     });
   }
-  return { row: Number(match[2]) - 1, col: parseColumnLabel(match[1]) };
-}
-
-function parseColumnLabel(label: string): number {
-  let index = 0;
-  for (const char of label.toUpperCase()) {
-    const code = char.charCodeAt(0);
-    if (code < 65 || code > 90) {
-      throw new WorkbookError(WorkbookErrorCode.invalidReference, 'Workbook formula reference has an invalid column.', {
-        label,
-      });
-    }
-    index = index * 26 + code - 64;
-  }
-  return index - 1;
-}
-
-function columnLabel(col: number): string {
-  let index = col + 1;
-  let label = '';
-  while (index > 0) {
-    const remainder = (index - 1) % 26;
-    label = String.fromCharCode(65 + remainder) + label;
-    index = Math.floor((index - 1) / 26);
-  }
-  return label;
+  return cell;
 }

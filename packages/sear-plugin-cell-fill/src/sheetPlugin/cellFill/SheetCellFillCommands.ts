@@ -9,10 +9,10 @@ import { type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { assertSheetCellFill, type SheetCellFill } from '../../CellFillMatrix';
 import {
-  forEachCellFillCell,
-  normalizeCellFillCommandRange,
-  type CellFillCommandRangeDataSource,
-} from './CellFillCommandRange';
+  forEachSheetCommandCell,
+  normalizeSheetCommandRange,
+  type SheetCommandRangeDimensions,
+} from '@searsuite/sear-assembly-commands';
 
 /** Public command for setting or clearing cell fill in a range. */
 export const SetRangeCellFillCommand = defineSheetCommand<SheetSetRangeCellFillInput>('range.setCellFill');
@@ -23,7 +23,7 @@ export interface SheetSetRangeCellFillInput extends SheetRangeInput {
 }
 
 /** State access required by the cell-fill command. */
-export interface SheetCellFillCommandDataSource extends CellFillCommandRangeDataSource {
+export interface SheetCellFillCommandDataSource extends SheetCommandRangeDimensions {
   readonly target: PluginKey;
   readCellFill(row: number, column: number): SheetCellFill | null;
 }
@@ -49,9 +49,9 @@ export function createSetRangeCellFillOperations(
   dataSource: SheetCellFillCommandDataSource,
 ): UpdateCellOTOperation<SheetCellFill>[] {
   if (input.fill !== null) assertSheetCellFill(input.fill);
-  const range = normalizeCellFillCommandRange(input, dataSource);
+  const range = normalizeSheetCommandRange(input, dataSource);
   const operations: UpdateCellOTOperation<SheetCellFill>[] = [];
-  forEachCellFillCell(range, (row, column) => {
+  forEachSheetCommandCell(range, (row, column) => {
     operations.push(createUpdateCellOTOperation([row, column], input.fill, dataSource.readCellFill(row, column)));
   });
   return operations;

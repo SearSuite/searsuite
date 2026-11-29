@@ -1,4 +1,4 @@
-import { gcd } from './gcd';
+import { gcd } from '@searsuite/sear-foundation-utils';
 
 export function approximateFraction(value: number, maxDenominator: number): { numerator: number; denominator: number } {
   let bestNumerator = 0;
@@ -13,6 +13,6 @@ export function approximateFraction(value: number, maxDenominator: number): { nu
       bestError = error;
     }
   }
-  const divisor = gcd(bestNumerator, bestDenominator);
+  const divisor = gcd(bestNumerator, bestDenominator) || 1;
   return { numerator: bestNumerator / divisor, denominator: bestDenominator / divisor };
 }

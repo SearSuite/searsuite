@@ -25,6 +25,7 @@
     "@searsuite/sear-assembly-commands": "workspace:*",
     "@searsuite/sear-assembly-plugin": "workspace:*",
     "@searsuite/sear-domain-cell-types": "workspace:*",
+    "@searsuite/sear-domain-format": "workspace:*",
     "@searsuite/sear-domain-matrix": "workspace:*",
     "@searsuite/sear-domain-ot": "workspace:*",
     "@searsuite/sear-domain-sheet": "workspace:*",

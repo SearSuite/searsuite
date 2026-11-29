@@ -1,3 +1,4 @@
+import { isNonArrayObject } from '@searsuite/sear-foundation-utils';
 import { CSRMatrix } from './CSRMatrix';
 import { MatrixSerializationError } from './MatrixSerializationError';
 import { MatrixSerializationErrorCode } from './MatrixSerializationErrorCode';
@@ -99,10 +100,10 @@ function readSparseMatrixEntry<TValue>(entry: unknown, path: string): Serialized
 }
 
 function readRecord(value: unknown, path: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isNonArrayObject(value)) {
     throw new MatrixSerializationError(MatrixSerializationErrorCode.invalidFormat, 'Expected an object.', { path });
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 function readMatrixShape(value: unknown, path: string): [number, number] {

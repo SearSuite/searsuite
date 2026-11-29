@@ -1,5 +1,6 @@
 import {
   isFormulaArgumentKind,
+  isFormulaError as isFormulaErrorValue,
   FormulaErrorCode,
   FormulaNodeKind,
   createFormulaError,
@@ -20,14 +21,7 @@ export function valueError(): FormulaError {
   return createFormulaError(FormulaErrorCode.Value);
 }
 
-export function isFormulaErrorValue(value: unknown): value is FormulaError {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { kind?: unknown }).kind === 'error' &&
-    typeof (value as { code?: unknown }).code === 'string'
-  );
-}
+export { isFormulaError as isFormulaErrorValue } from '@searsuite/sear-domain-formula-engine';
 
 export function scalarValueArg(args: FormulaArg[], index: number, context: EvalContext): FormulaValue | FormulaError {
   const arg = args[index];

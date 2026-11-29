@@ -1,6 +1,7 @@
 import { findKernelPresentationPaths } from './lib/kernel-package-boundaries.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 import { collectWorkspaceImports } from './collect-workspace-imports.mjs';
 
 const workspaceRoot = process.cwd();
@@ -152,6 +153,7 @@ function findViolations() {
   const violations = [];
 
   for (const [source, packageInfo] of workspacePackages) {
+    if (source === '@searsuite/sear-foundation-utils') inspectDependencyFreeUtils(violations, source, packageInfo);
     const manifestDependencies = collectManifestDependencies(packageInfo.packageJson);
     for (const target of manifestDependencies) {
       inspectDependency(violations, source, target, `package.json`);
@@ -178,6 +180,50 @@ function findViolations() {
   inspectFlatFeaturePluginFiles(violations);
 
   return violations;
+}
+
+function inspectDependencyFreeUtils(violations, source, packageInfo) {
+  const rule = {
+    id: 'foundation-utils-must-be-dependency-free',
+    message: 'Foundation utilities may use ECMAScript built-ins and source modules inside their own package.',
+  };
+  for (const target of collectManifestDependencies(packageInfo.packageJson)) {
+    violations.push({ source, target, location: 'package.json', rule });
+  }
+
+  const sourceRoot = join(packageInfo.directory, 'src');
+  for (const file of collectSourceFiles(sourceRoot)) {
+    const sourceFile = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    const location = relative(workspaceRoot, file);
+
+    function inspectModule(specifier) {
+      const target = specifier && ts.isStringLiteralLike(specifier) ? specifier.text : '<nonliteral import>';
+      const pathFromSource = relative(sourceRoot, resolve(dirname(file), target));
+      if (/^\.\.?\//.test(target) && !isAbsolute(pathFromSource) &&
+        pathFromSource !== '..' && !pathFromSource.startsWith(`..${sep}`)) return;
+      violations.push({ source, target, location, rule });
+    }
+
+    function visit(node) {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+        inspectModule(node.moduleSpecifier);
+      } else if (ts.isExternalModuleReference(node)) {
+        inspectModule(node.expression);
+      } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+        inspectModule(node.argument.literal);
+      } else if (ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+        inspectModule(node.arguments[0]);
+      }
+      ts.forEachChild(node, visit);
+    }
+
+    for (const directive of sourceFile.typeReferenceDirectives) {
+      violations.push({ source, target: directive.fileName, location, rule });
+    }
+    visit(sourceFile);
+  }
 }
 
 function inspectBusinessPluginDependencies(violations) {

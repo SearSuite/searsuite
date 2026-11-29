@@ -22,7 +22,8 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
-    "@searsuite/sear-foundation-error": "workspace:*"
+    "@searsuite/sear-foundation-error": "workspace:*",
+    "@searsuite/sear-foundation-utils": "workspace:*"
   },
   "exports": {
     ".": {

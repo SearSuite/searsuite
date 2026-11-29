@@ -3,11 +3,10 @@
  * Example: =GCD(24,36) returns 12.
  */
 import { FormulaNodeKind, type FormulaFunction, type FormulaValue } from '@searsuite/sear-domain-formula-engine';
-import { isFormulaText } from '@searsuite/sear-foundation-utils';
+import { gcd, isFormulaText } from '@searsuite/sear-foundation-utils';
 import { resolveConditionalReference } from '../../shared/conditionalReference';
 import { readArg } from '../../shared/helpers';
 import { collectNumbers, collectReferenceCells, isFormulaErrorValue, isRangeCell, numberError, valueError } from '../shared/mathUtils';
-import { gcd } from './combinatoricsUtils';
 
 export const GCD: FormulaFunction = {
   name: 'GCD',
@@ -46,7 +45,7 @@ export const GCD: FormulaFunction = {
     if (isFormulaErrorValue(values)) return values;
     let result = 0;
     for (const value of [...values, ...rangeValues]) {
-      if (!Number.isFinite(value) || value < 0) return numberError();
+      if (!Number.isSafeInteger(Math.trunc(value)) || value < 0) return numberError();
       result = gcd(result, Math.trunc(value));
     }
     return Math.abs(result);

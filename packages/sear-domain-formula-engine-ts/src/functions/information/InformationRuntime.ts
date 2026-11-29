@@ -86,9 +86,9 @@ function isTypePredicate(name: string): boolean {
 }
 
 function evaluateTypePredicate(name: string, value: FormulaValue, blank: boolean): boolean {
-  if (name === 'ISERR') return isErrorValue(value) && value.code !== FormulaErrorCode.NotAvailable;
-  if (name === 'ISERROR') return isErrorValue(value);
-  if (name === 'ISNA') return isErrorValue(value) && value.code === FormulaErrorCode.NotAvailable;
+  if (name === 'ISERR') return isFormulaError(value) && value.code !== FormulaErrorCode.NotAvailable;
+  if (name === 'ISERROR') return isFormulaError(value);
+  if (name === 'ISNA') return isFormulaError(value) && value.code === FormulaErrorCode.NotAvailable;
   if (name === 'ISLOGICAL') return typeof value === 'boolean';
   if (name === 'ISNUMBER') return typeof value === 'number' && !blank;
   const text = typeof value === 'string' || isFormulaText(value);
@@ -173,7 +173,7 @@ function evaluateSheet(name: string, args: FormulaArg[], context: EvalContext): 
   if (args.length > 1) return valueError();
   const argument = args[0];
   if (argument && argument.kind !== 'missing' && isFormulaArgumentKind(argument, 'value')) {
-    if (isErrorValue(argument.value)) return argument.value;
+    if (isFormulaError(argument.value)) return argument.value;
   }
   const workbook = context.metadata?.readWorkbook?.();
   if (name === 'SHEETS') {
@@ -189,7 +189,7 @@ function evaluateSheet(name: string, args: FormulaArg[], context: EvalContext): 
   const reference = argument && argument.kind !== 'missing' ? metadataReference(argument, context) : undefined;
   if (argument && argument.kind !== 'missing' && !reference) {
     const value = readArg(argument, context);
-    if (isErrorValue(value)) return value;
+    if (isFormulaError(value)) return value;
     const name = isFormulaText(value) ? value.value : value;
     if (typeof name !== 'string') return createFormulaError(FormulaErrorCode.NotAvailable);
     return workbook.sheets.find((sheet) => sheet.name.toLowerCase() === name.toLowerCase())?.index
@@ -249,7 +249,7 @@ function evaluateIsFormula(args: FormulaArg[], context: EvalContext): FormulaVal
 }
 
 function errorType(value: FormulaValue): FormulaValue {
-  if (!isErrorValue(value)) return createFormulaError(FormulaErrorCode.NotAvailable);
+  if (!isFormulaError(value)) return createFormulaError(FormulaErrorCode.NotAvailable);
   const codes: Partial<Record<string, number>> = {
     [FormulaErrorCode.NullIntersection]: 1,
     [FormulaErrorCode.DivisionByZero]: 2,
@@ -265,7 +265,7 @@ function errorType(value: FormulaValue): FormulaValue {
 }
 
 function numericProjection(value: FormulaValue): FormulaValue {
-  if (isErrorValue(value)) return value;
+  if (isFormulaError(value)) return value;
   if (typeof value === 'number') return value;
   if (typeof value === 'boolean') return value ? 1 : 0;
   return 0;
@@ -273,7 +273,7 @@ function numericProjection(value: FormulaValue): FormulaValue {
 
 function typeCode(value: FormulaValue): number {
   if (Array.isArray(value)) return 64;
-  if (isErrorValue(value)) return 16;
+  if (isFormulaError(value)) return 16;
   if (typeof value === 'boolean') return 4;
   if (typeof value === 'number') return 1;
   return 2;
@@ -309,9 +309,6 @@ function isReference(arg: FormulaArg, context: EvalContext): boolean {
   if (areas !== undefined) return Array.isArray(areas);
   const reference = resolveConditionalReference(arg, context);
   return reference !== undefined && !isFormulaError(reference);
-}
-function isErrorValue(value: unknown): value is { kind: 'error'; code: string } {
-  return typeof value === 'object' && value !== null && (value as { kind?: unknown }).kind === 'error';
 }
 function columnName(column: number): string {
   let value = column + 1;

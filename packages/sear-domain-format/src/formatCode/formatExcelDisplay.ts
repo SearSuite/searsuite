@@ -1,3 +1,4 @@
+import { isFormulaError } from '@searsuite/sear-foundation-utils';
 import { formatDateTimePattern } from '../dateTime/formatDateTimePattern';
 import { looksLikeDateTimeFormat } from '../dateTime/looksLikeDateTimeFormat';
 import { cleanFormatLiterals } from '../literals/cleanFormatLiterals';
@@ -14,7 +15,6 @@ import { parseSection } from './sections/parseSection';
 import { selectNumberSection } from './sections/selectNumberSection';
 import { splitFormatSections } from './sections/splitFormatSections';
 import { conciseSpreadsheetText } from './text/conciseSpreadsheetText';
-import { isSpreadsheetErrorValue } from './text/isSpreadsheetErrorValue';
 import { isSpreadsheetTextValue } from './text/isSpreadsheetTextValue';
 import { replaceTextPlaceholders } from './text/replaceTextPlaceholders';
 
@@ -24,7 +24,7 @@ export function formatExcelDisplay(
   formatText: string,
   locale = DefaultSpreadsheetFormatLocale,
 ): SpreadsheetFormatDisplay | SpreadsheetErrorValue | null {
-  if (isSpreadsheetErrorValue(value)) return value;
+  if (isFormulaError(value)) return value;
   if (Array.isArray(value)) return null;
 
   const sections = splitFormatSections(formatText).map(parseSection);

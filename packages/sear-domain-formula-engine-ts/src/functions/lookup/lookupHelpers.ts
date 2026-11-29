@@ -1,3 +1,4 @@
+import { toCellRef } from '@searsuite/sear-foundation-utils';
 import {
   isFormulaArgumentKind,
   FormulaErrorCode,
@@ -227,14 +228,7 @@ export function dimensions(matrix: FormulaValue[][]): { rows: number; columns: n
 }
 
 export function cellAddress(row: number, col: number, absolute = true): string {
-  let n = col + 1;
-  let letters = '';
-  while (n > 0) {
-    const remainder = (n - 1) % 26;
-    letters = String.fromCharCode(65 + remainder) + letters;
-    n = Math.floor((n - 1) / 26);
-  }
-  return `${absolute ? '$' : ''}${letters}${absolute ? '$' : ''}${row + 1}`;
+  return toCellRef(row, col, absolute, absolute);
 }
 
 export function rangeDimensions(range: ResolvedFormulaRange): { rows: number; columns: number } {

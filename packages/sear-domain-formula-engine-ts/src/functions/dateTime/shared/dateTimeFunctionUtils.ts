@@ -1,5 +1,6 @@
 import {
   isFormulaArgumentKind,
+  isFormulaError as isFormulaErrorValue,
   FormulaErrorCode,
   FormulaNodeKind,
   createFormulaError,
@@ -12,13 +13,8 @@ import {
 } from '@searsuite/sear-domain-formula-engine';
 import { isFormulaText, toNumberOrError } from '@searsuite/sear-foundation-utils';
 import { forEachFormulaRangeCell, readArg, resolveFormulaRange } from '../../shared/helpers';
-import {
-  excelDatePartsFromSerial,
-  excelSerialFromDateParts,
-  LAST_EXCEL_DATE_SERIAL,
-  parseExcelDate,
-  parseExcelDateTime,
-} from './dateTimeUtils';
+import { excelDatePartsFromSerial, excelSerialFromDateParts, LAST_EXCEL_DATE_SERIAL } from '@searsuite/sear-domain-format';
+import { parseExcelDate, parseExcelDateTime } from './dateTimeUtils';
 
 export const SECONDS_PER_DAY = 86_400;
 
@@ -32,14 +28,7 @@ export function numberError(): FormulaError {
   return createFormulaError(FormulaErrorCode.Number);
 }
 
-export function isFormulaErrorValue(value: unknown): value is FormulaError {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { kind?: unknown }).kind === 'error' &&
-    typeof (value as { code?: unknown }).code === 'string'
-  );
-}
+export { isFormulaError as isFormulaErrorValue } from '@searsuite/sear-domain-formula-engine';
 
 export function scalarArg(args: FormulaArg[], index: number, context: EvalContext): FormulaValue | FormulaError {
   const arg = args[index];

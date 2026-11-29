@@ -15,7 +15,7 @@ import {
 } from '@searsuite/sear-domain-ot';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { assertSheetDuplicateHighlight, type SheetDuplicateHighlight } from '../../DuplicateMatrix';
-import { forEachDuplicateCell, normalizeDuplicateRange, type DuplicateRangeDataSource } from './DuplicateRange';
+import { forEachSheetCommandCell, normalizeSheetCommandRange, type SheetCommandRangeDimensions } from '@searsuite/sear-assembly-commands';
 
 /** Public command for highlighting duplicate cell values in a range. */
 export const HighlightDuplicateRowsCommand =
@@ -56,7 +56,7 @@ export interface SheetDuplicateDeleteInput extends SheetRangeInput {
 }
 
 /** State access required by duplicate commands. */
-export interface SheetDuplicateCommandDataSource extends DuplicateRangeDataSource {
+export interface SheetDuplicateCommandDataSource extends SheetCommandRangeDimensions {
   readonly duplicateTarget: PluginKey;
   readonly sheetDataTarget: PluginKey;
   readCell(row: number, column: number): CellMatrixElement | null;
@@ -102,10 +102,10 @@ export function createHighlightDuplicateOperations(
   dataSource: SheetDuplicateCommandDataSource,
 ): UpdateCellOTOperation<SheetDuplicateHighlight | null>[] {
   assertSheetDuplicateHighlight(input.highlight);
-  const range = normalizeDuplicateRange(input, dataSource);
+  const range = normalizeSheetCommandRange(input, dataSource);
   const duplicateCells = findDuplicateCells(input, dataSource);
   const operations: UpdateCellOTOperation<SheetDuplicateHighlight | null>[] = [];
-  forEachDuplicateCell(range, (row, column) => {
+  forEachSheetCommandCell(range, (row, column) => {
     const next = duplicateCells.has(cellKey(row, column)) ? input.highlight : null;
     const previous = dataSource.readDuplicateHighlight(row, column);
     if (previous === next) return;
@@ -119,9 +119,9 @@ export function createClearDuplicateHighlightOperations(
   input: SheetDuplicateClearInput,
   dataSource: SheetDuplicateCommandDataSource,
 ): UpdateCellOTOperation<SheetDuplicateHighlight | null>[] {
-  const range = normalizeDuplicateRange(input, dataSource);
+  const range = normalizeSheetCommandRange(input, dataSource);
   const operations: UpdateCellOTOperation<SheetDuplicateHighlight | null>[] = [];
-  forEachDuplicateCell(range, (row, column) => {
+  forEachSheetCommandCell(range, (row, column) => {
     const previous = dataSource.readDuplicateHighlight(row, column);
     if (previous === null) return;
     operations.push(createUpdateCellOTOperation([row, column], null, previous));
@@ -174,7 +174,7 @@ function groupRows(
   input: SheetDuplicateHighlightInput | SheetDuplicateDeleteInput,
   dataSource: SheetDuplicateCommandDataSource,
 ): Map<string, number[]> {
-  const range = normalizeDuplicateRange(input, dataSource);
+  const range = normalizeSheetCommandRange(input, dataSource);
   const columns = normalizeColumns(input.columns, range.start[1], range.end[1]);
   const startRow = input.headerRow === true ? range.start[0] + 1 : range.start[0];
   const groups = new Map<string, number[]>();
@@ -194,7 +194,7 @@ function groupCells(
   input: SheetDuplicateHighlightInput,
   dataSource: SheetDuplicateCommandDataSource,
 ): Map<string, Array<{ readonly row: number; readonly column: number }>> {
-  const range = normalizeDuplicateRange(input, dataSource);
+  const range = normalizeSheetCommandRange(input, dataSource);
   const startRow = input.headerRow === true ? range.start[0] + 1 : range.start[0];
   const groups = new Map<string, Array<{ readonly row: number; readonly column: number }>>();
   for (let row = startRow; row <= range.end[0]; row += 1) {

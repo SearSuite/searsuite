@@ -29,6 +29,7 @@
     "@searsuite/sear-domain-commands": "workspace:*",
     "@searsuite/sear-domain-doc": "workspace:*",
     "@searsuite/sear-domain-doc-schema": "workspace:*",
+    "@searsuite/sear-domain-format": "workspace:*",
     "@searsuite/sear-domain-formula-engine": "workspace:*",
     "@searsuite/sear-domain-matrix": "workspace:*",
     "@searsuite/sear-domain-ot": "workspace:*",

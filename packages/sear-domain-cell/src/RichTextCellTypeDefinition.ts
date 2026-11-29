@@ -1,3 +1,4 @@
+import { cloneCellClipboardValue } from '@searsuite/sear-domain-cell-types';
 import { CellType, RichTextCellCommitStrategy } from '@searsuite/sear-domain-cell-types';
 import { extractRichText } from '@searsuite/sear-domain-cell-types';
 
@@ -34,24 +35,18 @@ export class RichTextCellTypeDefinition extends CellTypeDefinition {
   override createClipboardCodec() {
     return {
       cellType: this.type,
-      encode: (cell: { value?: unknown }) => ({ value: cloneValue(cell.value) }),
+      encode: (cell: { value?: unknown }) => ({ value: cloneCellClipboardValue(cell.value) }),
       decode: (data: unknown) => {
         if (!data || typeof data !== 'object') return null;
         const stored = data as { value?: unknown };
         return Array.isArray(stored.value)
           ? {
               type: this.type,
-              value: cloneValue(stored.value),
+              value: cloneCellClipboardValue(stored.value),
             }
           : null;
       },
       toPlainText: (cell: { value?: unknown }) => extractRichText(cell.value),
     };
   }
-}
-
-function cloneValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cloneValue);
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cloneValue(entry)]));
 }

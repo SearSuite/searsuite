@@ -218,3 +218,12 @@ export function normalizeDocForEdit(doc: RichDocNode[]): RichDocNode[] {
 function isTextLeaf(node: RichDocNode | TextNode): node is TextNode {
   return node && typeof node === 'object' && 'text' in node;
 }
+
+/** Reports whether two paths address the same rich-document node. */
+export function docPathsEqual(left: readonly number[], right: readonly number[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index++) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}

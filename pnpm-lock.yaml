@@ -561,6 +561,9 @@ importers:
       '@searsuite/sear-domain-doc-schema':
         specifier: workspace:*
         version: link:../sear-domain-doc-schema
+      '@searsuite/sear-domain-format':
+        specifier: workspace:*
+        version: link:../sear-domain-format
       '@searsuite/sear-domain-formula-engine':
         specifier: workspace:*
         version: link:../sear-domain-formula-engine
@@ -921,7 +924,11 @@ importers:
         specifier: workspace:*
         version: link:../sear-foundation-error
 
-  packages/sear-domain-format: {}
+  packages/sear-domain-format:
+    dependencies:
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
 
   packages/sear-domain-formula-engine:
     dependencies:
@@ -937,6 +944,9 @@ importers:
       '@searsuite/sear-foundation-platform':
         specifier: workspace:*
         version: link:../sear-foundation-platform
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
 
   packages/sear-domain-formula-engine-ts:
     dependencies:
@@ -973,6 +983,9 @@ importers:
       '@searsuite/sear-foundation-error':
         specifier: workspace:*
         version: link:../sear-foundation-error
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
 
   packages/sear-domain-ot:
     dependencies:
@@ -1018,6 +1031,9 @@ importers:
       '@searsuite/sear-foundation-error':
         specifier: workspace:*
         version: link:../sear-foundation-error
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
 
   packages/sear-foundation-common: {}
 
@@ -1120,9 +1136,6 @@ importers:
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di
-      '@searsuite/sear-foundation-error':
-        specifier: workspace:*
-        version: link:../sear-foundation-error
       '@searsuite/sear-plugin-sheet-data':
         specifier: workspace:*
         version: link:../sear-plugin-sheet-data
@@ -1180,6 +1193,9 @@ importers:
       '@searsuite/sear-domain-doc-schema':
         specifier: workspace:*
         version: link:../sear-domain-doc-schema
+      '@searsuite/sear-domain-format':
+        specifier: workspace:*
+        version: link:../sear-domain-format
       '@searsuite/sear-domain-formula-engine':
         specifier: workspace:*
         version: link:../sear-domain-formula-engine
@@ -1342,6 +1358,9 @@ importers:
       '@searsuite/sear-foundation-rect':
         specifier: workspace:*
         version: link:../sear-foundation-rect
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
 
   packages/sear-plugin-cell-merge:
     dependencies:
@@ -1489,6 +1508,9 @@ importers:
       '@searsuite/sear-domain-cell-types':
         specifier: workspace:*
         version: link:../sear-domain-cell-types
+      '@searsuite/sear-domain-format':
+        specifier: workspace:*
+        version: link:../sear-domain-format
       '@searsuite/sear-domain-matrix':
         specifier: workspace:*
         version: link:../sear-domain-matrix
@@ -1591,6 +1613,9 @@ importers:
       '@searsuite/sear-foundation-error':
         specifier: workspace:*
         version: link:../sear-foundation-error
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
 
   packages/sear-plugin-filter:
     dependencies:
@@ -1657,6 +1682,9 @@ importers:
       '@searsuite/sear-foundation-error':
         specifier: workspace:*
         version: link:../sear-foundation-error
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
       '@searsuite/sear-plugin-sheet-data':
         specifier: workspace:*
         version: link:../sear-plugin-sheet-data

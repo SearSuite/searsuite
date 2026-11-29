@@ -74,7 +74,6 @@ export {
   normalizeWorkbookRowRangeReference,
   parseWorkbookCellKey,
   parseWorkbookFormulaReference,
-  quoteWorkbookSheetName,
 } from './WorkbookReferences';
 export {
   addWorkbookSheet,

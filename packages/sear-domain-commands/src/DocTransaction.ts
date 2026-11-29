@@ -1,3 +1,4 @@
+import { docPathsEqual } from '@searsuite/sear-domain-doc';
 import {
   RichDocOTActionName,
   type RichDocOTOperation,
@@ -15,15 +16,6 @@ import {
 } from '@searsuite/sear-domain-doc';
 import { type DocStep } from './DocStep';
 
-/** Returns whether two numeric rich-document paths address the same node. */
-function pathEquals(a: number[], b: number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
 /** Repositions a cursor after text is inserted into the same text node. */
 function mapCursorForInsertText(
   cursor: DocCursorPos,
@@ -31,7 +23,7 @@ function mapCursorForInsertText(
   insertOffset: number,
   textLen: number,
 ): DocCursorPos {
-  if (pathEquals(cursor.path, insertPath) && cursor.offset >= insertOffset) {
+  if (docPathsEqual(cursor.path, insertPath) && cursor.offset >= insertOffset) {
     return { path: cursor.path, offset: cursor.offset + textLen };
   }
   return cursor;
@@ -44,7 +36,7 @@ function mapCursorForDeleteText(
   deleteOffset: number,
   deleteLen: number,
 ): DocCursorPos {
-  if (pathEquals(cursor.path, deletePath)) {
+  if (docPathsEqual(cursor.path, deletePath)) {
     if (cursor.offset >= deleteOffset + deleteLen) {
       return { path: cursor.path, offset: cursor.offset - deleteLen };
     }

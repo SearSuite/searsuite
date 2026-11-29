@@ -1,3 +1,4 @@
+import { spreadsheetWildcardRegExpSource } from '@searsuite/sear-foundation-utils';
 import { type CellClipboardCodecRegistry, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
 import { type CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { SheetFindReplaceError, SheetFindReplaceErrorCode } from './SheetFindReplaceError';
@@ -83,20 +84,7 @@ export function forEachSheetFindCell(
 export function createSheetTextMatcher(
   input: SheetFindInput,
 ): (text: string, visit: (start: number, end: number) => void) => void {
-  let pattern = '';
-  for (let index = 0; index < input.text.length; index += 1) {
-    const character = input.text[index];
-    if (character === '~' && index + 1 < input.text.length &&
-      ['*', '?', '~'].includes(input.text[index + 1])) {
-      pattern += escapeRegExp(input.text[++index]);
-    } else if (character === '*') {
-      pattern += '[\\s\\S]*';
-    } else if (character === '?') {
-      pattern += '[\\s\\S]';
-    } else {
-      pattern += escapeRegExp(character);
-    }
-  }
+  const pattern = spreadsheetWildcardRegExpSource(input.text);
   const flags = input.matchCase ? 'u' : 'iu';
   const exact = input.entireCell ? new RegExp(`^(?:${pattern})$`, flags) : null;
   const matcher = exact ? null : new RegExp(pattern, `${flags}g`);
@@ -114,10 +102,6 @@ export function createSheetTextMatcher(
       visit(occurrence.index, occurrence.index + occurrence[0].length);
     }
   };
-}
-
-function escapeRegExp(character: string): string {
-  return character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Visits every occurrence without retaining a result array. */

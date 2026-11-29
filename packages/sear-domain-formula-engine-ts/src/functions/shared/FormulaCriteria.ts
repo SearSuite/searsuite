@@ -1,5 +1,5 @@
 import { type FormulaRangeCell, type FormulaValue } from '@searsuite/sear-domain-formula-engine';
-import { isFormulaError, isFormulaText, toNumberOrError } from '@searsuite/sear-foundation-utils';
+import { isFormulaError, isFormulaText, spreadsheetWildcardRegExpSource, toNumberOrError } from '@searsuite/sear-foundation-utils';
 import { textOf } from './FormulaTruthiness';
 
 interface ParsedCriteria {
@@ -85,14 +85,5 @@ function matchesNumericCriteria(value: number, operand: number, operator: Parsed
 }
 
 function wildcardMatch(value: string, pattern: string): boolean {
-  let expression = '';
-  for (let index = 0; index < pattern.length; index++) {
-    const ch = pattern[index];
-    if (ch === '~' && index + 1 < pattern.length && /[*?~]/.test(pattern[index + 1]!))
-      expression += pattern[++index].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    else if (ch === '*') expression += '.*';
-    else if (ch === '?') expression += '.';
-    else expression += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp(`^${expression}$`, 'is').test(value);
+  return new RegExp(`^${spreadsheetWildcardRegExpSource(pattern)}$`, 'is').test(value);
 }

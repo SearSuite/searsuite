@@ -1,3 +1,4 @@
+import { cloneCellClipboardValue } from '@searsuite/sear-domain-cell-types';
 import { FormulaNodeKind, type FormulaAST } from '@searsuite/sear-domain-formula-engine';
 import { FormulaFormatter, FormulaParser } from '@searsuite/sear-domain-formula-engine-ts';
 import { CellType, type CellClipboardCodecDefinition } from '@searsuite/sear-domain-cell-types';
@@ -8,7 +9,7 @@ export function createFormulaCellClipboardCodec(): CellClipboardCodecDefinition 
     cellType: CellType.Formula,
     encode: (cell) => ({
       formula: cell.formula,
-      ...(cell.value !== void 0 ? { value: cloneValue(cell.value) } : {}),
+      ...(cell.value !== void 0 ? { value: cloneCellClipboardValue(cell.value) } : {}),
     }),
     decode: (data) => {
       if (!data || typeof data !== 'object') return null;
@@ -17,7 +18,7 @@ export function createFormulaCellClipboardCodec(): CellClipboardCodecDefinition 
         ? {
             type: CellType.Formula,
             formula: stored.formula,
-            ...(stored.value !== void 0 ? { value: cloneValue(stored.value) } : {}),
+            ...(stored.value !== void 0 ? { value: cloneCellClipboardValue(stored.value) } : {}),
           }
         : null;
     },
@@ -81,10 +82,4 @@ function shiftFormulaAst(ast: FormulaAST, rowDelta: number, columnDelta: number)
     default:
       return ast;
   }
-}
-
-function cloneValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cloneValue);
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cloneValue(entry)]));
 }

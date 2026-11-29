@@ -9,10 +9,10 @@ import { type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { SheetHorizontalAlignment, assertSheetHorizontalAlignment } from '@searsuite/sear-domain-cell-types';
 import { createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import {
-  forEachAlignmentCell,
-  normalizeAlignmentCommandRange,
-  type AlignmentCommandRangeDataSource,
-} from '../AlignmentCommandRange';
+  forEachSheetCommandCell,
+  normalizeSheetCommandRange,
+  type SheetCommandRangeDimensions,
+} from '@searsuite/sear-assembly-commands';
 
 /** Public command for setting horizontal alignment in a range. */
 export const SetRangeAlignmentCommand = defineSheetCommand<SheetSetRangeAlignmentInput>('range.setAlignment');
@@ -23,12 +23,12 @@ export type SheetSetRangeAlignmentInput =
   | { readonly ranges: readonly SheetRangeInput[]; readonly alignment: SheetHorizontalAlignment };
 
 /** State access required by the horizontal alignment command. */
-export interface SheetHorizontalAlignmentCommandDataSource extends AlignmentCommandRangeDataSource {
+export interface SheetHorizontalAlignmentCommandDataSource extends SheetCommandRangeDimensions {
   readonly target: PluginKey;
   readCellAlignment(row: number, column: number): SheetHorizontalAlignment | null;
 }
 
-type SheetHorizontalAlignmentReader = AlignmentCommandRangeDataSource &
+type SheetHorizontalAlignmentReader = SheetCommandRangeDimensions &
   Pick<SheetHorizontalAlignmentCommandDataSource, 'readCellAlignment'>;
 
 /** Registers the horizontal alignment command owned by SheetAlignmentPlugin. */
@@ -53,13 +53,13 @@ export function createSetRangeAlignmentOperations(
 ): UpdateCellOTOperation<SheetHorizontalAlignment>[] {
   assertSheetHorizontalAlignment(input.alignment);
   const ranges = ('ranges' in input ? input.ranges : [input]).map((range) =>
-    normalizeAlignmentCommandRange(range, dataSource),
+    normalizeSheetCommandRange(range, dataSource),
   );
   const value = input.alignment === SheetHorizontalAlignment.Left ? null : input.alignment;
   const operations: UpdateCellOTOperation<SheetHorizontalAlignment>[] = [];
   const seen = new Set<string>();
   ranges.forEach((range) => {
-    forEachAlignmentCell(range, (row, column) => {
+    forEachSheetCommandCell(range, (row, column) => {
       const key = `${row}:${column}`;
       if (seen.has(key)) return;
       seen.add(key);

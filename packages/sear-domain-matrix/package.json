@@ -25,7 +25,8 @@
     "@searsuite/sear-domain-ot": "workspace:*",
     "@searsuite/sear-domain-state": "workspace:*",
     "@searsuite/sear-foundation-common": "workspace:*",
-    "@searsuite/sear-foundation-error": "workspace:*"
+    "@searsuite/sear-foundation-error": "workspace:*",
+    "@searsuite/sear-foundation-utils": "workspace:*"
   },
   "exports": {
     ".": {
