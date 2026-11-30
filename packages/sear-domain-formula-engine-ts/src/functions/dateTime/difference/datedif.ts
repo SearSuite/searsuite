@@ -1,4 +1,4 @@
-import { excelDatePartsFromSerial, excelSerialFromDateParts } from '../shared/dateTimeUtils';
+import { excelDatePartsFromSerial, excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import {
   dateSerialArg,
   isFormulaErrorValue,

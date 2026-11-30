@@ -35,9 +35,7 @@ import {
   getStructureChangeAxis,
   shiftStructureCoordinate,
 } from '@searsuite/sear-domain-formula-engine';
-import { columnLabelToIndex } from '@searsuite/sear-foundation-utils';
-import { parseCellRef } from './parseCellRef';
-import { type ParsedCellRef } from './ParsedCellRef';
+import { columnLabelToIndex, parseCellRef, type ParsedCellRef } from '@searsuite/sear-foundation-utils';
 
 const MAX_FORMULA_LENGTH = 8192;
 const MAX_FORMULA_FUNCTION_DEPTH = 64;
@@ -796,11 +794,12 @@ export class FormulaParser implements IFormulaParser {
 
   /**
    * Parses a single cell-reference string.
-   *
-   * Delegates to CellRef.parseCellRef.
+
    */
   #parseSingleCellRef(ref: string): ParsedCellRef {
-    return parseCellRef(ref);
+    const parsed = parseCellRef(ref);
+    if (!parsed) throw new SearError(`Invalid cell reference: ${ref}`);
+    return parsed;
   }
 
   #parseSingleColumnRef(ref: string): { col: number; absCol: boolean } {

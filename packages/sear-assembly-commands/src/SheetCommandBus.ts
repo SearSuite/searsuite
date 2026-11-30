@@ -1,7 +1,7 @@
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
-import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
+import { CommandExecutionPhase, type CommandExecutionEvent } from '@searsuite/sear-foundation-common';
 import {
   getCommandObserverEpoch,
   isInsideCommandExecution,
@@ -30,14 +30,8 @@ export type SheetCommandFactory<Definition extends SheetCommandDefinition<unknow
 export type SheetCommandListener = (event: SheetCommandEvent) => void;
 
 /** Lifecycle event emitted by the command bus for diagnostics and host UI. */
-export interface SheetCommandEvent {
-  /** Execution phase represented by this event. */
-  readonly phase: CommandExecutionPhase;
-  /** Stable command id being executed. */
-  readonly id: string;
-  /** Original thrown value when the command failed. */
-  readonly error?: unknown;
-  /** Successfully executed command result, present only for the completed phase. */
+export interface SheetCommandEvent extends CommandExecutionEvent {
+  /** Result returned by a completed command. */
   readonly result?: SheetCommandResult;
 }
 

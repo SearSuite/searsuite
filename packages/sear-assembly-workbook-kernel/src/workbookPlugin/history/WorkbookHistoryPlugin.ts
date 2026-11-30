@@ -1,3 +1,5 @@
+import { type HistoryStatus } from '@searsuite/sear-foundation-common';
+
 import { SearError } from '@searsuite/sear-foundation-error';
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import {
@@ -29,10 +31,7 @@ export const UndoWorkbookCommand = defineWorkbookCommand<void>('workbook.undo');
 export const RedoWorkbookCommand = defineWorkbookCommand<void>('workbook.redo');
 
 /** Current workbook structure undo/redo availability. */
-export interface WorkbookHistoryStatus {
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
-}
+export type WorkbookHistoryStatus = HistoryStatus;
 
 /** Workbook transaction snapshots retained independently from SheetEditor history. */
 export interface WorkbookHistoryEntry {

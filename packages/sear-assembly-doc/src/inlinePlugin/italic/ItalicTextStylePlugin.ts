@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
@@ -90,7 +92,7 @@ function applyItalicMutation(input: {
 
 function normalizeBoolean(value: unknown, name: string): boolean | null {
   if (value === null || value === void 0 || value === false) return null;
-  if (value !== true) throw new TypeError(`${name} must be a boolean or null.`);
+  if (value !== true) throw new SearError(`${name} must be a boolean or null.`, { field: name, value });
   return true;
 }
 

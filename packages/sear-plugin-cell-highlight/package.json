@@ -33,7 +33,8 @@
     "@searsuite/sear-foundation-di": "workspace:*",
     "@searsuite/sear-foundation-error": "workspace:*",
     "@searsuite/sear-foundation-platform": "workspace:*",
-    "@searsuite/sear-foundation-rect": "workspace:*"
+    "@searsuite/sear-foundation-rect": "workspace:*",
+    "@searsuite/sear-foundation-utils": "workspace:*"
   },
   "exports": {
     ".": {

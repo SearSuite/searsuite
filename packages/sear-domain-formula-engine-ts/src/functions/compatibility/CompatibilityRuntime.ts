@@ -12,7 +12,7 @@ import {
 } from '@searsuite/sear-domain-formula-engine';
 import { isFormulaText } from '@searsuite/sear-foundation-utils';
 import { createStatisticsFunction } from '../math/statistics/StatisticsRuntime';
-import { normalizeNearInteger } from '../math/rounding/roundingUtils';
+import { normalizeNearInteger } from '../math/shared/numericRounding';
 import { isBlankScalarInput } from '../shared/blankScalarInput';
 import { numericDateText } from '../shared/formulaNumericDateText';
 import { readArg } from '../shared/helpers';

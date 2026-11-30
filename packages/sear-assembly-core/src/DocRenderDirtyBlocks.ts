@@ -1,3 +1,4 @@
+import { isNonArrayObject } from '@searsuite/sear-foundation-utils';
 import { type DocNodeId, resolveDocNodeId, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
@@ -84,7 +85,7 @@ function resolveOperationBlockId(operation: RichDocOTOperation, document: readon
 }
 
 function isRichDocOperation(operation: unknown): operation is RichDocOTOperation {
-  if (!isRecord(operation) || !Array.isArray(operation['p'])) return false;
+  if (!isNonArrayObject(operation) || !Array.isArray(operation['p'])) return false;
   return Object.values(RichDocOTActionName).some((action) => action in operation);
 }
 
@@ -95,8 +96,4 @@ function isTopLevelStructureOperation(operation: RichDocOTOperation): boolean {
     RichDocOTActionName.NodeDelete in operation ||
     RichDocOTActionName.NodeMove in operation
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

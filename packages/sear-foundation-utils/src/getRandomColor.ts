@@ -141,8 +141,11 @@ class ColorPool {
   }
 }
 
-// Global color pool instance
-const colorPool = new ColorPool();
+let colorPool: ColorPool | undefined;
+
+function getColorPool(): ColorPool {
+  return (colorPool ??= new ColorPool());
+}
 
 /**
  * Generates a random color in hexadecimal format.
@@ -150,30 +153,31 @@ const colorPool = new ColorPool();
  * @returns A random hexadecimal color string, or null if all colors used.
  */
 export function getRandomColor(): HexColor | null {
-  return colorPool.getRandomColor();
+  return getColorPool().getRandomColor();
 }
 
 /**
  * Release a color back to the available pool
  */
 export function releaseColor(color: HexColor): boolean {
-  return colorPool.releaseColor(color);
+  return colorPool?.releaseColor(color) ?? false;
 }
 
 /**
  * Reset color pool to allow all colors again
  */
 export function resetColorPool(): void {
-  colorPool.reset();
+  colorPool?.reset();
 }
 
 /**
  * Get statistics about color pool usage
  */
 export function getColorPoolStats(): ColorPoolStats {
+  const pool = getColorPool();
   return {
-    available: colorPool.getAvailableCount(),
+    available: pool.getAvailableCount(),
     total: 0xffffff + 1,
-    usagePercentage: colorPool.getUsagePercentage(),
+    usagePercentage: pool.getUsagePercentage(),
   };
 }

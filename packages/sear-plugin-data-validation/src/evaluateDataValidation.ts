@@ -1,3 +1,4 @@
+import { excelSerialToUnixMillis } from '@searsuite/sear-domain-format';
 import { resolveDropdownSelection } from './DropdownSelection';
 import { identityCountyCodes } from './identityCountyCodes';
 import { parseDataValidationDate } from './parseDataValidationDate';
@@ -71,10 +72,8 @@ function parseFiniteDecimal(value: string): number | null {
 function parseStoredDateSerial(value: string): number | null {
   if (!/^\d+$/.test(value)) return null;
   const serial = Number(value);
-  if (!Number.isSafeInteger(serial) || serial < 1 || serial === 60) return null;
-  const day = serial > 60 ? serial - 1 : serial;
-  const timestamp = Date.UTC(1899, 11, 31) + day * 86_400_000;
-  return Number.isFinite(timestamp) ? timestamp : null;
+  if (!Number.isSafeInteger(serial) || serial < 1) return null;
+  return excelSerialToUnixMillis(serial);
 }
 
 function isValidLink(value: string): boolean {

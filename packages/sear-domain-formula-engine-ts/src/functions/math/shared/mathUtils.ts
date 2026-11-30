@@ -1,5 +1,6 @@
 import {
   isFormulaArgumentKind,
+  isFormulaError as isFormulaErrorValue,
   FormulaErrorCode,
   FormulaNodeKind,
   createFormulaError,
@@ -27,18 +28,7 @@ export type NumericResult = number | FormulaError;
 export type FormulaMatrix = FormulaValue[][];
 export type CollectedCell = FormulaRangeCell | FormulaValue;
 
-/**
- * The foundation guard is intentionally generic for legacy callers. Formula
- * math code needs a concrete guard so arrays and scalar values narrow safely.
- */
-export function isFormulaErrorValue(value: unknown): value is FormulaError {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { kind?: unknown }).kind === 'error' &&
-    typeof (value as { code?: unknown }).code === 'string'
-  );
-}
+export { isFormulaError as isFormulaErrorValue } from '@searsuite/sear-domain-formula-engine';
 
 export function valueError(): FormulaError {
   return createFormulaError(FormulaErrorCode.Value);

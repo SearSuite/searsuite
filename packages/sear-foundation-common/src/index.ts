@@ -200,3 +200,8 @@ export { printNameAndVersion } from './printNameAndVersion';
 export { QuadTree, QuadTreeNode } from './QuadTreeNode';
 
 export { CommandExecutionPhase } from './CommandExecutionPhase';
+export { type CommandDefinition, defineCommand } from './CommandDefinition';
+export type { CommandExecutionEvent } from './CommandExecutionEvent';
+export type { HistoryStatus } from './HistoryStatus';
+export type { OwnerKey } from './OwnerKey';
+export { createKeyGenerator } from './createKeyGenerator';

@@ -1,5 +1,5 @@
 import { FormulaErrorCode, FormulaNodeKind, type FormulaAST } from '@searsuite/sear-domain-formula-engine';
-import { toCellRef } from './toCellRef';
+import { columnIndexToLabel, quoteWorkbookSheetName, toCellRef } from '@searsuite/sear-foundation-utils';
 import { type WorkbookFormulaFormatOptions } from './WorkbookFormulaFormatOptions';
 
 /** Formats the shared FormulaAST back to formula source text. */
@@ -96,13 +96,7 @@ export class FormulaFormatter {
 }
 
 function formatColumnRef(col: number, absolute: boolean): string {
-  return `${absolute ? '$' : ''}${toCellRef(0, col).replace(/[0-9]+$/, '')}`;
-}
-
-function quoteWorkbookSheetName(name: string): string {
-  const normalized = name.trim();
-  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(normalized)) return normalized;
-  return `'${normalized.replace(/'/g, "''")}'`;
+  return `${absolute ? '$' : ''}${columnIndexToLabel(col)}`;
 }
 
 function binaryPrecedence(op: string): number {

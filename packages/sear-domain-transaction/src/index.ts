@@ -1,3 +1,6 @@
+import { type OwnerKey } from '@searsuite/sear-foundation-common';
+import { SearError } from '@searsuite/sear-foundation-error';
+
 /**
  * Transaction contracts for pipelines and operation ownership.
  *
@@ -24,10 +27,7 @@ const transactionFactoryToken = Symbol('TransactionFactory');
 // }
 
 /** Stable owner key accepted by a transaction. */
-export interface TransactionPluginKey {
-  /** String identity for the plugin or state owner receiving this transaction. */
-  readonly key: string;
-}
+export type TransactionPluginKey = OwnerKey;
 
 /** Transaction public API. */
 export class Transaction<OperationType extends OTOperation = Operation> {
@@ -41,7 +41,7 @@ export class Transaction<OperationType extends OTOperation = Operation> {
   /** @internal Transactions are constructed only by createTransaction(). */
   constructor(pluginKey: TransactionPluginKey, factoryToken: typeof transactionFactoryToken) {
     if (factoryToken !== transactionFactoryToken)
-      throw new TypeError('Transaction must be created through createTransaction().');
+      throw new SearError('Transaction must be created through createTransaction().', { pluginKey });
     this.pluginKey = pluginKey;
   }
 

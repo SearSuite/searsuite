@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
@@ -78,7 +80,10 @@ function readFontSize(input: { readonly attrs: Record<string, unknown> }): RichT
 function normalizeFontSize(value: unknown): number | null {
   if (value === null || value === void 0) return null;
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw new TypeError('SetDocFontSizeCommand.fontSize must be a positive finite number or null.');
+    throw new SearError('SetDocFontSizeCommand.fontSize must be a positive finite number or null.', {
+      field: 'fontSize',
+      value,
+    });
   }
   return value;
 }

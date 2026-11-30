@@ -1,5 +1,5 @@
 import { FormulaDateSystem } from '@searsuite/sear-domain-formula-engine';
-import { EXCEL_1904_SERIAL_OFFSET, excelSerialFromDateParts } from '../shared/dateTimeUtils';
+import { excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import { isFormulaErrorValue, makeDateFunction, numberError, numericArg } from '../shared/dateTimeFunctionUtils';
 
 /**
@@ -16,7 +16,9 @@ export const DATE = makeDateFunction('DATE', 3, 3, (args, context) => {
   if (isFormulaErrorValue(day)) return day;
   if (Math.abs(month) > 32_767) return numberError();
   const roundedMonth = month < 0 ? -Math.round(-month) : Math.trunc(month);
-  const serial = excelSerialFromDateParts(year, roundedMonth, day);
+  const integerYear = Math.trunc(year);
+  const fullYear = integerYear >= 0 && integerYear < 1900 ? integerYear + 1900 : integerYear;
+  const serial = excelSerialFromDateParts(fullYear, roundedMonth, Math.trunc(day), context.dateSystem === FormulaDateSystem.Excel1904);
   if (serial === null) return numberError();
-  return context.dateSystem === FormulaDateSystem.Excel1904 ? serial - EXCEL_1904_SERIAL_OFFSET : serial;
+  return serial;
 });

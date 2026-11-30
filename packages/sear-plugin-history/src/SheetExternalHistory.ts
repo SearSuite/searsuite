@@ -1,6 +1,6 @@
-export interface SheetExternalHistoryStatus {
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
+import { type HistoryStatus } from '@searsuite/sear-foundation-common';
+
+export interface SheetExternalHistoryStatus extends HistoryStatus {
   readonly undoOrder?: number;
   readonly redoOrder?: number;
 }

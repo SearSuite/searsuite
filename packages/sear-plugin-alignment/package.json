@@ -31,7 +31,6 @@
     "@searsuite/sear-domain-state": "workspace:*",
     "@searsuite/sear-domain-transaction": "workspace:*",
     "@searsuite/sear-foundation-di": "workspace:*",
-    "@searsuite/sear-foundation-error": "workspace:*",
     "@searsuite/sear-plugin-sheet-data": "workspace:*"
   },
   "exports": {

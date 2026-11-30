@@ -47,6 +47,17 @@ export interface SheetClearRangeContentsCommandDataSource<Cell = unknown> {
 /** Data source for the built-in clear-contents command. */
 export type SheetRangeCommandDataSource<Cell = unknown> = SheetClearRangeContentsCommandDataSource<Cell>;
 
+/** Current Sheet dimensions used to check command ranges. */
+export type SheetCommandRangeDimensions = Pick<SheetRangeCommandDataSource, 'getRowCount' | 'getColumnCount'>;
+
+/** Normalizes an inclusive range and validates both endpoints. */
+export function normalizeSheetCommandRange(
+  input: SheetRangeInput,
+  dimensions: SheetCommandRangeDimensions,
+): SheetRangeBounds {
+  return normalizeValidatedRange(normalizePoint(input.anchor, 'range anchor'), normalizePoint(input.focus, 'range focus'), dimensions);
+}
+
 /** Registers the built-in range commands on one sheet command bus. */
 export function registerSheetRangeCommands(commands: SheetCommandBus, dataSource: SheetRangeCommandDataSource): void {
   commands.register(ClearRangeContentsCommand, function createClearRangeContentsCommand(input) {
@@ -65,7 +76,7 @@ export function createClearRangeContentsOperations<Cell>(
   const range = normalizeRange(input, dataSource);
   if (!range) return [];
   const operations: UpdateCellOTOperation<Cell>[] = [];
-  forEachCell(range, function createClearCellOperation(row, column) {
+  forEachSheetCommandCell(range, function createClearCellOperation(row, column) {
     if (dataSource.includeCell?.(row, column) === false) return;
     const prev = dataSource.readCell(row, column);
     if (prev == null) return;
@@ -83,6 +94,14 @@ function normalizeRange(
   const anchor = normalizePoint(input.anchor, 'range anchor');
   const focus = normalizePoint(input.focus, 'range focus');
   if (focus[0] === -1) return null;
+  return normalizeValidatedRange(anchor, focus, dataSource);
+}
+
+function normalizeValidatedRange(
+  anchor: SheetCellPoint,
+  focus: SheetCellPoint,
+  dataSource: SheetCommandRangeDimensions,
+): SheetRangeBounds {
   assertPointInBounds(anchor, dataSource, 'range anchor');
   assertPointInBounds(focus, dataSource, 'range focus');
   return {
@@ -111,7 +130,8 @@ function assertPointInBounds(
   }
 }
 
-function forEachCell(range: SheetRangeBounds, callback: (row: number, column: number) => void): void {
+/** Visits every cell in a normalized inclusive range. */
+export function forEachSheetCommandCell(range: SheetRangeBounds, callback: (row: number, column: number) => void): void {
   for (let row = range.start[0]; row <= range.end[0]; row++) {
     for (let column = range.start[1]; column <= range.end[1]; column++) {
       callback(row, column);

@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import {
   createSheetTransaction,
   defineSheetCommand,
@@ -47,10 +49,17 @@ export function createSetSheetRowsFixedOperations(
   const count = input.count ?? 1;
   const rowCount = dataSource.getRowCount();
   if (!Number.isInteger(input.index) || input.index < 0 || input.index >= rowCount) {
-    throw new RangeError(`Fixed-row index ${input.index} is outside the sheet row range.`);
+    throw new SearError(`Fixed-row index ${input.index} is outside the sheet row range.`, {
+      index: input.index,
+      rowCount,
+    });
   }
   if (!Number.isInteger(count) || count <= 0 || input.index + count > rowCount) {
-    throw new RangeError(`Fixed-row count ${count} is outside the sheet row range.`);
+    throw new SearError(`Fixed-row count ${count} is outside the sheet row range.`, {
+      index: input.index,
+      count,
+      rowCount,
+    });
   }
 
   const operations: UpdateCellOTOperation<boolean>[] = [];

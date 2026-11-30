@@ -1,3 +1,5 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { type TextShapeFeatureValue, type TextShapeInput } from './TextShaperTypes';
 
 /** Input shape passed from the base class to a concrete text-shaper adapter. */
@@ -5,13 +7,17 @@ export type NormalizedTextShapeInput = Required<TextShapeInput>;
 
 /** Normalizes optional shaping settings before an adapter is called. */
 export function normalizeTextShapeInput(input: TextShapeInput): NormalizedTextShapeInput {
-  if (!input || typeof input.text !== 'string') throw new TypeError('TextShapeInput.text must be a string.');
+  if (!input || typeof input.text !== 'string')
+    throw new SearError('TextShapeInput.text must be a string.', { field: 'text', receivedType: typeof input?.text });
   if (typeof input.font !== 'string' || input.font.length === 0) {
-    throw new TypeError('TextShapeInput.font must be a non-empty string.');
+    throw new SearError('TextShapeInput.font must be a non-empty string.', {
+      field: 'font',
+      receivedType: typeof input.font,
+    });
   }
   const direction = input.direction ?? 'ltr';
   if (direction !== 'ltr' && direction !== 'rtl') {
-    throw new TypeError('TextShapeInput.direction must be "ltr" or "rtl".');
+    throw new SearError('TextShapeInput.direction must be "ltr" or "rtl".', { direction });
   }
   return {
     text: input.text,
@@ -45,7 +51,7 @@ function normalizeFeatures(
   for (const key of Object.keys(values).sort()) {
     const value = values[key];
     if (typeof value !== 'boolean' && (typeof value !== 'number' || !Number.isFinite(value))) {
-      throw new TypeError(`Text shaping option "${key}" must be a finite number or boolean.`);
+      throw new SearError(`Text shaping option "${key}" must be a finite number or boolean.`, { option: key, value });
     }
     normalized[key] = value;
   }
@@ -58,7 +64,7 @@ function normalizeVariations(values: Readonly<Record<string, number>> | undefine
   for (const key of Object.keys(values).sort()) {
     const value = values[key];
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-      throw new TypeError(`Text shaping variation "${key}" must be a finite number.`);
+      throw new SearError(`Text shaping variation "${key}" must be a finite number.`, { variation: key, value });
     }
     normalized[key] = value;
   }

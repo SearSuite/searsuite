@@ -1,3 +1,4 @@
+import { isNonArrayObject } from '@searsuite/sear-foundation-utils';
 import { ExportError } from './ExportError';
 import { ExportErrorCode } from './ExportErrorCode';
 import { type JsonValue } from './ExportTypes';
@@ -14,10 +15,10 @@ export function cloneJsonValue<TValue>(value: TValue, path = 'value'): TValue {
 
 /** Narrows a runtime value to a plain object. */
 export function readRecord(value: unknown, path: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isNonArrayObject(value)) {
     throw new ExportError(ExportErrorCode.invalidFormat, 'Expected an object.', { path });
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 /** Narrows a runtime value to a JSON-compatible metadata record. */

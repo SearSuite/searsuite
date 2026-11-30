@@ -6,7 +6,7 @@ import {
   type ResolvedFormulaRange,
   type FormulaError,
 } from '@searsuite/sear-domain-formula-engine';
-import { parseCellRef } from '@searsuite/sear-domain-formula-engine-ts';
+import { parseCellRef } from '@searsuite/sear-foundation-utils';
 
 /** Resolves text references against the current Sheet's finite document shape. */
 export function resolveSheetFormulaTextReference(
@@ -30,6 +30,7 @@ export function resolveSheetFormulaTextReference(
     if (!match) return referenceError();
     const start = parseCellRef(match[1]!);
     const end = parseCellRef(match[2] ?? match[1]!);
+    if (!start || !end) return referenceError();
     first = [start.row, start.col];
     last = [end.row, end.col];
   }

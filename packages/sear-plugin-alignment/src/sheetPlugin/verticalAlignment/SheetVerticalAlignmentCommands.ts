@@ -9,10 +9,10 @@ import { type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { SheetVerticalAlignment, assertSheetVerticalAlignment } from '@searsuite/sear-domain-cell-types';
 import { createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import {
-  forEachAlignmentCell,
-  normalizeAlignmentCommandRange,
-  type AlignmentCommandRangeDataSource,
-} from '../AlignmentCommandRange';
+  forEachSheetCommandCell,
+  normalizeSheetCommandRange,
+  type SheetCommandRangeDimensions,
+} from '@searsuite/sear-assembly-commands';
 
 /** Public command for setting vertical alignment in a range. */
 export const SetRangeVerticalAlignmentCommand =
@@ -24,12 +24,12 @@ export interface SheetSetRangeVerticalAlignmentInput extends SheetRangeInput {
 }
 
 /** State access required by the vertical alignment command. */
-export interface SheetVerticalAlignmentCommandDataSource extends AlignmentCommandRangeDataSource {
+export interface SheetVerticalAlignmentCommandDataSource extends SheetCommandRangeDimensions {
   readonly target: PluginKey;
   readCellVerticalAlignment(row: number, column: number): SheetVerticalAlignment | null;
 }
 
-type SheetVerticalAlignmentReader = AlignmentCommandRangeDataSource &
+type SheetVerticalAlignmentReader = SheetCommandRangeDimensions &
   Pick<SheetVerticalAlignmentCommandDataSource, 'readCellVerticalAlignment'>;
 
 /** Registers the vertical alignment command owned by SheetVerticalAlignmentPlugin. */
@@ -53,10 +53,10 @@ export function createSetRangeVerticalAlignmentOperations(
   dataSource: SheetVerticalAlignmentReader,
 ): UpdateCellOTOperation<SheetVerticalAlignment>[] {
   assertSheetVerticalAlignment(input.verticalAlignment);
-  const range = normalizeAlignmentCommandRange(input, dataSource);
+  const range = normalizeSheetCommandRange(input, dataSource);
   const value = input.verticalAlignment === SheetVerticalAlignment.Center ? null : input.verticalAlignment;
   const operations: UpdateCellOTOperation<SheetVerticalAlignment>[] = [];
-  forEachAlignmentCell(range, (row, column) => {
+  forEachSheetCommandCell(range, (row, column) => {
     operations.push(
       createUpdateCellOTOperation([row, column], value, dataSource.readCellVerticalAlignment(row, column)),
     );

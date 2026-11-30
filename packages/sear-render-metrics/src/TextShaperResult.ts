@@ -1,13 +1,21 @@
+import { SearError } from '@searsuite/sear-foundation-error';
+
 import { type NormalizedTextShapeInput } from './TextShaperInput';
 import { type TextShapeResult } from './TextShaperTypes';
 
 /** Validates and freezes an adapter result before it enters the shared cache. */
-export function normalizeTextShapeResult(
-  input: NormalizedTextShapeInput,
-  result: TextShapeResult,
-): TextShapeResult {
-  if (!result || !Array.isArray(result.glyphs) || !Array.isArray(result.clusters) || !Array.isArray(result.caretStops)) {
-    throw new TypeError('TextShaper implementations must return glyphs, clusters, and caretStops arrays.');
+export function normalizeTextShapeResult(input: NormalizedTextShapeInput, result: TextShapeResult): TextShapeResult {
+  if (
+    !result ||
+    !Array.isArray(result.glyphs) ||
+    !Array.isArray(result.clusters) ||
+    !Array.isArray(result.caretStops)
+  ) {
+    throw new SearError('TextShaper implementations must return glyphs, clusters, and caretStops arrays.', {
+      glyphs: Array.isArray(result?.glyphs),
+      clusters: Array.isArray(result?.clusters),
+      caretStops: Array.isArray(result?.caretStops),
+    });
   }
   assertFiniteNonNegative(result.width, 'TextShapeResult.width');
   assertFiniteNonNegative(result.height, 'TextShapeResult.height');
@@ -49,16 +57,17 @@ export function normalizeTextShapeResult(
 }
 
 function assertFinite(value: number, name: string): void {
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new TypeError(`${name} must be finite.`);
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    throw new SearError(`${name} must be finite.`, { field: name, value });
 }
 
 function assertFiniteNonNegative(value: number, name: string): void {
   assertFinite(value, name);
-  if (value < 0) throw new TypeError(`${name} must be non-negative.`);
+  if (value < 0) throw new SearError(`${name} must be non-negative.`, { field: name, value });
 }
 
 function assertIntegerInRange(value: number, min: number, max: number, name: string): void {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
-    throw new TypeError(`${name} must be an integer between ${min} and ${max}.`);
+    throw new SearError(`${name} must be an integer between ${min} and ${max}.`, { field: name, value, min, max });
   }
 }

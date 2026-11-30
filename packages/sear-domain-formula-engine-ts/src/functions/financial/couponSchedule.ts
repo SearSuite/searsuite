@@ -1,5 +1,5 @@
 import { type FormulaError } from '@searsuite/sear-domain-formula-engine';
-import { excelDatePartsFromSerial, excelSerialFromDateParts } from '../dateTime/shared/dateTimeUtils';
+import { excelDatePartsFromSerial, excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import {
   financialNumberError,
   financialValueError,

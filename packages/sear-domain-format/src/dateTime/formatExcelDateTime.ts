@@ -1,5 +1,5 @@
 import { DefaultSpreadsheetFormatLocale, type SpreadsheetFormatLocale } from '../types/SpreadsheetFormatTypes';
-import { excelDatePartsFromSerial } from './excelDatePartsFromSerial';
+import { excelDatePartsFromSerial } from './spreadsheetDateSerial';
 
 /** Formats an Excel date/time serial with date, clock, and elapsed-time tokens. */
 export function formatExcelDateTime(

@@ -1,15 +1,7 @@
-declare const workbookCommandInputType: unique symbol;
-declare const workbookCommandResultType: unique symbol;
+import { type CommandDefinition, defineCommand } from '@searsuite/sear-foundation-common';
 
 /** Stable workbook command identifier carrying its input and result contract. */
-export interface WorkbookCommandDefinition<Input, Result> {
-  /** Globally stable command id owned by the workbook assembly package. */
-  readonly id: string;
-  /** Phantom field that preserves the command input type for callers. */
-  readonly [workbookCommandInputType]: Input;
-  /** Phantom field that preserves the command result type for callers. */
-  readonly [workbookCommandResultType]: Result;
-}
+export type WorkbookCommandDefinition<Input, Result> = CommandDefinition<'workbook', Input, Result>;
 
 /** Extracts the input contract from a typed workbook command definition. */
 export type WorkbookCommandInput<Definition> = Definition extends WorkbookCommandDefinition<infer Input, unknown>
@@ -28,5 +20,5 @@ export type WorkbookCommandDefinitionResult<Definition> = Definition extends Wor
 export function defineWorkbookCommand<Input = void, Result = void>(
   id: string,
 ): WorkbookCommandDefinition<Input, Result> {
-  return Object.freeze({ id }) as WorkbookCommandDefinition<Input, Result>;
+  return defineCommand<'workbook', Input, Result>(id);
 }

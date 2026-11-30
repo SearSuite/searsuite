@@ -82,6 +82,6 @@ export class ViewExtensionRegistry<Context, Properties extends NodeProperties> {
         errors.push(error);
       }
     }
-    if (errors.length) throw new AggregateError(errors, 'View extension cleanup failed.');
+    if (errors.length) throw new SearError('View extension cleanup failed.', { failureCount: errors.length, errors });
   }
 }

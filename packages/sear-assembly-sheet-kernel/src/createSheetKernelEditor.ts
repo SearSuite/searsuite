@@ -1,5 +1,5 @@
 import { type SheetEditor } from '@searsuite/sear-assembly-commands';
-import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { EditorLifecycleError, EditorLifecycleErrorCode, EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { Container } from '@searsuite/sear-foundation-di';
 import { prepareSheetKernel } from './SheetKernelAssembly';
 import { type SheetKernelConfiguration } from './SheetKernelContracts';
@@ -21,7 +21,12 @@ export function createSheetKernelEditor(options: SheetKernelConfiguration): Shee
     try {
       lifecycle.dispose();
     } catch (cleanup) {
-      throw new AggregateError([error, cleanup], 'Sheet kernel setup and cleanup both failed.');
+      throw new EditorLifecycleError(
+        EditorLifecycleErrorCode.SetupAndCleanupFailed,
+        'Sheet kernel setup and cleanup both failed.',
+        { errors: [error, cleanup] },
+        { cause: error },
+      );
     }
     throw error;
   }

@@ -1,3 +1,4 @@
+import { isFormulaError, spreadsheetWildcardRegExpSource } from '@searsuite/sear-foundation-utils';
 import {
   CellHighlightKind,
   CellHighlightTextOperator,
@@ -24,26 +25,13 @@ export function hasCellHighlightWildcard(pattern: string): boolean {
   return /[?*~]/.test(pattern);
 }
 
-function textPatternSource(pattern: string): string {
-  let source = '';
-  for (let index = 0; index < pattern.length; index++) {
-    const char = pattern[index]!;
-    if (char === '~' && /[?*~]/.test(pattern[index + 1] ?? '')) {
-      source += pattern[++index]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    } else if (char === '*') source += '.*';
-    else if (char === '?') source += '.';
-    else source += char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-  return source;
-}
-
 export function matchesCellHighlightWildcard(
   actual: string,
   pattern: string,
   platform: Pick<Platform, 'toLowerCase'>,
 ): boolean {
   if (!hasCellHighlightWildcard(pattern)) return false;
-  return new RegExp(`^${textPatternSource(platform.toLowerCase(pattern))}$`, 'su').test(platform.toLowerCase(actual));
+  return new RegExp(`^${spreadsheetWildcardRegExpSource(platform.toLowerCase(pattern))}$`, 'su').test(platform.toLowerCase(actual));
 }
 
 function matchesTextPattern(actual: string, pattern: string, operator: CellHighlightTextOperator): boolean {
@@ -59,7 +47,7 @@ function matchesTextPattern(actual: string, pattern: string, operator: CellHighl
         return !actual.includes(pattern);
     }
   }
-  const source = textPatternSource(pattern);
+  const source = spreadsheetWildcardRegExpSource(pattern);
   const expression = new RegExp(
     `${operator === CellHighlightTextOperator.StartsWith ? '^' : ''}${source}${
       operator === CellHighlightTextOperator.EndsWith ? '$' : ''
@@ -68,10 +56,6 @@ function matchesTextPattern(actual: string, pattern: string, operator: CellHighl
   );
   const matched = expression.test(actual);
   return operator === CellHighlightTextOperator.NotContains ? !matched : matched;
-}
-
-function isErrorValue(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'error';
 }
 
 export function evaluateCellHighlight(
@@ -104,9 +88,9 @@ export function evaluateCellHighlight(
     case CellHighlightKind.NotEmpty:
       return text !== '';
     case CellHighlightKind.Error:
-      return isErrorValue(value);
+      return isFormulaError(value);
     case CellHighlightKind.NotError:
-      return !isErrorValue(value);
+      return !isFormulaError(value);
     case CellHighlightKind.Duplicate:
       return text !== '' && occurrences > 1;
     case CellHighlightKind.Unique:

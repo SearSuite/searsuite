@@ -12,7 +12,7 @@ import {
 } from '@searsuite/sear-domain-formula-engine';
 import { isFormulaText } from '@searsuite/sear-foundation-utils';
 import { dateSerialArg, isFormulaErrorValue } from '../dateTime/shared/dateTimeFunctionUtils';
-import { excelDatePartsFromSerial } from '../dateTime/shared/dateTimeUtils';
+import { excelDatePartsFromSerial } from '@searsuite/sear-domain-format';
 import {
   collectFinancialCashFlows,
   collectFinancialDateSerials,

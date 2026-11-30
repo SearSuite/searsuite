@@ -1,3 +1,4 @@
+import { excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import { DocEditModel } from '@searsuite/sear-assembly-doc';
 import { readSheetColumnSizes } from '@searsuite/sear-plugin-resize';
 import { type CellDocumentFormatting, type SheetCellEditorOptions } from './SheetCellEditorOptions';
@@ -1172,12 +1173,10 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     }
 
     const is1904 = this.#dateSystemProvider?.getDateSystem() === FormulaDateSystem.Excel1904;
-    const daySerial =
-      (Date.UTC(year, month, day) - Date.UTC(is1904 ? 1904 : 1899, is1904 ? 0 : 11, is1904 ? 1 : 31)) / 86_400_000;
-    const value =
-      kind === 'date'
-        ? daySerial + (!is1904 && daySerial >= 60 ? 1 : 0)
-        : (hours * 3600 + minutes * 60 + seconds) / 86_400;
+    const value = kind === 'date'
+      ? excelSerialFromDateParts(year, month + 1, day, is1904)
+      : (hours * 3600 + minutes * 60 + seconds) / 86_400;
+    if (value === null) return new PipelineExecutionCommand(InsertCurrentDateTimeCommand.id, pipeline);
     const previous = fields.sheetData.getItem(cell[0], cell[1]);
     pipeline.add(
       'insert-static-value',

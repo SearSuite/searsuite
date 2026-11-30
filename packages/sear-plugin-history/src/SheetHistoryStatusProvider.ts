@@ -1,8 +1,7 @@
+import { type HistoryStatus } from '@searsuite/sear-foundation-common';
+
 /** Immutable status published whenever one editor's history availability changes. */
-export interface SheetHistoryStatus {
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
-}
+export type SheetHistoryStatus = HistoryStatus;
 
 /** Editor-local DI contract used by plugins that render history controls. */
 export abstract class SheetHistoryStatusProvider {

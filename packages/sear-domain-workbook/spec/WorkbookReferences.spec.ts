@@ -1,3 +1,4 @@
+import { quoteWorkbookSheetName } from '@searsuite/sear-foundation-utils';
 import {
   createWorkbookCellKey,
   formatParsedWorkbookFormulaReference,
@@ -13,7 +14,6 @@ import {
   normalizeWorkbookRowRangeReference,
   parseWorkbookCellKey,
   parseWorkbookFormulaReference,
-  quoteWorkbookSheetName,
   WorkbookError,
   WorkbookErrorCode,
   type WorkbookErrorCodeValue,

@@ -13,7 +13,14 @@ export {
   type SpreadsheetFormatValue,
   type SpreadsheetTextValue,
 } from './types/SpreadsheetFormatTypes';
-export { excelDatePartsFromSerial } from './dateTime/excelDatePartsFromSerial';
+export {
+  excelDatePartsFromSerial,
+  excelSerialFromDateParts,
+  excelSerialToUnixMillis,
+  unixMillisToExcelSerial,
+  EXCEL_1904_SERIAL_OFFSET,
+  LAST_EXCEL_DATE_SERIAL,
+} from './dateTime/spreadsheetDateSerial';
 export { formatExcelDateTime } from './dateTime/formatExcelDateTime';
 export { formatExcelText } from './formatCode/formatExcelText';
 export { formatExcelDisplay } from './formatCode/formatExcelDisplay';

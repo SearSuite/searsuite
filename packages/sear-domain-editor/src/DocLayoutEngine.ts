@@ -1,3 +1,4 @@
+import { docPathsEqual } from '@searsuite/sear-domain-doc';
 import {
   resolveDocNodeId,
   RichDocNode,
@@ -73,15 +74,6 @@ export type DocVerticalAlign = 'top' | 'center';
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Deep-equal comparison of two integer-array paths. */
-function pathEquals(a: number[], b: number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
 
 // ---------------------------------------------------------------------------
 // DocLayoutEngine
@@ -304,7 +296,7 @@ export class DocLayoutEngine {
     // Find the line that contains `offset` for the given textNodePath.
     let targetLine: LayoutLine | null = null;
     for (const line of snapshot.lines) {
-      if (!pathEquals(line.textNodePath, path)) continue;
+      if (!docPathsEqual(line.textNodePath, path)) continue;
       const lineEnd = line.charStartOffset + line.chars.length;
       if (offset >= line.charStartOffset && offset <= lineEnd) {
         targetLine = line;
@@ -316,7 +308,7 @@ export class DocLayoutEngine {
     // Fallback: last line with matching path
     if (!targetLine) {
       for (let i = snapshot.lines.length - 1; i >= 0; i--) {
-        if (pathEquals(snapshot.lines[i].textNodePath, path)) {
+        if (docPathsEqual(snapshot.lines[i].textNodePath, path)) {
           targetLine = snapshot.lines[i];
           break;
         }
@@ -405,7 +397,7 @@ export class DocLayoutEngine {
     let best = 0;
     for (let i = 0; i < snapshot.lines.length; i++) {
       const line = snapshot.lines[i];
-      if (!pathEquals(line.textNodePath, path)) continue;
+      if (!docPathsEqual(line.textNodePath, path)) continue;
       const lineEnd = line.charStartOffset + line.chars.length;
       if (offset >= line.charStartOffset && offset <= lineEnd) {
         best = i;
@@ -455,13 +447,13 @@ export class DocLayoutEngine {
 
       // Highlight start offset on this line
       let hlStart = line.charStartOffset;
-      if (pathEquals(line.textNodePath, start.path) && start.offset > line.charStartOffset) {
+      if (docPathsEqual(line.textNodePath, start.path) && start.offset > line.charStartOffset) {
         hlStart = start.offset;
       }
 
       // Highlight end offset on this line
       let hlEnd = line.charStartOffset + line.chars.length;
-      if (pathEquals(line.textNodePath, end.path) && end.offset < hlEnd) {
+      if (docPathsEqual(line.textNodePath, end.path) && end.offset < hlEnd) {
         hlEnd = end.offset;
       }
 
@@ -575,7 +567,7 @@ function splitLineByTextNode(
 
     if (
       !currentPart ||
-      !pathEquals(currentPart.textNodePath, textNodePath) ||
+      !docPathsEqual(currentPart.textNodePath, textNodePath) ||
       currentPart.charStartOffset + currentPart.chars.reduce((length, item) => length + item.char.length, 0) !==
         charStartOffset
     ) {

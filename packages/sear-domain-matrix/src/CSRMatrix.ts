@@ -217,6 +217,15 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
     }
   }
 
+  /** Reads stored values in one column as a dense snapshot with null gaps. */
+  public readStoredColumn(columnIndex: number): (T | null)[] {
+    const column = Array<T | null>(this.numRows).fill(null);
+    this.forEachStored((value, row, currentColumn) => {
+      if (currentColumn === columnIndex) column[row] = value;
+    });
+    return column;
+  }
+
   /** Visits the CSR segment for one row in O(stored entries in that row). */
   public override forEachStoredInRow(row: number, callback: (value: T, col: number) => void): void {
     if (row < 0 || row >= this.numRows) throw new SearError('Index out of bounds');

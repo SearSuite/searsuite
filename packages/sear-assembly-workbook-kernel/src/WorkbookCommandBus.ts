@@ -4,7 +4,7 @@ import {
   type WorkbookCommandDefinitionResult,
   type WorkbookCommandInput,
 } from './WorkbookCommandDefinition';
-import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
+import { CommandExecutionPhase, type CommandExecutionEvent } from '@searsuite/sear-foundation-common';
 import {
   getCommandObserverEpoch,
   isInsideCommandExecution,
@@ -16,14 +16,7 @@ import {
 export type WorkbookCommandListener = (event: WorkbookCommandEvent) => void;
 
 /** Lifecycle event emitted by the workbook command bus for diagnostics and host UI. */
-export interface WorkbookCommandEvent {
-  /** Execution phase represented by this event. */
-  readonly phase: CommandExecutionPhase;
-  /** Stable command id being executed. */
-  readonly id: string;
-  /** Original thrown value when the command failed. */
-  readonly error?: unknown;
-}
+export type WorkbookCommandEvent = CommandExecutionEvent;
 
 /** Factory installed by the workbook assembly to run one typed command. */
 export type WorkbookCommandHandler<Definition extends WorkbookCommandDefinition<unknown, unknown>> = (

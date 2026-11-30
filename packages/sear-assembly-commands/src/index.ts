@@ -222,3 +222,4 @@ export {
 export { QueryRegistry, type QueryHandler } from './QueryRegistry';
 
 export { DocCommandEffectRegistry } from './DocCommandEffectRegistry';
+export { forEachSheetCommandCell, normalizeSheetCommandRange, type SheetCommandRangeDimensions } from './sheetOperationCommands/SheetRangeCommandTypes';

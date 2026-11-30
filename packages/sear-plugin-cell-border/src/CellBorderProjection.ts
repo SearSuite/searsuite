@@ -40,7 +40,7 @@ export function createCellBorderOperation(
   if (MatrixOTActionName.ColInsert in operation && operation.ci !== void 0)
     return createInsertColOTOperation(operation.p, Array(matrix.shape[0]).fill(null));
   if (MatrixOTActionName.ColDelete in operation && operation.cd !== void 0)
-    return createDeleteColOTOperation(operation.p, readSparseColumn(matrix, operation.p[0]));
+    return createDeleteColOTOperation(operation.p, matrix.readStoredColumn(operation.p[0]));
   if (MatrixOTActionName.ColMove in operation && operation.cm !== void 0)
     return createMoveColOTOperation(operation.p, operation.cm);
   return null;
@@ -52,12 +52,4 @@ function readSparseRow(matrix: CSRMatrix<SheetCellBorder | null>, rowIndex: numb
     row[column] = value;
   });
   return row;
-}
-
-function readSparseColumn(matrix: CSRMatrix<SheetCellBorder | null>, columnIndex: number): (SheetCellBorder | null)[] {
-  const column: (SheetCellBorder | null)[] = Array(matrix.shape[0]).fill(null);
-  matrix.forEachStored((value, row, currentColumn) => {
-    if (currentColumn === columnIndex) column[row] = value;
-  });
-  return column;
 }

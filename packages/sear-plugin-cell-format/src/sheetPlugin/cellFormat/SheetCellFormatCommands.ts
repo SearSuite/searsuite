@@ -9,10 +9,10 @@ import { type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { adjustCellFormatDecimalPlaces, type CellFormat, normalizeCellFormat } from '@searsuite/sear-domain-cell-types';
 import { createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import {
-  forEachCellFormatCell,
-  normalizeCellFormatCommandRange,
-  type CellFormatCommandRangeDataSource,
-} from './CellFormatCommandRange';
+  forEachSheetCommandCell,
+  normalizeSheetCommandRange,
+  type SheetCommandRangeDimensions,
+} from '@searsuite/sear-assembly-commands';
 
 /** Public command for setting or clearing the number format of a cell range. */
 export const SetRangeCellFormatCommand = defineSheetCommand<SheetSetRangeCellFormatInput>('range.setCellFormat');
@@ -33,7 +33,7 @@ export interface SheetAdjustRangeCellFormatDecimalsInput extends SheetRangeInput
 }
 
 /** State access required by the cell-format command. */
-export interface SheetCellFormatCommandDataSource extends CellFormatCommandRangeDataSource {
+export interface SheetCellFormatCommandDataSource extends SheetCommandRangeDimensions {
   readonly target: PluginKey;
   readCellFormat(row: number, column: number): CellFormat | null;
 }
@@ -68,12 +68,12 @@ export function createSetRangeCellFormatOperations(
 ): UpdateCellOTOperation<CellFormat>[] {
   const format = input.format === null ? null : normalizeCellFormat(input.format);
   const ranges = ('ranges' in input ? input.ranges : [input]).map((range) =>
-    normalizeCellFormatCommandRange(range, dataSource),
+    normalizeSheetCommandRange(range, dataSource),
   );
   const operations: UpdateCellOTOperation<CellFormat>[] = [];
   const seen = new Set<string>();
   ranges.forEach((range) => {
-    forEachCellFormatCell(range, (row, column) => {
+    forEachSheetCommandCell(range, (row, column) => {
       const key = `${row}:${column}`;
       if (seen.has(key)) return;
       seen.add(key);
@@ -88,10 +88,10 @@ export function createAdjustCellFormatDecimalOperations(
   input: SheetAdjustRangeCellFormatDecimalsInput,
   dataSource: SheetCellFormatCommandDataSource,
 ): UpdateCellOTOperation<CellFormat>[] {
-  const range = normalizeCellFormatCommandRange(input, dataSource);
+  const range = normalizeSheetCommandRange(input, dataSource);
   const delta = Number.isFinite(input.delta) ? Math.trunc(input.delta) : 0;
   const operations: UpdateCellOTOperation<CellFormat>[] = [];
-  forEachCellFormatCell(range, (row, column) => {
+  forEachSheetCommandCell(range, (row, column) => {
     const previous = dataSource.readCellFormat(row, column);
     const format = adjustCellFormatDecimalPlaces(previous, delta);
     operations.push(createUpdateCellOTOperation([row, column], format, previous));

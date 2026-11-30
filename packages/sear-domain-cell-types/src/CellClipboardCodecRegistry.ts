@@ -58,7 +58,7 @@ export class CellClipboardCodecRegistry {
 
   encode(cell: CellMatrixElement): CellClipboardCellPayload {
     const codec = this.#codecs.get(cell.type);
-    return { type: cell.type, data: codec ? codec.encode(cell) : cloneValue(cell) };
+    return { type: cell.type, data: codec ? codec.encode(cell) : cloneCellClipboardValue(cell) };
   }
 
   decode(payload: CellClipboardCellPayload, context: CellClipboardDecodeContext): CellMatrixElement | null {
@@ -66,7 +66,7 @@ export class CellClipboardCodecRegistry {
     if (!codec) {
       const value = payload.data;
       return value && typeof value === 'object' && (value as { type?: unknown }).type === payload.type
-        ? (cloneValue(value) as CellMatrixElement)
+        ? (cloneCellClipboardValue(value) as CellMatrixElement)
         : null;
     }
     const cell = codec.decode(payload.data, context);
@@ -93,8 +93,9 @@ function fallbackPlainText(cell: CellMatrixElement): string {
   return '';
 }
 
-function cloneValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(cloneValue);
+/** Copies portable Clipboard cell payloads made of arrays and enumerable object fields. */
+export function cloneCellClipboardValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cloneCellClipboardValue);
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cloneValue(entry)]));
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cloneCellClipboardValue(entry)]));
 }

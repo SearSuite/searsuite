@@ -1,4 +1,4 @@
-import { parseNumberValue } from '@searsuite/sear-domain-format';
+import { excelSerialFromDateParts, parseNumberValue } from '@searsuite/sear-domain-format';
 import { type CellFormat, type CellFormatLocale, CellFormats, DefaultCellFormatLocale, normalizeCellFormat, parseFormattedNumber } from '../CellFormat';
 import { type CellMatrixElement } from '../CellMatrixElement';
 import { CellType } from '../CellType';
@@ -60,8 +60,8 @@ function parseDateTime(text: string): { value: number; format: CellFormat } | nu
   const timestamp = Date.UTC(year, month - 1, day);
   const date = new Date(timestamp);
   if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) return null;
-  const dayCount = Math.round((timestamp - Date.UTC(1899, 11, 31)) / 86400000);
-  const value = dayCount + (timestamp >= Date.UTC(1900, 2, 1) ? 1 : 0);
+  const value = excelSerialFromDateParts(year, month, day);
+  if (value === null) return null;
   const pattern = yearFirst?.[2] === '-' ? 'yyyy-mm-dd' : yearFirst?.[2] === '/' ? 'yyyy/m/d'
     : yearFirst?.[2] === '.' ? 'yyyy.m.d' : chinese ? 'yyyy-m-d' : 'm/d/yyyy';
   return { value, format: { kind: 'date', pattern } };

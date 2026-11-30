@@ -39,6 +39,8 @@ export class SheetOwnerLifecycle {
         errors.push(error);
       }
     this.#controllers.clear();
-    if (errors.length) throw new AggregateError(errors, 'Sheet owner cleanup failed.');
+    if (errors.length) {
+      throw new SearError('Sheet owner cleanup failed.', { failureCount: errors.length, errors });
+    }
   }
 }

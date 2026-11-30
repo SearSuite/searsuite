@@ -17,23 +17,6 @@ export function combination(number: number, chosen: number, repeat: boolean): nu
   return result;
 }
 
-export function gcd(left: number, right: number): number {
-  left = Math.abs(left);
-  right = Math.abs(right);
-  while (right !== 0) [left, right] = [right, left % right];
-  return left;
-}
-
-export function factorial(value: number): number | ReturnType<typeof numberError> {
-  if (value < 0 || !Number.isFinite(value)) return numberError();
-  let result = 1;
-  for (let index = 2; index <= value; index++) {
-    result *= index;
-    if (!Number.isFinite(result)) return numberError();
-  }
-  return result;
-}
-
 export function romanValue(value: string): number {
   return { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }[value] ?? 0;
 }

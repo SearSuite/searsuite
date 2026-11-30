@@ -1,11 +1,6 @@
-const keys = Object.create(null);
+import { createKeyGenerator, type OwnerKey } from '@searsuite/sear-foundation-common';
 
-/** Creates a unique plugin key by suffixing repeated names with an incrementing counter. */
-function createKey(name: string) {
-  if (name in keys) return name + '$' + ++keys[name];
-  keys[name] = 0;
-  return name + '$';
-}
+const createKey = createKeyGenerator();
 
 /**
  * Stable unique key assigned to one plugin instance.
@@ -13,7 +8,7 @@ function createKey(name: string) {
  * Plugin managers use this key to store state, render nodes, and diagnostics
  * without requiring plugin classes to be singleton values.
  */
-export class PluginKey {
+export class PluginKey implements OwnerKey {
   /** Unique plugin key string. */
   public readonly key: string;
 
