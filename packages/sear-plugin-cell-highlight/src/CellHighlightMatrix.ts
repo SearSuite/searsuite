@@ -97,5 +97,5 @@ export class CellHighlightMatrix extends CSRMatrix<CellHighlightRule[] | null> {
 }
 
 function cloneRule(rule: CellHighlightRule): CellHighlightRule {
-  return { ...rule, condition: { ...rule.condition } };
+  return { ...rule, condition: { ...rule.condition }, ...(rule.appearance ? { appearance: { ...rule.appearance } } : {}), ...(rule.predicate ? {predicate: {formula: rule.predicate.formula, origin: [...rule.predicate.origin] as [number,number]}} : {}) };
 }

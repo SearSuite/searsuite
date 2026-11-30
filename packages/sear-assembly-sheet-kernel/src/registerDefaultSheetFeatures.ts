@@ -199,6 +199,18 @@ export function registerDefaultSheetFeatures(
   const styles = container.resolve<SheetCellStyleRegistry>(SheetCellStyleRegistry.symbol);
   const priorities = new SheetRulePriorityRegistry();
   container.registerInstance(SheetRulePriorityRegistry.symbol, priorities);
+  const evaluateFormulaInput = (formula: string, row: number, column: number) => {
+    const parser = container.resolve<IFormulaParser>(IFormulaParser.symbol);
+    const evaluator = container.resolve<IFormulaEvaluator>(IFormulaEvaluator.symbol);
+    const source = container.resolve<SheetFormulaSchedulerDataSource>(FormulaSchedulerDataSource.symbol);
+    const results = container.resolve<FormulaResultStore>(FormulaResultStore.symbol);
+    const context = source.createEvalContext(results);
+    const currentCell = { row, col: column };
+    return evaluator.evaluate(
+      parser.parse(formula),
+      context.forFormulaCell?.(currentCell) ?? { ...context, currentCell },
+    );
+  };
   const highlightPlugin = new SheetCellHighlightPlugin(
     { cellHighlights: state.cellHighlights },
     {
@@ -207,6 +219,18 @@ export function registerDefaultSheetFeatures(
       platform,
       displayedValueChanges: container.resolve<SheetDisplayedValueChanges>(SheetDisplayedValueChanges.symbol),
       ...highlightValues,
+      testFormula: (formula, origin, row, column) => {
+        try {
+          const rebased = cellCodecs?.decode({ type: CellType.Formula, data: { formula } }, {
+            rowDelta: row - origin[0],
+            columnDelta: column - origin[1],
+          });
+          const result = evaluateFormulaInput(rebased?.formula ?? formula, row, column);
+          return result === true || (typeof result === 'number' && result !== 0 && Number.isFinite(result));
+        } catch {
+          return false;
+        }
+      },
     },
   );
   container.registerInstance(SheetCellHighlightPlugin.symbol, highlightPlugin);
@@ -225,18 +249,7 @@ export function registerDefaultSheetFeatures(
       inputValidation,
       evaluators: new DataValidationEvaluatorRegistry(),
       readValue: highlightValues.readValue,
-      evaluateFormulaInput: (formula, row, column) => {
-        const parser = container.resolve<IFormulaParser>(IFormulaParser.symbol);
-        const evaluator = container.resolve<IFormulaEvaluator>(IFormulaEvaluator.symbol);
-        const source = container.resolve<SheetFormulaSchedulerDataSource>(FormulaSchedulerDataSource.symbol);
-        const results = container.resolve<FormulaResultStore>(FormulaResultStore.symbol);
-        const context = source.createEvalContext(results);
-        const currentCell = { row, col: column };
-        return evaluator.evaluate(
-          parser.parse(formula),
-          context.forFormulaCell?.(currentCell) ?? { ...context, currentCell },
-        );
-      },
+      evaluateFormulaInput,
       createNumericControlValueTransaction: (row, column, value) =>
         createTransaction(SheetDataPlugin.pluginKey, [
           createUpdateCellOTOperation(

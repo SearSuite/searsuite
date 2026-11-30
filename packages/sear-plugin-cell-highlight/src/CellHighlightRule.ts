@@ -44,6 +44,10 @@ export function isCellHighlightRangeStatisticKind(kind: CellHighlightKind): bool
 
 /** One conditional rule stored at its range's top-left matrix cell. */
 export interface CellHighlightRule {
+  /** Optional formula predicate, relative to the first area of a multi-range rule. */
+  readonly predicate?: { readonly formula: string; readonly origin: readonly [number, number] };
+  readonly appearance?: { readonly fill?: string; readonly textColor?: string; readonly stroke?: string };
+  readonly stopIfTrue?: boolean;
   readonly id: string;
   readonly priority: number;
   readonly endRow: number;
@@ -60,6 +64,18 @@ export function assertCellHighlightRule(rule: CellHighlightRule, row: number, co
     !Number.isInteger(rule.endRow) || !Number.isInteger(rule.endColumn) ||
     rule.endRow < row || rule.endColumn < column || rule.endRow >= shape[0] || rule.endColumn >= shape[1]) {
     throw new SearError('Cell highlight rule has an invalid id or range.');
+  }
+  if (rule.predicate !== undefined && (!rule.predicate || typeof rule.predicate.formula !== 'string' ||
+    !Array.isArray(rule.predicate.origin) || rule.predicate.origin.length !== 2 ||
+    !rule.predicate.origin.every(v => Number.isSafeInteger(v) && v >= 0))) {
+    throw new SearError('Cell highlight formula requires a valid origin.');
+  }
+  if (rule.stopIfTrue !== undefined && typeof rule.stopIfTrue !== 'boolean') {
+    throw new SearError('Cell highlight stopIfTrue must be a boolean.');
+  }
+  if (rule.appearance !== undefined && (!rule.appearance || typeof rule.appearance !== 'object' ||
+    Object.entries(rule.appearance).some(([key,value]) => !['fill','textColor','stroke'].includes(key) || typeof value !== 'string'))) {
+    throw new SearError('Invalid conditional cell appearance.');
   }
   if (!Object.values(CellHighlightStyle).includes(rule.style)) throw new SearError('Unsupported cell highlight style.');
   const { kind, operator, value, secondValue, count, percent, includeEqual } = rule.condition;

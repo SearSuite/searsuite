@@ -61,6 +61,7 @@ export interface SheetCellHighlightPluginState {
   readonly cellHighlights: CellHighlightMatrix;
 }
 export interface CellHighlightDependencies {
+  readonly testFormula?: (formula: string, origin: readonly [number, number], row: number, column: number) => boolean;
   readonly readValue: CellHighlightValueReader;
   readonly forEachValueInRange: CellHighlightValueRangeReader;
   readonly readNumericValue: (row: number, column: number) => number | null;
@@ -83,7 +84,7 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
         this.readMatches(row, column).map((match) => ({
           id: match.id,
           priority: match.priority,
-          properties: resolveCellHighlightStyle(match.style),
+          properties: match.appearance ?? resolveCellHighlightStyle(match.style),
         })),
     });
   }
@@ -172,6 +173,7 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
     let numericValue: number | null | undefined;
     let numericRead = false;
     const matched: CellHighlightMatch[] = [];
+    if (entries.some(({ rule }) => rule.stopIfTrue)) entries.sort((a,b) => b.rule.priority-a.rule.priority);
     for (const { row, column, rule } of entries) {
       const statistic = isCellHighlightRangeStatisticKind(rule.condition.kind);
       if (statistic && !numericRead) {
@@ -185,7 +187,7 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
           : 0;
       const threshold = statistic ? this.#rangeThreshold(row, column, rule) : null;
       if (
-        evaluateCellHighlight(
+        rule.predicate ? this.#dependencies.testFormula?.(rule.predicate.formula, rule.predicate.origin, rowIndex, columnIndex) : evaluateCellHighlight(
           rule.condition,
           statistic ? numericValue : value,
           this.#dependencies.platform,
@@ -193,7 +195,8 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
           threshold,
         )
       ) {
-        matched.push({ id: rule.id, priority: rule.priority, style: rule.style });
+        matched.push({ id: rule.id, priority: rule.priority, style: rule.style, ...(rule.appearance ? {appearance: {...rule.appearance}} : {}) });
+        if (rule.stopIfTrue) break;
       }
     }
     return matched;
