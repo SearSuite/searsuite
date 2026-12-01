@@ -55,6 +55,7 @@ export { getSheetRangePositionRect, type SheetRangePositionContext } from './she
 
 export { computeViewportRange, type ViewportRange } from './ViewportRange';
 
+export { SheetFocusCellView, SetSheetFocusHighlightCommand, ReadSheetFocusHighlightQuery } from './sheet/focusCell/SheetFocusCellView';
 export { SheetCursorView } from './sheet/cursor/SheetCursorView';
 export {
   type SheetHeaderHighlightMode,

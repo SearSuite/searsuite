@@ -1,6 +1,6 @@
 import { SheetViewCapability } from '@searsuite/sear-assembly-setup';
 import { SheetKernel } from '@searsuite/sear-assembly-sheet-kernel';
-import { SheetCellEditorView, SheetSelectionView } from '@searsuite/sear-render';
+import { SheetCellEditorView, SetSheetFocusHighlightCommand, SheetFocusCellView, SheetSelectionView } from '@searsuite/sear-render';
 import { SheetView, type SheetViewRuntimeContext, type SheetViewSetupContext } from '../src/sheet/SheetViewContracts';
 
 import {
@@ -1945,6 +1945,41 @@ describe('createSheetEditor', () => {
     });
     expect(customEditor.services.require(SheetViewCapability.TextShaper)).toBe(customTextShaper);
     customEditor.destroy();
+  });
+
+  it('toggles focus bands around the selected range while preserving stored fills', () => {
+    const state = createSheetState({ size: 4 });
+    state.cellFills.addItem(1, 2, '#ffcc00');
+    const editor = createSheetEditor({
+      sheetState: state,
+      adapters: createHeadlessAdapters(),
+      viewExtensions: [SheetFocusCellView],
+    });
+    const visuals = editor.services.require(SheetViewCapability.Render).cellVisualReaders;
+    const fill = (rowIndex: number, columnIndex: number) => visuals.read({ rowIndex, columnIndex }).fill;
+    try {
+      editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
+      expect(fill(1, 2)).toBe('#ffcc00');
+      editor.commands.run(SetSheetFocusHighlightCommand, true);
+      expect(fill(1, 2)).toBe('#F1F3F5');
+      expect(fill(0, 1)).toBe('#F1F3F5');
+      expect(fill(1, 1)).toBeUndefined();
+      expect(fill(0, 0)).toBeUndefined();
+      expect(editor.commands.run(ExportSheetStateCommand, void 0).sheetState.cellFills.getItem(1, 2)).toBe('#ffcc00');
+
+      editor.commands.run(SelectRangeCommand, { anchor: [1, 2], focus: [2, 3] });
+      expect(fill(1, 2)).toBe('#ffcc00');
+      expect(fill(0, 1)).toBeUndefined();
+      expect(fill(0, 2)).toBe('#F1F3F5');
+      expect(fill(0, 3)).toBe('#F1F3F5');
+      expect(fill(2, 0)).toBe('#F1F3F5');
+      expect(fill(2, 3)).toBeUndefined();
+      editor.commands.run(SetSheetFocusHighlightCommand, false);
+      expect(fill(0, 3)).toBeUndefined();
+      expect(fill(2, 0)).toBeUndefined();
+    } finally {
+      editor.destroy();
+    }
   });
 
   it('registers plugin-owned cell visual readers and clears them during teardown', () => {
