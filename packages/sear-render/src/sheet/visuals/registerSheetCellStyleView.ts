@@ -8,7 +8,7 @@ export function registerSheetCellStyleView(
 ): () => void {
   return registry.register({
     id: 'sheet.core-style',
-    properties: ['fill', 'textColor', 'stroke', 'format', 'horizontalAlign', 'verticalAlign'],
+    properties: ['fill', 'textColor', 'textStyle', 'stroke', 'format', 'horizontalAlign', 'verticalAlign'],
     read: ({ rowIndex, columnIndex }) => styles.read(rowIndex, columnIndex),
   });
 }

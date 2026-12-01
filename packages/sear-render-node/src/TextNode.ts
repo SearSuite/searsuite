@@ -7,6 +7,7 @@ import { type ClipRegion } from './Node';
 import { RenderNode } from './RenderNode';
 import { type NodeProperties } from './types';
 import {
+  type SheetCellTextStyle,
   createGeneralNumberDisplayCandidates,
   SheetHorizontalAlignment,
   SheetVerticalAlignment,
@@ -62,7 +63,7 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
     if (typeof this.value !== 'string' && typeof this.value !== 'number') return;
     const textShaper = this.resolveRuntime<TextShaper>(TextShaper.symbol);
     const config = this.configEngine.getDefaultConfig() as Partial<SheetConfig>;
-    const font = createSheetCellFont(config);
+    const font = createSheetCellFont(config, this.properties.textStyle);
     this.#measuredWidth = textShaper.shape({ text: String(this.value), font }).width;
   }
 
@@ -90,7 +91,7 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
     const contentInsetEnd = this.properties.contentInsetEnd ?? 0;
     const config = this.configEngine.getDefaultConfig() as Partial<SheetConfig>;
     const cellPadding = config.cellPadding ?? 4;
-    const sheetCellFont = createSheetCellFont(config);
+    const sheetCellFont = createSheetCellFont(config, this.properties.textStyle);
 
     context.save();
 
@@ -125,19 +126,42 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
     if (typeof this.value === 'string' || typeof this.value === 'number') {
       const textShaper = this.resolveRuntime<TextShaper>(TextShaper.symbol);
       const availableWidth = Math.max(0, width - 2 * cellPadding - contentInsetStart - contentInsetEnd);
+      const textStyle = this.properties.textStyle;
+      const textColor = this.properties.textColor ?? textStyle?.color;
+      if (textColor) context.setFillStyle(textColor);
+      if (textStyle?.wrap) {
+        context.beginPath();
+        context.rect(x, y, width, height);
+        context.clip();
+        context.setFont(sheetCellFont);
+        const measure = (text: string) => textShaper.shape({ text, font: sheetCellFont });
+        const lines = wrapCellText(String(this.value), availableWidth, text => measure(text).width);
+        const metrics = measure('M');
+        const lineHeight = Math.max(metrics.height, (textStyle.fontSize ?? config.sheetCellFontSize ?? 10) * 1.2);
+        const blockHeight = lines.length * lineHeight;
+        const top = verticalAlign === SheetVerticalAlignment.Bottom ? height - blockHeight - 2
+          : verticalAlign === SheetVerticalAlignment.Top ? 2 : (height - blockHeight) / 2;
+        let baseline = y + Math.max(0, top) + (metrics.fontAscent ?? metrics.height);
+        for (const line of lines) {
+          if (baseline - lineHeight > y + height) break;
+          const remaining = availableWidth - measure(line).width;
+          const inset = horizontalAlign === SheetHorizontalAlignment.Center ? remaining / 2
+            : horizontalAlign === SheetHorizontalAlignment.Right ? remaining : 0;
+          context.fillText(line, x + cellPadding + contentInsetStart + inset, baseline);
+          baseline += lineHeight;
+        }
+        context.restore();
+        return;
+      }
       const lines = String(this.value).split('\n');
       if (lines.length > 1) {
         const verticalPadding = 2;
         const fontSize = Math.max(
           6,
-          Math.min(config.sheetCellFontSize ?? 10, (height - verticalPadding * 2) / (lines.length * 1.2)),
+          Math.min(textStyle?.fontSize ?? config.sheetCellFontSize ?? 10, (height - verticalPadding * 2) / (lines.length * 1.2)),
         );
-        const multilineFont = createFontDescriptor({
-          fontSize,
-          fontFamily: config.sheetCellFontFamily ?? 'sans-serif',
-        });
+        const multilineFont = createSheetCellFont(config, { ...textStyle, fontSize });
         context.setFont(multilineFont);
-        if (this.properties.textColor) context.setFillStyle(this.properties.textColor);
         const ascent = textShaper.shape({ text: lines[0] || ' ', font: multilineFont }).fontAscent ?? fontSize;
         const lineHeight = Math.min(fontSize * 1.2, (height - verticalPadding * 2) / lines.length);
         lines.forEach((line, index) => {
@@ -192,7 +216,6 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
       );
 
       context.setFont(sheetCellFont);
-      if (this.properties.textColor) context.setFillStyle(this.properties.textColor);
       if (contentInsetStart || contentInsetEnd) context.fillText(text, textX, textY, availableWidth);
       else context.fillText(text, textX, textY);
     }
@@ -250,9 +273,38 @@ function computeSheetCellBaselineY(
   return offsetY + cellPadding + fontAscent;
 }
 
-function createSheetCellFont(config: Partial<SheetConfig>): string {
-  return createFontDescriptor({
-    fontSize: config.sheetCellFontSize ?? 10,
-    fontFamily: config.sheetCellFontFamily ?? 'sans-serif',
+/** Break at word boundaries when possible, including for text without spaces. */
+export function wrapCellText(text: string, width: number, measure: (text: string) => number): string[] {
+  return text.split(/\r\n?|\n/).flatMap(paragraph => {
+    const lines: string[] = [];
+    let line = '';
+    for (const token of paragraph.match(/\s+|[^\s]+/gu) ?? []) {
+      if (line && measure(line + token) > width) {
+        lines.push(line.trimEnd());
+        line = '';
+        if (!token.trim()) continue;
+      }
+      if (measure(token) <= width) {
+        line += token;
+        continue;
+      }
+      for (const character of token) {
+        if (line && measure(line + character) > width) {
+          lines.push(line);
+          line = '';
+        }
+        line += character;
+      }
+    }
+    lines.push(line);
+    return lines;
   });
+}
+
+function createSheetCellFont(config: Partial<SheetConfig>, style?: SheetCellTextStyle): string {
+  const descriptor = createFontDescriptor({
+    fontSize: style?.fontSize ?? config.sheetCellFontSize ?? 10,
+    fontFamily: style?.fontFamily ? JSON.stringify(style.fontFamily) : config.sheetCellFontFamily ?? 'sans-serif',
+  });
+  return (style?.italic ? 'italic ' : '') + (style?.bold ? 'bold ' : '') + descriptor;
 }

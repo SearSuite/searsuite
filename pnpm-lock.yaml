@@ -2127,6 +2127,9 @@ importers:
       '@searsuite/sear-domain-transaction':
         specifier: workspace:*
         version: link:../sear-domain-transaction
+      '@searsuite/sear-foundation-common':
+        specifier: workspace:*
+        version: link:../sear-foundation-common
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di

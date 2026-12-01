@@ -16,16 +16,34 @@ export class CellBorderMatrix extends CSRMatrix<SheetCellBorder | null> {
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);
-    for (let row = 0; row < shape[0]; row += 1) {
-      for (let index = data.indices[row] ?? 0; index < (data.indices[row + 1] ?? 0); index += 1) {
-        const column = data.indptr[index];
-        if (column !== undefined) this.setItem(row, column, data.data[index] ?? null);
+    const copies = new WeakMap<SheetCellBorder, SheetCellBorder>();
+    for (let row = 0; row < shape[0]; row++) {
+      const start = data.indices[row] ?? 0;
+      const end = data.indices[row + 1] ?? start;
+      const entries = new Map<number, SheetCellBorder>();
+      for (let i = start; i < end; i++) {
+        const column = data.indptr[i];
+        if (column === undefined) continue;
+        this.isOutOfBounds(row, column);
+        const value = data.data[i];
+        const border = value ? copies.get(value) ?? immutableBorder(value) : null;
+        if (value && border) {
+          copies.set(value, border);
+          entries.set(column, border);
+        } else {
+          entries.delete(column);
+        }
       }
+      for (const column of [...entries.keys()].sort((a, b) => a - b)) {
+        this.indptr.push(column);
+        this.data.push(entries.get(column)!);
+      }
+      this.indices[row + 1] = this.data.length;
     }
   }
   /** Stores an isolated edge record or clears its sparse entry. */
   public setItem(row: number, column: number, value: SheetCellBorder | null): this {
-    const border = cloneCellBorder(value);
+    const border = immutableBorder(value);
     if (border === null) {
       this.removeItem(row, column);
       return this;
@@ -38,9 +56,11 @@ export class CellBorderMatrix extends CSRMatrix<SheetCellBorder | null> {
   public override getItem(row: number, column: number): SheetCellBorder | null {
     return cloneCellBorder(super.getItem(row, column));
   }
-  public override clone(): this {
-    const matrix = new CellBorderMatrix(void 0, [...this.shape] as [number, number]);
-    this.forEachStored((value, row, column) => matrix.setItem(row, column, value));
-    return matrix as this;
-  }
+}
+
+function immutableBorder(value: SheetCellBorder | null): SheetCellBorder | null {
+  const border = cloneCellBorder(value);
+  if (!border) return null;
+  for (const edge of Object.values(border)) Object.freeze(edge);
+  return Object.freeze(border);
 }

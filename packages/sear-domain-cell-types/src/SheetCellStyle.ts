@@ -1,8 +1,19 @@
 import { type SheetHorizontalAlignment } from './SheetHorizontalAlignment';
 import { type SheetVerticalAlignment } from './SheetVerticalAlignment';
 
+/** Cell typography and wrapping. Font size is measured in logical pixels (96 per inch). */
+export interface SheetCellTextStyle {
+  readonly fontFamily?: string;
+  readonly fontSize?: number;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  readonly color?: string;
+  readonly wrap?: boolean;
+}
+
 /** Queryable cell appearance, independent of nodes, coordinates, layout, and drawing APIs. */
 export interface SheetCellStyle {
+  readonly textStyle?: SheetCellTextStyle | undefined;
   /** Optional cell background color, independent of drawing geometry. */
   readonly fill?: string | undefined;
   /** Optional foreground color of displayed cell text. */

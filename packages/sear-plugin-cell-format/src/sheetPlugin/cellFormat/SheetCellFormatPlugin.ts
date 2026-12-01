@@ -1,3 +1,4 @@
+import { createCellFormatOperation } from './createCellFormatOperation';
 import { type SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
 import { createMatrixFormatTransfer, type SheetFormatTransferRegistry } from '@searsuite/sear-assembly-plugin';
 import { SheetRangeMoveRegistry, SheetRangeReorderRegistry } from '@searsuite/sear-assembly-plugin';
@@ -10,23 +11,12 @@ import {
   createMatrixRangeReorderOperations,
   deserializeSparseMatrix,
   serializeSparseMatrix,
-  type CSRMatrix,
 } from '@searsuite/sear-domain-matrix';
 import {
   MatrixOT,
   MatrixOTActionName,
   MatrixTransactionOT,
   MatrixTransactionOTRelation,
-  createDeleteColOTOperation,
-  createDeleteRowOTOperation,
-  createInsertColOTOperation,
-  createInsertRowOTOperation,
-  createMoveColOTOperation,
-  createMoveRowOTOperation,
-  createUpdateCellOTOperation,
-  isMatrixStructureOperation,
-  isUpdateCellOperation,
-  type MatrixOTOperation,
   type Operation,
 } from '@searsuite/sear-domain-ot';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
@@ -185,42 +175,4 @@ export class SheetCellFormatPlugin extends Plugin<SheetCellFormatPluginState> {
     MatrixOT.apply(state.cellFormats, operations);
     return state;
   }
-}
-
-function createCellFormatOperation(
-  matrix: CSRMatrix<CellFormat | null>,
-  operation: Operation,
-  direct: boolean,
-): MatrixOTOperation<CellFormat | null> | null {
-  if (isUpdateCellOperation<CellFormat | null>(operation)) {
-    if (!direct) return null;
-    const [row, column] = operation.p;
-    return createUpdateCellOTOperation(
-      [row, column],
-      operation.uc.value,
-      operation.uc.prev === void 0 ? matrix.getItem(row, column) : operation.uc.prev,
-    );
-  }
-  if (!isMatrixStructureOperation(operation)) return null;
-  if (MatrixOTActionName.RowInsert in operation && operation.ri !== void 0)
-    return createInsertRowOTOperation(operation.p, Array(matrix.shape[1]).fill(null));
-  if (MatrixOTActionName.RowDelete in operation && operation.rd !== void 0)
-    return createDeleteRowOTOperation(operation.p, readSparseRow(matrix, operation.p[0]));
-  if (MatrixOTActionName.RowMove in operation && operation.rm !== void 0)
-    return createMoveRowOTOperation(operation.p, operation.rm);
-  if (MatrixOTActionName.ColInsert in operation && operation.ci !== void 0)
-    return createInsertColOTOperation(operation.p, Array(matrix.shape[0]).fill(null));
-  if (MatrixOTActionName.ColDelete in operation && operation.cd !== void 0)
-    return createDeleteColOTOperation(operation.p, matrix.readStoredColumn(operation.p[0]));
-  if (MatrixOTActionName.ColMove in operation && operation.cm !== void 0)
-    return createMoveColOTOperation(operation.p, operation.cm);
-  return null;
-}
-
-function readSparseRow(matrix: CSRMatrix<CellFormat | null>, rowIndex: number): (CellFormat | null)[] {
-  const row: (CellFormat | null)[] = Array(matrix.shape[1]).fill(null);
-  matrix.forEachStoredInRow(rowIndex, (value, column) => {
-    row[column] = value;
-  });
-  return row;
 }

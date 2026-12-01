@@ -21,3 +21,6 @@ export {
 export { readSheetCellFormats, SheetCellFormatFieldKey } from './sheetPlugin/cellFormat/SheetCellFormatDataField';
 export { ReadSheetCellFormatQuery } from './sheetPlugin/cellFormat/ReadSheetCellFormatQuery';
 export { type SheetCellFormatReader } from './sheetPlugin/cellFormat/SheetCellFormatReader';
+export { readSheetCellTextStyles, SheetCellTextStyleFieldKey } from './sheetPlugin/cellFormat/SheetCellTextStyleDataField';
+export { SheetCellTextStylePlugin } from './sheetPlugin/cellFormat/SheetCellTextStylePlugin';
+export type { SheetCellTextStyle } from '@searsuite/sear-domain-cell-types';

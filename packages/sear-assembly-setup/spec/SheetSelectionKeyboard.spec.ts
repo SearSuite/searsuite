@@ -34,7 +34,7 @@ import { RestartSheetSelectionNavigationCommand } from '@searsuite/sear-render';
 import { HandleSheetSelectionPointerCommand } from '@searsuite/sear-render';
 import { HandleSheetRangeDragCommand, SheetRangeDragAction } from '@searsuite/sear-render';
 import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-domain-sheet';
-import { readSheetCellFormats } from '@searsuite/sear-plugin-cell-format';
+import { readSheetCellFormats, readSheetCellTextStyles } from '@searsuite/sear-plugin-cell-format';
 import { SheetHorizontalAlignment } from '@searsuite/sear-domain-cell-types';
 import { DataValidationInputPolicy, DataValidationKind } from '@searsuite/sear-plugin-data-validation';
 import { CreateSheetFilterCommand, SetSheetColumnFilterCommand, SheetFilterKind } from '@searsuite/sear-plugin-filter';
@@ -117,6 +117,17 @@ function createEditor(
 }
 
 describe('Sheet selection keyboard regression', () => {
+  it('publishes an empty typography field when opening a sheet without saved text styles', () => {
+    const { editor, core } = createEditor(3, 5);
+    try {
+      const matrix = readSheetCellTextStyles(core.getDataEngine());
+      expect(matrix?.shape).toEqual([3, 5]);
+      expect(matrix?.getItem(2, 4)).toBeNull();
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('consumes Escape only while a fill gesture is active', () => {
     const { editor, core } = createEditor();
     try {

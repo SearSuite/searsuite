@@ -1,3 +1,4 @@
+import type { SheetCellTextStyle } from '@searsuite/sear-domain-cell-types';
 import { SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
 import { SheetRulePriorityRegistry } from '@searsuite/sear-domain-cell-types';
 import { registerSheetDropdownPlugin } from './runtimePlugin/dropdown/registerSheetDropdownPlugin';
@@ -61,7 +62,7 @@ import {
 import { SheetCellBorderPlugin, CellBorderMatrix } from '@searsuite/sear-plugin-cell-border';
 import { DuplicateMatrix, SheetDuplicatePlugin } from '@searsuite/sear-plugin-duplicate';
 import { SheetFindReplacePlugin } from '@searsuite/sear-plugin-find-replace';
-import { CellFormatMatrix, readSheetCellFormats, SheetCellFormatPlugin } from '@searsuite/sear-plugin-cell-format';
+import { CellFormatMatrix, readSheetCellFormats, SheetCellFormatPlugin, SheetCellTextStylePlugin } from '@searsuite/sear-plugin-cell-format';
 import { FixedRowMatrix, SheetFixedRowPlugin } from '@searsuite/sear-plugin-fixed-row';
 import { SheetFreezeMatrix, SheetFreezePlugin } from '@searsuite/sear-plugin-freeze';
 import { SheetSortPlugin } from '@searsuite/sear-plugin-sort';
@@ -109,6 +110,7 @@ export interface DefaultSheetFeatureState {
   readonly cellBorders?: CellBorderMatrix;
   /** Sparse matrix containing duplicate-item highlight settings. */
   readonly duplicates: DuplicateMatrix;
+  readonly cellTextStyles?: CSRMatrix<SheetCellTextStyle | null>;
   /** Sparse matrix containing explicit cell number formats. */
   readonly cellFormats: CellFormatMatrix;
   /** Sparse matrix containing fixed row settings. */
@@ -279,6 +281,11 @@ export function registerDefaultSheetFeatures(
   });
   container.registerInstance(SheetCellBorderPlugin.symbol, cellBorderPlugin);
   manager.registerPlugin(cellBorderPlugin);
+  const textStylePlugin = new SheetCellTextStylePlugin({
+    cellTextStyles: state.cellTextStyles ?? new CSRMatrix<SheetCellTextStyle | null>(void 0, [state.sheetData.shape[0], state.sheetData.shape[1]]),
+  });
+  container.registerInstance(SheetCellTextStylePlugin.symbol, textStylePlugin);
+  manager.registerPlugin(textStylePlugin);
   const cellFormatPlugin = new SheetCellFormatPlugin({ cellFormats: state.cellFormats });
   container.registerInstance(SheetCellFormatPlugin.symbol, cellFormatPlugin);
   manager.registerPlugin(cellFormatPlugin);

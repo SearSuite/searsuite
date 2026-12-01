@@ -1,0 +1,144 @@
+import { SheetCellTextStyleFieldKey } from './SheetCellTextStyleDataField';
+import { createCellFormatOperation } from './createCellFormatOperation';
+import { type SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
+import { createMatrixFormatTransfer, type SheetFormatTransferRegistry } from '@searsuite/sear-assembly-plugin';
+import { SheetRangeMoveRegistry, SheetRangeReorderRegistry } from '@searsuite/sear-assembly-plugin';
+import { createMatrixRangeMoveOperations, hasMatrixRangeMoveConflict } from '@searsuite/sear-domain-matrix';
+import { Plugin, PluginKey, type PluginDocumentStateContribution } from '@searsuite/sear-assembly-plugin';
+import { type SheetCellTextStyle } from '@searsuite/sear-domain-cell-types';
+import {
+  createMatrixRangeReorderOperations,
+  CSRMatrix,
+  deserializeSparseMatrix,
+  serializeSparseMatrix,
+} from '@searsuite/sear-domain-matrix';
+import {
+  MatrixOT,
+  MatrixOTActionName,
+  MatrixTransactionOT,
+  MatrixTransactionOTRelation,
+  type Operation,
+} from '@searsuite/sear-domain-ot';
+import { type Transaction } from '@searsuite/sear-domain-transaction';
+import { Injectable } from '@searsuite/sear-foundation-di';
+import { createInvertibleProjectedOperations, SheetDataFieldNamespace } from '@searsuite/sear-domain-sheet';
+
+interface TextStyleState {
+  cellTextStyles: CSRMatrix<SheetCellTextStyle | null>;
+}
+
+const pluginKey = new PluginKey('SheetCellTextStylePlugin');
+
+/** Plugin owning cell typography, wrapping and their structural projections. */
+@Injectable()
+export class SheetCellTextStylePlugin extends Plugin<TextStyleState> {
+  public registerCellStyles(registry: SheetCellStyleRegistry): void {
+    registry.register({
+      id: 'sheet.cell-text-style',
+      properties: ['textStyle'],
+      read: (row, column) => {
+        const textStyle = this.getState().cellTextStyles.getItem(row, column);
+        return textStyle == null ? {} : { textStyle };
+      },
+    });
+  }
+
+  public static readonly transactionOT = {
+    ownerId: SheetCellTextStyleFieldKey,
+    definition: MatrixTransactionOT,
+    relations: [MatrixTransactionOTRelation],
+    collaborative: true,
+  };
+
+  public override readonly transactionOT = SheetCellTextStylePlugin.transactionOT;
+
+  public static readonly symbol: symbol = Symbol.for('SheetCellTextStylePlugin');
+  public static readonly pluginKey = pluginKey;
+  public static readonly documentState: PluginDocumentStateContribution<TextStyleState, TextStyleState> = {
+    key: 'sheet.cellTextStyles',
+    capture: (state) => ({ cellTextStyles: state.cellTextStyles.clone() }),
+    codec: {
+      key: 'sheet.cellTextStyles',
+      serialize: (state) => state.cellTextStyles && serializeSparseMatrix(state.cellTextStyles),
+      deserialize: (payload, path) => ({
+        cellTextStyles: deserializeSparseMatrix<SheetCellTextStyle | null, CSRMatrix<SheetCellTextStyle | null>>(
+          payload,
+          CSRMatrix,
+          path,
+        ),
+      }),
+    },
+  };
+
+  public override readonly documentState = SheetCellTextStylePlugin.documentState;
+  public override interestedIn: string[] = [
+    MatrixOTActionName.UpdateCell,
+    MatrixOTActionName.RowInsert,
+    MatrixOTActionName.RowDelete,
+    MatrixOTActionName.RowMove,
+    MatrixOTActionName.ColInsert,
+    MatrixOTActionName.ColDelete,
+    MatrixOTActionName.ColMove,
+  ];
+
+  public constructor(state: TextStyleState) {
+    super({ key: pluginKey, state });
+  }
+
+  public registerState() {
+    return {
+      key: this.key,
+      state: this.getState(),
+      dataEngine: {
+        dataView: [{
+          viewKey: SheetDataFieldNamespace,
+          fieldKey: SheetCellTextStyleFieldKey,
+          select: (state: TextStyleState) => state.cellTextStyles,
+        }],
+      },
+    };
+  }
+
+  public registerFormatTransfers(registry: SheetFormatTransferRegistry): void {
+    registry.register(
+      createMatrixFormatTransfer(SheetCellTextStyleFieldKey, this.key, () => this.getState().cellTextStyles),
+    );
+  }
+
+  public registerRangeMoves(registry: SheetRangeMoveRegistry): void {
+    registry.register({
+      id: 'sheet.cellTextStyle.rangeMove',
+      hasConflict: ({ source, destination }) =>
+        hasMatrixRangeMoveConflict(this.getState().cellTextStyles, source, destination),
+      plan: ({ source, destination }) => [
+        {
+          target: this.key,
+          operations: createMatrixRangeMoveOperations(this.getState().cellTextStyles, source, destination),
+        },
+      ],
+    });
+  }
+
+  public registerRangeReorders(registry: SheetRangeReorderRegistry): void {
+    registry.register({
+      id: 'sheet.cellTextStyle.rangeReorder',
+      plan: ({ range, destinationOf }) => [
+        {
+          target: this.key,
+          operations: createMatrixRangeReorderOperations(this.getState().cellTextStyles, range, destinationOf),
+        },
+      ],
+    });
+  }
+
+  public apply(state: TextStyleState, transaction: Transaction): TextStyleState | null {
+    const operations = createInvertibleProjectedOperations(
+      state.cellTextStyles,
+      transaction.operations as Operation[],
+      (matrix, operation) => createCellFormatOperation(matrix, operation, transaction.pluginKey === pluginKey),
+    );
+    if (operations.length === 0) return null;
+    MatrixOT.apply(state.cellTextStyles, operations);
+    return state;
+  }
+}

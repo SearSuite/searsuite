@@ -1,4 +1,4 @@
-import { type CellVisualIconShape } from '@searsuite/sear-domain-cell-types';
+import { type SheetCellTextStyle, type CellVisualIconShape } from '@searsuite/sear-domain-cell-types';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { type SheetHorizontalAlignment, type SheetVerticalAlignment } from '@searsuite/sear-domain-cell-types';
@@ -61,6 +61,7 @@ export type NodeProperties = {
 
   fill?: string | undefined;
   /** Foreground color used by text-rendering nodes. */
+  textStyle?: SheetCellTextStyle | undefined;
   textColor?: string | undefined;
   /** Suppresses projected text while preserving its underlying value. */
   hideText?: boolean | undefined;
