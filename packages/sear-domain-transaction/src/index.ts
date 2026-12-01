@@ -1,11 +1,11 @@
-import { type OwnerKey } from '@searsuite/sear-foundation-common';
-import { SearError } from '@searsuite/sear-foundation-error';
-
 /**
  * Transaction contracts for pipelines and operation ownership.
  *
  * @packageDocumentation
  */
+
+import { type OwnerKey } from '@searsuite/sear-foundation-common';
+import { SearError } from '@searsuite/sear-foundation-error';
 
 import { type Operation, type OTOperation } from '@searsuite/sear-domain-ot';
 export {};
