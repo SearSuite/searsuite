@@ -38,6 +38,7 @@ export type FormulaAST =
     }
   | {
       kind: typeof FormulaNodeKind.WorkbookRange;
+      wholeColumns?: true;
       sheetName: string;
       start: [number, number];
       end: [number, number];

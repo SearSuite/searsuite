@@ -43,6 +43,8 @@ export interface EvalContext {
   getCellValue(row: number, col: number): FormulaValue;
   /** Reads the complete result at a dynamic-array anchor for the postfix # operator. */
   getSpillValue?(row: number, col: number, sheetName?: string): FormulaValue | undefined;
+  /** Returns the referenced sheet dimensions for whole-column expressions. */
+  getWorkbookSheetShape?(sheetName: string): readonly [number, number] | undefined;
   getWorkbookCellValue?(sheetName: string, row: number, col: number): FormulaValue;
   evaluateFormula?(ast: FormulaAST, scope?: FormulaEvaluationScope): FormulaValue;
   iterateRange(startRow: number, startCol: number, endRow: number, endCol: number): Iterable<FormulaValue>;

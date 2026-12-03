@@ -99,6 +99,7 @@ const StructureEditTokenMeta = 'workbook.formula.structureEditToken';
 export class WorkbookFormulaPlugin extends WorkbookPlugin {
   public static readonly symbol = Symbol.for('WorkbookFormulaPlugin');
 
+  #sheetResultKeys: Set<WorkbookCellKey> | undefined;
   readonly #graph = new WorkbookFormulaDependencyGraph();
   readonly #graphReader = createWorkbookFormulaDependencyGraphReader(this.#graph);
   #formulaRuntime: WorkbookFormulaEvaluationRuntime | null = null;
@@ -298,6 +299,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     this.#assertWorkbookCommandWrite();
     const [row, col] = formulaCell.range.start;
     const workbookFormulaCell = { sheetId: formulaCell.sheetId, row, col };
+    this.#sheetResultKeys = undefined;
     this.#graph.updateFormulaCell(workbookFormulaCell, dependencies);
     this.#emitState();
   }
@@ -316,6 +318,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
   public removeFormulaCell(formulaCell: WorkbookCellReference): void {
     this.#assertWorkbookCommandWrite();
     this.#formulas.delete(createWorkbookCellKey(formulaCell));
+    this.#sheetResultKeys = undefined;
     this.#graph.removeFormulaCell(formulaCell);
     this.#emitState();
   }
@@ -326,12 +329,27 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     return this.#graph.getFormulaResult({ sheetId: formulaCell.sheetId, row, col });
   }
 
-  /** Returns a result only for formula cells that contain workbook-qualified references. */
+  /** Local formulas downstream of workbook references must read from the same calculation graph. */
+  #getSheetResultKeys(): ReadonlySet<WorkbookCellKey> {
+    if (this.#sheetResultKeys) return this.#sheetResultKeys;
+    const keys = new Set<WorkbookCellKey>();
+    for (const [key, formula] of this.#formulas) {
+      if (formula.hasWorkbookReferences) keys.add(key);
+    }
+    // Set iteration visits newly added dependents and deduplicates cycles.
+    for (const key of keys) {
+      for (const dependent of this.#graph.getDependents(parseWorkbookCellKey(key))) {
+        keys.add(createWorkbookCellKey(dependent));
+      }
+    }
+    return this.#sheetResultKeys = keys;
+  }
+
+  /** Returns the workbook-owned result for direct and transitive workbook references. */
   public getSheetFormulaResult(sheetId: WorkbookSheetId, row: number, col: number): FormulaValue | undefined {
     const formulaCell = { sheetId, row, col };
     const formulaKey = createWorkbookCellKey(formulaCell);
-    const compiled = this.#formulas.get(formulaKey);
-    if (!compiled?.hasWorkbookReferences) return void 0;
+    if (!this.#formulas.has(formulaKey) || !this.#getSheetResultKeys().has(formulaKey)) return void 0;
     if (this.#graph.isDirty(formulaCell))
       this.#requireRuntime().commands.run(RecalculateWorkbookFormulasCommand, void 0);
     return this.#graph.getFormulaResult(formulaCell);
@@ -518,6 +536,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
       this.#markFormulaReferencesToDeletedSheet(sheetId).forEach((cell) =>
         changedFormulaCells.set(createWorkbookCellKey(cell), cell),
       );
+      this.#sheetResultKeys = undefined;
       this.#graph.removeSheet(sheetId);
     });
     this.#workbookState = state;
@@ -548,6 +567,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
   ): void {
     const compiled = this.#requireFormulaRuntime().compileFormula(formulaCell, formulaSource, workbookState);
     this.#formulas.set(createWorkbookCellKey(formulaCell), compiled);
+    this.#sheetResultKeys = undefined;
     this.#graph.updateFormulaCellReferences(formulaCell, [...compiled.dependencies, ...compiled.brokenReferences]);
   }
 
@@ -572,6 +592,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
   }
 
   #rebuildGraphFromCompiledFormulas(): void {
+    this.#sheetResultKeys = undefined;
     this.#graph.clear();
     this.#formulas.forEach((compiled, formulaKey) => {
       this.#graph.updateFormulaCellReferences(parseWorkbookCellKey(formulaKey), [

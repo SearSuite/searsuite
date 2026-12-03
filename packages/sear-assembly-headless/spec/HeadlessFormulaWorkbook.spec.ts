@@ -103,6 +103,34 @@ describe('headless formula and workbook runtime', () => {
     }
   });
 
+  it('propagates qualified whole-column counts into local formulas on different sheets', async () => {
+    const summary = (offset: number) => createSheetState([
+      [0, 0, { type: CellType.Formula, formula: "=COUNTIFS('Raw data'!$A:$A,0)" }],
+      [1, 0, { type: CellType.Number, value: offset }],
+      [0, 1, { type: CellType.Formula, formula: '=SUM(A1:A2)' }],
+    ], [2, 2]);
+    const documentState = createWorkbookDocumentState<SheetDocumentState>({
+      id: 'qualified-columns',
+      sheets: [{ id: 'a', name: 'First' }, { id: 'raw', name: 'Raw data', hidden: true }, { id: 'b', name: 'Second' }],
+      sheetStates: {
+        a: summary(2), b: summary(7),
+        raw: createSheetState([[4, 0, { type: CellType.Number, value: 0 }]], [6, 2]),
+      },
+    });
+    const workbook = createHeadlessWorkbookEditor({ documentState, plugins: [WorkbookFormulaPlugin] });
+    try {
+      for (const [sheetId, expected] of [['a', 3], ['b', 8]] as const) {
+        workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId });
+        const sheet = workbook.sheets.getActiveEditor();
+        await waitForFormulaIdle(sheet.commands);
+        expect(formulaStatus(sheet, 0, 0).result).toBe(1);
+        expect(formulaStatus(sheet, 0, 1).result).toBe(expected);
+      }
+    } finally {
+      workbook.destroy();
+    }
+  });
+
   it('reports the workbook result for a cross-sheet formula', async () => {
     const documentState = createWorkbookDocumentState<SheetDocumentState>({
       id: 'cross-sheet-status',

@@ -1,3 +1,4 @@
+import { resolveWorkbookColumns } from './resolveWorkbookColumns';
 import {
   createFormulaError,
   FormulaErrorCode,
@@ -42,7 +43,8 @@ export function resolveReferenceIntersection(ast: FormulaAST, context: EvalConte
     : { kind: FormulaNodeKind.WorkbookRange, sheetName, start: [startRow, startCol], end: [endRow, endCol] };
 }
 
-function referenceBounds(ast: FormulaAST, context: EvalContext): ReferenceBounds | FormulaError {
+function referenceBounds(raw: FormulaAST, context: EvalContext): ReferenceBounds | FormulaError {
+  const ast = resolveWorkbookColumns(raw, context);
   switch (ast.kind) {
     case FormulaNodeKind.Cell:
       return { startRow: ast.row, endRow: ast.row, startCol: ast.col, endCol: ast.col };

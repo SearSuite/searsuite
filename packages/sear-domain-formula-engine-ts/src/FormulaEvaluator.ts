@@ -37,6 +37,8 @@ import { excelPower } from './excelPower';
 import { resolveReferenceIntersection } from './FormulaReferenceIntersection';
 import { numericDateText } from './functions/shared/formulaNumericDateText';
 
+import { resolveWorkbookColumns } from './resolveWorkbookColumns';
+
 const COMPARISON_OPERATORS = new Set(['=', '<>', '<', '>', '<=', '>=']);
 
 /** Evaluates parsed formulas against an explicit host-provided context. */
@@ -286,7 +288,8 @@ export class FormulaEvaluator implements IFormulaEvaluator {
     // Preserve raw semantics for range and cell nodes instead of evaluating eagerly.
     // Evaluate other nodes (number, string, binary, etc.) before passing them in.
     const nestedContext = context.rootFormulaCall ? { ...context, rootFormulaCall: false } : context;
-    const args: FormulaArg[] = argsAST.map((argAST) => {
+    const args: FormulaArg[] = argsAST.map((raw) => {
+      const argAST = resolveWorkbookColumns(raw, context);
       if (argAST.kind === FormulaNodeKind.Missing) return { kind: 'missing' };
       if (fn.lazy === true) return { kind: 'expression', ast: argAST };
       if (argAST.kind === FormulaNodeKind.Intersection) {
@@ -400,14 +403,15 @@ export class FormulaEvaluator implements IFormulaEvaluator {
     // Call the function.
     return fn.evaluate(args, {
       ...context,
-      aggregationCache: this.#aggCache,
+      aggregationCache: context.aggregationCache ?? this.#aggCache,
       evaluateFormula: (ast, scope) => this.evaluate(ast, scope ? { ...nestedContext, scope } : nestedContext),
       evaluateArrayFormula: (ast, scope) => this.#evaluateArrayExpression(ast, scope ? { ...nestedContext, scope } : nestedContext),
     });
   }
 
   /** Evaluates an expression in array context, promoting range references to 2D values. */
-  #evaluateArrayExpression(ast: FormulaAST, context: EvalContext): FormulaValue {
+  #evaluateArrayExpression(raw: FormulaAST, context: EvalContext): FormulaValue {
+    const ast = resolveWorkbookColumns(raw, context);
     switch (ast.kind) {
       case FormulaNodeKind.Intersection: {
         const reference = resolveReferenceIntersection(ast, context);

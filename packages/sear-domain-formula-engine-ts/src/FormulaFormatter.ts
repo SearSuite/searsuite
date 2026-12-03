@@ -50,6 +50,9 @@ export class FormulaFormatter {
         if (ast.start[0] < 0 || ast.start[1] < 0 || ast.end[0] < 0 || ast.end[1] < 0) {
           return FormulaErrorCode.Reference;
         }
+        if (ast.wholeColumns) {
+          return `${this.#formatSheetName(ast.sheetName, options)}!${formatColumnRef(ast.start[1], ast.absStartCol)}:${formatColumnRef(ast.end[1], ast.absEndCol)}`;
+        }
         return `${this.#formatSheetName(ast.sheetName, options)}!${toCellRef(
           ast.start[0],
           ast.start[1],

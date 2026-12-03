@@ -33,6 +33,7 @@ export function matchesCriteria(
     return matchesNumericCriteria(value, Number(operand), operator);
   }
   const numericOperand = isDecimalNumberText(operand) ? Number(operand) : NaN;
+  if (source === 'empty' && Number.isFinite(numericOperand) && operator === '=') return false;
   const valueText = textOf(value);
   const valueNumber = (typeof value === 'string' || isFormulaText(value)) && !isDecimalNumberText(valueText)
     ? NaN

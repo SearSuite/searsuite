@@ -368,6 +368,8 @@ export class WorkbookFormulaEvaluationRuntime {
     const currentSheet = sheets.find((sheet) => sheet.id === formulaCell.sheetId);
     return {
       ...services,
+      // Range cache keys are sheet-local and only valid for this calculation.
+      aggregationCache: new AggregationCache(),
       currentCell: { row: formulaCell.row, col: formulaCell.col },
       metadata: {
         readCell: ({ row, col, sheetName }) => {
@@ -413,6 +415,11 @@ export class WorkbookFormulaEvaluationRuntime {
           sheetData?.getItem(row, col),
           graph,
         );
+      },
+      getWorkbookSheetShape: (name) => {
+        const id = compiled.sheetBindings.get(name);
+        const shape = id && this.#readSheetData(id, runtime)?.shape;
+        return shape ? [shape[0], shape[1]] : undefined;
       },
       getWorkbookCellValue: readWorkbookCellValue,
       getSpillValue: (row, col, sheetName) => {

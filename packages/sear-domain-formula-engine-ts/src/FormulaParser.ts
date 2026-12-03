@@ -21,6 +21,7 @@ import { parseSpreadsheetNumericLiteral } from '@searsuite/sear-domain-format';
  * Percent '%' is parsed as a postfix unary operator: =50% -> FormulaNodeKind.Unary.
  */
 
+import { excelGridLimits } from './functions/lookup/excelGridLimits';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import {
   type FormulaAST,
@@ -591,7 +592,7 @@ export class FormulaParser implements IFormulaParser {
     return { kind: FormulaNodeKind.Name, name: upper };
   }
 
-  #parseColumnRangeRef(firstPart: string): FormulaAST {
+  #parseColumnRangeRef(firstPart: string): Extract<FormulaAST, { kind: typeof FormulaNodeKind.ColumnRange }> {
     const first = this.#parseSingleColumnRef(firstPart);
     this.#advance(); // Consume ':'.
 
@@ -734,7 +735,18 @@ export class FormulaParser implements IFormulaParser {
    * stable sheet id at compile/evaluation time.
    */
   #parseWorkbookCellOrRangeRef(sheetName: string): FormulaAST {
-    const first = this.#parseSingleCellRef(this.#readCellReferenceText());
+    const firstPart = this.#readCellReferenceText();
+    if (this.#isColumnRef(firstPart) && this.#peek() === ':') {
+      const range = this.#parseColumnRangeRef(firstPart);
+      return {
+        kind: FormulaNodeKind.WorkbookRange,
+        sheetName, wholeColumns: true,
+        start: [0, range.startCol], end: [excelGridLimits.rows - 1, range.endCol],
+        absStartCol: range.absStartCol, absEndCol: range.absEndCol,
+        absStartRow: true, absEndRow: true,
+      };
+    }
+    const first = this.#parseSingleCellRef(firstPart);
 
     const afterFirst = this.#pos;
     this.#skipWhitespace();
