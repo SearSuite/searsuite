@@ -12,7 +12,7 @@ import { SheetRowNumberView } from '../src/sheet/SheetRowNumber';
 
 function dimensions(size: number) {
   return {
-    shape: [1, 2] as [number, number],
+    shape: [1, 3] as [number, number],
     getItem: (_row: number, index: number) => (index === 1 ? 0 : size),
     getDimensionLeftBoundaryByIndex: (index: number) => index * size,
     getDimensionRightBoundaryByIndex: (index: number) => (index + 1) * size,

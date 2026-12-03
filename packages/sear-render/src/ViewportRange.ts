@@ -42,9 +42,10 @@ export function computeViewportRange(
   const totalRows = rowSizes.shape[1];
   const totalCols = columnSizes.shape[1];
 
-  // Viewport bounds in world coordinates
-  const viewLeft = state.x + offset.x;
-  const viewTop = state.y + offset.y;
+  // Cell geometry is placed at axis position + header offset. Invert that translation
+  // for both ends of the cached body, including the pixels beneath sticky headers.
+  const viewLeft = state.x - offset.x;
+  const viewTop = state.y - offset.y;
   const viewRight = viewLeft + canvasWidth;
   const viewBottom = viewTop + canvasHeight;
 

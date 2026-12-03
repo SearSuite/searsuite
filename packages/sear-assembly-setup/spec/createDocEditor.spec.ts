@@ -1118,7 +1118,8 @@ describe('createDocEditor', () => {
 
     const exposedStripQuery = querySpy.mock.calls
       .map((call) => call[0])
-      .find((rect) => rect.x === 0 && rect.y === 90 && rect.width === 240 && rect.height === 48);
+      .find((rect) => rect.x <= 0 && rect.x + rect.width >= 240 &&
+        rect.y <= 90 && rect.y + rect.height >= 138 && rect.height < 90);
     const visibleClears = visibleContext.calls.filter((call) => call.name === 'clearRect');
     const visibleCopies = visibleContext.calls.filter((call) => call.name === 'drawImage');
     const afterScrollBlocks = sceneGraph
@@ -1127,7 +1128,10 @@ describe('createDocEditor', () => {
       .sort(compareDocBlockNodes);
     const retainedBlocks = afterScrollBlocks.filter((node) => beforeScrollBlocksByKey.get(node.nodeKey) === node);
     expect(exposedStripQuery).toBeDefined();
-    expect(visibleClears).toEqual([{ name: 'clearRect', args: [0, 0, 240, 90] }]);
+    expect(visibleClears).toEqual([
+      { name: 'clearRect', args: [0, 0, 240, 90] },
+      { name: 'clearRect', args: [0, 41, 240, 49] },
+    ]);
     expect(visibleCopies).toHaveLength(1);
     expect(visibleCopies[0].args.slice(1)).toEqual([0, 0, 240, 90, 0, 48, 240, 90]);
     expect(reconcilePluginNodesSpy).toHaveBeenCalledWith(DocContentViewKey.key, expect.any(Array), {

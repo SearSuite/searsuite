@@ -85,6 +85,11 @@ export abstract class RenderContext {
     return true;
   }
 
+  /** Supports restoring clipped raster regions from the current body cache. */
+  public supportsCachedOverlayRedraw(): boolean {
+    return false;
+  }
+
   /** Resets the complete hit-test frame using the target's native lifecycle. */
   public resetHitFrame(width: number, height: number): void {
     this.save();

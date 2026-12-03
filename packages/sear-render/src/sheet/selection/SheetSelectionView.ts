@@ -109,6 +109,8 @@ function selectionPointerInput(
  */
 @Injectable()
 export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+  public readonly rectangularOverlay = true;
+
   public static readonly symbol = Symbol.for('SheetSelectionView');
   readonly #owner: SheetSelectionPlugin;
   #disposeKeyboard: (() => void) | null = null;
@@ -1166,6 +1168,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
         };
         const handle = renderCoordinatorManager.create({ type: EmptyCell.symbol }, handleRect, {
           type: EmptyCell.symbol,
+          isEdit: true,
           fill: pluginConfig.defaultBorderColor,
           stroke: '#ffffff',
           strokeWidth: 1,
@@ -1174,7 +1177,14 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
           overlayClipRect,
         });
         const marker = handle?.render();
-        if (marker) nodes.push(...[marker].flat());
+        for (const part of marker ? [marker].flat() : []) {
+          if (frozenTop || frozenLeft)
+            part.setStickyTree(true, {
+              ...(frozenTop ? { top: handleRect.y } : {}),
+              ...(frozenLeft ? { left: handleRect.x } : {}),
+            });
+          nodes.push(part);
+        }
       }
       return nodes;
     }

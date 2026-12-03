@@ -9,14 +9,18 @@ import { SheetBorderSide, type SheetBorderStroke } from '@searsuite/sear-plugin-
 import { CellBorderLineNode, type BorderLineSegment } from './CellBorderLineNode';
 
 /** Builds only visible edge nodes; merged interiors never receive custom strokes. */
-export function renderCellBorders(core: SearCoreSheet, matrix: CellBorderMatrix): CellBorderLineNode[] {
+export function renderCellBorders(
+  core: SearCoreSheet, matrix: CellBorderMatrix, retained?: ReadonlyMap<string, CellBorderLineNode>,
+): CellBorderLineNode[] {
   const engine = core.getDataEngine();
   const rowSizes = readSheetRowSizes(engine);
   const columnSizes = readSheetColumnSizes(engine);
   if (!rowSizes || !columnSizes) return [];
   const config = core.configEngine.getDefaultConfig() as Partial<SheetConfig>;
   const context = { rowSizes, columnSizes, offsetX: config.sheetOffsetX ?? 50, offsetY: config.sheetOffsetY ?? 24 };
-  const range = computeViewportRange(core.renderEngine.scrollManager, rowSizes, columnSizes);
+  const range = computeViewportRange(core.renderEngine.scrollManager, rowSizes, columnSizes, {
+    x: context.offsetX, y: context.offsetY,
+  });
   const merges = readSheetCellMerges(engine);
   const lines = new Map<string, { line: BorderLineSegment; stroke: SheetBorderStroke; priority: number }>();
   for (let row = range.startRow; row <= range.endRow; row += 1) {
@@ -58,5 +62,8 @@ export function renderCellBorders(core: SearCoreSheet, matrix: CellBorderMatrix)
       }
     });
   }
-  return [...lines.values()].map(({ line, stroke }) => new CellBorderLineNode(line, stroke));
+  return Array.from(lines, ([key, { line, stroke }]) => {
+    const existing = retained?.get(key);
+    return existing?.matches(line, stroke) ? existing : new CellBorderLineNode(line, stroke, key);
+  });
 }

@@ -25,6 +25,11 @@ export class FrameDirtyTracker {
     this.#tree = tree;
   }
 
+  /** Pending body damage must be consumed before reusing cached body pixels. */
+  public get hasDamage(): boolean {
+    return this.#entries.size > 0;
+  }
+
   /** Records a region until the current dirty render pass finishes. */
   mark(rect: PositionRect<HexColor>): void {
     if (this.#entries.has(rect)) return;

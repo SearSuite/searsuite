@@ -34,6 +34,11 @@ export class SceneGraph<T extends NodeProperties> extends Node<T> {
     return this.resolveRuntime<FrameDirtyTracker>(FrameDirtyTracker.symbol);
   }
 
+  /** Returns the currently attached top-level nodes of one contribution. */
+  public getPluginNodes(key: string): Node<T>[] {
+    return (this.#pluginKeysMap.get(key) ?? []).map((id) => this.dataStorage.get(id)!);
+  }
+
   /**
    * Replaces all scene nodes owned by one plugin.
    * @param pluginKeyString - Stable plugin key.
@@ -57,6 +62,19 @@ export class SceneGraph<T extends NodeProperties> extends Node<T> {
 
     this.#pluginKeysMap.set(pluginKeyString, keys);
     this.add(nodes);
+  }
+
+  /** Updates a scrolling viewport, preserving exactly the nodes returned by identity. */
+  public updateViewportNodes(pluginKey: string, nodes: readonly Node<T>[]): void {
+    const departing = new Set(this.#pluginKeysMap.get(pluginKey));
+    const entering: Node<T>[] = [];
+    for (const node of nodes) {
+      if (this.dataStorage.get(node.nodeKey) === node) departing.delete(node.nodeKey);
+      else entering.push(node);
+    }
+    this.#removePluginNodes(departing, false);
+    this.add(entering);
+    this.#pluginKeysMap.set(pluginKey, nodes.map((node) => node.nodeKey));
   }
 
   /**
@@ -111,9 +129,7 @@ export class SceneGraph<T extends NodeProperties> extends Node<T> {
       this.add(nextNode);
     }
 
-    for (const removedKey of previousKeys) {
-      this.#removePluginNodeByKey(removedKey, { markDirty });
-    }
+    this.#removePluginNodes(previousKeys, markDirty);
     this.#pluginKeysMap.set(pluginKeyString, nextKeys);
   }
 
@@ -141,42 +157,24 @@ export class SceneGraph<T extends NodeProperties> extends Node<T> {
     const keys = this.#pluginKeysMap.get(pluginKeyString);
 
     if (keys) {
-      for (const key of keys) this.#removePluginNodeByKey(key, { markDirty });
+      this.#removePluginNodes(new Set(keys), markDirty);
       this.#pluginKeysMap.delete(pluginKeyString);
     }
   }
 
   #removePluginNodeByKey(key: RenderNodeKey, options: { readonly markDirty: boolean }): void {
-    const node = this.dataStorage.get(key);
-    if (!node) return;
-    if (options.markDirty) this.#dirtyTree.mark(toDirtyRect(node.positionRect));
-    const removedSet = this.#collectNodeKeys(node);
-    node.dispose();
-    this.#removeChildKeys(removedSet);
+    if (this.dataStorage.get(key)) this.#removePluginNodes(new Set([key]), options.markDirty);
   }
 
-  #collectNodeKeys(node: Node<T>): ReadonlySet<RenderNodeKey> {
-    const removedSet = new Set<RenderNodeKey>();
-    const graph = this;
-    function collectRemovedNodeKeys(current: Node<T>): void {
-      removedSet.add(current.nodeKey);
-      for (const childKey of current.childKeys) {
-        const childNode = graph.dataStorage.get(childKey);
-        if (childNode) collectRemovedNodeKeys(childNode);
-      }
+  /** Disposes departing subtrees and compacts the root's direct children once per batch. */
+  #removePluginNodes(keys: ReadonlySet<RenderNodeKey>, markDirty: boolean): void {
+    for (const key of keys) {
+      const node = this.dataStorage.get(key);
+      if (!node) continue;
+      if (markDirty) this.#dirtyTree.mark(toDirtyRect(node.positionRect));
+      node.dispose();
     }
-    collectRemovedNodeKeys(node);
-    return removedSet;
-  }
-
-  #removeChildKeys(removedSet: ReadonlySet<RenderNodeKey>): void {
-    let writeIndex = 0;
-    for (let readIndex = 0; readIndex < this.childKeys.length; readIndex++) {
-      if (!removedSet.has(this.childKeys[readIndex])) {
-        this.childKeys[writeIndex++] = this.childKeys[readIndex];
-      }
-    }
-    this.childKeys.length = writeIndex;
+    this.detachChildKeys(keys);
   }
 
   /** SceneGraph is a root container and is not drawn directly. */

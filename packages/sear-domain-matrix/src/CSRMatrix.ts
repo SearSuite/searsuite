@@ -105,6 +105,32 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
     this.indptr = data.indptr;
   }
 
+  /** Builds an independent matrix in row order, applying each subclass's ordinary value validation. */
+  public static fromRowEntries<M extends CSRMatrix<unknown>>(
+    this: new (data: undefined, shape: [number, number]) => M,
+    shape: [number, number],
+    entries: Iterable<readonly [number, number, Parameters<M['addItem']>[2]]>,
+  ): M {
+    const [rows, columns] = shape;
+    if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(columns) || rows < 0 || columns < 0) {
+      throw new SearError('Invalid matrix shape.');
+    }
+    const matrix = new this(undefined, [0, columns]);
+    for (const [row, column, value] of entries) {
+      if (!Number.isSafeInteger(row) || !Number.isSafeInteger(column) || row < 0 || row >= rows ||
+          column < 0 || column >= columns || row < matrix.numRows - 1) {
+        throw new SearError('Matrix entries must be in bounds and in row order.');
+      }
+      // Materialize only rows reached so far. Insertion cannot shift pointers for later rows.
+      while (matrix.indices.length <= row + 1) matrix.indices.push(matrix.data.length);
+      matrix.numRows = row + 1;
+      matrix.addItem(row, column, value);
+    }
+    while (matrix.indices.length <= rows) matrix.indices.push(matrix.data.length);
+    matrix.numRows = rows;
+    return matrix;
+  }
+
   /** Creates an independent copy of this value and its mutable data. */
   public clone(): this {
     const MatrixConstructor = this.constructor as new () => this;
@@ -134,6 +160,18 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
       Object.defineProperty(copy, key, { ...descriptor, value, writable: true, configurable: true });
     }
     return copy;
+  }
+
+  /** Copies a matrix for immediate commit, retaining shared styles and reusing validated immutable cells. */
+  public cloneForCommit(cloneValue: <V>(value: V) => V): this {
+    const copies = new WeakMap<object, unknown>();
+    return CSRMatrix.prototype.cloneForStaging.call(this, <V>(value: V): V => {
+      if (value === null || typeof value !== 'object' || adoptedStoredValues.has(value)) return value;
+      if (copies.has(value)) return copies.get(value) as V;
+      const copy = cloneValue(value);
+      copies.set(value, copy);
+      return copy;
+    }) as this;
   }
 
   /** Detaches subclass-private slots while sharing already frozen sparse storage. */
@@ -296,8 +334,10 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
       this.addColumn(this.numCols, Array(this.numRows).fill(null));
     }
 
+    const end = this.indices[row + 1];
     let pos = this.indices[row];
-    while (pos < this.indices[row + 1] && this.indptr[pos] < col) pos++;
+    if (pos < end && this.indptr[end - 1] < col) pos = end;
+    else while (pos < end && this.indptr[pos] < col) pos++;
 
     if (pos < this.indices[row + 1] && this.indptr[pos] === col) {
       this.data[pos] = value;

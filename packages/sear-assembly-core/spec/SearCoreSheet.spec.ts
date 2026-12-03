@@ -18,6 +18,7 @@ import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { ViewExtensionRegistry, ViewExtensionRole, type ViewExtension } from '@searsuite/sear-render-event-engine';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 import { SearCoreSheet } from '../src';
+import { SheetViewRuntime } from '../src/SheetViewRuntime';
 
 function fixture() {
   const platform = new NodePlatform(),
@@ -196,6 +197,36 @@ describe('SearCoreSheet as a visual kernel subscriber', () => {
     expect(selection.onMouseDown).not.toHaveBeenCalled();
     expect(f.stage.addPluginNode).toHaveBeenNthCalledWith(1, selection.key.key, []);
     expect(f.stage.addPluginNode).toHaveBeenLastCalledWith(controller.key.key, []);
+  });
+  it('coalesces view renders and paints the latest selection once while retaining independent nodes', () => {
+    const f = fixture();
+    const selection = new PluginKey('selection');
+    const gridRender = jest.fn(() => []);
+    f.views.register({
+      [ViewExtensionRole]: true,
+      key: new PluginKey('grid'),
+      retainOnOwnerChange: [selection],
+      render: gridRender,
+    });
+    Object.assign(f.render.scrollManager, { getState: () => ({ x: 0, y: 0 }) });
+    const renderOverlay = jest.fn();
+    Object.assign(f.render, { canRestoreOverlay: () => true, renderOverlay });
+    const runtime = new SheetViewRuntime(f.core, f.views, f.platform);
+    const commit = { changedOwners: [selection], projections: [], interactionChanged: false };
+    runtime.onCommit({ ...commit, revision: 1 });
+    runtime.requestRender([f.view]);
+    runtime.onCommit({ ...commit, revision: 2 });
+    expect(f.frames).toHaveLength(1);
+    expect(f.view.render).not.toHaveBeenCalled();
+    f.frames[0]!(0);
+    expect(f.view.render).toHaveBeenCalledTimes(1);
+    expect(gridRender).not.toHaveBeenCalled();
+    expect(renderOverlay).toHaveBeenCalledTimes(1);
+
+    Object.assign(f.view, { invalidatesRetainedViews: true });
+    runtime.onCommit({ ...commit, revision: 3 });
+    expect(gridRender).toHaveBeenCalledTimes(1);
+    expect(f.render.render).toHaveBeenCalledTimes(1);
   });
   it('coalesces multiple scroll updates into one frame', () => {
     const f = fixture();

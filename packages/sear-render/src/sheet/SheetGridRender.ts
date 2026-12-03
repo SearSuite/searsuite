@@ -20,6 +20,13 @@ import { activeFixedRowOffsets, visibleFrozenIndices } from './SheetFreezeLayout
 /** Stateless marker state for the body grid renderer. */
 interface ISheetGridRender {}
 
+/** Ordinary cell nodes detached together when their world coordinate leaves the viewport. */
+interface VisibleCell {
+  readonly key: string;
+  readonly nodes: Node<CellProperties>[];
+  readonly overflowEndCol: number | undefined;
+}
+
 /** Default visual configuration for body grid cells. */
 const sheetGridRenderPluginRenderConfig = {
   defaultBorderColor: 'rgba(220, 221, 229, 1)',
@@ -29,6 +36,7 @@ const sheetGridRenderPluginRenderConfig = {
 /** Renders visible sheet body cells. */
 @Injectable()
 export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+  readonly #visibleCells = new WeakMap<Node<CellProperties>, VisibleCell>();
   readonly #cellVisualReaders: SheetCellVisualReaderRegistry;
 
   /** Reads the body grid render configuration from ConfigEngine. */
@@ -64,7 +72,11 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
    * @param offset - Offset after accounting for row/column headers.
    * @returns Render nodes for visible body cells.
    */
-  public render(searCore: SearCoreSheet, offset: { x: number; y: number } = { x: 0, y: 0 }): Node<CellProperties>[] {
+  public render(
+    searCore: SearCoreSheet,
+    offset: { x: number; y: number } = { x: 0, y: 0 },
+    previous: readonly Node<CellProperties>[] = [],
+  ): Node<CellProperties>[] {
     const dataEngine = searCore.getDataEngine();
     const sheetData = readSheetDataMatrix(dataEngine);
     const rowSizes = readSheetRowSizes(dataEngine);
@@ -78,7 +90,12 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
 
     const pluginConfig = searCore.configEngine.getConfig(this.key) as typeof sheetGridRenderPluginRenderConfig;
     const { renderCoordinatorManager } = searCore.renderEngine;
-    const rects = [];
+    const rects: Node<CellProperties>[] = [];
+    const retained = new Map<string, VisibleCell>();
+    for (const node of previous) {
+      const cell = this.#visibleCells.get(node);
+      if (cell) retained.set(cell.key, cell);
+    }
 
     // Viewport culling: only iterate visible cells instead of the entire sheet.
     // For 10k rows × 100 cols this reduces iteration from 1M to ~800 visible cells.
@@ -106,6 +123,15 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
 
     for (const i of columnsToRender) {
       for (const j of rowsToRender) {
+        const key = `${j}:${i}`;
+        const cellGroup = retained.get(key);
+        if (
+          cellGroup && !fixedRowOffsets.has(j) &&
+          (cellGroup.overflowEndCol === undefined || cellGroup.overflowEndCol === endCol)
+        ) {
+          rects.push(...cellGroup.nodes);
+          continue;
+        }
         const stroke = pluginConfig.defaultBorderColor;
 
         const x = columnSizes.getDimensionLeftBoundaryByIndex(i);
@@ -186,10 +212,18 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
             nodes.forEach((node) => node.setStickyTree(true, affix));
             visualNodes.forEach((node) => node.setStickyTree(true, affix));
           }
-          rects.push(nodes, visualNodes);
+          const group = [...nodes, ...visualNodes];
+          if (group.length && !stickyTop && !stickyLeft) {
+            this.#visibleCells.set(group[0], {
+              key,
+              nodes: group,
+              overflowEndCol: property.textOverflowWidth === undefined ? undefined : endCol,
+            });
+          }
+          rects.push(...group);
         }
       }
     }
-    return rects.flat();
+    return rects;
   }
 }

@@ -7,3 +7,5 @@ Provides sparse matrices, row and column operations, dimensions, and serializati
 ## Repository
 
 Repository: [searsuite/packages/sear-domain-matrix](https://github.com/SearSuite/searsuite/tree/main/packages/sear-domain-matrix).
+
+Use `fromRowEntries(shape, entries)` to build a sparse matrix from row-ordered input. The target matrix applies its own insertion and validation rules.

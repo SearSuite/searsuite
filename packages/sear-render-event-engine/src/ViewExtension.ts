@@ -18,6 +18,12 @@ export interface ViewExtension<Context, Properties extends NodeProperties> {
   readonly depth?: number;
   /** Enables diagnostics when presentation priorities collide. */
   readonly warnOnDuplicateDepth?: boolean;
+  /** Sole state owners whose commits leave this view's retained nodes valid. */
+  readonly retainOnOwnerChange?: readonly StateOwnerKey[];
+  /** True while this contribution changes the painting of other retained views on commit. */
+  readonly invalidatesRetainedViews?: boolean;
+  /** Rectangular, viewport-bounded decorations composited over the cached body. */
+  readonly rectangularOverlay?: boolean;
   /** Supplies display defaults before the first scene is constructed. */
   registerConfig?(): Array<{
     /** Stable identity used to register and dispose this contribution within one editor. */
@@ -32,6 +38,8 @@ export interface ViewExtension<Context, Properties extends NodeProperties> {
   destroyView?(): void;
   /** Reads committed state and returns retained nodes for the current viewport. */
   render?(context: Context, offset?: { x: number; y: number }): Node<Properties> | Node<Properties>[] | null;
+  /** Returns the next viewport scene, optionally reusing attached nodes on a pure scroll. */
+  renderScrolled?(context: Context, previous: readonly Node<Properties>[]): Node<Properties>[];
   /** Computes view-local damage from committed changes when partial repainting is supported. */
   dirtyRect?(context: Context, transaction: Transaction): PositionRect<unknown> | null | undefined;
   /** Refreshes view-local geometry after the host viewport changes. */

@@ -71,6 +71,12 @@ export class ScreenRenderStrategy<
 
   #runtime: ScreenRenderStrategyRuntime<NodeTypeProperties> = {};
 
+  /** Restores previously painted body pixels in visible viewport coordinates. */
+  public restoreRegion(rect: PositionRect<HexColor>): void {
+    clearViewport(this.renderContext, rect);
+    this.#rasterCopyExecutor.copy(this.offScreenRenderContext, this.renderContext, { source: rect, destination: rect });
+  }
+
   /** Creates a screen render strategy with injected render targets and copy executor. */
   public constructor(
     @Inject(RenderContext.symbol) renderContext: RenderContext,
@@ -127,10 +133,16 @@ export class ScreenRenderStrategy<
         return;
       }
       if (!hasScrollChange) return;
-      if (Math.abs(scrollState.deltaX) >= viewport.width || Math.abs(scrollState.deltaY) >= viewport.height) {
+      const rasterScale = this.renderContext.getRasterScale() * this.renderContext.getViewScale();
+      if (
+        Math.abs(scrollState.deltaX) >= viewport.width || Math.abs(scrollState.deltaY) >= viewport.height ||
+        !Number.isInteger(scrollState.deltaX * rasterScale) || !Number.isInteger(scrollState.deltaY * rasterScale)
+      ) {
+        // A fractional raster translation would repeatedly resample previously drawn text.
         clearViewport(this.renderContext, viewport);
         this.#drawQueriedNodes(node, this.#resolveWorldRect(viewport, scrollState), scrollState);
         frameCache.refreshFromVisibleFrame(this.renderContext, viewport);
+        this.dirtyTree.clear();
         this.#runtime.onFrameRendered?.('full');
         this.#markRenderScrollStateConsumed();
         return;
@@ -143,9 +155,28 @@ export class ScreenRenderStrategy<
       // Copy the relevant region from the off-screen buffer to the main canvas
       this.#rasterCopyExecutor.copy(this.offScreenRenderContext, this.renderContext, copyPlan.cacheToViewportCopy);
 
-      // Render the newly exposed (blank) area due to scrolling
-      const blankWorldRect = this.#resolveWorldRect(copyPlan.blankViewportRect, scrollState);
-      this.#drawQueriedNodes(node, blankWorldRect, scrollState);
+      // Include the last sampled pixel at the former canvas edge. Query beyond the
+      // clip so strokes centered on adjacent nodes can paint into the cleared band.
+      const strokePadding = Math.max(2, this.renderContext.getMaxLineWidth() / 2);
+      for (const strip of copyPlan.getExposedViewportRects(1 / rasterScale)) {
+        this.renderContext.save();
+        try {
+          this.renderContext.setTransform(1, 0, 0, 1, 0, 0);
+          this.renderContext.clearRect(strip.x, strip.y, strip.width, strip.height);
+          this.renderContext.beginPath();
+          this.renderContext.rect(strip.x, strip.y, strip.width, strip.height);
+          this.renderContext.clip();
+          // Use the same outer bounds as a full frame, including at diagonal corners.
+          const left = Math.max(viewport.x, strip.x - strokePadding);
+          const top = Math.max(viewport.y, strip.y - strokePadding);
+          const right = Math.min(viewport.x + viewport.width, strip.x + strip.width + strokePadding);
+          const bottom = Math.min(viewport.y + viewport.height, strip.y + strip.height + strokePadding);
+          const query = new PositionRect<HexColor>(left, top, right - left, bottom - top);
+          this.#drawQueriedNodes(node, this.#resolveWorldRect(query, scrollState), scrollState);
+        } finally {
+          this.renderContext.restore();
+        }
+      }
 
       // Copy the updated main canvas back to the off-screen buffer
       frameCache.refreshFromVisibleFrame(this.renderContext, copyPlan.viewport);
@@ -165,6 +196,8 @@ export class ScreenRenderStrategy<
       // The visible canvas is already a complete base-layer frame here.
       // Clone the complete base frame to initialize the off-screen buffer.
       frameCache.primeFromVisibleFrame(this.renderContext, viewport);
+      // A complete base frame already incorporates outstanding body damage.
+      this.dirtyTree.clear();
       this.#runtime.onFrameRendered?.('full');
       this.#markRenderScrollStateConsumed();
     }

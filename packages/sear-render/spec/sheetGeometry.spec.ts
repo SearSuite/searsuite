@@ -51,6 +51,15 @@ describe('sheet geometry helpers', () => {
     });
   });
 
+  it('includes cached cells under the headers before a reverse scroll exposes them', () => {
+    const axis = dimensions(Array(150).fill(10));
+    const scroll = { getState: () => ({ x: 305, y: 965 }), getShape: () => [100, 80] } as ScrollManager;
+    const offset = { x: 50, y: 24 };
+    const range = computeViewportRange(scroll, axis, axis, offset);
+    expect(range.startRow).toBeLessThanOrEqual(Math.floor((965 - offset.y) / 10));
+    expect(range.startCol).toBeLessThanOrEqual(Math.floor((305 - offset.x) / 10));
+  });
+
   it('does not extend the viewport buffer beyond the last row or column', () => {
     const scroll = {
       getState: () => ({ x: 20, y: 20, deltaX: 0, deltaY: 0 }),

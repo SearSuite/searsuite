@@ -94,6 +94,11 @@ export class SheetFocusCellView extends ViewExtensionBase<SearCoreSheet, CellPro
     });
   }
 
+  /** The focus color is baked into grid cells when cross-highlighting is enabled. */
+  public get invalidatesRetainedViews(): boolean {
+    return this.#preference.enabled;
+  }
+
   /** Reads the selected ranges once before the grid rebuilds its visible cells. */
   public onCommit(): void {
     this.#ranges = this.#preference.enabled ? this.#queries.run(GetSelections, undefined) : [];

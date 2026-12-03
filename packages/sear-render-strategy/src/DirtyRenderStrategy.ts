@@ -98,6 +98,44 @@ export class DirtyRenderStrategy<NodeTypeProperties extends NodeProperties> exte
     collector.clear();
   }
 
+  /** Composites cached decorations once inside the union of their visible damage. */
+  public compositeViewportDamage(
+    damage: readonly PositionRect<HexColor>[],
+    composite: (regions: readonly PositionRect<HexColor>[]) => void,
+  ): void {
+    const context = this.renderContext;
+    const scale = context.getRasterScale() * context.getViewScale();
+    const regions: PositionRect<HexColor>[] = [];
+    for (const rect of damage) {
+      // An antialiased clip edge can blend an old translucent overlay back into the frame.
+      const x = Math.floor(rect.x * scale) / scale;
+      const y = Math.floor(rect.y * scale) / scale;
+      let merged = new PositionRect<HexColor>(
+        x,
+        y,
+        Math.ceil((rect.x + rect.width) * scale) / scale - x,
+        Math.ceil((rect.y + rect.height) * scale) / scale - y,
+      );
+      for (let i = regions.length - 1; i >= 0; i--) {
+        if (PositionRect.intersection(regions[i], merged)) {
+          merged = PositionRect.merge(regions[i], merged);
+          regions.splice(i, 1);
+        }
+      }
+      regions.push(merged);
+    }
+    context.save();
+    try {
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.beginPath();
+      for (const rect of regions) context.rect(rect.x, rect.y, rect.width, rect.height);
+      context.clip();
+      composite(regions);
+    } finally {
+      context.restore();
+    }
+  }
+
   /** Dirty work is consumed by the coordinated render frame, not by scroll events. */
   protected override shouldRenderOnScroll(): boolean {
     return false;

@@ -13,6 +13,7 @@ export const createRenderContext = () => ({
   getRenderTarget: jest.fn(() => ({})),
   getImageData: jest.fn(),
   getMaxLineWidth: jest.fn(() => 2),
+  getRasterScale: jest.fn(() => 1),
   getViewScale: jest.fn(() => 1),
   requiresFrameRebuild: jest.fn(() => false),
   supportsDirtyRedraw: jest.fn(() => true),

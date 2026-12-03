@@ -10,6 +10,7 @@ import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-domain-
 import { updateSheetContentBoundary } from './SheetContentBoundary';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 
+import { overlayDamage, readOverlayBoxes } from './SheetOverlayDamage';
 import { type SearCoreSheet } from './SearCoreSheet';
 
 /** Scene and painting subscriber attached to a Sheet kernel by the visual assembly. */
@@ -21,6 +22,8 @@ export class SheetViewRuntime {
   #scrollRenderFrame: number | null = null;
   #sheetBoundarySize: { width: number; height: number; viewportWidth: number; viewportHeight: number } | null = null;
   #destroyed = false;
+  #overlayFrame: number | null = null;
+  readonly #pendingViews = new Set<ViewExtension<SearCoreSheet, CellProperties>>();
 
   /** Binds an independent presentation subscriber without taking business state ownership. */
   constructor(
@@ -46,10 +49,11 @@ export class SheetViewRuntime {
     for (const view of views) {
       const extension = this.#extensions.get(view.key);
       if (!extension) continue;
-      this.initializeExtension(extension);
+      if (this.#overlayFrame !== null) this.#pendingViews.add(extension);
+      else this.initializeExtension(extension);
       changed = true;
     }
-    if (!changed) return;
+    if (!changed || this.#overlayFrame !== null) return;
     this.#core.renderEngine.render(this.#core.getStage());
     this.#core.eventEngine.render(this.#core.getStage());
   }
@@ -71,15 +75,63 @@ export class SheetViewRuntime {
       return;
     this.refreshBoundaries();
     this.#extensions.forEach((extension) => extension.onCommit?.(this.#core));
+    const owner = commit.changedOwners.length === 1 && !commit.projections.length ? commit.changedOwners[0] : undefined;
+    const views = this.#extensions.getAll();
+    const retain = (view: ViewExtension<SearCoreSheet, CellProperties>) =>
+      owner !== undefined && view.retainOnOwnerChange?.some((key) => key.key === owner.key);
+    if (
+      views.some(retain) &&
+      !views.some((view) => view.invalidatesRetainedViews) &&
+      this.#scrollRenderFrame === null &&
+      this.#core.renderEngine.canRestoreOverlay?.()
+    ) {
+      this.#extensions.forEach((view) => {
+        if (!retain(view)) this.#pendingViews.add(view);
+      });
+      if (this.#overlayFrame === null)
+        this.#overlayFrame = this.#platform.requestAnimationFrame(() => this.#paintOverlay());
+      return;
+    }
+    this.#cancelOverlay();
     this.#extensions.forEach((extension) => this.initializeExtension(extension));
     this.#core.renderEngine.render(this.#core.getStage());
     this.#core.eventEngine.render(this.#core.getStage());
+  }
+
+  #paintOverlay(): void {
+    this.#overlayFrame = null;
+    const engine = this.#core.renderEngine;
+    const stage = this.#core.getStage();
+    const damage: PositionRect<HexColor>[] = [];
+    const scroll = engine.scrollManager.getState();
+    const viewport = engine.scrollManager.getShape();
+    this.#extensions.forEach((view) => {
+      if (!this.#pendingViews.has(view) || !view.render) return;
+      if (!view.rectangularOverlay) {
+        this.initializeExtension(view);
+        return;
+      }
+      const key = view.key.key;
+      const previous = readOverlayBoxes(stage.getPluginNodes(key), scroll);
+      stage.addPluginNode(key, view.render(this.#core) || [], { markDirty: false });
+      damage.push(...overlayDamage(previous, readOverlayBoxes(stage.getPluginNodes(key), scroll), viewport));
+    });
+    this.#pendingViews.clear();
+    engine.renderOverlay(stage, damage);
+    this.#core.eventEngine.render(stage);
+  }
+
+  #cancelOverlay(): void {
+    if (this.#overlayFrame !== null) this.#platform.cancelAnimationFrame(this.#overlayFrame);
+    this.#overlayFrame = null;
+    this.#pendingViews.clear();
   }
 
   /** Rebuilds retained scene geometry after a view-scale or viewport change. */
   refreshViewport(): void {
     if (this.#destroyed) return;
     this.refreshBoundaries();
+    this.#cancelOverlay();
     this.#core.renderEngine.invalidateScreenCache();
     this.#rebuildViewportNodes();
     this.#core.renderEngine.render(this.#core.getStage());
@@ -89,6 +141,7 @@ export class SheetViewRuntime {
   /** Releases view-owned subscriptions and pending frames. */
   destroy(): void {
     this.#destroyed = true;
+    this.#cancelOverlay();
     this.#stopScrollReRender?.();
     this.#stopScrollReRender = undefined;
     if (this.#scrollRenderFrame !== null) this.#platform.cancelAnimationFrame(this.#scrollRenderFrame);
@@ -109,11 +162,13 @@ export class SheetViewRuntime {
 
   #runScheduledScrollRender(): void {
     this.#scrollRenderFrame = null;
-    this.#renderScrollFrame();
+    const pendingViews = new Set(this.#pendingViews);
+    this.#cancelOverlay();
+    this.#renderScrollFrame(pendingViews);
   }
 
   /** Rebuilds viewport-culled nodes and paints one visual frame for the latest scroll position. */
-  #renderScrollFrame(): void {
+  #renderScrollFrame(pendingViews: ReadonlySet<ViewExtension<SearCoreSheet, CellProperties>>): void {
     if (this.#destroyed) return;
     // A command may paint the old scene after committing the scroll position,
     // consuming the scroll delta before this scheduled scene rebuild runs.
@@ -121,7 +176,7 @@ export class SheetViewRuntime {
     if (this.#core.renderEngine.scrollManager.hasUnrenderedScroll() === false) {
       this.#core.renderEngine.invalidateScreenCache();
     }
-    this.#rebuildViewportNodes();
+    this.#rebuildViewportNodes(pendingViews);
 
     this.#core.renderEngine.render(this.#core.getStage());
 
@@ -131,11 +186,17 @@ export class SheetViewRuntime {
     this.#core.eventEngine.renderHitOnNextFrame(this.#core.getStage());
   }
 
-  #rebuildViewportNodes(): void {
+  #rebuildViewportNodes(pendingViews?: ReadonlySet<ViewExtension<SearCoreSheet, CellProperties>>): void {
+    const stage = this.#core.getStage();
     this.#extensions.forEach((plugin) => {
       if (!plugin.render) return;
+      if (plugin.renderScrolled && pendingViews && !pendingViews.has(plugin)) {
+        const shapes = plugin.renderScrolled(this.#core, stage.getPluginNodes(plugin.key.key));
+        stage.updateViewportNodes(plugin.key.key, shapes);
+        return;
+      }
       const shapes = plugin.render(this.#core) || [];
-      this.#core.getStage().addPluginNode(plugin.key.key, shapes, { markDirty: false });
+      stage.addPluginNode(plugin.key.key, shapes, { markDirty: false });
     });
   }
 

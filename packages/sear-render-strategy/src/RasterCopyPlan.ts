@@ -98,6 +98,27 @@ export class RasterCopyPlan {
     );
   }
 
+  /** Disjoint exposed bands. A diagonal blit uncovers both a horizontal and a vertical strip. */
+  public getExposedViewportRects(edgePadding = 0): readonly PositionRect<HexColor>[] {
+    const { viewport, cacheToViewportCopy: copy } = this;
+    const dx = copy.destination.x - copy.source.x;
+    const dy = copy.destination.y - copy.source.y;
+    if (dx === 0 && dy === 0) return [viewport];
+    const width = dx ? Math.min(viewport.width, Math.abs(dx) + edgePadding) : 0;
+    const height = dy ? Math.min(viewport.height, Math.abs(dy) + edgePadding) : 0;
+    const strips: PositionRect<HexColor>[] = [];
+    if (height) {
+      const y = dy > 0 ? viewport.y : viewport.y + viewport.height - height;
+      strips.push(new PositionRect(viewport.x, y, viewport.width, height));
+    }
+    if (width && height < viewport.height) {
+      const x = dx > 0 ? viewport.x : viewport.x + viewport.width - width;
+      const y = dy > 0 ? viewport.y + height : viewport.y;
+      strips.push(new PositionRect(x, y, width, viewport.height - height));
+    }
+    return strips;
+  }
+
   /**
    * Creates a full-viewport copy from the visible target into the frame cache.
    *

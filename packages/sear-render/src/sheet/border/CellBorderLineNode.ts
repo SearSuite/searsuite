@@ -17,7 +17,7 @@ export class CellBorderLineNode extends RenderNode<CellProperties> {
   readonly #line: BorderLineSegment;
   readonly #border: SheetBorderStroke;
 
-  public constructor(line: BorderLineSegment, border: SheetBorderStroke) {
+  public constructor(line: BorderLineSegment, border: SheetBorderStroke, readonly edgeKey?: string) {
     const padding = 3;
     super(
       {
@@ -31,6 +31,12 @@ export class CellBorderLineNode extends RenderNode<CellProperties> {
     this.#line = line;
     this.#border = border;
   }
+  /** Whether this shared edge still resolves to the same geometry and paint. */
+  public matches(line: BorderLineSegment, stroke: SheetBorderStroke): boolean {
+    return this.#border.color === stroke.color && this.#border.style === stroke.style &&
+      this.#line.x1 === line.x1 && this.#line.x2 === line.x2 && this.#line.y1 === line.y1 && this.#line.y2 === line.y2;
+  }
+
   public drawScene(context: RenderContext, _clipRegion?: ClipRegion): void {
     const paint = BorderLinePaint[this.#border.style];
     const horizontal = this.#line.y1 === this.#line.y2;

@@ -46,6 +46,7 @@ import {
   WorkbookCollaborationPlugin,
   WorkbookCommandBus,
   WorkbookDocumentStateObservation,
+  WorkbookSheetListObservation,
   WorkbookFormulaEvaluationRuntime,
   WorkbookFormulaObjectsObservation,
   WorkbookFormulaObjectsPlugin,
@@ -926,6 +927,24 @@ describe('createWorkbookEditor', () => {
     expect(() => editor.commands.run(RenameWorkbookSheetCommand, { sheetId: 'sheet-1', name: 'Again' })).toThrow(
       'WorkbookCommandBus has been destroyed.',
     );
+  });
+
+  it('publishes detached sheet names for workbook navigation', () => {
+    const { factory } = createFakeFactory();
+    const editor = createWorkbookEditor({ documentState: createWorkbook(), adapters, sheetEditorFactory: factory });
+    try {
+      const names: string[][] = [];
+      const dispose = editor.observations.subscribe(WorkbookSheetListObservation, sheets => {
+        names.push(sheets.map(sheet => sheet.name));
+        Object.assign(sheets[0], { name: 'modified snapshot' });
+      });
+      editor.commands.run(RenameWorkbookSheetCommand, { sheetId: 'sheet-2', name: 'New' });
+      expect(names).toEqual([['One', 'Two'], ['One', 'New']]);
+      expect(editor.observations.getSnapshot(WorkbookSheetListObservation)[0].name).toBe('One');
+      dispose();
+    } finally {
+      editor.destroy();
+    }
   });
 
   it('publishes workbook state and active editor snapshots through observations', () => {

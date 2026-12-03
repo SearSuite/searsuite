@@ -113,6 +113,36 @@ export class SheetRenderEngine extends RenderEngine<CellProperties> {
     });
   }
 
+  /** Whether only the final sticky and edit layers need to be recomposited. */
+  public canRestoreOverlay(): boolean {
+    const strategies = this.renderStrategyManager.getAllStrategy();
+    return (
+      this.renderContext.supportsCachedOverlayRedraw() &&
+      this.#offScreenRenderContext.isDrawn &&
+      !this.scrollManager.hasUnrenderedScroll() &&
+      !this.#dirtyRenderStrategy.dirtyTree.hasDamage &&
+      strategies.length === 4 &&
+      strategies[0] === this.#screenRenderStrategy &&
+      strategies[1] === this.#dirtyRenderStrategy &&
+      strategies[2] === this.#stickyRenderStrategy &&
+      strategies[3] === this.#overlayRenderStrategy
+    );
+  }
+
+  /** Composites all decorations once, clipped to the union of damaged viewport rectangles. */
+  public renderOverlay(node: Node<CellProperties>, damage: readonly PositionRect<HexColor>[]): void {
+    if (!this.canRestoreOverlay()) {
+      this.render(node);
+      return;
+    }
+    if (!damage.length) return;
+    this.#dirtyRenderStrategy.compositeViewportDamage(damage, (regions) => {
+      for (const rect of regions) this.#screenRenderStrategy.restoreRegion(rect);
+      this.#stickyRenderStrategy.render(node);
+      this.#overlayRenderStrategy.render(node);
+    });
+  }
+
   /** Resizes every canvas layer and invalidates scroll optimization buffers. */
   public resize(width: number, height: number, scale: number): void {
     this.renderContext.resize(width, height, scale);

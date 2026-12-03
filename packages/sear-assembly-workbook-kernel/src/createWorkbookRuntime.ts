@@ -18,6 +18,7 @@ import { type SheetEditor } from '@searsuite/sear-assembly-commands';
 import { SearContractViolationError } from '@searsuite/sear-assembly-plugin';
 import {
   lockCommittedSheetState,
+  cloneSheetDocumentStateForCommit,
   serializeSheetDocumentState,
   type SheetDocumentState,
   type SheetSessionState,
@@ -80,7 +81,7 @@ import {
   type WorkbookCommandResult,
 } from './WorkbookCommands';
 import { type WorkbookDocumentApi } from './WorkbookDocumentApi';
-import { WorkbookDocumentStateObservation } from './WorkbookDocumentObservation';
+import { WorkbookSheetListObservation, WorkbookDocumentStateObservation } from './WorkbookDocumentObservation';
 import {
   UnregisterWorkbookFormulaExternalServiceCommand,
   UnregisterWorkbookFormulaFunctionCommand,
@@ -280,6 +281,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
   readonly #publicDocument: WorkbookDocumentApi;
   readonly #sheets: WorkbookSheetsApi;
   readonly #sheetClients = new WeakMap<SheetEditor, SheetCommandClient>();
+  readonly #sheetListListeners = new Set<() => void>();
   readonly #documentStateListeners = new Set<(state: WorkbookDocumentState<SheetDocumentState>) => void>();
   readonly #activeSheetEditorListeners = new Set<(snapshot: WorkbookActiveSheetEditorSnapshot) => void>();
   readonly #pluginDisposers: WorkbookPluginDisposer[] = [];
@@ -298,7 +300,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     this.#container = container;
     this.#configuration = configuration;
     this.#plugins = plugins;
-    this.#documentState = cloneWorkbookEditorDocumentState(configuration.documentState);
+    this.#documentState = cloneWorkbookEditorDocumentState(configuration.documentState, cloneSheetDocumentStateForCommit);
     lockCommittedSheetState(this.#documentState);
     FormulaExternalServiceRegistry.prototype.enforceTeardownBoundary.call(
       container.resolve<IFormulaExternalServiceProvider>(IFormulaExternalServiceProvider.symbol),
@@ -560,11 +562,11 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
       }
     });
     requireVisibleSheet(after.documentState, after.activeSheetId);
-    const committedDocumentState = cloneWorkbookEditorDocumentState(after.documentState);
+    const committedDocumentState = cloneWorkbookEditorDocumentState(after.documentState, cloneSheetDocumentStateForCommit);
     lockCommittedSheetState(committedDocumentState);
     let beforeDocumentState = before.documentState;
     if (beforeDocumentState !== this.#documentState) {
-      beforeDocumentState = cloneWorkbookEditorDocumentState(beforeDocumentState);
+      beforeDocumentState = cloneWorkbookEditorDocumentState(beforeDocumentState, cloneSheetDocumentStateForCommit);
       lockCommittedSheetState(beforeDocumentState);
     }
 
@@ -607,6 +609,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     });
     this.#notifyTransactionCommitted(event);
     if (after.documentState !== before.documentState) {
+      this.#sheetListListeners.forEach(listener => listener());
       this.#documentStateListeners.forEach((listener) =>
         listener(cloneWorkbookEditorDocumentState(this.#documentState)),
       );
@@ -811,6 +814,17 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
   }
 
   #registerObservations(): void {
+    const readSheetList = () => this.#documentState.sheets.map(({ id, name, hidden, color }) => ({
+      id, name, ...(hidden !== undefined && { hidden }), ...(color !== undefined && { color }),
+    }));
+    this.#observations.register(WorkbookSheetListObservation, {
+      getSnapshot: readSheetList,
+      subscribe: listener => {
+        const notify = () => listener(readSheetList());
+        this.#sheetListListeners.add(notify);
+        return () => this.#sheetListListeners.delete(notify);
+      },
+    });
     this.#observations.register(WorkbookDocumentStateObservation, {
       getSnapshot: () => cloneWorkbookEditorDocumentState(this.#documentState),
       subscribe: (listener) =>

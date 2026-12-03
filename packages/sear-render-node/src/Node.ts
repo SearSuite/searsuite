@@ -204,6 +204,17 @@ export abstract class Node<T extends NodeProperties> extends EventListener<strin
     this.childKeys.length = 0;
   }
 
+  /** Detaches disposed children from both parent indexes in one pass. */
+  protected detachChildKeys(keys: ReadonlySet<RenderNodeKey>): void {
+    if (!keys.size) return;
+    for (const key of keys) this.#childNodes.delete(key);
+    let write = 0;
+    for (const key of this.childKeys) {
+      if (!keys.has(key)) this.childKeys[write++] = key;
+    }
+    this.childKeys.length = write;
+  }
+
   /** Hook for subclasses to release resources when removed with a parent node. */
   protected onDisposed(): void {}
 

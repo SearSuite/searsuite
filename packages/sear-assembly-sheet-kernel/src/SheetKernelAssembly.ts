@@ -12,7 +12,7 @@ import {
   SessionStateRestorePhase,
   createRuntimeCapabilityReader,
 } from '@searsuite/sear-assembly-plugin';
-import { cloneSheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
+import { cloneSheetDocumentStateForCommit } from '@searsuite/sear-assembly-sheet-state';
 import { SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
 import {
   FormulaDateSystem,
@@ -56,7 +56,7 @@ export function prepareSheetKernel(
   }
   const { pluginManager } = registerSheetRuntimeServices(container, adapters),
     ownsExternalServices = !container.hasBinding(IFormulaExternalServiceProvider.symbol);
-  registerDefaultSheetFeatures(container, pluginManager, adapters, cloneSheetDocumentState(options.sheetState));
+  registerDefaultSheetFeatures(container, pluginManager, adapters, cloneSheetDocumentStateForCommit(options.sheetState));
   if (ownsExternalServices) {
     const services = container.resolve<IFormulaExternalServiceProvider>(IFormulaExternalServiceProvider.symbol),
       token = {};

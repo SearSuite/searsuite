@@ -94,6 +94,8 @@ interface ISheetHeaderHighlight {}
  */
 @Injectable()
 export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+  public readonly rectangularOverlay = true;
+
   readonly #sheetSelectionPlugin: SheetSelectionPlugin;
   readonly #sheetCornerPlugin: SheetCornerView;
 

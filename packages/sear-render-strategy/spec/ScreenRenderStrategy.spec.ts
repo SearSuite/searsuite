@@ -123,7 +123,10 @@ describe('ScreenRenderStrategy', () => {
     strategy.render(asNode({ query: jest.fn(() => [visibleNode, stickyNode]) }));
 
     expect(strategy.renderContext.drawImage).toHaveBeenCalled();
-    expect(visibleNode.drawScene).toHaveBeenCalledTimes(1);
+    expect(visibleNode.drawScene).toHaveBeenCalledTimes(2);
+    expect(strategy.renderContext.rect).toHaveBeenCalledWith(0, 0, 200, 13);
+    expect(strategy.renderContext.rect).toHaveBeenCalledWith(184, 13, 16, 87);
+    expect(strategy.renderContext.clip).toHaveBeenCalledTimes(2);
     expect(stickyNode.drawScene).not.toHaveBeenCalled();
     expect(strategy.offScreenRenderContext.drawImage).toHaveBeenCalled();
   });
@@ -190,7 +193,7 @@ describe('ScreenRenderStrategy', () => {
     strategy.render(asNode({ query: jest.fn(() => [visibleNode]) }));
 
     expect(strategy.renderContext.drawImage).toHaveBeenCalled();
-    expect(visibleNode.drawScene).toHaveBeenCalledTimes(1);
+    expect(visibleNode.drawScene).toHaveBeenCalledTimes(2);
     expect(scrollManager.markScrollStateRendered).toHaveBeenCalledTimes(1);
   });
 
@@ -263,7 +266,7 @@ describe('ScreenRenderStrategy', () => {
 
     strategy.render(asNode({ query: jest.fn(() => [nodeWithProps]) }));
 
-    expect(nodeWithProps.drawScene).toHaveBeenCalledTimes(1);
+    expect(nodeWithProps.drawScene).toHaveBeenCalledTimes(2);
   });
 
   it('supports host-provided viewport, world mapping, node query, and drawing hooks', () => {
@@ -294,7 +297,8 @@ describe('ScreenRenderStrategy', () => {
 
     strategy.render(root);
 
-    expect(queryNodes.mock.calls[0][1]).toEqual(expect.objectContaining({ x: 222, y: 40, width: 8, height: 100 }));
+    expect(strategy.renderContext.rect).toHaveBeenCalledWith(203, 16, 9, 100);
+    expect(queryNodes.mock.calls[0][1]).toEqual(expect.objectContaining({ x: 219, y: 40, width: 11, height: 100 }));
     expect(drawNodes).toHaveBeenCalledTimes(1);
     expect(visibleNode.drawScene).toHaveBeenCalledTimes(1);
   });

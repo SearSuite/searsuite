@@ -13,6 +13,20 @@ export function registerReadSheetCellDataQuery(queries: SheetDataQueryRegistry, 
       const cell = read().getItem(row, column);
       return cell ? cloneCellMatrixElement(cell) : null;
     },
+    summarizeRange(startRow, startColumn, endRow, endColumn) {
+      let sum = 0;
+      let numericCount = 0;
+      let nonEmptyCount = 0;
+      read().forEachStoredInRange(startRow, startColumn, endRow, endColumn, ({ value }) => {
+        if (value === null || value === undefined || value === '') return;
+        nonEmptyCount++;
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          sum += value;
+          numericCount++;
+        }
+      });
+      return { sum, numericCount, nonEmptyCount };
+    },
     forEachStoredInRange(startRow, startColumn, endRow, endColumn, visit) {
       read().forEachStoredInRange(startRow, startColumn, endRow, endColumn, (cell, row, column) => {
         visit(cloneCellMatrixElement(cell), row, column);

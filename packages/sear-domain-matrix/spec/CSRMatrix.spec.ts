@@ -3,6 +3,16 @@ import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 describe('', () => {
   const len = 100;
 
+  it('builds sparse rows with gaps and applies ordinary updates to repeated coordinates', () => {
+    const matrix = CSRMatrix.fromRowEntries([7, 4], [[2, 2, 1], [2, 0, 2], [2, 2, 3], [4, 3, 4]]);
+    const entries: unknown[] = [];
+    matrix.forEachStored((value, row, column) => entries.push([row, column, value]));
+    expect(entries).toEqual([[2, 0, 2], [2, 2, 3], [4, 3, 4]]);
+    expect(matrix.getItem(6, 0)).toBeNull();
+    expect(() => CSRMatrix.fromRowEntries([4, 4], [[2, 1, 1], [1, 2, 1]])).toThrow();
+    expect(() => CSRMatrix.fromRowEntries([2, 2], [[0, 2, 1]])).toThrow();
+  });
+
   it('CSRMatrix should be a constructor', () => {
     const denseArray = [
       [0, 0, 0, 0, 0, 0, 0, 200, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 400, 200],

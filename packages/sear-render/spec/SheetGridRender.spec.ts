@@ -43,6 +43,36 @@ function createDataEngine(state: { sheetData: unknown; rowSizes: unknown; column
 }
 
 describe('SheetGridRender', () => {
+  it('keeps overlapping body nodes and constructs only newly exposed cells on scroll', () => {
+    const plugin = new SheetGridRender({ readVisual: () => ({ properties: {}, layers: [] }) } as never);
+    const create = jest.fn(() => ({ render: () => ({}) }));
+    const scroll = { x: 0, y: 0 };
+    const core = {
+      getDataEngine: () => createDataEngine({
+        sheetData: { getItem: () => undefined }, rowSizes: dimensions(20, 100), columnSizes: dimensions(80, 1),
+      }),
+      configEngine: { getConfig: () => ({ defaultBorderColor: 'border' }) },
+      renderEngine: {
+        renderCoordinatorManager: { create, createCellContext: () => ({}) },
+        scrollManager: { getState: () => scroll, getShape: () => [60, 40] },
+      },
+    };
+    const offset = { x: 0, y: 0 };
+    const initial = plugin.render(core as never, offset);
+    create.mockClear();
+    scroll.y = 40;
+    const scrolled = plugin.render(core as never, offset, initial);
+    expect(scrolled[0]).toBe(initial[1]);
+    expect(scrolled).not.toContain(initial[0]);
+    expect(create).toHaveBeenCalledTimes(2);
+    create.mockClear();
+    scroll.y++;
+    expect(plugin.render(core as never, offset, scrolled)).toEqual(scrolled);
+    expect(create).not.toHaveBeenCalled();
+    plugin.render(core as never, offset);
+    expect(create).toHaveBeenCalledTimes(scrolled.length);
+  });
+
   it('BUG-319 extends plain text through empty cells but stops before occupied cells', () => {
     const plugin = new SheetGridRender({ readVisual: () => ({ properties: {}, layers: [] }) } as never);
     const create = jest.fn(() => ({ render: () => ({ setStickyTree: jest.fn() }) }));
@@ -104,7 +134,7 @@ describe('SheetGridRender', () => {
       },
     };
 
-    expect(plugin.render(core as never, { x: 5, y: 7 })).toHaveLength(9);
+    expect(plugin.render(core as never, { x: 5, y: 7 })).toHaveLength(4);
     expect(create).toHaveBeenCalledWith(
       { value: 'A1' },
       { x: 5, y: 7, width: 80, height: 20 },

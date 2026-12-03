@@ -1,3 +1,4 @@
+import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { Injectable, Inject } from '@searsuite/sear-foundation-di';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
@@ -22,6 +23,9 @@ const key = new PluginKey('SheetGrid');
 /** Composite plugin that assembles sheet chrome, body grid, and merged-cell nodes. */
 @Injectable()
 export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+  /** The cell scene is independent of the selected range. */
+  public readonly retainOnOwnerChange = [SheetSelectionPlugin.pluginKey];
+
   #sheetCornerPlugin: SheetCornerView;
   #sheetColumnLabelPlugin: SheetColumnLabelView;
   #sheetRowNumberPlugin: SheetRowNumberView;
@@ -68,6 +72,15 @@ export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperti
    * @returns Render nodes for corner, headers, merged cells, and grid cells.
    */
   public render(searCore: SearCoreSheet): Node<CellProperties>[] {
+    return this.#buildViewport(searCore);
+  }
+
+  /** Carries visible body cells forward while rebuilding sticky chrome at its new offset. */
+  public renderScrolled(searCore: SearCoreSheet, previous: readonly Node<CellProperties>[]): Node<CellProperties>[] {
+    return this.#buildViewport(searCore, previous);
+  }
+
+  #buildViewport(searCore: SearCoreSheet, previous?: readonly Node<CellProperties>[]): Node<CellProperties>[] {
     const conrnerNodes = this.#sheetCornerPlugin.render(searCore);
     const conrnerConfig = this.#sheetCornerPlugin.getConfig(searCore);
     const { width, height } = conrnerConfig;
@@ -82,10 +95,10 @@ export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperti
       y: height,
     });
 
-    const gridNodes = this.#sheetGridRender.render(searCore, {
-      x: width,
-      y: height,
-    });
+    const offset = { x: width, y: height };
+    const gridNodes = previous
+      ? this.#sheetGridRender.render(searCore, offset, previous)
+      : this.#sheetGridRender.render(searCore, offset);
     const boundaryNodes = this.#renderFreezeBoundaries(searCore, width, height);
 
     return [

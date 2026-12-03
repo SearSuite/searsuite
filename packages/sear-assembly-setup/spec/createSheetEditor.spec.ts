@@ -444,6 +444,23 @@ describe('createSheetEditor', () => {
     }
   });
 
+  it('summarizes numbers and nonempty values inside the requested bounds through the cell reader', () => {
+    const state = createSheetState({ size: 6 });
+    state.sheetData.addItem(0, 0, { type: CellType.Number, value: 99 });
+    state.sheetData.addItem(1, 1, { type: CellType.Number, value: -2 });
+    state.sheetData.addItem(1, 2, { type: CellType.Number, value: 0 });
+    state.sheetData.addItem(2, 1, { type: CellType.String, value: '4' });
+    state.sheetData.addItem(2, 2, { type: CellType.String, value: '' });
+    const editor = createSheetEditor({ sheetState: state, adapters: createHeadlessAdapters() });
+    try {
+      const cells = editor.queries.run(ReadSheetCellDataQuery, undefined);
+      expect(cells.summarizeRange?.(1, 1, 2, 2)).toEqual({ sum: -2, numericCount: 2, nonEmptyCount: 3 });
+      expect(cells.summarizeRange?.(3, 3, 5, 5)).toEqual({ sum: 0, numericCount: 0, nonEmptyCount: 0 });
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('BUG-014/015 routes clipboard shortcuts after editing and spreads external TSV over cells', async () => {
     @Injectable()
     class TestClipboard extends SheetClipboard {

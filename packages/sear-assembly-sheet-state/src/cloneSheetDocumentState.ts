@@ -4,14 +4,20 @@ import { type SheetDocumentState } from './SheetDocumentState';
 
 /** Takes ownership of an input Sheet snapshot without retaining caller-owned mutable values. */
 export function cloneSheetDocumentState(state: SheetDocumentState): SheetDocumentState {
-  return cloneDocumentValue(state);
+  return cloneDocumentValue(state, false);
 }
 
-function cloneDocumentValue<T>(value: T): T {
+/** Detaches input for a runtime that immediately locks the result as committed state. */
+export function cloneSheetDocumentStateForCommit(state: SheetDocumentState): SheetDocumentState {
+  return cloneDocumentValue(state, true);
+}
+
+function cloneDocumentValue<T>(value: T, forCommit: boolean): T {
   if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(cloneDocumentValue) as T;
+  if (Array.isArray(value)) return value.map(entry => cloneDocumentValue(entry, forCommit)) as T;
   if (value instanceof CSRMatrix) {
-    return CSRMatrix.prototype.cloneForStaging.call(value, cloneDocumentValue) as T;
+    const copy = forCommit ? CSRMatrix.prototype.cloneForCommit : CSRMatrix.prototype.cloneForStaging;
+    return copy.call(value, entry => cloneDocumentValue(entry, forCommit)) as T;
   }
   const clone = (value as { clone?: () => T }).clone;
   if (typeof clone === 'function') {
@@ -24,7 +30,7 @@ function cloneDocumentValue<T>(value: T): T {
   }
   const prototype = Object.getPrototypeOf(value);
   if (prototype === Object.prototype || prototype === null) {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cloneDocumentValue(entry)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cloneDocumentValue(entry, forCommit)])) as T;
   }
   throw new SearError('Sheet document state contains a value without a clone contract.', {
     valueType: (value as object).constructor?.name,
