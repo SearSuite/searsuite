@@ -1,5 +1,16 @@
 # @searsuite/sear-plugin-history
 
+## 0.0.4
+
+### Patch Changes
+
+- Update the editor runtime and its dependencies for range summaries, incremental viewport rendering, cell text styles, and formula evaluation. Breaking changes include consolidated foundation utility exports and standardized runtime errors.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.4
+  - @searsuite/sear-assembly-plugin@0.0.4
+  - @searsuite/sear-domain-transaction@0.0.4
+  - @searsuite/sear-foundation-common@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

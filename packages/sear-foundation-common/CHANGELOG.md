@@ -1,5 +1,11 @@
 # @searsuite/sear-foundation-common
 
+## 0.0.4
+
+### Patch Changes
+
+- Update the editor runtime and its dependencies for range summaries, incremental viewport rendering, cell text styles, and formula evaluation. Breaking changes include consolidated foundation utility exports and standardized runtime errors.
+
 ## 0.0.2
 
 ### Patch Changes

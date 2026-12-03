@@ -1,5 +1,13 @@
 # @searsuite/sear-assembly-config
 
+## 0.0.4
+
+### Patch Changes
+
+- Update internal runtime dependencies for compatibility with the 0.0.4 release.
+- Updated dependencies
+  - @searsuite/sear-domain-cell-types@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @searsuite/sear-assembly-headless
 
+## 0.0.4
+
+### Patch Changes
+
+- Update internal runtime dependencies for compatibility with the 0.0.4 release.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.4
+  - @searsuite/sear-assembly-doc-kernel@0.0.4
+  - @searsuite/sear-assembly-sheet-kernel@0.0.4
+  - @searsuite/sear-assembly-workbook-kernel@0.0.4
+  - @searsuite/sear-domain-formula-engine@0.0.4
+  - @searsuite/sear-domain-formula-engine-ts@0.0.4
+  - @searsuite/sear-plugin-collab@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

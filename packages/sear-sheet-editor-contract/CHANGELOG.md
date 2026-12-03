@@ -1,5 +1,15 @@
 # @searsuite/sear-sheet-editor-contract
 
+## 0.0.4
+
+### Patch Changes
+
+- Update internal runtime dependencies for compatibility with the 0.0.4 release.
+- Updated dependencies
+  - @searsuite/sear-assembly-doc@0.0.4
+  - @searsuite/sear-domain-doc@0.0.4
+  - @searsuite/sear-render-context@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @searsuite/sear-plugin-clipboard
 
+## 0.0.4
+
+### Patch Changes
+
+- Update internal runtime dependencies for compatibility with the 0.0.4 release.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.4
+  - @searsuite/sear-assembly-plugin@0.0.4
+  - @searsuite/sear-domain-cell-types@0.0.4
+  - @searsuite/sear-domain-transaction@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

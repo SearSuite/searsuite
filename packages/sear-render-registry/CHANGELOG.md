@@ -1,5 +1,18 @@
 # @searsuite/sear-render-registry
 
+## 0.0.4
+
+### Patch Changes
+
+- Update internal runtime dependencies for compatibility with the 0.0.4 release.
+- Updated dependencies
+  - @searsuite/sear-domain-cell-types@0.0.4
+  - @searsuite/sear-domain-formula-engine@0.0.4
+  - @searsuite/sear-foundation-utils@0.0.4
+  - @searsuite/sear-render-context@0.0.4
+  - @searsuite/sear-render-node@0.0.4
+  - @searsuite/sear-sheet-editor-contract@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

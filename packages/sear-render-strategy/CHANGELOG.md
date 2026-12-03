@@ -1,5 +1,17 @@
 # @searsuite/sear-render-strategy
 
+## 0.0.4
+
+### Patch Changes
+
+- Update the editor runtime and its dependencies for range summaries, incremental viewport rendering, cell text styles, and formula evaluation. Breaking changes include consolidated foundation utility exports and standardized runtime errors.
+- Updated dependencies
+  - @searsuite/sear-assembly-config@0.0.4
+  - @searsuite/sear-foundation-utils@0.0.4
+  - @searsuite/sear-render-context@0.0.4
+  - @searsuite/sear-render-node@0.0.4
+  - @searsuite/sear-render-scroll@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes

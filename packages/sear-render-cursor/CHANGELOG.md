@@ -1,5 +1,16 @@
 # @searsuite/sear-render-cursor
 
+## 0.0.4
+
+### Patch Changes
+
+- Update internal runtime dependencies for compatibility with the 0.0.4 release.
+- Updated dependencies
+  - @searsuite/sear-assembly-core@0.0.4
+  - @searsuite/sear-assembly-plugin@0.0.4
+  - @searsuite/sear-render-event-engine@0.0.4
+  - @searsuite/sear-render-registry@0.0.4
+
 ## 0.0.3
 
 ### Patch Changes
