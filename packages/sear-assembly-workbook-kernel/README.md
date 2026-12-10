@@ -1,0 +1,30 @@
+# sear-assembly-workbook-kernel
+
+Owns workbook feature contracts, commands, transactions, formulas and sessions without rendering.
+
+`workbook.commands.run(definition, input)` returns `{ success: true, result }`. For an asynchronous handler, await the returned promise before reading its result. Exceptions and rejected promises propagate to the caller.
+
+Use `WorkbookSheetListObservation` for tab navigation. Its detached snapshot contains the ordered sheet IDs, names, visibility and colors.
+
+## Observe workbook changes
+
+Subscribe once to receive future document commits across sheet switches. Each atomic commit that touches persisted state produces one event. Editing drafts, changing the selection and switching the active tab are session actions. Confirming an edit publishes the committed value.
+
+```ts
+import { WorkbookChangesObservation } from '@searsuite/sear-assembly-workbook-kernel';
+
+const unsubscribe = workbook.observations.subscribe(WorkbookChangesObservation, (event) => {
+  if (event.scope === 'sheet') {
+    console.log(event.sequence, event.sheetId, event.changes);
+  } else {
+    console.log(event.sequence, event.transactionId, event.beforeSheets, event.afterSheets);
+  }
+});
+
+// When the consumer is disposed
+unsubscribe();
+```
+
+Sheet changes identify the affected document modules. Direct operations carry the owning plugin's encoded batches and codec version. A change with `detail: null` identifies modules to read again, including modules that reacted to another owner's transaction.
+
+Workbook transactions carry ordered tab descriptors before and after the commit. `changedSheetIds` identifies added, removed or replaced sheet payloads. `metadataChanged` signals a change to workbook metadata. `sequence` orders observed events within one live workbook instance. To initialize from existing content, use `ExportWorkbookStateCommand`.

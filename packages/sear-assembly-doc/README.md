@@ -1,0 +1,25 @@
+# @searsuite/sear-assembly-doc
+
+Owns platform-neutral document features, semantic commands, queries, observations and editor-local state.
+
+Embedded Sheet editing policies use `SheetEmbeddedEditorPlugin` and receive immutable document data only. They transform normalized input, inline styles or commits and observe semantic document changes. Their contract exposes neither Core nor presentation services; drawing and cell geometry are selected independently by the adapter.
+
+`DocPlugin` owns business state and semantic contributions. Setup contexts contain no Core, renderer, native input or bound command dispatcher. Runtime contexts add commands after assembly. Committed document nodes are immutable plain data; editing materializes nodes through the editor-local schema registry.
+
+`DocEditingStatePlugin` owns `DocEditingState`: document content, selection, preferred navigation position and transient typing attributes. It applies transactions created by semantic feature plugins. `TextInputPlugin` contributes text insertion and deletion commands; clipboard, paragraph and style plugins create their own transactions against the same editing-state owner.
+
+Logical IME composition and navigation commands work in Headless. Measured navigation snapshots are neutral data from the optional presentation. `DocEditModel` provides the Sheet-owned embedded edit draft and history without constructing a standalone Doc kernel or a layout engine.
+
+MoveDocCursorCommand and DeleteDocContentCommand accept semantic editing intents. TextInputPlugin and DocNavigationPlugin own the behavior; native key mapping and viewport measurements stay in presentation adapters.
+
+`DocClipboardPlugin` owns selection capture, format codecs and atomic cut/paste commands. Headless supports structured fragments and plain text. Hosts may register an HTML codec in the editor-local `DocClipboardCodecRegistry`; a cut command checks the captured selection after the host has accepted its clipboard data.
+
+[API reference](https://searsuite.com/docs/ref/#sear-assembly-doc)
+
+## Repository
+
+Repository: [searsuite/packages/sear-assembly-doc](https://github.com/SearSuite/searsuite/tree/main/packages/sear-assembly-doc).
+
+`SoftBreakPlugin` registers an inline break atom and `InsertDocSoftBreakCommand`. It retains one paragraph, preserves surrounding text styles, and participates in text flow, deletion, history and clipboard. Visual hosts select `DocSoftBreakView` independently. Collapsed inline-style commands stage typing attrs in the input owner; moving the caret clears that temporary override.
+
+`DocTextDragPlugin` owns a transient, command-staged move session and publishes `ReadDocTextDragQuery` and `DocTextDragObservation`. It moves text within one registered text-block container using a single reversible OT plan. Drops inside the source, unsupported containers, Escape and stale editing sessions leave document content intact. Views own pointer thresholds and drop-caret painting.

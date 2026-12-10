@@ -1,0 +1,13 @@
+# @searsuite/sear-assembly-commands
+
+Runs Sheet and Doc commands and builds the transactions they commit.
+
+After a successful pipeline commit, Sheet and Doc commands return `success` and `execution` alongside their feature results. The execution summary contains the command ID, operations per owner, sampled operation targets and local effects. For a Sheet command with an asynchronous effect, `success` is pending (undefined) until `completion` settles. Fulfillment sets it to true and rejection sets it to false.
+
+`SheetEditor` and `DocEditor` expose commands, queries, observations, capability readers and destruction. Ordinary query results are detached. Reader queries protect retained reader methods. Immutable queries preserve data identity after verifying that every reachable value is frozen plain data; functions, accessors, executable prototypes and mutable internal slots are rejected. Query execution and observer callbacks do not inherit command mutation authority.
+
+[API reference](https://searsuite.com/docs/ref/#sear-assembly-commands)
+
+## Repository
+
+Repository: [searsuite/packages/sear-assembly-commands](https://github.com/SearSuite/searsuite/tree/main/packages/sear-assembly-commands).
