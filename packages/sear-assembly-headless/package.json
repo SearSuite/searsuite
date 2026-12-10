@@ -1,0 +1,49 @@
+{
+  "name": "@searsuite/sear-assembly-headless",
+  "version": "0.0.4",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SearSuite/searsuite.git",
+    "directory": "packages/sear-assembly-headless"
+  },
+  "homepage": "https://searsuite.com/",
+  "keywords": [
+    "searsuite",
+    "spreadsheet",
+    "headless-editor",
+    "server"
+  ],
+  "description": "Headless SearSuite composition for tests, servers, and runtimes without a visual host.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "pnpm run clean && pnpm run compile",
+    "clean": "rimraf ./dist",
+    "compile": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@searsuite/sear-assembly-commands": "workspace:*",
+    "@searsuite/sear-assembly-doc-kernel": "workspace:*",
+    "@searsuite/sear-assembly-sheet-kernel": "workspace:*",
+    "@searsuite/sear-assembly-workbook-kernel": "workspace:*",
+    "@searsuite/sear-domain-formula-engine": "workspace:*",
+    "@searsuite/sear-domain-formula-engine-ts": "workspace:*",
+    "@searsuite/sear-foundation-di": "workspace:*",
+    "@searsuite/sear-foundation-platform": "workspace:*",
+    "@searsuite/sear-node-adapters": "workspace:*",
+    "@searsuite/sear-plugin-collab": "workspace:*",
+    "@xmldom/xmldom": "^0.8.10",
+    "xpath": "^0.0.34"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  }
+}
