@@ -1,5 +1,9 @@
 # @searsuite/sear-render-node
 
+`RichTextBlockNode` paints optional block-local boxes before its rich-text lines. Box backgrounds and borders use the abstract `RenderContext`, so compound document blocks share the same retained scene and rendering backends as paragraphs.
+
+`BlockManager.measureInline()` shapes one inline leaf, and `add(node, chars)` accepts a paragraph's already dispatched inline chars. The paragraph still performs shared bidirectional resolution, wrapping and line-box measurement across all leaves.
+
 Provides retained scene nodes, rich-text render registries, and spatial indexes.
 
 [API reference](https://searsuite.com/docs/ref/#sear-render-node)

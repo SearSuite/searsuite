@@ -65,6 +65,7 @@ export class DocContentView extends DocView {
       },
       origin: layout.documentRect,
       lineRenderer,
+      ...(block.boxes ? { boxes: block.boxes } : {}),
     });
   }
 }

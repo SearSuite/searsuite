@@ -2,6 +2,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { ParagraphNode } from './ParagraphNode';
 import { TableCellNode } from './TableCellNode';
+import { TableHeaderNode } from './TableHeaderNode';
 import { TableNode } from './TableNode';
 import { TableRowNode } from './TableRowNode';
 import { TextNode } from './TextNode';
@@ -42,6 +43,7 @@ export class DocNodeRegistry {
     ['text', (schema) => new TextNode(schema)],
     ['table', (schema) => new TableNode(schema)],
     ['tableRow', (schema) => new TableRowNode(schema)],
+    ['tableHeader', (schema) => new TableHeaderNode(schema)],
     ['tableCell', (schema) => new TableCellNode(schema)],
   ]);
   readonly #roles = new Map<string, DocNodeRole>([
@@ -100,7 +102,7 @@ export class DocNodeRegistry {
 
   /** Creates built-in values without reading or mutating any editor's registrations. */
   public static create(schema: Schema): RichDocNode {
-    if (!['paragraph', 'text', 'table', 'tableRow', 'tableCell'].includes(schema.type))
+    if (!['paragraph', 'text', 'table', 'tableRow', 'tableHeader', 'tableCell'].includes(schema.type))
       throw new SearError(`Unknown node type: ${schema.type}`);
     const node = {
       id: schema.id,

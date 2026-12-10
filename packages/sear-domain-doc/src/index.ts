@@ -47,6 +47,7 @@ export * from './RichTextLineBoxRegistry';
 export * from './RichTextParagraphLayout';
 export * from './RichTextStyleUtils';
 export * from './TableCellNode';
+export * from './TableHeaderNode';
 export * from './TableNode';
 export * from './TableRowNode';
 export * from './TextNode';

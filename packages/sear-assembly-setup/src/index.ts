@@ -258,6 +258,7 @@ export {
 
 export * from './doc/DocViewCapabilities';
 export * from './doc/DocViewContracts';
+export * from './doc/DocBlockLayoutRegistry';
 
 export * from './doc/DefaultDocViews';
 

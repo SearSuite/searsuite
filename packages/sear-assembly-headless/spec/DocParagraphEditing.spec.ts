@@ -11,6 +11,31 @@ import { ReadDocDocumentQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { DocNodeRegistry } from '@searsuite/sear-domain-doc';
 import { createHeadlessDocEditor } from '../src';
 
+it('retains table header rows as document data without a layout host', () => {
+  const document = [
+    DocNodeRegistry.create({
+      type: 'table',
+      content: [
+        {
+          type: 'tableHeader',
+          content: [
+            {
+              type: 'tableCell',
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Header' }] }],
+            },
+          ],
+        },
+      ],
+    }),
+  ];
+  const editor = createHeadlessDocEditor({ documentState: { document } });
+  try {
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(document);
+  } finally {
+    editor.destroy();
+  }
+});
+
 it.each([false, true])(
   'DOC-024 paragraph formatting excludes an end boundary at the following block start (reverse %s)',
   (reverse) => {
