@@ -5,6 +5,7 @@ import {
   lockLayoutSnapshot,
   resolveDocNodeId,
   type RichDocNode,
+  type RichTextBlockBox,
 } from '@searsuite/sear-domain-doc';
 import { ArrayIndexedSnapshot } from './ArrayIndexedSnapshot';
 import { type IndexedSnapshot } from './IndexedSnapshot';
@@ -23,6 +24,8 @@ export interface DocLayoutRect {
 
 /** Cached layout metadata for one top-level document block. */
 export interface DocBlockLayout {
+  /** Block-local decoration boxes contributed by optional compound-block views. */
+  readonly boxes?: readonly RichTextBlockBox[];
   /** Stable block identity used by retained render nodes. */
   readonly id: DocNodeId;
   /** Zero-based top-level document block index. */
@@ -52,6 +55,10 @@ export class DocLayoutCache {
     lockLayoutSnapshot(this.#indexedLayout.snapshot);
     this.#indexedLayout.items.forEach((block) => {
       Object.freeze(block.rect);
+      if (block.boxes) {
+        block.boxes.forEach(Object.freeze);
+        Object.freeze(block.boxes);
+      }
       Object.freeze(block);
     });
     Object.freeze(this.#indexedLayout.items);

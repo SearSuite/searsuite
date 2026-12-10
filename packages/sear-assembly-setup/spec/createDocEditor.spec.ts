@@ -179,6 +179,10 @@ class RecordingDocRenderContext extends MeasuredHeadlessRenderContext {
     this.calls.push({ name: 'clearRect', args: [x, y, width, height] });
   }
 
+  public override strokeRect(x: number, y: number, width: number, height: number): void {
+    this.calls.push({ name: 'strokeRect', args: [x, y, width, height] });
+  }
+
   public override drawImage(...args: unknown[]): void {
     this.calls.push({ name: 'drawImage', args });
   }
@@ -411,6 +415,79 @@ function setCollapsedDocSelection(commands: DocCommandBus, index: number, offset
 }
 
 describe('createDocEditor', () => {
+  it('materializes only nearby blocks in a large document and reuses their layouts on redraw', () => {
+    const paragraphs = Array.from({ length: 2_000 }, (_, index) => `Paragraph ${index}`);
+    const { editor } = createRecordingDocEditor({ viewport: { width: 320, height: 160 }, paragraphs });
+    try {
+      const first = editor.queries.run(ReadDocVirtualLayoutQuery, undefined)!;
+      expect(first.totalBlocks).toBe(2_000);
+      expect(first.materializedBlocks).toBeLessThan(100);
+      editor.commands.run(RenderDocCommand, undefined);
+      const redraw = editor.queries.run(ReadDocVirtualLayoutQuery, undefined)!;
+      expect(redraw.cacheMisses).toBe(0);
+      expect(redraw.cacheHits).toBeGreaterThan(0);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('lays out native table cells, wraps rich text, paints borders and keeps following paragraphs below the table', () => {
+    const table = DocNodeRegistry.create({
+      id: 'native-table',
+      type: 'table',
+      attrs: { rows: 2, columns: 2 },
+      content: [
+        ['long text '.repeat(12), 'B'],
+        ['C', 'D'],
+      ].map((row, rowIndex) => ({
+        type: rowIndex === 0 ? 'tableHeader' : 'tableRow',
+        content: row.map((text) => ({
+          type: 'tableCell',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text }],
+            },
+          ],
+        })),
+      })),
+    });
+    const { editor, renderContext } = createRecordingDocEditor({
+      viewport: { width: 160, height: 500 },
+      paragraphs: [],
+      document: [createRichDocument('BEFORE')[0], table, createRichDocument('AFTER')[0]],
+    });
+    try {
+      const before = editor.queries.run(ReadDocDocumentQuery, undefined);
+      const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
+      const read = () => core.getDocRenderLayoutState()!;
+      const block = read().layoutCache.getBlockByIndex(1)!;
+      expect(block.boxes).toHaveLength(4);
+      expect(block.boxes![0].width).toBe(80);
+      expect(block.boxes![0].height).toBeGreaterThan(block.boxes![2].height);
+      expect(read().layoutCache.getBlockByIndex(2)!.rect.y).toBeGreaterThanOrEqual(block.rect.y + block.rect.height);
+      expect(read().layoutCache.snapshot.lines.some((line) => line.textNodePath.join('.') === '1.0.0.0.0')).toBe(true);
+      expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'B')).toBe(true);
+      expect(renderContext.calls.filter((call) => call.name === 'strokeRect').length).toBeGreaterThanOrEqual(4);
+      const narrowHeight = block.rect.height;
+      editor.commands.run(ResizeDocViewportCommand, { width: 320, height: 500 });
+      const wider = read().layoutCache.getBlockByIndex(1)!;
+      expect(wider.boxes![0].width).toBe(160);
+      expect(wider.rect.height).toBeLessThan(narrowHeight);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      const colored = editor.queries.run(ReadDocDocumentQuery, undefined).document;
+      colored[1].content[0].content[1].content[0].content[0].attrs = { textStyle: { color: '#ff0000' } };
+      editor.commands.run(LoadDocumentCommand, { document: colored });
+      expect(
+        read().layoutCache.snapshot.lines.find((line) => line.textNodePath.join('.') === '1.0.1.0.0')!.chars[0].style,
+      ).toMatchObject({ color: '#ff0000' });
+      expect(read().layoutCache.getBlockByIndex(1)!.boxes).toHaveLength(4);
+      expect(renderContext.calls.some((call) => call.name === 'setFillStyle' && call.args[0] === '#ff0000')).toBe(true);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('keeps retained Doc plugin teardown under editor ownership', () => {
     let selection: SelectionPlugin | undefined;
     @Injectable()

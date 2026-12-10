@@ -7,6 +7,7 @@ import { DocTextInputView } from './runtimePlugin/textInput/DocTextInputView';
 import { DocSelectionView } from './runtimePlugin/selection/DocSelectionView';
 import { DocContentView } from './runtimePlugin/contentRender/DocContentView';
 import { DocTextStyleView } from './DocTextStyleView';
+import { DocTableView } from './runtimePlugin/table/DocTableView';
 export * from './runtimePlugin/caret/DocCaretView';
 export * from './runtimePlugin/composition/DocCompositionView';
 export * from './runtimePlugin/textInput/DocTextInputView';
@@ -24,9 +25,11 @@ export const DefaultDocViews = [
   DocSelectionView,
   DocCaretView,
   DocTextStyleView,
+  DocTableView,
   DocContentView,
 ] as const;
 
 export { DocClipboardView } from './runtimePlugin/clipboard/DocClipboardView';
 export { DocSoftBreakView } from './runtimePlugin/softBreak/DocSoftBreakView';
 export { DocTextDragView } from './runtimePlugin/textDrag/DocTextDragView';
+export { DocTableView } from './runtimePlugin/table/DocTableView';

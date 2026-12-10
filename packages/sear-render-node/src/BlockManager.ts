@@ -49,6 +49,7 @@ export class BlockManager implements RichTextBlockLayoutProvider {
   }
 
   #blocks: RichDocNode[] | RichDocTextNode[] = [];
+  #inlineChars: Array<RichTextChar[] | undefined> = [];
   #blocksMeasureInfo: { width: number; height: number }[] = [];
 
   /** Maximum measured unwrapped block width. */
@@ -98,9 +99,10 @@ export class BlockManager implements RichTextBlockLayoutProvider {
   }
 
   /** Adds a rich document block and records its measured size. */
-  add(node: RichDocNode): void {
+  add(node: RichDocNode, inlineChars?: RichTextChar[]): void {
     this.#assertCommandWrite();
     this.#blocks.push(node);
+    this.#inlineChars.push(inlineChars);
     this.#measureNode(node);
   }
 
@@ -108,6 +110,7 @@ export class BlockManager implements RichTextBlockLayoutProvider {
   clear(): void {
     this.#assertCommandWrite();
     this.#blocks = [];
+    this.#inlineChars = [];
     this.#blocksMeasureInfo = [];
     this.maxWidth = 0;
   }
@@ -118,18 +121,25 @@ export class BlockManager implements RichTextBlockLayoutProvider {
     this.#baseFont = font;
   }
 
-  #measureNodeChars(node: RichDocNode): RichTextChar[] {
-    const chars = (node.content as Array<RichDocNode | RichDocTextNode>).flatMap((child, childIndex) => {
-      if (!(this.#nodes?.isTextType(child.type) ?? isTextNode(child))) return [];
-      const chars = this.#measureWords(
-        (child as RichDocTextNode).text ?? '',
-        this.#inlineStyleRegistry.readTextNodeStyle(child),
-        childIndex,
-      );
-      return this.#nodes?.isInlineBreakType(child.type)
-        ? chars.map((char) => ({ ...char, width: 0, lineBreak: true }))
-        : chars;
-    });
+  /** Measures one inline leaf without deciding which paragraph or container owns it. */
+  public measureInline(node: RichDocNode | RichDocTextNode, childIndex: number): RichTextChar[] {
+    if (!(this.#nodes?.isTextType(node.type) ?? isTextNode(node))) return [];
+    const chars = this.#measureWords(
+      (node as RichDocTextNode).text ?? '',
+      this.#inlineStyleRegistry.readTextNodeStyle(node),
+      childIndex,
+    );
+    return this.#nodes?.isInlineBreakType(node.type)
+      ? chars.map((char) => ({ ...char, width: 0, lineBreak: true }))
+      : chars;
+  }
+
+  #measureNodeChars(node: RichDocNode, supplied?: RichTextChar[]): RichTextChar[] {
+    const chars =
+      supplied ??
+      (node.content as Array<RichDocNode | RichDocTextNode>).flatMap((child, childIndex) => {
+        return this.measureInline(child, childIndex);
+      });
     const resolved = resolveRichTextBidiLevels(chars);
     if (resolved === chars) return chars;
     return this.#shapeBidiChars(resolved);
@@ -173,7 +183,7 @@ export class BlockManager implements RichTextBlockLayoutProvider {
   }
 
   #measureNode(node: RichDocNode): void {
-    const words = this.#measureNodeChars(node);
+    const words = this.#measureNodeChars(node, this.#inlineChars[this.#blocks.length - 1]);
     this.#blocksMeasureInfo.push({
       width: words.reduce((sum, w) => sum + w.width, 0),
       height: words.reduce((max, w) => Math.max(max, w.height), 0),
@@ -249,9 +259,9 @@ export class BlockManager implements RichTextBlockLayoutProvider {
   /** Calculates a flattened list of wrapped rich-text lines for all blocks. */
   public calculateLayout(width: number): RichTextLine[] {
     return this.#blocks
-      .map((block) => {
+      .map((block, index) => {
         const paragraphLayout = resolveRichTextParagraphLayout(block, this.#paragraphLayoutDefaults);
-        const words = this.#measureNodeChars(block);
+        const words = this.#measureNodeChars(block, this.#inlineChars[index]);
         return this.#wrapLines(words, width, paragraphLayout.lineSpacing);
       })
       .flat();
@@ -259,9 +269,9 @@ export class BlockManager implements RichTextBlockLayoutProvider {
 
   /** Calculates wrapped rich-text lines per paragraph while preserving paragraph mapping. */
   public calculateLayoutPerParagraph(width: number): RichTextLine[][] {
-    return this.#blocks.map((block) => {
+    return this.#blocks.map((block, index) => {
       const paragraphLayout = resolveRichTextParagraphLayout(block, this.#paragraphLayoutDefaults);
-      const words = this.#measureNodeChars(block);
+      const words = this.#measureNodeChars(block, this.#inlineChars[index]);
       const lines = this.#wrapLines(words, width, paragraphLayout.lineSpacing);
       const defaultChars = this.#measureWords(' ');
       const emptyLineBox = this.#lineBoxRegistry.resolve({

@@ -1,0 +1,103 @@
+import {
+  type LayoutLine,
+  type RichDocNode,
+  type RichTextBlockBox,
+  type RichTextChar,
+  type RichTextParagraphLayoutDefaults,
+} from '@searsuite/sear-domain-doc';
+import { Injectable } from '@searsuite/sear-foundation-di';
+import { SearError } from '@searsuite/sear-foundation-error';
+import { layoutDocParagraph, layoutDocText } from './runtimePlugin/paragraph/layoutDocParagraph';
+
+/** Geometry local to the node being laid out. Inline leaves return chars for their parent paragraph. */
+export interface DocBlockContentLayout {
+  readonly lines: readonly LayoutLine[];
+  readonly height: number;
+  readonly boxes?: readonly RichTextBlockBox[];
+  readonly chars?: readonly RichTextChar[];
+  readonly flowHeight?: number;
+  readonly canRefreshPaint?: boolean;
+}
+
+/** A request for one node; child requests retain the full document path. */
+export interface DocBlockLayoutInput {
+  readonly node: RichDocNode;
+  readonly path: readonly number[];
+  readonly width: number;
+  readonly paragraphDefaults: RichTextParagraphLayoutDefaults;
+  readonly columns?: number;
+  layoutChild(node: RichDocNode, childIndex: number, width: number, columns?: number): DocBlockContentLayout;
+  measureInline(node: RichDocNode, childIndex: number): readonly RichTextChar[];
+  measureParagraph(
+    node: RichDocNode,
+    width: number,
+    chars: readonly RichTextChar[],
+    path: readonly number[],
+  ): DocBlockContentLayout;
+}
+
+/** Presentation-owned layout policy for a document node type. */
+export interface DocBlockLayoutContribution {
+  readonly nodeType: string;
+  layout(input: DocBlockLayoutInput): DocBlockContentLayout;
+}
+
+/** Editor-local recursive layout dispatch; visual assembly owns its registrations. */
+@Injectable()
+export class DocBlockLayoutRegistry {
+  public static readonly symbol = Symbol.for('DocBlockLayoutRegistry');
+  readonly #contributions = new Map<string, DocBlockLayoutContribution>([
+    ['paragraph', { nodeType: 'paragraph', layout: layoutDocParagraph }],
+    ['text', { nodeType: 'text', layout: layoutDocText }],
+  ]);
+  #assertWrite: (() => void) | undefined;
+
+  public enforceWriteBoundary(assertWrite: () => void): void {
+    if (this.#assertWrite) throw new SearError('Block layout write boundary is already installed.');
+    this.#assertWrite = assertWrite;
+    Object.freeze(this);
+  }
+
+  public register(contribution: DocBlockLayoutContribution): () => void {
+    this.#assertWrite?.();
+    if (this.#contributions.has(contribution.nodeType))
+      throw new SearError(`Duplicate block layout: ${contribution.nodeType}`);
+    this.#contributions.set(contribution.nodeType, contribution);
+    return () => {
+      this.#assertWrite?.();
+      if (this.#contributions.get(contribution.nodeType) === contribution)
+        this.#contributions.delete(contribution.nodeType);
+    };
+  }
+
+  /** Reports whether a node type has an explicit layout policy. */
+  public has(nodeType: string): boolean {
+    return this.#contributions.has(nodeType);
+  }
+
+  /** Selects a registered strategy or the paragraph-compatible default, then recurses via layoutChild. */
+  public layout(
+    input: Omit<DocBlockLayoutInput, 'layoutChild'> & { readonly flowSpacing?: number },
+  ): DocBlockContentLayout {
+    const visit = (
+      node: RichDocNode,
+      path: readonly number[],
+      width: number,
+      columns?: number,
+    ): DocBlockContentLayout => {
+      const strategy =
+        this.#contributions.get(node.type)?.layout ?? ('text' in node ? layoutDocText : layoutDocParagraph);
+      return strategy({
+        ...input,
+        node,
+        path,
+        width,
+        ...(columns === undefined ? {} : { columns }),
+        layoutChild: (child, childIndex, childWidth, childColumns) =>
+          visit(child, [...path, childIndex], childWidth, childColumns),
+      });
+    };
+    const result = visit(input.node, input.path, input.width, input.columns);
+    return { ...result, flowHeight: (result.flowHeight ?? result.height) + (input.flowSpacing ?? 0) };
+  }
+}

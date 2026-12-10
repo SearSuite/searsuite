@@ -33,6 +33,8 @@ import {
   type RichTextRenderNodeProperties,
 } from '@searsuite/sear-render-node';
 import { DocEditorLifecycleState } from './DocEditorLifecycleState';
+import { DocBlockLayoutRegistry } from './DocBlockLayoutRegistry';
+import { DocTextLayoutMeasurer } from './DocTextLayoutMeasurer';
 import { DocInputAdapterLifecycle } from './DocInputAdapterLifecycle';
 import { DocInputBindingRegistry } from './DocInputBindingRegistry';
 import { DocPointerCoordinateMapper } from './DocPointerCoordinateMapper';
@@ -58,6 +60,8 @@ export function registerDocBaseServices(
   _defaultConfigOverrides?: EditorDefaultConfigOverrides<DocConfig>,
 ): DocBaseServices {
   container.register(DocLayoutEngine.symbol, DocLayoutEngine, Scope.Singleton);
+  container.register(DocBlockLayoutRegistry.symbol, DocBlockLayoutRegistry, Scope.Singleton);
+  container.register(DocTextLayoutMeasurer.symbol, DocTextLayoutMeasurer, Scope.Singleton);
   container.register(ViewExtensionRegistry.symbol, ViewExtensionRegistry, Scope.Singleton);
   const configEngine = container.resolve<ConfigEngine>(ConfigEngine.symbol);
   container.registerFactory(

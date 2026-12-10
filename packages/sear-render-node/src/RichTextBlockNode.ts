@@ -1,5 +1,6 @@
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
+import { type RichTextBlockBox } from '@searsuite/sear-domain-doc';
 
 import { type ClipRegion } from './Node';
 import {
@@ -15,6 +16,7 @@ export class RichTextBlockNode extends RichTextVisualNode {
   readonly #lines: readonly RichTextRenderLine[];
   readonly #font: string;
   readonly #lineRenderer: RichTextLineRenderer;
+  readonly #boxes: readonly RichTextBlockBox[];
 
   /** Creates a block-level rich-text scene node. */
   public constructor(input: {
@@ -24,6 +26,7 @@ export class RichTextBlockNode extends RichTextVisualNode {
     readonly rect: PositionRectProps;
     readonly origin?: Pick<PositionRectProps, 'x' | 'y'>;
     readonly lineRenderer: RichTextLineRenderer;
+    readonly boxes?: readonly RichTextBlockBox[];
   }) {
     super({
       rect: input.rect,
@@ -40,6 +43,7 @@ export class RichTextBlockNode extends RichTextVisualNode {
     this.#lines = input.lines.map((line) => ({ ...line, y: line.y - blockTop }));
     this.#font = input.font;
     this.#lineRenderer = input.lineRenderer;
+    this.#boxes = input.boxes ?? [];
   }
 
   /** Draws all visible text runs inside this block. */
@@ -48,6 +52,21 @@ export class RichTextBlockNode extends RichTextVisualNode {
     context.save();
     applyClip(context, clipRegion);
     const origin = { x: this.positionRect.x, y: this.positionRect.y };
+    for (const box of this.#boxes) {
+      if (box.backgroundColor) {
+        context.setFillStyle(box.backgroundColor);
+        context.beginPath();
+        context.rect(origin.x + box.x, origin.y + box.y, box.width, box.height);
+        context.fill();
+      }
+      if (box.borderColor) {
+        const border = box.borderWidth ?? 1;
+        context.setStrokeStyle(box.borderColor);
+        context.setLineWidth(border);
+        context.strokeRect(origin.x + box.x + border / 2, origin.y + box.y + border / 2,
+          Math.max(0, box.width - border), Math.max(0, box.height - border));
+      }
+    }
     for (const line of this.#lines) {
       this.#lineRenderer.paint(context, { line, origin, font: this.#font });
     }

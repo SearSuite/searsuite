@@ -26,6 +26,7 @@ import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-rende
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { RichTextRunRenderRegistry } from '@searsuite/sear-render-node';
 import { DefaultDocViews } from './DefaultDocViews';
+import { DocBlockLayoutRegistry } from './DocBlockLayoutRegistry';
 import { DocCaretState } from './DocCaretState';
 import { bindDocEditorCommandHost } from './DocEditorCommandHost';
 import {
@@ -236,6 +237,7 @@ function assembleDocView(
   for (const view of views) ViewExtensionBase.prototype.enforceRuntimeWriteBoundary.call(view, assertViewWrite);
   sealSheetContributionWrites(registry, assertViewWrite);
   runRenderers.enforceWriteBoundary(assertViewWrite);
+  container.resolve<DocBlockLayoutRegistry>(DocBlockLayoutRegistry.symbol).enforceWriteBoundary(assertViewWrite);
   bindings.enforceCommandBoundary(commands.isExecuting.bind(commands), () => tearingDown);
   inputLifecycle.enforceLifecycleBoundary(assertViewWrite, inputToken);
   core.enforceViewTeardownBoundary(coreToken);

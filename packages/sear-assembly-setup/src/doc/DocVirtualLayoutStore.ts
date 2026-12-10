@@ -3,9 +3,7 @@ import { DocCompositionManager, DocCursorManager, type DocCompositionProvider } 
 import { UpdateDocNavigationSnapshotCommand } from '@searsuite/sear-assembly-doc';
 import {
   RichTextBlockFlowRegistry,
-  DocNodeRegistry,
   RichTextInlineStyleRegistry,
-  RichTextLineBoxRegistry,
   defaultRichTextParagraphLayoutDefaults,
   isTextNode,
   resolveDocNodeId,
@@ -18,8 +16,8 @@ import { DocLayoutCache, DocLayoutEngine, DocPageMap, type DocBlockLayout } from
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
-import { TextMeasurementManager, TextShaper } from '@searsuite/sear-render-metrics';
-import { BlockManager, RichTextRunRenderRegistry, resolveRichTextInsertionFont } from '@searsuite/sear-render-node';
+import { TextMeasurementManager } from '@searsuite/sear-render-metrics';
+import { RichTextRunRenderRegistry, resolveRichTextInsertionFont } from '@searsuite/sear-render-node';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import {
   PrefixHeightIndex,
@@ -36,6 +34,8 @@ import {
   type VirtualBlockRecord,
 } from './DocVirtualLayoutSupport';
 import { lockDocVirtualLayoutSummary } from './lockDocVirtualLayoutSummary';
+import { DocBlockLayoutRegistry } from './DocBlockLayoutRegistry';
+import { DocTextLayoutMeasurer } from './DocTextLayoutMeasurer';
 
 export type {
   DocBlockRenderDebugCopy,
@@ -54,10 +54,8 @@ export type {
 @Injectable()
 export class DocVirtualLayoutStore {
   readonly #layoutEngine: DocLayoutEngine;
-  readonly #textShaper: TextShaper;
   readonly #measurements: TextMeasurementManager;
   readonly #inlineStyleRegistry: RichTextInlineStyleRegistry;
-  readonly #lineBoxRegistry: RichTextLineBoxRegistry;
   readonly #blockFlowRegistry: RichTextBlockFlowRegistry;
   readonly #runRenderRegistry: RichTextRunRenderRegistry;
   readonly #cursorManager: DocCursorManager;
@@ -80,14 +78,10 @@ export class DocVirtualLayoutStore {
   public constructor(
     @Inject(DocLayoutEngine.symbol)
     layoutEngine: DocLayoutEngine,
-    @Inject(TextShaper.symbol)
-    textShaper: TextShaper,
     @Inject(TextMeasurementManager.symbol)
     measurements: TextMeasurementManager,
     @Inject(RichTextInlineStyleRegistry.symbol)
     inlineStyleRegistry: RichTextInlineStyleRegistry,
-    @Inject(RichTextLineBoxRegistry.symbol)
-    lineBoxRegistry: RichTextLineBoxRegistry,
     @Inject(RichTextBlockFlowRegistry.symbol)
     blockFlowRegistry: RichTextBlockFlowRegistry,
     @Inject(RichTextRunRenderRegistry.symbol)
@@ -102,14 +96,14 @@ export class DocVirtualLayoutStore {
     platform: Platform,
     @Inject(DocCommandBus.symbol)
     commands: DocCommandBus,
-    @Inject(DocNodeRegistry.symbol)
-    private readonly nodes: DocNodeRegistry,
+    @Inject(DocBlockLayoutRegistry.symbol)
+    private readonly blockLayouts: DocBlockLayoutRegistry,
+    @Inject(DocTextLayoutMeasurer.symbol)
+    private readonly textLayouts: DocTextLayoutMeasurer,
   ) {
     this.#layoutEngine = layoutEngine;
-    this.#textShaper = textShaper;
     this.#measurements = measurements;
     this.#inlineStyleRegistry = inlineStyleRegistry;
-    this.#lineBoxRegistry = lineBoxRegistry;
     this.#blockFlowRegistry = blockFlowRegistry;
     this.#runRenderRegistry = runRenderRegistry;
     this.#cursorManager = cursorManager;
@@ -370,40 +364,38 @@ export class DocVirtualLayoutStore {
   ): { readonly layout: CachedBlockLayout; readonly fromCache: boolean } {
     const cached = this.#blockLayoutCache.get(record.index);
     const needsReflow = input.reflowBlockIds === null || input.reflowBlockIds?.has(record.id) === true;
-    if (!needsReflow && cached && cached.contentWidth === this.#contentWidth) {
+    const repaint = input.repaintBlockIds?.has(record.id) === true;
+    if (!needsReflow && cached && cached.contentWidth === this.#contentWidth && (!repaint || cached.canRefreshPaint)) {
       const layout = input.repaintBlockIds?.has(record.id)
         ? this.#refreshCachedBlockPaintState(record, cached)
         : cached;
       return { layout, fromCache: true };
     }
 
-    const blockManager = new BlockManager(
-      this.#textShaper,
-      this.#inlineStyleRegistry,
-      this.#runRenderRegistry,
-      this.#lineBoxRegistry,
-      input.font,
-      input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults,
-      this.nodes,
-    );
-    blockManager.add(record.node);
-    const blockSnapshot = this.#layoutEngine.buildSnapshotForBlocks(
-      input.document as RichDocNode[],
-      blockManager,
-      [record.index],
-      [0],
-      this.#contentWidth,
-      0,
-    );
-    const lines = blockSnapshot.snapshot.lines;
-    const visualHeight = Math.max(1, blockSnapshot.blocks[0]?.rect.height ?? this.#defaultBlockHeight);
-    const flowHeight = Math.max(1, blockSnapshot.blocks[0]?.flowHeight ?? visualHeight);
-    const next = {
+    const measured = this.blockLayouts.layout({
+      node: record.node,
+      path: [record.index],
+      width: this.#contentWidth,
+      paragraphDefaults: input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults,
+      ...this.textLayouts.createSession(
+        input.font,
+        input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults,
+      ),
+      flowSpacing: this.#blockFlowRegistry.resolve({
+        node: record.node,
+        index: record.index,
+        blockCount: input.document.length,
+      }),
+    });
+    const visualHeight = Math.max(1, measured.height);
+    const next: CachedBlockLayout = {
       node: record.node,
       contentWidth: this.#contentWidth,
-      lines,
+      lines: measured.lines,
       height: visualHeight,
-      flowHeight,
+      flowHeight: Math.max(1, measured.flowHeight ?? visualHeight),
+      ...(measured.boxes ? { boxes: measured.boxes } : {}),
+      ...(measured.canRefreshPaint === undefined ? {} : { canRefreshPaint: measured.canRefreshPaint }),
     };
     this.#blockLayoutCache.set(record.index, next);
     return { layout: next, fromCache: false };
@@ -472,6 +464,7 @@ export class DocVirtualLayoutStore {
           height: cached?.height ?? height,
         },
         flowHeight: cached?.flowHeight ?? height,
+        ...(cached?.boxes ? { boxes: cached.boxes } : {}),
       });
       blockTop += height;
     }
@@ -491,6 +484,7 @@ export class DocVirtualLayoutStore {
       lineEnd,
       rect: { x: 0, y: this.#getRecordTop(record.index), width: this.#contentWidth, height: cached.height },
       flowHeight: cached.flowHeight,
+      ...(cached.boxes ? { boxes: cached.boxes } : {}),
     };
   }
 

@@ -4,6 +4,7 @@ import {
   type LayoutLine,
   type RichDocNode,
   type RichTextParagraphLayoutDefaults,
+  type RichTextBlockBox,
 } from '@searsuite/sear-domain-doc';
 import { DocLayoutCache, DocPageMap, type DocBlockLayout, type DocVerticalAlign } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
@@ -24,6 +25,8 @@ export interface VirtualBlockRecord {
 }
 
 export interface CachedBlockLayout {
+  readonly canRefreshPaint?: boolean;
+  readonly boxes?: readonly RichTextBlockBox[];
   readonly node: RichDocNode;
   readonly contentWidth: number;
   readonly lines: readonly LayoutLine[];
