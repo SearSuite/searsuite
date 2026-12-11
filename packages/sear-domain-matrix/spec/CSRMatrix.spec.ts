@@ -1,6 +1,34 @@
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 
 describe('', () => {
+  it('preserves falsy values when inserting rows and columns', () => {
+    const rows = new CSRMatrix<unknown>(undefined, [1, 3]);
+    rows.addRow(0, [0, '', false]);
+    expect([rows.getItem(0, 0), rows.getItem(0, 1), rows.getItem(0, 2)]).toEqual([0, '', false]);
+
+    const columns = new CSRMatrix<unknown>(undefined, [2, 1]);
+    columns.addColumn(0, [0, false]);
+    expect([columns.getItem(0, 0), columns.getItem(1, 0)]).toEqual([0, false]);
+  });
+
+  it('deletes every requested column while retaining row boundaries', () => {
+    const matrix = new CSRMatrix<string>(undefined, [2, 5]);
+    for (let col = 0; col < 5; col++) matrix.addItem(0, col, `a${col}`);
+    matrix.addItem(1, 4, 'last');
+    matrix.deleteColumns(1, 2);
+    expect(matrix.toArray()).toEqual([['a0', 'a3', 'a4'], [null, null, 'last']]);
+  });
+
+  it('BUGS-35 detaches mutable values in public and default staging clones', () => {
+    const matrix = new CSRMatrix<{ nested: { value: number } }>(undefined, [1, 1]);
+    matrix.addItem(0, 0, { nested: { value: 1 } });
+    const clone = matrix.clone();
+    clone.getItem(0, 0)!.nested.value = 2;
+    expect(matrix.getItem(0, 0)?.nested.value).toBe(1);
+    const staged = matrix.cloneForStaging();
+    staged.getItem(0, 0)!.nested.value = 3;
+    expect(matrix.getItem(0, 0)?.nested.value).toBe(1);
+  });
   const len = 100;
 
   it('builds sparse rows with gaps and applies ordinary updates to repeated coordinates', () => {

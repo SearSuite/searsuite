@@ -206,14 +206,14 @@ export class FormulaResultStore {
    * Used when evaluators read cell data:
    * - formula cells: read the local calculated result from this store; derived and unsynced.
    * - richtext/string cells: return text values, converting numeric strings to numbers.
-   * - null/undefined: return 0 for empty cells.
+   * - null/undefined: preserve empty cells as null for comparison semantics.
    *
    * Called by both SheetFormulaPlugin.apply for aggCache delta calculation and
    * RecalcScheduler.createEvalContext, so it lives on the store to avoid
    * duplicated logic or callback plumbing.
    */
   cellToFormulaValue(row: number, col: number, cell: CellMatrixElement | null | undefined): FormulaValue {
-    if (!cell) return this.#spillCache.get(cellKey(row, col)) ?? 0;
+    if (!cell || cell.type === CellType.Empty) return this.#spillCache.get(cellKey(row, col)) ?? null;
 
     if (cell.type === CellType.Formula) {
       // Formula cell: read the local calculated result from this store.

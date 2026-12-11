@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import { SceneGraph } from '@searsuite/sear-render-node';
+import { AggregationCache, FormulaEvaluator, FormulaParser } from '@searsuite/sear-domain-formula-engine-ts';
 import { SheetRenderEngine } from '@searsuite/sear-render-engine';
 import { PasteRangeCommand } from '@searsuite/sear-plugin-clipboard';
 import { UndoSheetCommand, RedoSheetCommand } from '@searsuite/sear-plugin-history';
@@ -141,8 +142,22 @@ describe('createHeadlessEditor', () => {
     expect(functions.has('SUM')).toBe(true);
     expect(functions.has('ADD')).toBe(false);
     expect(functions.has('ARRAY_CONSTRAIN')).toBe(false);
-    expect(functions.has('REGEXTEST')).toBe(false);
+    for (const name of ['VALUETOTEXT', 'ISBETWEEN', 'JIS', 'REGEXEXTRACT', 'REGEXMATCH', 'REGEXREPLACE', 'REGEXTEST']) {
+      expect(functions.has(name)).toBe(true);
+    }
     expect(functions.has('FILTERXML')).toBe(false);
+    const evaluator = new FormulaEvaluator(functions, new AggregationCache());
+    const parser = new FormulaParser();
+    const context = {
+      isCellInBounds: () => true,
+      getSheetShape: (): [number, number] => [2, 2],
+      getCellValue: () => null,
+      *iterateRange() { yield null; },
+    };
+    expect(evaluator.evaluate(parser.parse('=VALUETOTEXT(123)'), context)).toBe('123');
+    expect(evaluator.evaluate(parser.parse('=ISBETWEEN(5,1,10)'), context)).toBe(true);
+    expect(evaluator.evaluate(parser.parse('=JIS("a")'), context)).toBe('ａ');
+    expect(evaluator.evaluate(parser.parse('=REGEXTEST("abc","b")'), context)).toBe(true);
     editor.destroy();
   });
 

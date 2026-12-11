@@ -16,6 +16,7 @@ export function isTruthy(value: FormulaValue): boolean | FormulaError {
   if (isFormulaError(value)) return value as FormulaError;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
+  if (value === null) return false;
   if (isFormulaText(value)) return isTruthy(value.value);
   if (typeof value === 'string') {
     const upper = value.trim().toUpperCase();

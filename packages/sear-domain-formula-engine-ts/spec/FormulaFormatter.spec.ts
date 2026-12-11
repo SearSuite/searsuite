@@ -15,6 +15,12 @@ describe('FormulaFormatter', () => {
     expect(formatter.format(parser.parse(formula))).toBe(formula);
   });
 
+  it('BUGS-43 preserves scientific notation and rounded literal text', () => {
+    for (const formula of ['=1e5', '=0.30000000000000004', '=1234567890123456']) {
+      expect(formatter.format(parser.parse(formula))).toBe(formula);
+    }
+  });
+
   it('round-trips direct and chained expression invocations', () => {
     const formula = '=F(X,F(Y,X+Y))(1)(2)';
 

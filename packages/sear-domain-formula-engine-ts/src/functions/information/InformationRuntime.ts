@@ -272,6 +272,7 @@ function numericProjection(value: FormulaValue): FormulaValue {
 }
 
 function typeCode(value: FormulaValue): number {
+  if (value === null) return 1;
   if (Array.isArray(value)) return 64;
   if (isFormulaError(value)) return 16;
   if (typeof value === 'boolean') return 4;

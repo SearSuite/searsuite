@@ -135,28 +135,31 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
   public clone(): this {
     const MatrixConstructor = this.constructor as new () => this;
     const clone = new MatrixConstructor();
+    const copies = new WeakMap<object, unknown>();
     clone.numRows = this.numRows;
     clone.numCols = this.numCols;
-    clone.data = [...this.data];
+    clone.data = this.data.map((value) => cloneMutableStoredValue(value, copies));
     clone.indices = [...this.indices];
     clone.indptr = [...this.indptr];
-    clone.defaultValue = this.defaultValue;
+    clone.defaultValue = cloneMutableStoredValue(this.defaultValue, copies);
     return clone;
   }
 
   /** Copies visible sparse state without invoking subclass constructors or clone hooks. */
-  public cloneForStaging(cloneValue: <Value>(value: Value) => Value = (value) => value): this {
+  public cloneForStaging(cloneValue?: <Value>(value: Value) => Value): this {
+    const copies = new WeakMap<object, unknown>();
+    const copyValue = cloneValue ?? (<Value>(value: Value): Value => cloneMutableStoredValue(value, copies));
     const copy = Object.create(Object.getPrototypeOf(this)) as this;
     for (const key of Reflect.ownKeys(this)) {
       const descriptor = Object.getOwnPropertyDescriptor(this, key);
       if (!descriptor) continue;
       if (!('value' in descriptor)) throw new SearError('Matrix state cannot contain accessors.');
       let value: unknown;
-      if (key === 'data') value = this.data.map(cloneValue);
+      if (key === 'data') value = this.data.map((entry) => copyValue(entry));
       else if (key === 'indices') value = [...this.indices];
       else if (key === 'indptr') value = [...this.indptr];
       else if (key === 'listeners') value = [];
-      else value = cloneValue(descriptor.value);
+      else value = copyValue(descriptor.value);
       Object.defineProperty(copy, key, { ...descriptor, value, writable: true, configurable: true });
     }
     return copy;
@@ -400,7 +403,7 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
     this.indices.splice(targetIndex, 0, this.indices[targetIndex]);
 
     for (let i = 0; i < row.length; i++) {
-      if (row[i]) {
+      if (row[i] !== null && row[i] !== undefined) {
         this.indices[targetIndex + 1]++;
         this.indptr.splice(beforeTargetRowsItemCount, 0, i);
         this.data.splice(beforeTargetRowsItemCount, 0, row[i] as T);
@@ -515,7 +518,7 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
 
     for (let i = 0; i < col.length; i++) {
       const currentRowIndptrs = this.indptr.slice(this.indices[i], this.indices[i + 1]);
-      if (col[i]) {
+      if (col[i] !== null && col[i] !== undefined) {
         if (currentRowIndptrs.length) {
           let index = currentRowIndptrs.length - 1;
           while (index >= 0) {
@@ -556,26 +559,23 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
    */
   public deleteColumns(targetIndex: number, numDeleteColumns: number = 1) {
     this.assertMutable();
-    if (targetIndex + numDeleteColumns > this.numCols) throw new SearError('NumDeleteColumns out of bounds');
+    if (!Number.isInteger(targetIndex) || !Number.isInteger(numDeleteColumns) || targetIndex < 0 || numDeleteColumns < 1 || targetIndex + numDeleteColumns > this.numCols) throw new SearError('NumDeleteColumns out of bounds');
 
-    for (let i = this.numRows - 1; i >= 0; i--) {
-      if (this.getItem(i, targetIndex)) {
-        for (let j = i + 1; j < this.indices.length; j++) {
-          this.indices[j]--;
-        }
+    const nextData: T[] = [];
+    const nextColumns: number[] = [];
+    const nextRows = [0];
+    for (let row = 0; row < this.numRows; row++) {
+      for (let index = this.indices[row]; index < this.indices[row + 1]; index++) {
+        const column = this.indptr[index];
+        if (column >= targetIndex && column < targetIndex + numDeleteColumns) continue;
+        nextColumns.push(column >= targetIndex + numDeleteColumns ? column - numDeleteColumns : column);
+        nextData.push(this.data[index]);
       }
+      nextRows.push(nextData.length);
     }
-
-    let index = 0;
-    while (index < this.indptr.length) {
-      if (this.indptr[index] === targetIndex) {
-        this.indptr.splice(index, 1);
-        this.data.splice(index, 1);
-        continue;
-      }
-      if (this.indptr[index] > targetIndex) this.indptr[index]--;
-      index++;
-    }
+    this.data = nextData;
+    this.indptr = nextColumns;
+    this.indices = nextRows;
 
     this.numCols -= numDeleteColumns;
 
@@ -671,6 +671,37 @@ const lockedMatrices = new WeakSet<object>();
 const csrRuntimeFields = new Set<PropertyKey>([
   'data', 'indices', 'indptr', 'numRows', 'numCols', 'defaultValue', 'name', 'ndim', 'listeners',
 ]);
+
+function cloneMutableStoredValue<T>(value: T, copies: WeakMap<object, unknown> = new WeakMap()): T {
+  if (value === null || typeof value !== 'object' || adoptedStoredValues.has(value)) return value;
+  if (copies.has(value)) return copies.get(value) as T;
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  if (value instanceof Map) {
+    const copy = new Map();
+    copies.set(value, copy);
+    value.forEach((entry, key) => copy.set(cloneMutableStoredValue(key, copies), cloneMutableStoredValue(entry, copies)));
+    return copy as T;
+  }
+  if (value instanceof Set) {
+    const copy = new Set();
+    copies.set(value, copy);
+    value.forEach((entry) => copy.add(cloneMutableStoredValue(entry, copies)));
+    return copy as T;
+  }
+  const copy = Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value));
+  copies.set(value, copy);
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !('value' in descriptor)) throw new SearError('Matrix values cannot contain accessors.');
+    Object.defineProperty(copy, key, {
+      ...descriptor,
+      value: cloneMutableStoredValue(descriptor.value, copies),
+      writable: true,
+      configurable: true,
+    });
+  }
+  return copy as T;
+}
 
 function validateSparseStorage(values: number[], field: string): void {
   for (let index = 0; index < values.length; index += 1) {

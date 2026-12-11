@@ -15,13 +15,21 @@ describe('FormulaParser', () => {
   });
 
   describe('parse', () => {
+    it('BUGS-22 accepts the implicit intersection prefix on a scalar reference', () => {
+      expect(parser.parse('=@A1')).toEqual(parser.parse('=A1'));
+    });
+
+    it('BUGS-23 parses a sheet-qualified reference error as an error value', () => {
+      expect(parser.parse('=Sheet1!#REF!')).toEqual({ kind: FormulaNodeKind.Error, code: FormulaErrorCode.Reference });
+      expect(() => parser.parse('=Sheet1!#NAME?x')).toThrow();
+    });
     it('parses number literal', () => {
       expect(parser.parse('=42')).toEqual({ kind: 'number', value: 42 });
     });
 
     it('limits formula numeric literals to 15 significant digits', () => {
-      expect(parser.parse('=1234567890123456')).toEqual({ kind: 'number', value: 1234567890123450 });
-      expect(parser.parse('=1.234567890123456')).toEqual({ kind: 'number', value: 1.23456789012345 });
+      expect(parser.parse('=1234567890123456')).toEqual({ kind: 'number', value: 1234567890123450, rawLiteral: '1234567890123456' });
+      expect(parser.parse('=1.234567890123456')).toEqual({ kind: 'number', value: 1.23456789012345, rawLiteral: '1.234567890123456' });
       expect(parser.parse('=9007199254740992')).toEqual({
         kind: 'number',
         value: 9007199254740990,
@@ -38,10 +46,10 @@ describe('FormulaParser', () => {
     });
 
     it('parses scientific notation', () => {
-      expect(parser.parse('=1e-12')).toEqual({ kind: 'number', value: 1e-12 });
-      expect(parser.parse('=1E+12')).toEqual({ kind: 'number', value: 1e12 });
-      expect(parser.parse('=.5e2')).toEqual({ kind: 'number', value: 50 });
-      expect(parser.parse('=1.e2')).toEqual({ kind: 'number', value: 100 });
+      expect(parser.parse('=1e-12')).toEqual({ kind: 'number', value: 1e-12, rawLiteral: '1e-12' });
+      expect(parser.parse('=1E+12')).toEqual({ kind: 'number', value: 1e12, rawLiteral: '1E+12' });
+      expect(parser.parse('=.5e2')).toEqual({ kind: 'number', value: 50, rawLiteral: '.5e2' });
+      expect(parser.parse('=1.e2')).toEqual({ kind: 'number', value: 100, rawLiteral: '1.e2' });
     });
 
     it('parses string literal', () => {
@@ -752,7 +760,10 @@ describe('FormulaParser', () => {
         expect(shifted.end).toEqual([2, 3]);
       }
 
-      const refError = parser.shiftReferences(rangeAst, [{ type: MatrixOTActionName.RowDelete, index: 1, count: 2 }]);
+      const contracted = parser.shiftReferences(rangeAst, [{ type: MatrixOTActionName.RowDelete, index: 1, count: 2 }]);
+      expect(contracted).toMatchObject({ kind: 'range', start: [0, 0], end: [0, 2] });
+
+      const refError = parser.shiftReferences(rangeAst, [{ type: MatrixOTActionName.RowDelete, index: 0, count: 3 }]);
       expect(refError).toEqual({
         kind: 'range',
         start: [-1, -1],
@@ -762,6 +773,19 @@ describe('FormulaParser', () => {
         absEndRow: false,
         absEndCol: false,
       });
+
+      const deleteFirst = parser.shiftReferences(parser.parse('=A5:A10'), [
+        { type: MatrixOTActionName.RowDelete, index: 4, count: 1 },
+      ]);
+      const deleteLast = parser.shiftReferences(parser.parse('=A5:A10'), [
+        { type: MatrixOTActionName.RowDelete, index: 9, count: 1 },
+      ]);
+      expect(parser.extractDependencies(deleteFirst)).toEqual([
+        { kind: FormulaNodeKind.Range, start: [4, 0], end: [8, 0] },
+      ]);
+      expect(parser.extractDependencies(deleteLast)).toEqual([
+        { kind: FormulaNodeKind.Range, start: [4, 0], end: [8, 0] },
+      ]);
 
       expect(
         parser.shiftReferences(rangeAst, [{ type: MatrixOTActionName.RowMove, fromIndex: 0, toIndex: 3 }]),
