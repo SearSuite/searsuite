@@ -249,7 +249,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
       case '-': {
         const n = this.#numericOperand(operand, context);
         if (isFormulaError(n)) return n;
-        return -n;
+        return n === 0 ? 0 : -n;
       }
       case '+': {
         const n = this.#numericOperand(operand, context);
@@ -554,7 +554,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
   ): FormulaValue {
     if (isFormulaError(left)) return left;
     if (isFormulaError(right)) return right;
-    if (chainedComparison && typeof left === 'boolean') left = Number(left);
+    if (chainedComparison && typeof left === 'boolean' && typeof right !== 'boolean') left = Number(left);
     switch (op) {
       case '+': {
         const l = this.#numericOperand(left, context);
@@ -613,7 +613,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
     if (op === 'NOT') return typeof operand === 'boolean' ? !operand : createFormulaError(FormulaErrorCode.Value);
     const n = this.#numericOperand(operand, context);
     if (isFormulaError(n)) return n;
-    if (op === '-') return -n;
+    if (op === '-') return n === 0 ? 0 : -n;
     if (op === '%') return n / 100;
     return n;
   }
@@ -651,6 +651,9 @@ export class FormulaEvaluator implements IFormulaEvaluator {
    * @returns Negative when left < right, 0 when equal, positive when left > right.
    */
   #compareValues(left: FormulaValue, right: FormulaValue): number {
+    if (left === null && right === null) return 0;
+    if (left === null) left = typeof right === 'string' || isFormulaText(right) ? '' : typeof right === 'boolean' ? false : 0;
+    if (right === null) right = typeof left === 'string' || isFormulaText(left) ? '' : typeof left === 'boolean' ? false : 0;
     const typeOrder = (v: FormulaValue): number => {
       if (typeof v === 'number') return 0;
       if (typeof v === 'string' || isFormulaText(v)) return 1;
@@ -666,7 +669,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
 
     // Same-type comparison.
     if (typeof left === 'number' && typeof right === 'number') {
-      return left - right;
+      return Number(left.toPrecision(15)) - Number(right.toPrecision(15));
     }
     if ((typeof left === 'string' || isFormulaText(left)) && (typeof right === 'string' || isFormulaText(right))) {
       const leftText = typeof left === 'string' ? left : left.value;

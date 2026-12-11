@@ -16,7 +16,7 @@ export function readArg(arg: FormulaArg, context: EvalContext): FormulaValue {
     );
   if (isFormulaArgumentKind(arg, 'value')) return arg.value;
   if (isFormulaArgumentKind(arg, 'expression'))
-    return context.evaluateFormula?.(arg.ast) ?? createFormulaError(FormulaErrorCode.Value);
+    return context.evaluateFormula ? context.evaluateFormula(arg.ast) : createFormulaError(FormulaErrorCode.Value);
   if (isFormulaArgumentKind(arg, 'reference'))
     return context.readReference?.(arg.reference) ?? createFormulaError(FormulaErrorCode.Value);
   return createFormulaError(FormulaErrorCode.Value);

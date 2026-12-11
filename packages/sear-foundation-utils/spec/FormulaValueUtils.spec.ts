@@ -62,7 +62,7 @@ describe('FormulaValueUtils', () => {
       expect(toNumberOrError('hello')).toEqual({ kind: 'error', code: '#VALUE!' });
     });
     it('handles other types', () => {
-      expect(toNumberOrError(null)).toEqual({ kind: 'error', code: '#VALUE!' });
+      expect(toNumberOrError(null)).toBe(0);
       expect(toNumberOrError(undefined)).toEqual({ kind: 'error', code: '#VALUE!' });
     });
     it('handles formula text', () => {

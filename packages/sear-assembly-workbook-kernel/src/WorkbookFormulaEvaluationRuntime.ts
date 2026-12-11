@@ -7,6 +7,7 @@ import {
   createFormulaError,
   FormulaErrorCode,
   FormulaNodeKind,
+  FormulaRangeSourceKind,
   isFormulaErrorCode,
   type Dependency,
   type EvalContext,
@@ -34,6 +35,7 @@ import {
   isWorkbookCellReference,
   isWorkbookRangeReference,
   parseWorkbookCellKey,
+  parseWorkbookFormulaReference,
   WorkbookReferenceField,
   type WorkbookCellKey,
   type WorkbookCellReference,
@@ -41,6 +43,7 @@ import {
   type WorkbookSheetDescriptor,
   type WorkbookDocumentState,
 } from '@searsuite/sear-domain-workbook';
+import { resolveSheetFormulaTextReference } from '@searsuite/sear-assembly-sheet-kernel';
 import { extractRichText } from '@searsuite/sear-domain-cell-types';
 import {
   WorkbookFormulaBrokenReferenceReason,
@@ -135,7 +138,18 @@ export class WorkbookFormulaEvaluationRuntime {
     const bound = bindWorkbookFormulaObjects(this.#parser.parse(source), this.#parser, workbookState);
     const ast = bound.ast;
     const sheetBindings = new Map(readWorkbookFormulaBindings(workbookState, formulaCell, source));
-    const extractedDependencies = this.#parser.extractDependencies(ast);
+    const indirectText = ast.kind === FormulaNodeKind.Call && ast.name.toUpperCase() === 'INDIRECT' &&
+      ast.args[0]?.kind === FormulaNodeKind.String && ast.args[0].value.includes('!')
+      ? ast.args[0].value : undefined;
+    let indirectDependencies: Dependency[] = [];
+    if (indirectText) {
+      try {
+        indirectDependencies = this.#parser.extractDependencies(this.#parser.parse(`=${indirectText}`));
+      } catch {
+        // Invalid dynamic text remains an INDIRECT #REF! at evaluation time.
+      }
+    }
+    const extractedDependencies = [...this.#parser.extractDependencies(ast), ...indirectDependencies];
     const dependencies = extractedDependencies.map((dependency) =>
       this.#toWorkbookDependency(formulaCell.sheetId, dependency, workbookState.sheets, sheetBindings),
     );
@@ -357,14 +371,16 @@ export class WorkbookFormulaEvaluationRuntime {
     const [rowCount, colCount] = sheetData?.shape ?? [0, 0];
     const isLocalCellInBounds = (row: number, col: number): boolean =>
       row >= 0 && row < rowCount && col >= 0 && col < colCount;
+    const workbookState = runtime.document.getState();
+    const sheets = workbookState.sheets;
+    const sheetIdForName = (name: string): string | undefined =>
+      compiled.sheetBindings.get(name) ?? sheets.find((sheet) => sheet.name === name)?.id;
     const readWorkbookCellValue = (sheetName: string, row: number, col: number): FormulaValue => {
-      const sheetId = compiled.sheetBindings.get(sheetName);
+      const sheetId = sheetIdForName(sheetName);
       if (!sheetId) return createFormulaError(FormulaErrorCode.Reference);
       return this.#readWorkbookCellValue({ sheetId, row, col }, graph, runtime);
     };
     const services = this.#contextServices();
-    const workbookState = runtime.document.getState();
-    const sheets = workbookState.sheets;
     const currentSheet = sheets.find((sheet) => sheet.id === formulaCell.sheetId);
     return {
       ...services,
@@ -407,6 +423,26 @@ export class WorkbookFormulaEvaluationRuntime {
         }),
       },
       isCellInBounds: isLocalCellInBounds,
+      referenceResolver: {
+        resolve: (text, options) => {
+          if (!text.includes('!')) return resolveSheetFormulaTextReference(text, options, [rowCount, colCount]);
+          try {
+            const parsed = parseWorkbookFormulaReference(text, sheets);
+            const target = sheets.find((sheet) => sheet.id === parsed.sheetId);
+            const shape = target && this.#readSheetData(target.id, runtime)?.shape;
+            if (!target || !shape || parsed.range.end[0] >= shape[0] || parsed.range.end[1] >= shape[1]) {
+              return createFormulaError(FormulaErrorCode.Reference);
+            }
+            return {
+              source: { kind: FormulaRangeSourceKind.WorkbookSheet, sheetName: target.name },
+              startRow: parsed.range.start[0], startCol: parsed.range.start[1],
+              endRow: parsed.range.end[0], endCol: parsed.range.end[1],
+            };
+          } catch {
+            return createFormulaError(FormulaErrorCode.Reference);
+          }
+        },
+      },
       getSheetShape: () => [rowCount, colCount],
       getCellValue: (row, col) => {
         if (!isLocalCellInBounds(row, col)) return createFormulaError(FormulaErrorCode.Reference);
@@ -417,7 +453,7 @@ export class WorkbookFormulaEvaluationRuntime {
         );
       },
       getWorkbookSheetShape: (name) => {
-        const id = compiled.sheetBindings.get(name);
+        const id = sheetIdForName(name);
         const shape = id && this.#readSheetData(id, runtime)?.shape;
         return shape ? [shape[0], shape[1]] : undefined;
       },
@@ -446,7 +482,7 @@ export class WorkbookFormulaEvaluationRuntime {
         };
       },
       iterateWorkbookRange: (sheetName, startRow, startCol, endRow, endCol): Iterable<FormulaValue> => {
-        const sheetId = compiled.sheetBindings.get(sheetName);
+        const sheetId = sheetIdForName(sheetName);
         if (!sheetId) return [createFormulaError(FormulaErrorCode.Reference)];
         const targetData = this.#readSheetData(sheetId, runtime);
         const [targetRowCount, targetColCount] = targetData?.shape ?? [0, 0];
@@ -503,7 +539,7 @@ export class WorkbookFormulaEvaluationRuntime {
     cell: CellMatrixElement | null | undefined,
     graph: WorkbookFormulaDependencyGraph,
   ): FormulaValue {
-    if (!cell) return 0;
+    if (!cell || cell.type === CellType.Empty) return null;
     const error = readFormulaErrorValue(cell.value);
     if (error) return error;
     if (cell.type === CellType.Formula) return graph.getFormulaResult(reference) ?? 0;

@@ -152,6 +152,10 @@ describe('WorkbookReferences', () => {
     expectWorkbookErrorCode(() => parseWorkbookFormulaReference("'Sales Data!A1", sheets), WorkbookErrorCode.invalidReference);
     expectWorkbookErrorCode(() => parseWorkbookFormulaReference('Missing!A1', sheets), WorkbookErrorCode.sheetNotFound);
     expectWorkbookErrorCode(
+      () => parseWorkbookFormulaReference('Sheet1!A1', undefined as never),
+      WorkbookErrorCode.invalidReference,
+    );
+    expectWorkbookErrorCode(
       () =>
         formatParsedWorkbookFormulaReference(
           { sheetId: 'missing', range: { sheetId: 'missing', start: [0, 0], end: [0, 0] } },

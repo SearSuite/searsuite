@@ -34,6 +34,8 @@ import {
   IFormulaParser,
   type Dependency,
   getStructureChangeAxis,
+  getStructureChangeKind,
+  StructureChangeKind,
   shiftStructureCoordinate,
 } from '@searsuite/sear-domain-formula-engine';
 import { columnLabelToIndex, parseCellRef, type ParsedCellRef } from '@searsuite/sear-foundation-utils';
@@ -260,23 +262,14 @@ export class FormulaParser implements IFormulaParser {
   /**
    * Parses exponentiation.
    *
-   * factor → exponent (('^') exponent)*
+   * factor → exponent ('^' factor)?
    */
   #parseFactor(): FormulaAST {
-    let left = this.#parseExponent();
-
-    while (true) {
-      this.#skipWhitespace();
-      if (this.#peek() === '^') {
-        this.#advance();
-        const right = this.#parseExponent();
-        left = { kind: FormulaNodeKind.Binary, op: '^', left, right };
-      } else {
-        break;
-      }
-    }
-
-    return left;
+    const left = this.#parseExponent();
+    this.#skipWhitespace();
+    if (this.#peek() !== '^') return left;
+    this.#advance();
+    return { kind: FormulaNodeKind.Binary, op: '^', left, right: this.#parseFactor() };
   }
 
   /**
@@ -289,6 +282,11 @@ export class FormulaParser implements IFormulaParser {
   #parseExponent(): FormulaAST {
     this.#skipWhitespace();
     const ch = this.#peek();
+
+    if (ch === '@') {
+      this.#advance();
+      return this.#parseExponent();
+    }
 
     // Prefix unary operator: - or +.
     if (ch === '-' || ch === '+') {
@@ -445,8 +443,9 @@ export class FormulaParser implements IFormulaParser {
     const value = parseSpreadsheetNumericLiteral(literal);
     if (!Number.isFinite(value)) throw new SearError(`Invalid number: ${literal}`);
     this.#pos += literal.length;
-    // Preserve an over-limit source for functions that validate argument bounds.
-    const rawLiteral = Number(literal) > Number.MAX_SAFE_INTEGER ? literal : undefined;
+    // Retain source spelling for formula round-trips and argument-bound checks.
+    const rawLiteral = /[eE]/.test(literal) || Number(literal) !== value || Number(literal) > Number.MAX_SAFE_INTEGER
+      ? literal : undefined;
     return { kind: FormulaNodeKind.Number, value, ...(rawLiteral ? { rawLiteral } : {}) };
   }
 
@@ -735,6 +734,14 @@ export class FormulaParser implements IFormulaParser {
    * stable sheet id at compile/evaluation time.
    */
   #parseWorkbookCellOrRangeRef(sheetName: string): FormulaAST {
+    if (this.#peek() === '#') {
+      const code = Object.values(FormulaErrorCode).find((value) =>
+        this.#input.slice(this.#pos, this.#pos + value.length).toUpperCase() === value);
+      if (code) {
+        this.#pos += code.length;
+        return { kind: FormulaNodeKind.Error, code };
+      }
+    }
     const firstPart = this.#readCellReferenceText();
     if (this.#isColumnRef(firstPart) && this.#peek() === ':') {
       const range = this.#parseColumnRangeRef(firstPart);
@@ -990,6 +997,22 @@ export class FormulaParser implements IFormulaParser {
 
         for (const change of changes) {
           const axis = getStructureChangeAxis(change);
+          const deletion = getStructureChangeKind(change) === StructureChangeKind.Delete && 'index' in change
+            ? change : null;
+          if (deletion && axis === StructureChangeAxis.Row && !ast.absStartRow && !ast.absEndRow) {
+            const bounds = this.#shiftDeletedRange(startRow, endRow, deletion.index, deletion.count);
+            startRow = bounds.start;
+            endRow = bounds.end;
+            refError ||= bounds.refError;
+            continue;
+          }
+          if (deletion && axis === StructureChangeAxis.Col && !ast.absStartCol && !ast.absEndCol) {
+            const bounds = this.#shiftDeletedRange(startCol, endCol, deletion.index, deletion.count);
+            startCol = bounds.start;
+            endCol = bounds.end;
+            refError ||= bounds.refError;
+            continue;
+          }
           if (axis === StructureChangeAxis.Row) {
             const start = this.#shiftRangeCoordinate(startRow, ast.absStartRow, change, axis);
             const end = this.#shiftRangeCoordinate(endRow, ast.absEndRow, change, axis);
@@ -1104,6 +1127,21 @@ export class FormulaParser implements IFormulaParser {
       default:
         return ast;
     }
+  }
+
+  /** Retains surviving cells when a deletion intersects a range. */
+  #shiftDeletedRange(start: number, end: number, index: number, count: number): {
+    start: number; end: number; refError: boolean;
+  } {
+    const deletionEnd = index + count;
+    if (deletionEnd <= start) return { start: start - count, end: end - count, refError: false };
+    if (index > end) return { start, end, refError: false };
+    if (index <= start && deletionEnd > end) return { start: -1, end: -1, refError: true };
+    return {
+      start: index <= start ? index : start,
+      end: deletionEnd > end ? index - 1 : end - count,
+      refError: false,
+    };
   }
 
   /** Shifts one range endpoint while preserving its own absolute-reference flag. */

@@ -59,6 +59,42 @@ describe('FormulaEvaluator', () => {
     return evaluator.evaluate(ast, context);
   }
 
+  it('BUGS-01 evaluates chained powers from right to left', () => {
+    expect(evaluate('=2^3^2')).toBe(512);
+    expect(evaluate('=(2^3)^2')).toBe(64);
+  });
+
+  it('BUGS-02 compares boolean results without coercing them in a boolean chain', () => {
+    expect(evaluate('=(2<3)=TRUE')).toBe(true);
+    expect(evaluate('=(1<2)=(2<3)')).toBe(true);
+    expect(evaluate('=1<2<3')).toBe(true);
+  });
+
+  it('BUGS-03/04/34 evaluates empty referenced cells in numeric, logical, comparison, and TYPE contexts', () => {
+    const context: EvalContext = { ...createMockContext({}), getCellValue: () => null };
+    const result = (formula: string) => evaluator.evaluate(parser.parse(formula), context);
+    expect(result('=A1+1')).toBe(1);
+    expect(result('=-A1')).toBe(0);
+    expect(result('=IF(A1,"y","n")')).toBe('n');
+    expect(result('=A1=0')).toBe(true);
+    expect(result('=A1>1')).toBe(false);
+    expect(result('=A1<1')).toBe(true);
+    expect(result('=A1=""')).toBe(true);
+    expect(result('=TYPE(A1)')).toBe(1);
+  });
+
+  it('BUGS-21 rejects JavaScript-only numeric literals in formula arithmetic', () => {
+    expect(evaluate('="0x10"+0')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
+    expect(evaluate('="0b101"+0')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
+    expect(evaluate('="1e2"+0')).toBe(100);
+  });
+
+  it('BUGS-33 compares arithmetic results at spreadsheet precision without rounding returned values', () => {
+    expect(evaluate('=0.1+0.2=0.3')).toBe(true);
+    expect(evaluate('=0.1+0.2')).toBe(0.30000000000000004);
+    expect(evaluate('=0=1E-15')).toBe(false);
+  });
+
   it('captures a direct HYPERLINK target without changing its scalar result', () => {
     const context = createMockContext({ '0,0': 'https://example.com/updated' });
     const direct = evaluator.evaluateBatch([

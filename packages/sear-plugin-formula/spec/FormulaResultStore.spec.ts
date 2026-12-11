@@ -93,9 +93,10 @@ describe('FormulaResultStore', () => {
   });
 
   describe('cellToFormulaValue', () => {
-    it('returns 0 for null/undefined cell', () => {
-      expect(store.cellToFormulaValue(0, 0, null)).toBe(0);
-      expect(store.cellToFormulaValue(0, 0, undefined)).toBe(0);
+    it('preserves a blank cell as null', () => {
+      expect(store.cellToFormulaValue(0, 0, null)).toBeNull();
+      expect(store.cellToFormulaValue(0, 0, undefined)).toBeNull();
+      expect(store.cellToFormulaValue(0, 0, { type: CellType.Empty })).toBeNull();
     });
 
     it('returns 0 for formula cell that is not cached', () => {
@@ -116,7 +117,7 @@ describe('FormulaResultStore', () => {
       expect(store.cellToFormulaValue(0, 0, { type: CellType.Formula })).toBe(1);
       expect(store.cellToFormulaValue(0, 1, null)).toBe(2);
       expect(store.cellToFormulaValue(1, 1, null)).toBe(4);
-      expect(store.cellToFormulaValue(2, 2, null)).toBe(0);
+      expect(store.cellToFormulaValue(2, 2, null)).toBeNull();
     });
 
     it('delegates to registry for other cell types', () => {

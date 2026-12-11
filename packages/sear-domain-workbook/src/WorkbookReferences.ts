@@ -126,6 +126,9 @@ export function parseWorkbookFormulaReference(
   reference: string,
   sheets: readonly WorkbookSheetDescriptor[],
 ): ParsedWorkbookFormulaReference {
+  if (!Array.isArray(sheets)) {
+    throw new WorkbookError(WorkbookErrorCode.invalidReference, 'Workbook sheets are required to resolve a formula reference.', { reference });
+  }
   const parsed = parseDisplayedWorkbookRangeReference(reference);
   const sheet = sheets.find((candidate) => candidate.name === parsed.sheetName);
   if (!sheet) {
