@@ -1,5 +1,20 @@
 # @searsuite/sear-assembly-sheet-doc
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-domain-doc@0.0.5
+  - @searsuite/sear-domain-editor@0.0.5
+  - @searsuite/sear-render-node@0.0.5
+  - @searsuite/sear-assembly-core@0.0.5
+  - @searsuite/sear-assembly-doc@0.0.5
+  - @searsuite/sear-render-metrics@0.0.5
+  - @searsuite/sear-sheet-editor-contract@0.0.5
+  - @searsuite/sear-assembly-plugin@0.0.5
+  - @searsuite/sear-render-context@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

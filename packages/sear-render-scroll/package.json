@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-render-scroll",
   "description": "Provides logical scrolling, axis locking, boundary feedback, and host scroller adapters.",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

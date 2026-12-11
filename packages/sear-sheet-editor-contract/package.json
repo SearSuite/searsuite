@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-sheet-editor-contract",
   "description": "Defines Sheet-facing embedded rich-text editor contracts and test fakes.",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

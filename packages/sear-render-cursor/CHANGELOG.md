@@ -1,5 +1,14 @@
 # @searsuite/sear-render-cursor
 
+## 0.0.5
+
+### Patch Changes
+
+- @searsuite/sear-assembly-core@0.0.5
+- @searsuite/sear-assembly-plugin@0.0.5
+- @searsuite/sear-render-registry@0.0.5
+- @searsuite/sear-render-event-engine@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

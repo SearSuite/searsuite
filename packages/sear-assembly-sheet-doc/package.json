@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-assembly-sheet-doc",
   "description": "Adapts the Doc runtime for rich-text editing inside Sheet cells.",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

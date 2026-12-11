@@ -1,5 +1,11 @@
 # @searsuite/sear-render-context
 
+## 0.0.5
+
+### Patch Changes
+
+- @searsuite/sear-render-scroll@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

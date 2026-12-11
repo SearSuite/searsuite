@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-foundation-utils",
   "description": "Provides general-purpose algorithms and guards.",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

@@ -1,5 +1,19 @@
 # @searsuite/sear-render-engine
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-domain-matrix@0.0.5
+  - @searsuite/sear-foundation-utils@0.0.5
+  - @searsuite/sear-render-node@0.0.5
+  - @searsuite/sear-render-registry@0.0.5
+  - @searsuite/sear-render-scroll@0.0.5
+  - @searsuite/sear-render-strategy@0.0.5
+  - @searsuite/sear-assembly-config@0.0.5
+  - @searsuite/sear-render-context@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

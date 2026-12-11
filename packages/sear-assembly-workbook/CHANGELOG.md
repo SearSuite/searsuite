@@ -1,5 +1,15 @@
 # @searsuite/sear-assembly-workbook
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-assembly-setup@0.0.5
+  - @searsuite/sear-assembly-workbook-kernel@0.0.5
+  - @searsuite/sear-domain-workbook@0.0.5
+  - @searsuite/sear-assembly-commands@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

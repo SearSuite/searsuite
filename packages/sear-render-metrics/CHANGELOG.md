@@ -1,5 +1,13 @@
 # @searsuite/sear-render-metrics
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-domain-doc@0.0.5
+  - @searsuite/sear-render-context@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

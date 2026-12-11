@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-plugin-collab",
   "description": "Connects committed editor transactions to host collaboration transports.",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

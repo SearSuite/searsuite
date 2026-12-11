@@ -1,5 +1,12 @@
 # @searsuite/sear-assembly-plugin
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-domain-matrix@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

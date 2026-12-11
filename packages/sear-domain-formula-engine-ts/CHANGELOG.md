@@ -1,5 +1,15 @@
 # @searsuite/sear-domain-formula-engine-ts
 
+## 0.0.5
+
+### Patch Changes
+
+- Fix confirmed spreadsheet formula and matrix edge cases, and improve recursive document node layout.
+- Updated dependencies
+  - @searsuite/sear-foundation-utils@0.0.5
+  - @searsuite/sear-domain-format@0.0.5
+  - @searsuite/sear-domain-formula-engine@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes
