@@ -1,5 +1,18 @@
 # @searsuite/sear-plugin-duplicate
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-domain-matrix@0.0.5
+  - @searsuite/sear-foundation-utils@0.0.5
+  - @searsuite/sear-domain-cell-types@0.0.5
+  - @searsuite/sear-assembly-plugin@0.0.5
+  - @searsuite/sear-domain-sheet@0.0.5
+  - @searsuite/sear-plugin-sheet-data@0.0.5
+  - @searsuite/sear-assembly-commands@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @searsuite/sear-foundation-utils
 
+## 0.0.5
+
+### Patch Changes
+
+- Fix confirmed spreadsheet formula and matrix edge cases, and improve recursive document node layout.
+
 ## 0.0.4
 
 ### Patch Changes

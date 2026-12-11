@@ -1,5 +1,13 @@
 # @searsuite/sear-render-input
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-render-node@0.0.5
+  - @searsuite/sear-domain-commands@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @searsuite/sear-render-node
 
+## 0.0.5
+
+### Patch Changes
+
+- Fix confirmed spreadsheet formula and matrix edge cases, and improve recursive document node layout.
+- Updated dependencies
+  - @searsuite/sear-domain-doc@0.0.5
+  - @searsuite/sear-foundation-utils@0.0.5
+  - @searsuite/sear-assembly-doc@0.0.5
+  - @searsuite/sear-domain-cell-types@0.0.5
+  - @searsuite/sear-render-metrics@0.0.5
+  - @searsuite/sear-assembly-config@0.0.5
+  - @searsuite/sear-render-context@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

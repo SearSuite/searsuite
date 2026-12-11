@@ -1,5 +1,17 @@
 # @searsuite/sear-assembly-doc-kernel
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-domain-doc@0.0.5
+  - @searsuite/sear-domain-matrix@0.0.5
+  - @searsuite/sear-assembly-doc@0.0.5
+  - @searsuite/sear-assembly-plugin@0.0.5
+  - @searsuite/sear-assembly-commands@0.0.5
+  - @searsuite/sear-assembly-config@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

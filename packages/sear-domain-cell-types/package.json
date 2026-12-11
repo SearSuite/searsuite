@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-domain-cell-types",
   "description": "Defines built-in cell types and commit strategies for text, numbers, formulas, and rich text.",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

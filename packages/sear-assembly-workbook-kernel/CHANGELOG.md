@@ -1,5 +1,31 @@
 # @searsuite/sear-assembly-workbook-kernel
 
+## 0.0.5
+
+### Patch Changes
+
+- Fix confirmed spreadsheet formula and matrix edge cases, and improve recursive document node layout.
+- Updated dependencies
+  - @searsuite/sear-domain-formula-engine-ts@0.0.5
+  - @searsuite/sear-domain-workbook@0.0.5
+  - @searsuite/sear-plugin-formula@0.0.5
+  - @searsuite/sear-domain-cell-types@0.0.5
+  - @searsuite/sear-plugin-cell-editor@0.0.5
+  - @searsuite/sear-assembly-sheet-kernel@0.0.5
+  - @searsuite/sear-assembly-plugin@0.0.5
+  - @searsuite/sear-assembly-sheet-state@0.0.5
+  - @searsuite/sear-domain-sheet@0.0.5
+  - @searsuite/sear-plugin-cell-format@0.0.5
+  - @searsuite/sear-plugin-selection@0.0.5
+  - @searsuite/sear-plugin-sheet-data@0.0.5
+  - @searsuite/sear-domain-formula-engine@0.0.5
+  - @searsuite/sear-plugin-export@0.0.5
+  - @searsuite/sear-assembly-commands@0.0.5
+  - @searsuite/sear-plugin-clipboard@0.0.5
+  - @searsuite/sear-plugin-collab@0.0.5
+  - @searsuite/sear-plugin-format-painter@0.0.5
+  - @searsuite/sear-plugin-history@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

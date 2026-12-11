@@ -1,5 +1,17 @@
 # @searsuite/sear-plugin-checkbox
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies
+  - @searsuite/sear-plugin-formula@0.0.5
+  - @searsuite/sear-domain-cell@0.0.5
+  - @searsuite/sear-domain-cell-types@0.0.5
+  - @searsuite/sear-assembly-plugin@0.0.5
+  - @searsuite/sear-domain-formula-engine@0.0.5
+  - @searsuite/sear-assembly-commands@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes
