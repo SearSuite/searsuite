@@ -45,6 +45,23 @@ function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v));
 }
 
+it('discards a drafted paragraph split if a later operation fails', () => {
+  const paragraph = makeParagraph({}, makeText('Hello world'));
+  const document = makeDoc(paragraph);
+  const create = jest.fn((schema: NodeSchema) => schema);
+  const operations = [
+    { p: [0, 0, 5], [RichDocOTActionName.StringDelete]: ' world' },
+    { p: [1], [RichDocOTActionName.NodeInsert]: makeParagraph({}, makeText(' world')) },
+    { p: [1, 0, 0], [RichDocOTActionName.StringDelete]: 'unmatched' },
+  ];
+
+  expect(() => RichDocOT.applyCopyOnWrite(document, operations, create)).toThrow('StringDelete mismatch');
+  expect(document.content).toEqual([paragraph]);
+  expect(textAt(paragraph, 0)).toBe('Hello world');
+  expect(textAt(operations[1][RichDocOTActionName.NodeInsert]!, 0)).toBe(' world');
+  expect(create).not.toHaveBeenCalled();
+});
+
 // ---------------------------------------------------------------------------
 // Sanity
 // ---------------------------------------------------------------------------

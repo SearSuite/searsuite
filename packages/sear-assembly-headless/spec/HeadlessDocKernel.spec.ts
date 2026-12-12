@@ -20,6 +20,7 @@ import {
   InsertDocTextCommand,
   RedoDocCommand,
   SetDocSelectionCommand,
+  SplitDocParagraphCommand,
   UndoDocCommand,
 } from '@searsuite/sear-assembly-doc';
 import {
@@ -213,6 +214,31 @@ describe('independent document business runtime', () => {
 });
 
 describe('document business and presentation boundaries', () => {
+  it('retains untouched nodes across a committed paragraph split', () => {
+    const editor = createHeadlessDocEditor({
+      documentState: { document: [...documentOf('Before'), ...documentOf('Hello world'), ...documentOf('After')] },
+    });
+    try {
+      const cursor = { path: [1, 0], offset: 5 };
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: cursor, head: cursor } });
+      const before = editor.queries.run(ReadDocCommittedStateQuery, undefined).document;
+
+      editor.commands.run(SplitDocParagraphCommand, undefined);
+
+      const after = editor.queries.run(ReadDocCommittedStateQuery, undefined).document;
+      expect(after).toHaveLength(4);
+      expect(after[0]).toBe(before[0]);
+      expect(after[3]).toBe(before[2]);
+      expect(after[1].content[0]).toMatchObject({ text: 'Hello' });
+      expect(after[2].content[0]).toMatchObject({ text: ' world' });
+      expect(before[1].content[0]).toMatchObject({ text: 'Hello world' });
+      expect(Object.isFrozen(after[2].content[0])).toBe(true);
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).head).toEqual({ path: [2, 0], offset: 0 });
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('owns logical IME state without a visual adapter or document-history mutation', () => {
     const editor = createHeadlessDocEditor({ documentState: { document: documentOf('Hello') } });
     const states: string[] = [];

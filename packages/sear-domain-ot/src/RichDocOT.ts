@@ -53,11 +53,64 @@ export class RichDocOT extends BaseOT {
    */
   public static apply(snapshot: NodeSchema, operations: RichDocOTOperation[]): NodeSchema {
     RichDocOT.checkValidOp(operations as OTOperation[]);
+    return RichDocOT.#applyOperations(snapshot, OTClone(operations), resolveRichDocParent);
+  }
 
-    operations = OTClone(operations);
+  /** Stages operations on copied paths, then rebuilds only edited and inserted nodes. */
+  public static applyCopyOnWrite(
+    snapshot: NodeSchema,
+    operations: RichDocOTOperation[],
+    createShallow: (schema: NodeSchema) => NodeSchema,
+  ): NodeSchema {
+    RichDocOT.checkValidOp(operations as OTOperation[]);
+    const detachedOperations = OTClone(operations);
+    const inserted = new WeakSet<NodeSchema>();
+    for (const operation of detachedOperations) {
+      if (RichDocOTActionName.NodeInsert in operation) inserted.add(operation[RichDocOTActionName.NodeInsert]);
+    }
 
+    const drafts = new WeakSet<NodeSchema>();
+    function copy(node: NodeSchema): NodeSchema {
+      const draft = { ...node };
+      if (node.attrs) draft.attrs = { ...node.attrs };
+      if (node.content) draft.content = node.content.slice();
+      drafts.add(draft);
+      return draft;
+    }
+    const root = copy(snapshot);
+    function writableParent(node: NodeSchema, path: RichDocOTOperationPath): NodeSchema {
+      for (let index = 0; index < path.length - 1; index++) {
+        const key = path[index];
+        const child = typeof key === 'number' ? node.content?.[key] : undefined;
+        if (typeof key !== 'number' || !child) throw new SearError(`Invalid RichDoc path: ${path.join('.')}`);
+        if (inserted.has(child)) return resolveRichDocParent(child, path.slice(index + 1));
+        const draft = drafts.has(child) ? child : copy(child);
+        node.content![key] = draft;
+        node = draft;
+      }
+      return node;
+    }
+    RichDocOT.#applyOperations(root, detachedOperations, writableParent);
+
+    function finish(node: NodeSchema, withinInsertion: boolean): NodeSchema {
+      const isNew = withinInsertion || inserted.has(node);
+      if (!isNew && !drafts.has(node)) return node;
+      const schema = { ...node, content: [] };
+      const result = createShallow(isNew ? schema : OTClone(schema));
+      result.content = (node.content ?? []).map((child) => finish(child, isNew));
+      return result;
+    }
+    if (root.content) root.content = root.content.map((node) => finish(node, false));
+    return root;
+  }
+
+  static #applyOperations(
+    snapshot: NodeSchema,
+    operations: RichDocOTOperation[],
+    resolveParent: typeof resolveRichDocParent,
+  ): NodeSchema {
     for (const op of operations) {
-      const parent = resolveRichDocParent(snapshot, op.p);
+      const parent = resolveParent(snapshot, op.p);
       const last = op.p[op.p.length - 1];
 
       if (isNodeReplaceOperation(op)) {

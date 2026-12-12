@@ -74,11 +74,16 @@ export class DocNodeRegistry {
 
   /** Materializes the complete tree through this registry, including nested custom nodes. */
   public create(schema: Schema): RichDocNode {
-    const creator = this.#creators.get(schema.type);
-    if (!creator) throw new SearError(`Unknown node type: ${schema.type}`);
-    const node = creator({ ...schema, content: [] });
+    const node = this.createShallow(schema);
     node.content = (schema.content ?? []).map((child) => this.create(child));
     return node;
+  }
+
+  /** Constructs a single registered node before attaching its materialized children. */
+  public createShallow(schema: Schema): RichDocNode {
+    const creator = this.#creators.get(schema.type);
+    if (!creator) throw new SearError(`Unknown node type: ${schema.type}`);
+    return creator({ ...schema, content: [] });
   }
   public isTextType(type: string): boolean {
     return this.#roles.get(type) === DocNodeRole.Text || this.isInlineBreakType(type);
