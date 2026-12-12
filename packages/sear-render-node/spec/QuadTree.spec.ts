@@ -65,6 +65,18 @@ describe('QuadTree', () => {
     expect(tree.query(new PositionRect(0, 0, 20, 20))).toEqual([retained]);
   });
 
+  it('removes an indexed rectangle that crosses a boundary after a viewport shrink', () => {
+    const tree = new QuadTree(boundary, 2);
+    const previous = new PositionRect<HexColor>(10, 10, 80, 10);
+    const replacement = new PositionRect<HexColor>(10, 10, 30, 10);
+    tree.insert(previous);
+    tree.updateBoundary(new PositionRect(0, 0, 50, 100));
+
+    expect(tree.remove(previous)).toBe(true);
+    tree.insert(replacement);
+    expect(tree.query(new PositionRect(0, 0, 50, 100))).toEqual([replacement]);
+  });
+
   it('throws an error if subdividing a tree with 0 width or height', () => {
     const zeroTree = new QuadTree(new PositionRect(0, 0, 0, 0), 1);
     expect(() => zeroTree.subdivide()).toThrow('QuadTree boundary width and height must be greater than 0');
