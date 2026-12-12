@@ -137,7 +137,9 @@ export class QuadTree extends Tree<PositionRect<HexColor>> {
    * @returns True when an entry was removed.
    */
   remove(data: PositionRect<HexColor>, predicate: (rect: PositionRect<HexColor>) => boolean = () => true): boolean {
-    if (!this.contains(this.boundary, data)) return false;
+    // An indexed rectangle may extend beyond this boundary after it shrinks.
+    // Insertion accepts intersecting rectangles, so removal must find them too.
+    if (!this.intersects(this.boundary, data)) return false;
 
     // const idx = this.rects.findIndex(
     //     d =>
