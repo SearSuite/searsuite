@@ -476,7 +476,7 @@ describe('createDocEditor', () => {
         { left: true, top: true }, { left: false, top: true },
         { left: true, top: false }, { left: false, top: false },
       ]);
-      expect(renderContext.calls.some((call) => call.name === 'stroke')).toBe(true);
+      expect(renderContext.calls.some((call) => call.name === 'setFillStyle' && call.args[0] === '#b8c1c9')).toBe(true);
       const narrowHeight = block.rect.height;
       editor.commands.run(ResizeDocViewportCommand, { width: 320, height: 500 });
       const wider = read().layoutCache.getBlockByIndex(1)!;

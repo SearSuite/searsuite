@@ -14,7 +14,7 @@ import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
-import { RenderContext } from '@searsuite/sear-render-context';
+import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { TextInput } from '@searsuite/sear-render-input';
 import { SceneGraph, type RichTextRenderNodeProperties } from '@searsuite/sear-render-node';
@@ -58,6 +58,7 @@ export class DocRenderCoordinator {
   readonly #platform: Platform;
   readonly #commands: DocCommandBus;
   readonly #incrementalRenderPolicy: IncrementalRenderPolicy;
+  readonly #coordinates: CoordinateTransformer;
 
   /** DI token for resolving the render coordinator. */
   public static readonly symbol = Symbol.for('DocRenderCoordinator');
@@ -104,6 +105,8 @@ export class DocRenderCoordinator {
     commands: DocCommandBus,
     @Inject(IncrementalRenderPolicy.symbol)
     incrementalRenderPolicy: IncrementalRenderPolicy,
+    @Inject(CoordinateTransformer.symbol)
+    coordinates: CoordinateTransformer,
   ) {
     this.#searCoreDoc = searCoreDoc;
     this.#renderEngine = renderEngine;
@@ -119,6 +122,7 @@ export class DocRenderCoordinator {
     this.#platform = platform;
     this.#commands = commands;
     this.#incrementalRenderPolicy = incrementalRenderPolicy;
+    this.#coordinates = coordinates;
   }
 
   /** Binds Core render requests and scroll updates to document plugin-node refresh plus render(stage). */
@@ -389,10 +393,8 @@ export class DocRenderCoordinator {
   #updateTextInputPosition(cursorX: number, cursorY: number, composingCaretPixelOffset: number): void {
     const rootOffset = this.#viewportEnvironment.readRootViewOffset();
     const scroll = this.#scrollManager.getState();
-    this.#textInput.setPosition(
-      rootOffset.x + cursorX - scroll.x + composingCaretPixelOffset,
-      rootOffset.y + cursorY - scroll.y,
-    );
+    const point = this.#coordinates.worldToView({ x: cursorX + composingCaretPixelOffset, y: cursorY }, scroll);
+    this.#textInput.setPosition(rootOffset.x + point.x, rootOffset.y + point.y);
   }
 }
 

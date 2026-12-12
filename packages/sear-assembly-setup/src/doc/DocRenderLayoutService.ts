@@ -24,6 +24,7 @@ import { RenderContext } from '@searsuite/sear-render-context';
 import { Tree } from '@searsuite/sear-render-node';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { type DocEditorContentRect, type DocEditorViewport } from './createDocEditor';
+import { DocViewportEnvironment } from './DocViewportEnvironment';
 import { createDocFontDescriptor } from './createDocFontDescriptor';
 import {
   DocEditorRuntimeConfigurationSymbol,
@@ -75,6 +76,7 @@ export class DocRenderLayoutService {
   readonly #layoutEngine: DocLayoutEngine;
   readonly #virtualLayouts: DocVirtualLayoutStore;
   readonly #commands: DocCommandBus;
+  readonly #viewportEnvironment: DocViewportEnvironment;
 
   /** DI token for resolving the render-layout service. */
   public static readonly symbol = Symbol.for('DocRenderLayoutService');
@@ -112,6 +114,8 @@ export class DocRenderLayoutService {
     virtualLayouts: DocVirtualLayoutStore,
     @Inject(DocCommandBus.symbol)
     commands: DocCommandBus,
+    @Inject(DocViewportEnvironment.symbol)
+    viewportEnvironment: DocViewportEnvironment,
   ) {
     this.#queries = queries;
     this.#extensions = extensions;
@@ -124,6 +128,7 @@ export class DocRenderLayoutService {
     this.#layoutEngine = layoutEngine;
     this.#virtualLayouts = virtualLayouts;
     this.#commands = commands;
+    this.#viewportEnvironment = viewportEnvironment;
     Object.freeze(this);
   }
 
@@ -218,9 +223,14 @@ export class DocRenderLayoutService {
     let layout = this.#virtualLayouts.prepare(layoutInput);
     const previousScroll = this.#scrollManager.getState();
     this.#updateContentBoundary(
-      Math.max(0, layout.documentRect.width - contentRect.width),
+      Math.max(
+        0,
+        layout.documentRect.width - contentRect.width,
+        layout.documentRect.x + layout.documentRect.width - viewport.width,
+      ),
       Math.max(0, layout.documentRect.height - contentRect.height),
     );
+    this.#viewportEnvironment.applyPendingZoomScroll();
     const clampedScroll = this.#scrollManager.getState();
     if (previousScroll.x !== clampedScroll.x || previousScroll.y !== clampedScroll.y) {
       layout = this.#virtualLayouts.prepare(layoutInput);

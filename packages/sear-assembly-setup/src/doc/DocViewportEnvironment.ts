@@ -8,7 +8,10 @@ import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 
 import { type DocEditorContentRect, type DocEditorViewport } from './createDocEditor';
-import { type DocEditorRuntimeConfiguration, DocEditorRuntimeConfigurationSymbol } from './DocEditorRuntimeConfiguration';
+import {
+  type DocEditorRuntimeConfiguration,
+  DocEditorRuntimeConfigurationSymbol,
+} from './DocEditorRuntimeConfiguration';
 import { DocEditorLifecycleState } from './DocEditorLifecycleState';
 import { ResizeDocViewportCommand } from './DocViewportCommands';
 
@@ -32,6 +35,7 @@ export class DocViewportEnvironment {
   readonly #commands: DocCommandBus;
   #teardownToken: object | undefined;
   #destroyed = false;
+  #pendingZoomScroll: { x: number; y: number } | null = null;
 
   /** Reserves viewport cleanup and scroll disconnection for the editor owner. */
   public enforceTeardownBoundary(ownerToken: object): void {
@@ -97,12 +101,44 @@ export class DocViewportEnvironment {
 
   /** Returns the current viewport model. */
   public getViewport(): DocEditorViewport {
-    return { ...this.#currentViewport };
+    const scale = this.getViewScale();
+    return { width: this.#currentViewport.width / scale, height: this.#currentViewport.height / scale };
+  }
+
+  /** Reads the local display scale independently of raster density. */
+  public getViewScale(): number {
+    return this.#renderContext.getViewScale();
   }
 
   /** Returns the current editable content rectangle. */
   public getContentRect(): DocEditorContentRect {
-    return { ...this.#currentContentRect };
+    const bottomInset = this.#currentViewport.height - this.#currentContentRect.y - this.#currentContentRect.height;
+    return {
+      ...this.#currentContentRect,
+      height: Math.max(0, this.getViewport().height - this.#currentContentRect.y - bottomInset),
+    };
+  }
+
+  /** Applies display zoom while retaining the host-resolved text wrapping width. */
+  public applyViewScale(scale: number): void {
+    if (!this.#commands.isExecuting()) throw new SearError('Doc zoom must run through editor.commands.run(...).');
+    const previous = this.getViewport();
+    const scroll = this.#scrollManager.getState();
+    this.#renderEngine.setViewScale(scale);
+    const viewport = this.getViewport();
+    this.#pendingZoomScroll = {
+      x: scroll.x === 0 ? 0 : scroll.x + (previous.width - viewport.width) / 2,
+      y: scroll.y === 0 ? 0 : scroll.y + (previous.height - viewport.height) / 2,
+    };
+    this.#scrollManager.resize(viewport.width, viewport.height);
+  }
+
+  /** Restores the zoom anchor after layout has updated the scroll boundaries. */
+  public applyPendingZoomScroll(): void {
+    if (!this.#commands.isExecuting()) throw new SearError('Doc zoom must run through editor.commands.run(...).');
+    const pending = this.#pendingZoomScroll;
+    this.#pendingZoomScroll = null;
+    if (pending) this.#scrollManager.scrollTo(pending.x, pending.y);
   }
 
   /** Resolves render-root offset in host-view coordinates. */
@@ -122,7 +158,8 @@ export class DocViewportEnvironment {
       this.#currentViewport.height,
       this.#configEngine.getDefaultConfig().devicePixelRatio,
     );
-    this.#scrollManager.resize(this.#currentViewport.width, this.#currentViewport.height);
+    const viewport = this.getViewport();
+    this.#scrollManager.resize(viewport.width, viewport.height);
   }
 
   #handleResize(size: DocEditorViewport): void {

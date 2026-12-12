@@ -1,6 +1,6 @@
 # @searsuite/sear-render-node
 
-`RichTextBlockNode` paints optional block-local boxes before its rich-text lines. Box `borderEdges` flags select which sides are painted, allowing adjacent boxes to share one border. Box backgrounds and borders use the abstract `RenderContext`, so compound document blocks share the same retained scene and rendering backends as paragraphs.
+`RichTextBlockNode` paints optional block-local boxes before its rich-text lines. Box `borderEdges` flags select which sides are painted, allowing adjacent boxes to share one border. Owned edges use full-length interior filled strips so row and column joins stay connected without doubled strokes; boxes without edge flags retain the complete inset rectangle stroke. Box backgrounds and borders use the abstract `RenderContext`, so compound document blocks share the same retained scene and rendering backends as paragraphs.
 
 `BlockManager.measureInline()` shapes one inline leaf, and `add(node, chars)` accepts a paragraph's already dispatched inline chars. The paragraph still performs shared bidirectional resolution, wrapping and line-box measurement across all leaves.
 
