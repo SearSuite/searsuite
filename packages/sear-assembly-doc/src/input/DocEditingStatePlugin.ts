@@ -30,7 +30,6 @@ import {
   RichDocOTActionName,
   RichDocTransactionOT,
   RichDocTransactionOTRelation,
-  type NodeSchema,
   type RichDocOTOperation,
 } from '@searsuite/sear-domain-ot';
 
@@ -151,14 +150,12 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     };
 
     if (transaction.operations.length > 0) {
-      const root = {
-        type: 'doc' as const,
-        content: cloneRichDocument(nextState.pendingDoc),
-      } as NodeSchema;
-      const newRoot = RichDocOT.apply(root, transaction.operations as never);
-      nextState.pendingDoc = Array.isArray(newRoot.content)
-        ? newRoot.content.map((schema) => this.#nodes.create(schema))
-        : [];
+      const newRoot = RichDocOT.applyCopyOnWrite(
+        { type: 'doc', content: nextState.pendingDoc },
+        transaction.operations as RichDocOTOperation[],
+        (schema) => this.#nodes.createShallow(schema),
+      );
+      nextState.pendingDoc = Array.isArray(newRoot.content) ? (newRoot.content as RichDocNode[]) : [];
     }
 
     const steps = transaction.getMeta<DocEditingTransactionStep[]>(DocEditingTransactionMeta.Steps) ?? [];

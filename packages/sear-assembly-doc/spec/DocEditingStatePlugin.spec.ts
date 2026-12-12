@@ -18,7 +18,7 @@ jest.mock('@searsuite/sear-domain-commands', () => ({
 
 jest.mock('@searsuite/sear-domain-ot', () => ({
   RichDocOT: {
-    apply: jest.fn((root, ops) => ({
+    applyCopyOnWrite: jest.fn((root, ops) => ({
       ...root,
       content: [{ type: 'paragraph', content: [{ type: 'text', text: 'applied' }] }],
     })),
@@ -222,7 +222,7 @@ describe('DocEditingStatePlugin', () => {
       getMeta: jest.fn().mockReturnValue(undefined),
     }));
 
-    (RichDocOT.apply as jest.Mock).mockReturnValueOnce({ content: null });
+    (RichDocOT.applyCopyOnWrite as jest.Mock).mockReturnValueOnce({ content: null });
     const transaction = plugin.createTransaction(asDocCommand(mockCommand));
     const nextState = plugin.apply(plugin.getState(), transaction);
     plugin.setState(nextState!);
