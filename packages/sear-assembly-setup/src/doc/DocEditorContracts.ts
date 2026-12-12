@@ -15,19 +15,19 @@ import { type DocView, type DocViewImplementation } from './DocViewContracts';
 /** Constructor contract for DI-registered adapter implementations. */
 export type InjectableImplementation<T> = new (...args: never[]) => T;
 
-/** Viewport dimensions in host-view coordinates. */
+/** Viewport dimensions: host-view units for host input, logical units in prepared layouts. */
 export interface DocEditorViewport {
-  /** Viewport width in host-view units. */
+  /** Viewport width in the caller's coordinate space. */
   width: number;
-  /** Viewport height in host-view units. */
+  /** Viewport height in the caller's coordinate space. */
   height: number;
 }
 
 /** Rectangle used for document text layout and rendering. */
 export interface DocEditorContentRect extends DocEditorViewport {
-  /** Left edge in host-view coordinates. */
+  /** Logical left edge inside the document surface. */
   x: number;
-  /** Top edge in host-view coordinates. */
+  /** Logical top edge inside the document surface. */
   y: number;
 }
 

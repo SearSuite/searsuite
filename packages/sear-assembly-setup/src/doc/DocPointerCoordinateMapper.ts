@@ -4,7 +4,7 @@ import { ReadDocNavigationSnapshotQuery } from '@searsuite/sear-assembly-doc';
 import { type DocCursorPos } from '@searsuite/sear-domain-doc';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
-import { ScrollManager } from '@searsuite/sear-render-scroll';
+import { CoordinateTransformer } from '@searsuite/sear-render-context';
 
 import { type DocInteractionRuntime, type DocPointerDragHandlers, type DocPointerInput } from './DocInteractionRuntime';
 import { addDocPointerDragListeners } from './DocRootEventListeners';
@@ -14,10 +14,10 @@ import { DocViewportEnvironment } from './DocViewportEnvironment';
 @Injectable()
 export class DocPointerCoordinateMapper implements DocInteractionRuntime {
   readonly #viewportEnvironment: DocViewportEnvironment;
-  readonly #scrollManager: ScrollManager;
   readonly #searCoreDoc: SearCoreDoc;
   readonly #queries: DocQueryRegistry;
   readonly #platform: Platform;
+  readonly #coordinates: CoordinateTransformer;
 
   /** DI token for resolving the document pointer coordinate mapper. */
   public static readonly symbol = Symbol.for('DocPointerCoordinateMapper');
@@ -26,20 +26,20 @@ export class DocPointerCoordinateMapper implements DocInteractionRuntime {
   public constructor(
     @Inject(DocViewportEnvironment.symbol)
     viewportEnvironment: DocViewportEnvironment,
-    @Inject(ScrollManager.symbol)
-    scrollManager: ScrollManager,
     @Inject(SearCoreDoc.symbol)
     searCoreDoc: SearCoreDoc,
     @Inject(DocQueryRegistry.symbol)
     queries: DocQueryRegistry,
     @Inject(Platform.symbol)
     platform: Platform,
+    @Inject(CoordinateTransformer.symbol)
+    coordinates: CoordinateTransformer,
   ) {
     this.#viewportEnvironment = viewportEnvironment;
-    this.#scrollManager = scrollManager;
     this.#searCoreDoc = searCoreDoc;
     this.#queries = queries;
     this.#platform = platform;
+    this.#coordinates = coordinates;
   }
 
   /** Returns the render root that receives pointer events. */
@@ -70,9 +70,9 @@ export class DocPointerCoordinateMapper implements DocInteractionRuntime {
     if (!snapshot) return { path: [0, 0], offset: 0 };
     const rootOffset = this.#viewportEnvironment.readRootViewOffset();
     const contentRect = this.#viewportEnvironment.getContentRect();
-    const scroll = this.#scrollManager.getState();
-    const px = input.viewX - rootOffset.x - contentRect.x + scroll.x;
-    const py = input.viewY - rootOffset.y - contentRect.y + scroll.y;
+    const world = this.#coordinates.viewToWorld({ x: input.viewX - rootOffset.x, y: input.viewY - rootOffset.y });
+    const px = world.x - contentRect.x;
+    const py = world.y - contentRect.y;
     return this.#searCoreDoc.resolveCursorFromPoint(px, py, snapshot);
   }
 

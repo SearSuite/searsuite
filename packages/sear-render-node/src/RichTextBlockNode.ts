@@ -10,6 +10,7 @@ import {
 import { RichTextLineRenderer } from './RichTextLinePainter';
 import { applyClip } from './RichTextRenderNodeUtils';
 import { RichTextVisualNode } from './RichTextVisualNode';
+import { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
 
 /** Scene node that indexes and draws one top-level rich-text block. */
 export class RichTextBlockNode extends RichTextVisualNode {
@@ -59,37 +60,7 @@ export class RichTextBlockNode extends RichTextVisualNode {
         context.rect(origin.x + box.x, origin.y + box.y, box.width, box.height);
         context.fill();
       }
-      if (box.borderColor) {
-        const border = box.borderWidth ?? 1;
-        context.setStrokeStyle(box.borderColor);
-        context.setLineWidth(border);
-        const left = origin.x + box.x + border / 2;
-        const top = origin.y + box.y + border / 2;
-        const right = left + Math.max(0, box.width - border);
-        const bottom = top + Math.max(0, box.height - border);
-        if (!box.borderEdges) {
-          context.strokeRect(left, top, right - left, bottom - top);
-        } else {
-          context.beginPath();
-          if (box.borderEdges.top !== false) {
-            context.moveTo(left, top);
-            context.lineTo(right, top);
-          }
-          if (box.borderEdges.right !== false) {
-            context.moveTo(right, top);
-            context.lineTo(right, bottom);
-          }
-          if (box.borderEdges.bottom !== false) {
-            context.moveTo(left, bottom);
-            context.lineTo(right, bottom);
-          }
-          if (box.borderEdges.left !== false) {
-            context.moveTo(left, top);
-            context.lineTo(left, bottom);
-          }
-          context.stroke();
-        }
-      }
+      paintRichTextBoxBorder(context, box, origin);
     }
     for (const line of this.#lines) {
       this.#lineRenderer.paint(context, { line, origin, font: this.#font });

@@ -14,6 +14,8 @@ Initialize document state before creating the editor. After creation, mutate thr
 
 Standalone Doc returns the same `DocEditor` business facade as Headless. Focus and explicit redraw use `FocusDocCommand` and `RenderDocCommand`; layout diagnostics use `ReadDocVirtualLayoutQuery` and `DocVirtualLayoutObservation`. Those presentation-only definitions are installed by visual composition. `DocViewRuntime` provides commands, queries, observations and visual services, without exposing the business input owner or plugin manager. Views can contribute their own commands, queries, observations, capabilities and local session restoration.
 
+Add `DocZoomView` to `viewExtensions` to enable local display zoom. Hosts use `SetDocZoomCommand`, `ReadDocZoomQuery` and `DocZoomObservation`; native zoom actions use the same command. The default range is 50–200% with 10% increments. Zoom retains the host-resolved text wrapping width, scales pointer and native input coordinates through the shared `CoordinateTransformer`, and updates the logical visible range and scroll limits. Host viewport resize still recomputes the wrapping width. `DocZoomSessionStateDefinition` restores display scale before viewport position; zoom does not enter document exports, history or collaboration. Controls belong to the host, and the extension is optional.
+
 [API reference](https://searsuite.com/docs/ref/#sear-assembly-setup)
 
 ## Repository

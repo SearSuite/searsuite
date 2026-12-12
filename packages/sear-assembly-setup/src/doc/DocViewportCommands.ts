@@ -8,6 +8,7 @@ import { DocContentViewKey } from './DocViewKeys';
 import { type DocEditorViewport } from './createDocEditor';
 import { type DocRenderCoordinator } from './DocRenderCoordinator';
 import { type DocViewportEnvironment } from './DocViewportEnvironment';
+import { DocZoomSessionStateDefinition } from './runtimePlugin/zoom/DocZoomCommands';
 
 /** Internal adapter input for one platform-originated document scroll state update. */
 export type DocViewportScrollInput = ScrollManagerState;
@@ -74,6 +75,7 @@ export function registerDocViewportState(
 ): void {
   session.register(DocViewportSessionStateDefinition, {
     restorePhase: SessionStateRestorePhase.AfterInitialize,
+    restoreAfter: [DocZoomSessionStateDefinition],
     capture: () => readViewportState(scrollManager),
     restore: ({ x, y }) => scrollManager.scrollTo(x, y),
   });

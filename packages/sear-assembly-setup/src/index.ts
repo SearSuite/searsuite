@@ -274,3 +274,5 @@ export * from './doc/DocViewKeys';
 
 export { FocusDocCommand } from './doc/DocViewCommands';
 export * from './doc/DocViewQueries';
+export * from './doc/runtimePlugin/zoom/DocZoomCommands';
+export { DocZoomView } from './doc/runtimePlugin/zoom/DocZoomView';
