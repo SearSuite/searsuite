@@ -1,4 +1,4 @@
-import { type RichTextChar } from './RichTextLayout';
+import { type RichTextBlockBox, type RichTextChar } from './RichTextLayout';
 
 /** One measured text fragment supplied by a presentation or host. */
 export interface LayoutLine {
@@ -19,4 +19,9 @@ export interface LayoutLine {
 /** Derived navigation data; independent of a renderer or measurement service. */
 export interface LayoutSnapshot {
   lines: LayoutLine[];
+  /** Shared block layout records; box X is document-local and box Y is relative to rect.y. */
+  blocks?: readonly {
+    readonly rect: { readonly y: number };
+    readonly boxes?: readonly RichTextBlockBox[];
+  }[];
 }

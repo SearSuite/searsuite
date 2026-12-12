@@ -30,6 +30,7 @@ export function layoutDocTableRow(input: DocBlockLayoutInput): DocBlockContentLa
     for (const line of cell?.lines ?? []) lines.push({ ...line, x: line.x + column * columnWidth });
     for (const box of cell?.boxes ?? []) boxes.push({ ...box, x: box.x + column * columnWidth });
     boxes.push({
+      contentPath: [...input.path, column],
       x: column * columnWidth,
       y: 0,
       width: columnWidth,

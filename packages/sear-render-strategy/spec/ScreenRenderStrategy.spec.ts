@@ -178,6 +178,40 @@ describe('ScreenRenderStrategy', () => {
     expect(strategy.offScreenRenderContext.drawImage).toHaveBeenCalled();
   });
 
+  it('repaints shifted content when a block copy would move text by a fractional backing pixel', () => {
+    const strategy = createStrategy(true);
+    const viewport = new PositionRect(0, 0, 200, 100);
+    const onFrameRendered = jest.fn();
+    jest.mocked(strategy.renderContext.getRasterScale).mockReturnValue(2);
+    jest.mocked(strategy.renderContext.getViewScale).mockReturnValue(1.3);
+    strategy.configureRuntime({
+      getViewport: () => viewport,
+      consumeBlockRasterCopyPlan: () =>
+        new BlockRasterCopyPlan(
+          viewport,
+          [viewport],
+          [
+            {
+              source: { x: 0, y: 20, width: 200, height: 40 },
+              destination: { x: 0, y: 41, width: 200, height: 40 },
+            },
+          ],
+          [new PositionRect(0, 0, 200, 41)],
+        ),
+      onFrameRendered,
+    });
+    const shiftedText = { sticky: false, drawScene: jest.fn() };
+    const query = jest.fn(() => [shiftedText]);
+
+    strategy.render(asNode({ query }));
+
+    expect(query).toHaveBeenCalledWith(viewport);
+    expect(shiftedText.drawScene).toHaveBeenCalledTimes(1);
+    expect(strategy.renderContext.drawImage).not.toHaveBeenCalled();
+    expect(onFrameRendered).toHaveBeenCalledWith('full');
+    expect(strategy.offScreenRenderContext.drawImage).toHaveBeenCalled();
+  });
+
   it('uses ScrollManager render-scroll state for deferred scroll frames', () => {
     const scrollManager = {
       ...createScrollManager(200, 100),

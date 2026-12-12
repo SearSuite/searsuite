@@ -2,6 +2,8 @@ import { type RichTextInlineStyle } from './RichTextInlineStyleRegistry';
 
 /** A block-local box surrounding laid-out rich text, independent of a drawing backend. */
 export interface RichTextBlockBox {
+  /** Optional content container path for navigation within this layout box. */
+  readonly contentPath?: readonly number[];
   readonly x: number;
   readonly y: number;
   readonly width: number;
