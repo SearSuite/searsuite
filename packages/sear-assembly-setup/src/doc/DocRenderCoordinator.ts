@@ -477,8 +477,8 @@ function createBlockRenderDebugSnapshot(
     .flatMap((entry) => (entry.current ? [toWorldBlockRenderRect(entry.current, layout.documentRect)] : []));
   const rasterCopies =
     blockRasterCopyPlan?.cacheToViewportCopies.map((copy) => ({
-      source: copy.source,
-      destination: copy.destination,
+      source: toDebugRect(copy.source),
+      destination: toDebugRect(copy.destination),
     })) ?? [];
   return {
     frameMode,
@@ -491,11 +491,16 @@ function createBlockRenderDebugSnapshot(
       .getShiftedEntries()
       .flatMap((entry) => (entry.current ? [toWorldBlockRenderRect(entry.current, layout.documentRect)] : [])),
     rasterCopies,
-    invalidRedrawRects: blockRasterCopyPlan?.invalidWorldRects ?? changedBlocks,
+    invalidRedrawRects: blockRasterCopyPlan?.invalidWorldRects.map(toDebugRect) ?? changedBlocks,
     copiedPixelArea: rasterCopies.reduce(sumCopyDestinationArea, 0),
     redrawnBlockCount: changedBlocks.length,
     skippedBlockCount: rasterCopies.length,
   };
+}
+
+/** Projects render rectangles into plain data for diagnostic observers. */
+function toDebugRect({ x, y, width, height }: PositionRectProps): PositionRectProps {
+  return { x, y, width, height };
 }
 
 function createIncrementalRenderCandidateDebugMetrics(

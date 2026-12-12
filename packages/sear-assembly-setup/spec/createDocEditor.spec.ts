@@ -121,7 +121,7 @@ import {
   type DocViewSetupContext,
 } from '../src/doc/DocViewContracts';
 import { DocViewportEnvironment } from '../src/doc/DocViewportEnvironment';
-import { ReadDocVirtualLayoutQuery } from '../src/doc/DocViewQueries';
+import { DocVirtualLayoutObservation, ReadDocVirtualLayoutQuery } from '../src/doc/DocViewQueries';
 
 import {
   CaptureDocSessionStateCommand,
@@ -477,11 +477,29 @@ describe('createDocEditor', () => {
         { left: true, top: false }, { left: false, top: false },
       ]);
       expect(renderContext.calls.some((call) => call.name === 'setFillStyle' && call.args[0] === '#b8c1c9')).toBe(true);
+      const navigation = read().layoutCache.snapshot;
+      expect(navigation.blocks!.find((item) => item === block)).toBe(block);
+      expect(block.boxes![0].contentPath).toEqual([1, 0, 0]);
+      const left = navigation.lines.find((line) => line.textNodePath.join('.') === '1.1.0.0.0')!;
+      const right = navigation.lines.find((line) => line.textNodePath.join('.') === '1.0.1.0.0')!;
+      // Blank space after text and below a short cell stays inside that cell.
+      expect(core.resolveCursorFromPoint(75, left.y, navigation)).toEqual({ path: [1, 1, 0, 0, 0], offset: 1 });
+      expect(core.resolveCursorFromPoint(155, right.y + 20, navigation)).toEqual({ path: [1, 0, 1, 0, 0], offset: 1 });
       const narrowHeight = block.rect.height;
       editor.commands.run(ResizeDocViewportCommand, { width: 320, height: 500 });
       const wider = read().layoutCache.getBlockByIndex(1)!;
       expect(wider.boxes![0].width).toBe(160);
       expect(wider.rect.height).toBeLessThan(narrowHeight);
+      const wideSnapshot = read().layoutCache.snapshot;
+      const wideLeft = wideSnapshot.lines.find((line) => line.textNodePath.join('.') === '1.1.0.0.0')!;
+      const cursor = core.resolveCursorFromPoint(155, wideLeft.y, wideSnapshot);
+      expect(cursor).toEqual({ path: [1, 1, 0, 0, 0], offset: 1 });
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: cursor, head: cursor } });
+      editor.commands.run(InsertDocTextCommand, { text: 'X' });
+      expect(
+        editor.queries.run(ReadDocDocumentQuery, undefined).document[1].content[1].content[0].content[0].content[0],
+      ).toMatchObject({ text: 'CX' });
+      editor.commands.run(UndoDocCommand, undefined);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       const colored = editor.queries.run(ReadDocDocumentQuery, undefined).document;
       colored[1].content[0].content[1].content[0].content[0].attrs = { textStyle: { color: '#ff0000' } };
@@ -1621,28 +1639,34 @@ describe('createDocEditor', () => {
       viewport: { width: 10, height: 120 },
       paragraphs: ['abc', 'second', 'third'],
     });
-    renderContext.calls.length = 0;
+    const listener = jest.fn();
+    const unsubscribe = editor.observations.subscribe(DocVirtualLayoutObservation, listener);
+    try {
+      renderContext.calls.length = 0;
 
-    setCollapsedDocSelection(editor.commands, 0, 3);
-    editor.commands.run(InsertDocTextCommand, { text: 'defghijklmnopqrstuvwxyz' });
+      setCollapsedDocSelection(editor.commands, 0, 3);
+      editor.commands.run(InsertDocTextCommand, { text: 'defghijklmnopqrstuvwxyz' });
 
-    const blockRender = container.resolve<SearCoreDoc>(SearCoreDoc.symbol).getDocRenderLayoutState()?.blockRender;
-    expect(blockRender?.frameMode).toBe('block-copy');
-    expect(blockRender?.changedBlocks).toHaveLength(1);
-    expect(blockRender?.shiftedBlocks.length).toBeGreaterThanOrEqual(2);
-    expect(blockRender?.rasterCopies.length).toBeGreaterThan(0);
-    expect(blockRender?.copiedPixelArea).toBeGreaterThan(0);
-    expect(blockRender?.incrementalRenderCandidate).toMatchObject({
-      copyCount: expect.any(Number),
-      invalidRectCount: 1,
-      copiedPixelArea: expect.any(Number),
-      invalidPixelArea: expect.any(Number),
-      copiedAreaRatio: expect.any(Number),
-      invalidAreaRatio: expect.any(Number),
-    });
-    expect(renderContext.calls.some((call) => call.name === 'drawImage')).toBe(true);
-
-    editor.destroy();
+      const blockRender = container.resolve<SearCoreDoc>(SearCoreDoc.symbol).getDocRenderLayoutState()?.blockRender;
+      expect(blockRender?.frameMode).toBe('block-copy');
+      expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ blockRender }));
+      expect(blockRender?.changedBlocks).toHaveLength(1);
+      expect(blockRender?.shiftedBlocks.length).toBeGreaterThanOrEqual(2);
+      expect(blockRender?.rasterCopies.length).toBeGreaterThan(0);
+      expect(blockRender?.copiedPixelArea).toBeGreaterThan(0);
+      expect(blockRender?.incrementalRenderCandidate).toMatchObject({
+        copyCount: expect.any(Number),
+        invalidRectCount: 1,
+        copiedPixelArea: expect.any(Number),
+        invalidPixelArea: expect.any(Number),
+        copiedAreaRatio: expect.any(Number),
+        invalidAreaRatio: expect.any(Number),
+      });
+      expect(renderContext.calls.some((call) => call.name === 'drawImage')).toBe(true);
+    } finally {
+      unsubscribe();
+      editor.destroy();
+    }
   });
 
   it('replaces a retained block when an inline font changes without shifting block layout', () => {

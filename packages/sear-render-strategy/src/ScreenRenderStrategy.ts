@@ -118,6 +118,12 @@ export class ScreenRenderStrategy<
     if (frameCache.isReady() && this.#runtime.forceFullRepaint?.() !== true) {
       const hasScrollChange = this.#resolveIsScrollStateChanged(scrollState);
       const blockCopyPlan = this.#runtime.consumeBlockRasterCopyPlan?.() ?? null;
+      const rasterScale = this.renderContext.getRasterScale() * this.renderContext.getViewScale();
+      if (blockCopyPlan && !hasScrollChange && !hasWholePixelBlockShifts(blockCopyPlan, rasterScale)) {
+        // Repeated layout shifts can accumulate blur if cached text is resampled.
+        this.#repaintViewport(node, frameCache, viewport, scrollState);
+        return;
+      }
       if (!hasScrollChange) {
         // The visible target still contains the previous sticky/overlay passes.
         // Restore the clean base before compositing translucent visuals again.
@@ -133,18 +139,14 @@ export class ScreenRenderStrategy<
         return;
       }
       if (!hasScrollChange) return;
-      const rasterScale = this.renderContext.getRasterScale() * this.renderContext.getViewScale();
       if (
-        Math.abs(scrollState.deltaX) >= viewport.width || Math.abs(scrollState.deltaY) >= viewport.height ||
-        !Number.isInteger(scrollState.deltaX * rasterScale) || !Number.isInteger(scrollState.deltaY * rasterScale)
+        Math.abs(scrollState.deltaX) >= viewport.width ||
+        Math.abs(scrollState.deltaY) >= viewport.height ||
+        !Number.isInteger(scrollState.deltaX * rasterScale) ||
+        !Number.isInteger(scrollState.deltaY * rasterScale)
       ) {
         // A fractional raster translation would repeatedly resample previously drawn text.
-        clearViewport(this.renderContext, viewport);
-        this.#drawQueriedNodes(node, this.#resolveWorldRect(viewport, scrollState), scrollState);
-        frameCache.refreshFromVisibleFrame(this.renderContext, viewport);
-        this.dirtyTree.clear();
-        this.#runtime.onFrameRendered?.('full');
-        this.#markRenderScrollStateConsumed();
+        this.#repaintViewport(node, frameCache, viewport, scrollState);
         return;
       }
       const copyPlan = RasterCopyPlan.fromScroll(viewport, scrollState);
@@ -201,6 +203,20 @@ export class ScreenRenderStrategy<
       this.#runtime.onFrameRendered?.('full');
       this.#markRenderScrollStateConsumed();
     }
+  }
+
+  #repaintViewport(
+    node: Node<NodeTypeProperties>,
+    frameCache: ViewportFrameCache,
+    viewport: PositionRect<HexColor>,
+    scrollState: ScrollManagerState,
+  ): void {
+    clearViewport(this.renderContext, viewport);
+    this.#drawQueriedNodes(node, this.#resolveWorldRect(viewport, scrollState), scrollState);
+    frameCache.refreshFromVisibleFrame(this.renderContext, viewport);
+    this.dirtyTree.clear();
+    this.#runtime.onFrameRendered?.('full');
+    this.#markRenderScrollStateConsumed();
   }
 
   #renderBlockCopyFrame(
@@ -339,4 +355,13 @@ function createWorldRectFromViewport(
     viewportRect.width,
     viewportRect.height,
   );
+}
+
+function hasWholePixelBlockShifts(plan: BlockRasterCopyPlan, rasterScale: number): boolean {
+  return plan.cacheToViewportCopies.every(({ source, destination }) => {
+    const dx = (destination.x - source.x) * rasterScale;
+    const dy = (destination.y - source.y) * rasterScale;
+    // Allow arithmetic noise when subtracting measured block positions.
+    return Math.abs(dx - Math.round(dx)) < 1e-6 && Math.abs(dy - Math.round(dy)) < 1e-6;
+  });
 }

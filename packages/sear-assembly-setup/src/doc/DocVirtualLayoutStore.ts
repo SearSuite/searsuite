@@ -173,8 +173,12 @@ export class DocVirtualLayoutStore {
     }
 
     const snapshotCacheStart = this.#platform.now();
-    const snapshot = this.#createSnapshot(materialized.blockLayouts);
-    const cache = new DocLayoutCache(snapshot, this.#createCacheBlocks(materialized.blockLayouts));
+    const blocks = this.#createCacheBlocks(materialized.blockLayouts);
+    const snapshot = {
+      ...this.#createSnapshot(materialized.blockLayouts),
+      blocks: blocks.filter((block) => block.lineEnd > block.lineStart),
+    };
+    const cache = new DocLayoutCache(snapshot, blocks);
     const pageMap = DocPageMap.fromLayoutCache(cache, Math.max(1, input.contentRect.height));
     const visibleBlocks = this.#selectMaterializedBlocks(cache, materializedIndexes);
     const snapshotCacheMs = this.#readElapsed(snapshotCacheStart);

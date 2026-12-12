@@ -50,10 +50,34 @@ export function docCursorToPoint(
 /** Resolves navigation against host-supplied measured data. */
 export function docPointToCursor(px: number, py: number, snapshot: LayoutSnapshot): DocCursorPos {
   if (snapshot.lines.some((line) => line.editable === false)) {
-    return docPointToCursor(px, py, { lines: snapshot.lines.filter((line) => line.editable !== false) });
+    return docPointToCursor(px, py, { ...snapshot, lines: snapshot.lines.filter((line) => line.editable !== false) });
   }
   if (snapshot.lines.length === 0) {
     return { path: [0, 0], offset: 0 };
+  }
+
+  // Rendering and navigation share container boxes; paths associate their text
+  // without copying container geometry into each measured fragment.
+  let contentPath: readonly number[] | undefined;
+  for (const block of snapshot.blocks ?? []) {
+    for (const box of block.boxes ?? []) {
+      const top = block.rect.y + box.y;
+      if (
+        box.contentPath &&
+        px >= box.x &&
+        px < box.x + box.width &&
+        py >= top &&
+        py < top + box.height &&
+        (!contentPath || box.contentPath.length > contentPath.length)
+      ) {
+        contentPath = box.contentPath;
+      }
+    }
+  }
+  if (contentPath) {
+    const path = contentPath;
+    const lines = snapshot.lines.filter((line) => path.every((index, depth) => line.textNodePath[depth] === index));
+    if (lines.length > 0) snapshot = { ...snapshot, lines };
   }
 
   const lastLine = snapshot.lines[snapshot.lines.length - 1];
