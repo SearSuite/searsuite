@@ -36,6 +36,8 @@ export function layoutDocTableRow(input: DocBlockLayoutInput): DocBlockContentLa
       height,
       borderColor: '#b8c1c9',
       borderWidth: 1,
+      // The preceding cell/row owns each internal edge.
+      borderEdges: { left: column === 0, top: input.path.at(-1) === 0 },
       ...(input.node.content[column]?.attrs['backgroundColor'] &&
       typeof input.node.content[column].attrs['backgroundColor'] === 'string'
         ? { backgroundColor: input.node.content[column].attrs['backgroundColor'] }

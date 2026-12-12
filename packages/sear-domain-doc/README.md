@@ -1,6 +1,6 @@
 # @searsuite/sear-domain-doc
 
-`RichTextBlockBox` describes block-local geometry with optional background and border styles. It is plain layout data shared by visual layout and rendering; it does not allocate services or alter persisted document schemas.
+`RichTextBlockBox` describes block-local geometry with optional background and border styles. Its optional `borderEdges` flags let a layout assign shared edges to one box; omitted flags enable the corresponding edges. It is plain layout data shared by visual layout and rendering; it does not allocate services or alter persisted document schemas.
 
 The built-in table schema includes `table`, `tableHeader`, `tableRow` and `tableCell`. Header rows have their own node type; visual hosts supply their layout policy. Headless document composition keeps these nodes as ordinary data without allocating presentation services.
 
