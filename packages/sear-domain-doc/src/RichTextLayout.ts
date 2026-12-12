@@ -9,6 +9,13 @@ export interface RichTextBlockBox {
   readonly backgroundColor?: string;
   readonly borderColor?: string;
   readonly borderWidth?: number;
+  /** Omitted edges are enabled; adjacent boxes can assign a shared edge to one owner. */
+  readonly borderEdges?: {
+    readonly top?: boolean;
+    readonly right?: boolean;
+    readonly bottom?: boolean;
+    readonly left?: boolean;
+  };
 }
 
 /** Measured inline character/token used by rich-text line wrapping. */

@@ -63,8 +63,32 @@ export class RichTextBlockNode extends RichTextVisualNode {
         const border = box.borderWidth ?? 1;
         context.setStrokeStyle(box.borderColor);
         context.setLineWidth(border);
-        context.strokeRect(origin.x + box.x + border / 2, origin.y + box.y + border / 2,
-          Math.max(0, box.width - border), Math.max(0, box.height - border));
+        const left = origin.x + box.x + border / 2;
+        const top = origin.y + box.y + border / 2;
+        const right = left + Math.max(0, box.width - border);
+        const bottom = top + Math.max(0, box.height - border);
+        if (!box.borderEdges) {
+          context.strokeRect(left, top, right - left, bottom - top);
+        } else {
+          context.beginPath();
+          if (box.borderEdges.top !== false) {
+            context.moveTo(left, top);
+            context.lineTo(right, top);
+          }
+          if (box.borderEdges.right !== false) {
+            context.moveTo(right, top);
+            context.lineTo(right, bottom);
+          }
+          if (box.borderEdges.bottom !== false) {
+            context.moveTo(left, bottom);
+            context.lineTo(right, bottom);
+          }
+          if (box.borderEdges.left !== false) {
+            context.moveTo(left, top);
+            context.lineTo(left, bottom);
+          }
+          context.stroke();
+        }
       }
     }
     for (const line of this.#lines) {

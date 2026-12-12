@@ -183,6 +183,10 @@ class RecordingDocRenderContext extends MeasuredHeadlessRenderContext {
     this.calls.push({ name: 'strokeRect', args: [x, y, width, height] });
   }
 
+  public override stroke(): void {
+    this.calls.push({ name: 'stroke', args: [] });
+  }
+
   public override drawImage(...args: unknown[]): void {
     this.calls.push({ name: 'drawImage', args });
   }
@@ -468,7 +472,11 @@ describe('createDocEditor', () => {
       expect(read().layoutCache.getBlockByIndex(2)!.rect.y).toBeGreaterThanOrEqual(block.rect.y + block.rect.height);
       expect(read().layoutCache.snapshot.lines.some((line) => line.textNodePath.join('.') === '1.0.0.0.0')).toBe(true);
       expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'B')).toBe(true);
-      expect(renderContext.calls.filter((call) => call.name === 'strokeRect').length).toBeGreaterThanOrEqual(4);
+      expect(block.boxes!.map((box) => box.borderEdges)).toEqual([
+        { left: true, top: true }, { left: false, top: true },
+        { left: true, top: false }, { left: false, top: false },
+      ]);
+      expect(renderContext.calls.some((call) => call.name === 'stroke')).toBe(true);
       const narrowHeight = block.rect.height;
       editor.commands.run(ResizeDocViewportCommand, { width: 320, height: 500 });
       const wider = read().layoutCache.getBlockByIndex(1)!;
