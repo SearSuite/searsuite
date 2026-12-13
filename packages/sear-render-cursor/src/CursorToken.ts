@@ -2,6 +2,7 @@
 export const CursorToken = {
   Default: 'default',
   Cell: 'cell',
+  FillHandle: 'fill-handle',
   Text: 'text',
   RowSelect: 'row-select',
   ColumnSelect: 'col-select',

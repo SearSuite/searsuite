@@ -7,6 +7,7 @@ import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-domain-sheet';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 
+import { getSheetOverlayClipRect } from '../getSheetOverlayClipRect';
 import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
 import { SheetHighlightRegistry, SheetHighlightEdge } from './SheetHighlightRegistry';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
@@ -96,7 +97,12 @@ export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellPro
           stroke: highlight.stroke,
           fill: highlight.fill,
           skipHit: highlight.skipHit ?? true,
-          ...(highlight.overlay ? { isEdit: true } : {}),
+          ...(highlight.overlay
+            ? {
+                isEdit: true,
+                overlayClipRect: getSheetOverlayClipRect(searCore.renderEngine.scrollManager, offsetX, offsetY),
+              }
+            : {}),
         }),
       ];
     });
