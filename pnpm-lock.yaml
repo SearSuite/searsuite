@@ -920,6 +920,9 @@ importers:
       '@searsuite/sear-domain-doc':
         specifier: workspace:*
         version: link:../sear-domain-doc
+      '@searsuite/sear-foundation-common':
+        specifier: workspace:*
+        version: link:../sear-foundation-common
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di

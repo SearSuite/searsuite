@@ -7,6 +7,7 @@ import {
   type RichDocNode,
   type RichTextBlockBox,
 } from '@searsuite/sear-domain-doc';
+import { DocBlockIndex } from './DocBlockIndex';
 import { ArrayIndexedSnapshot } from './ArrayIndexedSnapshot';
 import { type IndexedSnapshot } from './IndexedSnapshot';
 
@@ -42,7 +43,7 @@ export interface DocBlockLayout {
 
 /** Immutable snapshot of block-level document layout used by viewport and SceneGraph projection. */
 export class DocLayoutCache {
-  readonly #indexedLayout: IndexedSnapshot<LayoutSnapshot, DocBlockLayout, DocNodeId>;
+  readonly #indexedLayout: IndexedSnapshot<LayoutSnapshot, DocBlockLayout, DocNodeId> | DocBlockIndex;
 
   readonly #snapshot: LayoutSnapshot;
   readonly #viewportBlocks = new Map<number, DocBlockLayout>();
@@ -56,11 +57,12 @@ export class DocLayoutCache {
     blocksOrIndex:
       | readonly DocBlockLayout[]
       | IndexedSnapshot<LayoutSnapshot, DocBlockLayout, DocNodeId>
+      | DocBlockIndex
       | DocLayoutCache,
   ) {
-    if (blocksOrIndex instanceof DocLayoutCache) {
+    if (blocksOrIndex instanceof DocLayoutCache || blocksOrIndex instanceof DocBlockIndex) {
       // Keep a single geometry index across scrolls. Line offsets belong to this snapshot only.
-      this.#indexedLayout = blocksOrIndex.#indexedLayout;
+      this.#indexedLayout = blocksOrIndex instanceof DocBlockIndex ? blocksOrIndex : blocksOrIndex.#indexedLayout;
       for (const [index, range] of groupLinesByBlock(snapshot.lines)) {
         const base = this.#indexedLayout.getByIndex(index);
         if (base)
@@ -96,11 +98,24 @@ export class DocLayoutCache {
   /** Top-level block layout records ordered by document position. */
   public get blocks(): readonly DocBlockLayout[] {
     // Only callers explicitly requesting the entire document pay for the ordered projection.
-    return (this.#blocks ??= Object.freeze(this.#indexedLayout.items.map((block) => this.#projectBlock(block))));
+    if (!this.#blocks) {
+      const items =
+        this.#indexedLayout instanceof DocBlockIndex
+          ? this.#indexedLayout.range(0, Infinity)
+          : this.#indexedLayout.items;
+      this.#blocks = Object.freeze(items.map((block) => this.#projectBlock(block)));
+    }
+    return this.#blocks;
+  }
+
+  /** Geometry shared by virtual snapshots. Array-backed snapshots retain their existing lookup contract. */
+  public get blockIndex(): DocBlockIndex | undefined {
+    return this.#indexedLayout instanceof DocBlockIndex ? this.#indexedLayout : undefined;
   }
 
   #projectBlock(block: DocBlockLayout): DocBlockLayout {
-    if (this.#snapshot === this.#indexedLayout.snapshot) return block;
+    if (!(this.#indexedLayout instanceof DocBlockIndex) && this.#snapshot === this.#indexedLayout.snapshot)
+      return block;
     const visible = this.#viewportBlocks.get(block.index);
     if (visible) return visible;
     if (block.lineEnd === 0) return block;
@@ -161,7 +176,10 @@ export class DocLayoutCache {
 
   /** Returns all cached block records intersecting the supplied vertical range. */
   public getBlocksInVerticalRange(top: number, bottom: number): readonly DocBlockLayout[] {
-    return this.blocks.filter((block) => block.rect.y < bottom && block.rect.y + block.rect.height > top);
+    const items = this.blockIndex
+      ? this.blockIndex.range(top, bottom).map((block) => this.#projectBlock(block))
+      : this.blocks;
+    return items.filter((block) => block.rect.y < bottom && block.rect.y + block.rect.height > top);
   }
 
   /** Returns whether one block's flow height changed compared with another cache. */

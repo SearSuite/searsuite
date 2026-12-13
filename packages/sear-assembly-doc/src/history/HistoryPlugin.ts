@@ -16,13 +16,14 @@ import {
   runOutsideCommandExecution,
   type SessionStateRegistry,
 } from '@searsuite/sear-assembly-plugin';
-import { cloneRichDocument, type DocSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
+import { type DocSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { OTClone, RichDocOT, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { defineStateObservation, type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
+import { captureDocument, documentsEqual, exportDocument, type DocumentVersion } from '../input/DocDocumentVersion';
 import { DocEditingStatePlugin, DocEditingTransactionMeta } from '../input/DocEditingStatePlugin';
 
 import { DocPlugin, type DocPluginRuntime, type DocPluginRuntimeContext } from '../plugin/DocPluginContracts';
@@ -62,10 +63,15 @@ export const DocHistoryStatusObservation = defineStateObservation<DocHistoryStat
 /** Reads history availability without accessing the history owner. */
 export const ReadDocHistoryStatusQuery = defineDocQuery<void, DocHistoryStatus>('doc.history.readStatus');
 
+interface RetainedEntry extends Omit<DocHistoryEntry, 'beforeDocument' | 'afterDocument'> {
+  readonly beforeDocument: DocumentVersion;
+  readonly afterDocument: DocumentVersion;
+}
+
 interface HistoryPluginState {
-  undoStack: DocHistoryEntry[];
-  redoStack: DocHistoryEntry[];
-  lastDocument: RichDocNode[];
+  undoStack: RetainedEntry[];
+  redoStack: RetainedEntry[];
+  lastDocument: DocumentVersion;
   lastSelection: DocSelection;
 }
 
@@ -86,7 +92,7 @@ export class HistoryPlugin extends DocPlugin<null> {
   #history: HistoryPluginState = {
     undoStack: [],
     redoStack: [],
-    lastDocument: [],
+    lastDocument: captureDocument([]),
     lastSelection: createDefaultSelection(),
   };
   #initialized = false;
@@ -149,11 +155,14 @@ export class HistoryPlugin extends DocPlugin<null> {
   }
 
   /** Updates history only after Core has committed the owning document transaction. */
-  public onTransactionCommitted(transaction: Transaction): void {
+  public onTransactionCommitted(transaction: Transaction, batch?: readonly Transaction[]): void {
     if (transaction.pluginKey?.key !== DocEditingStatePlugin.pluginKey.key) return;
     if (!this.#requireRuntime().commands.isExecuting()) {
       throw new SearError('Doc history changes must run through editor.commands.run(...).');
     }
+    // Every callback observes the final state of the entire atomic batch.
+    const edits = batch?.filter((item) => item.pluginKey?.key === DocEditingStatePlugin.pluginKey.key) ?? [transaction];
+    if (edits[0] !== transaction) return;
     const action = transaction.getMeta<'undo' | 'redo'>(HistoryActionMeta);
     const state = this.#history;
     const current = this.#captureCurrentState();
@@ -166,10 +175,10 @@ export class HistoryPlugin extends DocPlugin<null> {
       if (entry) state.undoStack.push(entry);
     } else if (!documentsEqual(state.lastDocument, current.document)) {
       state.undoStack.push({
-        operations: OTClone(transaction.operations as RichDocOTOperation[]),
-        beforeDocument: cloneRichDocument(state.lastDocument),
+        operations: OTClone(edits.flatMap((edit) => edit.operations) as RichDocOTOperation[]),
+        beforeDocument: state.lastDocument,
         beforeSelection: cloneSelection(state.lastSelection),
-        afterDocument: cloneRichDocument(current.document),
+        afterDocument: current.document,
         afterSelection: cloneSelection(current.selection),
       });
       trimHistory(state.undoStack);
@@ -219,7 +228,7 @@ export class HistoryPlugin extends DocPlugin<null> {
                 DocEditingStatePlugin.pluginKey,
                 action === 'undo' ? RichDocOT.invert([...operations]) : OTClone([...operations]),
               ).setMeta(DocEditingTransactionMeta.ReplaceSelection, cloneSelection(selection))
-            : plugin.#input.createReplaceDocumentTransaction(cloneRichDocument(document), cloneSelection(selection));
+            : plugin.#input.createReplaceDocumentTransaction(exportDocument(document), cloneSelection(selection));
         transaction.setMeta(HistoryActionMeta, action);
         pipeline.addTransaction(id, transaction);
         return { pipeline, effects: [{ type: 'reset-caret-blink' }] };
@@ -239,17 +248,17 @@ export class HistoryPlugin extends DocPlugin<null> {
     if (this.#initialized) throw new SearError('Doc history session restoration is closed for this editor.');
     const current = this.#captureCurrentState();
     this.#history = {
-      undoStack: cloneHistoryStack(snapshot.undoStack).slice(-MaxHistoryEntries),
-      redoStack: cloneHistoryStack(snapshot.redoStack).slice(-MaxHistoryEntries),
+      undoStack: restoreHistoryStack(snapshot.undoStack),
+      redoStack: restoreHistoryStack(snapshot.redoStack),
       lastDocument: current.document,
       lastSelection: current.selection,
     };
     this.#emitStatus();
   }
 
-  #captureCurrentState(): { document: RichDocNode[]; selection: DocSelection } {
+  #captureCurrentState(): { document: DocumentVersion; selection: DocSelection } {
     return {
-      document: cloneRichDocument(this.#input.session.pendingDoc),
+      document: captureDocument(this.#input.session.pendingDoc),
       selection: cloneSelection(this.#input.session.docSelection),
     };
   }
@@ -273,22 +282,28 @@ export class HistoryPlugin extends DocPlugin<null> {
   }
 }
 
-function cloneHistoryStack(stack: readonly DocHistoryEntry[]): DocHistoryEntry[] {
-  return stack.map((entry) => ({
+function restoreHistoryStack(stack: readonly DocHistoryEntry[]): RetainedEntry[] {
+  return stack.slice(-MaxHistoryEntries).map((entry) => ({
     ...(entry.operations ? { operations: OTClone([...entry.operations]) } : {}),
-    beforeDocument: cloneRichDocument(entry.beforeDocument),
+    beforeDocument: captureDocument(entry.beforeDocument),
     beforeSelection: cloneSelection(entry.beforeSelection),
-    afterDocument: cloneRichDocument(entry.afterDocument),
+    afterDocument: captureDocument(entry.afterDocument),
     afterSelection: cloneSelection(entry.afterSelection),
   }));
 }
 
-function trimHistory(stack: DocHistoryEntry[]): void {
-  if (stack.length > MaxHistoryEntries) stack.splice(0, stack.length - MaxHistoryEntries);
+function cloneHistoryStack(stack: readonly RetainedEntry[]): DocHistoryEntry[] {
+  return stack.map((entry) => ({
+    ...(entry.operations ? { operations: OTClone([...entry.operations]) } : {}),
+    beforeDocument: exportDocument(entry.beforeDocument),
+    beforeSelection: cloneSelection(entry.beforeSelection),
+    afterDocument: exportDocument(entry.afterDocument),
+    afterSelection: cloneSelection(entry.afterSelection),
+  }));
 }
 
-function documentsEqual(left: readonly RichDocNode[], right: readonly RichDocNode[]): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+function trimHistory(stack: RetainedEntry[]): void {
+  if (stack.length > MaxHistoryEntries) stack.splice(0, stack.length - MaxHistoryEntries);
 }
 
 function cloneSelection(selection: DocSelection): DocSelection {

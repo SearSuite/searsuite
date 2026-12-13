@@ -6,6 +6,7 @@ export function layoutDocParagraph(input: DocBlockLayoutInput): DocBlockContentL
   return {
     ...input.measureParagraph(input.node, input.width, chars, input.path),
     canRefreshPaint: input.path.length === 1,
+    relativePaths: input.path.length === 1 && input.node.content.every((child) => child.type === 'text'),
   };
 }
 

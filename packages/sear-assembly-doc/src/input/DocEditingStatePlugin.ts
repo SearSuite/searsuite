@@ -36,6 +36,7 @@ import {
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
+import { createDocumentDraft } from './DocDocumentVersion';
 import { adoptCommittedDocEditingState } from './lockCommittedDocEditingState';
 
 /** Stable transaction metadata keys for document editing state and selection mapping. */
@@ -154,6 +155,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
         { type: 'doc', content: nextState.pendingDoc },
         transaction.operations as RichDocOTOperation[],
         (schema) => this.#nodes.createShallow(schema),
+        createDocumentDraft(state.pendingDoc, transaction.operations.length),
       );
       nextState.pendingDoc = Array.isArray(newRoot.content) ? (newRoot.content as RichDocNode[]) : [];
     }

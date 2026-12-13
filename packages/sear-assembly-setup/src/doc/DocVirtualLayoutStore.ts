@@ -8,11 +8,16 @@ import {
   isTextNode,
   resolveDocNodeId,
   type LayoutLine,
-  type LayoutSnapshot,
   type RichDocNode,
   type RichTextParagraphLayoutDefaults,
 } from '@searsuite/sear-domain-doc';
-import { DocLayoutCache, DocLayoutEngine, DocPageMap, type DocBlockLayout } from '@searsuite/sear-domain-editor';
+import {
+  DocBlockIndex,
+  type DocBlockMetrics,
+  DocLayoutCache,
+  DocLayoutEngine,
+  DocPageMap,
+} from '@searsuite/sear-domain-editor';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -20,18 +25,13 @@ import { TextMeasurementManager } from '@searsuite/sear-render-metrics';
 import { RichTextRunRenderRegistry, resolveRichTextInsertionFont } from '@searsuite/sear-render-node';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import {
-  PrefixHeightIndex,
   compareNumericIndex,
   formatMaterializedIndexes,
-  type CachedBlockLayout,
   type DocCursorPos,
   type DocEditorViewport,
   type DocVirtualLayoutInput,
-  type DocVirtualLayoutMaterializationStats,
-  type DocVirtualLayoutModelStats,
   type DocVirtualLayoutResult,
   type DocVirtualLayoutSummary,
-  type VirtualBlockRecord,
 } from './DocVirtualLayoutSupport';
 import { lockDocVirtualLayoutSummary } from './lockDocVirtualLayoutSummary';
 import { DocBlockLayoutRegistry } from './DocBlockLayoutRegistry';
@@ -67,11 +67,8 @@ export class DocVirtualLayoutStore {
   public static readonly symbol = Symbol.for('DocVirtualLayoutStore');
 
   #document: readonly RichDocNode[] | null = null;
-  #contentWidth = -1;
-  #records: VirtualBlockRecord[] = [];
-  #blockHeights = new PrefixHeightIndex([]);
-  #blockLayoutCache = new Map<number, CachedBlockLayout>();
-  #defaultBlockHeight = 14;
+  #index = DocBlockIndex.from([], 0);
+  #font: string | undefined;
   #paragraphLayoutDefaults: RichTextParagraphLayoutDefaults = defaultRichTextParagraphLayoutDefaults;
   #latestSummary: DocVirtualLayoutSummary | null = null;
 
@@ -122,10 +119,8 @@ export class DocVirtualLayoutStore {
   public reset(): void {
     this.#assertCommandWrite();
     this.#document = null;
-    this.#contentWidth = -1;
-    this.#records = [];
-    this.#blockHeights = new PrefixHeightIndex([]);
-    this.#blockLayoutCache.clear();
+    this.#index = DocBlockIndex.from([], 0);
+    this.#font = undefined;
     this.#latestSummary = null;
     this.#paragraphLayoutDefaults = defaultRichTextParagraphLayoutDefaults;
   }
@@ -153,70 +148,71 @@ export class DocVirtualLayoutStore {
     const contentWidth = Math.max(0, input.contentRect.width);
 
     const documentModelStart = this.#platform.now();
-    const modelStats = this.#ensureDocumentModel(input.document, contentWidth, input);
+    const defaults = input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults;
+    const sameGeometry =
+      this.#index.width === contentWidth &&
+      this.#font === input.font &&
+      sameParagraphLayoutDefaults(this.#paragraphLayoutDefaults, defaults);
+    const reused = sameGeometry && this.#document === input.document;
+    const defaultHeight = Math.max(1, this.#measurements.measureSpace(input.font ?? '16px sans-serif').height);
+    let index = this.#prepareIndex(input, contentWidth, defaultHeight, sameGeometry);
     const documentModelMs = this.#readElapsed(documentModelStart);
 
     const viewportRangeStart = this.#platform.now();
-    const visibleRange = this.#computeMaterializationRange(input.viewport);
-    const cursorBlockIndex = this.#getCursorBlockIndex(input.selection.head);
+    const visibleRange = this.#computeMaterializationRange(input.viewport, index, defaultHeight);
+    const cursor = input.selection.head.path[0];
+    const cursorBlockIndex = Number.isInteger(cursor) && cursor >= 0 && cursor < index.length ? cursor : null;
     const materializedIndexes = this.#createMaterializedIndexes(visibleRange, cursorBlockIndex);
     const viewportRangeMs = this.#readElapsed(viewportRangeStart);
 
     const materializeBlocksStart = this.#platform.now();
-    const materialized = this.#materializeBlocks(materializedIndexes, input);
-    const materializeBlocksMs = this.#readElapsed(materializeBlocksStart);
-
-    let heightCorrectionMs = 0;
-    if (materialized.heightChanged) {
-      const heightCorrectionStart = this.#platform.now();
-      heightCorrectionMs = this.#readElapsed(heightCorrectionStart);
+    const updates = new Map<number, DocBlockMetrics>();
+    let heightChanged = false;
+    for (const rank of materializedIndexes) {
+      const value = index.metrics(rank)!;
+      const node = input.document[rank];
+      const spacing = this.#blockFlowRegistry.resolve({ node, index: rank, blockCount: index.length });
+      const measurement = value.measurement;
+      if (measurement && (measurement.relativePaths || measurement.index === rank) && measurement.spacing === spacing)
+        continue;
+      const next = this.#measureBlock(node, rank, input, spacing);
+      if (value.flowHeight !== next.flowHeight) heightChanged = true;
+      updates.set(rank, next);
     }
+    const materializeBlocksMs = this.#readElapsed(materializeBlocksStart);
+    const heightCorrectionStart = this.#platform.now();
+    for (const [rank, value] of updates) index = index.set(rank, value);
+    const heightCorrectionMs = this.#readElapsed(heightCorrectionStart);
 
     const snapshotCacheStart = this.#platform.now();
     const pageHeight = Math.max(1, input.contentRect.height);
-    const reusable =
-      previous &&
-      modelStats.status === 'reused' &&
-      !materialized.heightChanged &&
-      materialized.cacheMisses === 0 &&
-      previous.pageMap.pageHeight === pageHeight;
-    let cache: DocLayoutCache;
-    let pageMap: DocPageMap;
-    let visibleBlocks: readonly DocBlockLayout[];
-    if (reusable) {
-      pageMap = previous.pageMap;
-      const sameWindow =
-        previous.visibleBlocks.length === materializedIndexes.length &&
-        previous.visibleBlocks.every((block, index) => block.index === materializedIndexes[index]);
-      if (sameWindow) {
-        cache = previous.layoutCache;
-        visibleBlocks = previous.visibleBlocks;
-      } else {
-        const lines = this.#createSnapshot(materialized.blockLayouts).lines;
-        cache = new DocLayoutCache({ lines }, previous.layoutCache);
-        visibleBlocks = this.#selectMaterializedBlocks(cache, materializedIndexes);
-      }
-    } else {
-      const blocks = this.#createCacheBlocks(materialized.blockLayouts);
-      cache = new DocLayoutCache(
-        {
-          ...this.#createSnapshot(materialized.blockLayouts),
-          blocks: blocks.filter((block) => block.lineEnd > block.lineStart),
-        },
-        blocks,
-      );
-      pageMap = DocPageMap.fromLayoutCache(cache, pageHeight);
-      visibleBlocks = this.#selectMaterializedBlocks(cache, materializedIndexes);
-    }
+    const sameIndex = previous?.layoutCache.blockIndex === index;
+    const sameWindow =
+      sameIndex &&
+      previous.visibleBlocks.length === materializedIndexes.length &&
+      previous.visibleBlocks.every((block, i) => block.index === materializedIndexes[i]);
+    const cache = sameWindow ? previous.layoutCache : this.#createCache(index, materializedIndexes);
+    const pageMap =
+      sameIndex && previous.pageMap.pageHeight === pageHeight
+        ? previous.pageMap
+        : DocPageMap.fromLayoutCache(cache, pageHeight);
+    const visibleBlocks = sameWindow
+      ? previous.visibleBlocks
+      : materializedIndexes.map((rank) => cache.getBlockByIndex(rank)!);
     const snapshot = cache.snapshot;
     const snapshotCacheMs = this.#readElapsed(snapshotCacheStart);
     const documentRect = {
       x: input.contentRect.x,
       y: input.contentRect.y,
       width: input.contentRect.width,
-      height: this.#getDocumentHeight(),
+      height: Math.max(1, index.height),
     };
 
+    // Publish only after the complete candidate geometry and navigation window have been built.
+    this.#index = index;
+    this.#document = input.document;
+    this.#paragraphLayoutDefaults = defaults;
+    this.#font = input.font;
     const cursorRelative = this.#layoutEngine.cursorToPoint(input.selection.head, snapshot);
     const composingCaretPixelOffset = this.measureComposition(
       input.font ?? '16px sans-serif',
@@ -240,16 +236,16 @@ export class DocVirtualLayoutStore {
     const cursorSelectionMs = this.#readElapsed(cursorSelectionStart);
     const virtualLayoutTotalMs = this.#readElapsed(totalStart);
     this.#latestSummary = lockDocVirtualLayoutSummary({
-      model: modelStats.status,
-      totalBlocks: modelStats.blockCount,
+      model: reused ? 'reused' : 'rebuilt',
+      totalBlocks: index.length,
       rangeStart: visibleRange.start,
       rangeEnd: visibleRange.end,
       cursorBlock: cursorBlockIndex,
       materializedBlocks: materializedIndexes.length,
       materializedIndexes: formatMaterializedIndexes(materializedIndexes),
-      cacheHits: materialized.cacheHits,
-      cacheMisses: materialized.cacheMisses,
-      heightIndexUpdated: materialized.heightChanged,
+      cacheHits: materializedIndexes.length - updates.size,
+      cacheMisses: updates.size,
+      heightIndexUpdated: heightChanged,
       documentHeight: documentRect.height,
       timings: {
         documentModelMs,
@@ -273,87 +269,54 @@ export class DocVirtualLayoutStore {
     });
   }
 
-  #ensureDocumentModel(
-    document: readonly RichDocNode[],
-    contentWidth: number,
+  #prepareIndex(
     input: DocVirtualLayoutInput,
-  ): DocVirtualLayoutModelStats {
-    const paragraphLayoutDefaults = input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults;
-    if (
-      this.#document === document &&
-      this.#contentWidth === contentWidth &&
-      sameParagraphLayoutDefaults(this.#paragraphLayoutDefaults, paragraphLayoutDefaults)
-    ) {
-      return { status: 'reused', blockCount: this.#records.length };
-    }
-    const previousMeasuredHeights = new Map(this.#records.map((record) => [record.id, record.measuredHeight] as const));
-    this.#document = document;
-    const geometryChanged = this.#contentWidth !== contentWidth;
-    const paragraphLayoutChanged = !sameParagraphLayoutDefaults(this.#paragraphLayoutDefaults, paragraphLayoutDefaults);
-    this.#contentWidth = contentWidth;
-    this.#paragraphLayoutDefaults = paragraphLayoutDefaults;
-    if (geometryChanged || paragraphLayoutChanged || input.reflowBlockIds === null) this.#blockLayoutCache.clear();
-    this.#defaultBlockHeight = this.#computeDefaultBlockHeight(input);
-    this.#records = [];
-    for (let index = 0; index < document.length; index++) {
-      const record = this.#createVirtualBlockRecord(document[index], index);
-      record.measuredHeight = paragraphLayoutChanged ? null : previousMeasuredHeights.get(record.id) ?? null;
-      if (record.measuredHeight === null) {
-        record.estimatedHeight += this.#blockFlowRegistry.resolve({
-          node: record.node,
-          index,
-          blockCount: document.length,
-        });
-      }
-      this.#records.push(record);
-    }
-    this.#blockHeights = new PrefixHeightIndex(createRecordHeights(this.#records));
-    return { status: 'rebuilt', blockCount: this.#records.length };
-  }
-
-  #createVirtualBlockRecord(node: RichDocNode, index: number): VirtualBlockRecord {
-    return {
-      id: resolveDocNodeId(node, [index]),
-      index,
-      node,
-      estimatedHeight: this.#defaultBlockHeight,
-      measuredHeight: null,
+    width: number,
+    defaultHeight: number,
+    sameGeometry: boolean,
+  ): DocBlockIndex {
+    const document = input.document;
+    const previous = this.#document;
+    const estimate = (node: RichDocNode, index: number): DocBlockMetrics => {
+      const height = defaultHeight + this.#blockFlowRegistry.resolve({ node, index, blockCount: document.length });
+      return { ...blockIdentity(node, index), height, flowHeight: height };
     };
+    if (!previous || !sameGeometry || (previous !== document && !input.editedIndexes?.length)) {
+      return DocBlockIndex.from(document.map(estimate), width);
+    }
+    let tree = this.#index;
+    if (previous !== document && (input.reflowBlockIds === null || previous.length !== document.length)) {
+      const splice = input.splice;
+      if (!splice || splice.previousCount !== previous.length) return DocBlockIndex.from(document.map(estimate), width);
+      const { start: first, oldEnd, newEnd } = splice;
+      if (oldEnd - first + newEnd - first > document.length) return DocBlockIndex.from(document.map(estimate), width);
+      for (let rank = oldEnd - 1; rank >= first; rank--) tree = tree.remove(rank);
+      for (let rank = first; rank < newEnd; rank++) tree = tree.insert(rank, estimate(document[rank], rank));
+      return tree;
+    }
+    if (input.reflowBlockIds === null) return DocBlockIndex.from(document.map(estimate), width);
+    for (const rank of new Set(input.editedIndexes)) {
+      const node = document[rank];
+      const old = tree.metrics(rank);
+      if (!old || !node) continue;
+      const id = resolveDocNodeId(node, [rank]);
+      if (old.measurement?.canRefreshPaint && input.repaintBlockIds?.has(id) && !input.reflowBlockIds?.has(id)) {
+        const lines = this.#refreshPaint(node, old.measurement.lines);
+        tree = tree.set(rank, { ...old, measurement: { ...old.measurement, lines } });
+      } else {
+        tree = tree.set(rank, { ...blockIdentity(node, rank), height: old.height, flowHeight: old.flowHeight });
+      }
+    }
+    return tree;
   }
 
-  #computeDefaultBlockHeight(input: DocVirtualLayoutInput): number {
-    const space = this.#measurements.measureSpace(input.font ?? '16px sans-serif');
-    return Math.max(1, space.height);
-  }
-
-  #getRecordHeight(record: VirtualBlockRecord): number {
-    return Math.max(1, record.measuredHeight ?? record.estimatedHeight);
-  }
-
-  #computeMaterializationRange(viewport: DocEditorViewport): { readonly start: number; readonly end: number } {
-    if (this.#records.length === 0) return { start: 0, end: -1 };
-    const top = this.#readScrollY();
-    const singleScreenBlockCount = Math.max(1, Math.ceil(viewport.height / this.#defaultBlockHeight));
-    const overscanBlockCount = singleScreenBlockCount;
-    const materializedBlockCount = singleScreenBlockCount + overscanBlockCount * 2;
-    const anchor = this.#findBlockIndex(top);
-    const maxStart = Math.max(0, this.#records.length - materializedBlockCount);
-    const start = Math.min(Math.max(0, anchor - overscanBlockCount), maxStart);
-    const end = Math.min(this.#records.length - 1, start + materializedBlockCount - 1);
-    return { start, end };
-  }
-
-  #readScrollY(): number {
-    return this.#scrollManager.getState().y;
-  }
-
-  #findBlockIndex(y: number): number {
-    return this.#blockHeights.findIndexAt(y);
-  }
-
-  #getCursorBlockIndex(cursor: DocCursorPos): number | null {
-    const index = cursor.path[0];
-    return Number.isInteger(index) && index >= 0 && index < this.#records.length ? index : null;
+  #computeMaterializationRange(viewport: DocEditorViewport, index: DocBlockIndex, defaultHeight: number) {
+    if (index.length === 0) return { start: 0, end: -1 };
+    const overscan = Math.max(1, Math.ceil(viewport.height / defaultHeight));
+    const count = overscan * 3;
+    const anchor = index.findIndexAt(this.#scrollManager.getState().y);
+    const start = Math.min(Math.max(0, anchor - overscan), Math.max(0, index.length - count));
+    return { start, end: Math.min(index.length - 1, start + count - 1) };
   }
 
   #createMaterializedIndexes(
@@ -366,79 +329,44 @@ export class DocVirtualLayoutStore {
     return [...indexes].sort(compareNumericIndex);
   }
 
-  #materializeBlocks(indexes: readonly number[], input: DocVirtualLayoutInput): DocVirtualLayoutMaterializationStats {
-    const blockLayouts: DocBlockLayout[] = [];
-    let heightChanged = false;
-    let cacheHits = 0;
-    let cacheMisses = 0;
-
-    for (const index of indexes) {
-      const record = this.#records[index];
-      if (!record) continue;
-      const cached = this.#getCachedBlockLayout(record, input);
-      cached.fromCache ? cacheHits++ : cacheMisses++;
-      const previousHeight = this.#getRecordHeight(record);
-      record.measuredHeight = cached.layout.flowHeight;
-      const nextHeight = this.#getRecordHeight(record);
-      if (previousHeight !== nextHeight) {
-        this.#blockHeights.update(record.index, nextHeight);
-        heightChanged = true;
-      }
-      blockLayouts.push(this.#createBlockLayout(record, cached.layout, 0, 0));
-    }
-
-    return { blockLayouts, heightChanged, cacheHits, cacheMisses };
-  }
-
-  #getCachedBlockLayout(
-    record: VirtualBlockRecord,
-    input: DocVirtualLayoutInput,
-  ): { readonly layout: CachedBlockLayout; readonly fromCache: boolean } {
-    const cached = this.#blockLayoutCache.get(record.index);
-    const needsReflow = input.reflowBlockIds === null || input.reflowBlockIds?.has(record.id) === true;
-    const repaint = input.repaintBlockIds?.has(record.id) === true;
-    if (!needsReflow && cached && cached.contentWidth === this.#contentWidth && (!repaint || cached.canRefreshPaint)) {
-      const layout = input.repaintBlockIds?.has(record.id)
-        ? this.#refreshCachedBlockPaintState(record, cached)
-        : cached;
-      return { layout, fromCache: true };
-    }
-
+  #measureBlock(node: RichDocNode, index: number, input: DocVirtualLayoutInput, spacing: number): DocBlockMetrics {
     const measured = this.blockLayouts.layout({
-      node: record.node,
-      path: [record.index],
-      width: this.#contentWidth,
+      node,
+      path: [index],
+      width: Math.max(0, input.contentRect.width),
       paragraphDefaults: input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults,
       ...this.textLayouts.createSession(
         input.font,
         input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults,
       ),
-      flowSpacing: this.#blockFlowRegistry.resolve({
-        node: record.node,
-        index: record.index,
-        blockCount: input.document.length,
-      }),
+      flowSpacing: spacing,
     });
-    const visualHeight = Math.max(1, measured.height);
-    const next: CachedBlockLayout = {
-      node: record.node,
-      contentWidth: this.#contentWidth,
-      lines: measured.lines,
-      height: visualHeight,
-      flowHeight: Math.max(1, measured.flowHeight ?? visualHeight),
-      ...(measured.boxes ? { boxes: measured.boxes } : {}),
-      ...(measured.canRefreshPaint === undefined ? {} : { canRefreshPaint: measured.canRefreshPaint }),
+    const height = Math.max(1, measured.height);
+    return {
+      ...blockIdentity(node, index),
+      height,
+      flowHeight: Math.max(1, measured.flowHeight ?? height),
+      measurement: {
+        index,
+        spacing,
+        ...(measured.relativePaths && !measured.boxes
+          ? {
+              relativePaths: true,
+              lines: measured.lines.map((line) => ({ ...line, textNodePath: line.textNodePath.slice(1) })),
+            }
+          : { lines: measured.lines }),
+        ...(measured.boxes ? { boxes: measured.boxes } : {}),
+        ...(measured.canRefreshPaint === undefined ? {} : { canRefreshPaint: measured.canRefreshPaint }),
+      },
     };
-    this.#blockLayoutCache.set(record.index, next);
-    return { layout: next, fromCache: false };
   }
 
-  #refreshCachedBlockPaintState(record: VirtualBlockRecord, cached: CachedBlockLayout): CachedBlockLayout {
-    const lines = cached.lines.map((line) => ({
+  #refreshPaint(node: RichDocNode, lines: readonly LayoutLine[]): LayoutLine[] {
+    return lines.map((line) => ({
       ...line,
       chars: line.chars.map((char) => {
         if (char.textNodeIndex === void 0) return char;
-        const child = (record.node.content as RichDocNode[])[char.textNodeIndex];
+        const child = (node.content as RichDocNode[])[char.textNodeIndex];
         if (!isTextNode(child)) return char;
         const style = this.#inlineStyleRegistry.readTextNodeStyle(child);
         if (style) return { ...char, style };
@@ -446,95 +374,19 @@ export class DocVirtualLayoutStore {
         return rest;
       }),
     }));
-    const next = { ...cached, node: record.node, lines };
-    this.#blockLayoutCache.set(record.index, next);
-    return next;
   }
 
-  #createSnapshot(materializedBlocks: readonly DocBlockLayout[]): LayoutSnapshot {
+  #createCache(index: DocBlockIndex, ranks: readonly number[]): DocLayoutCache {
     const lines: LayoutLine[] = [];
-    for (const block of materializedBlocks) {
-      const record = this.#records[block.index];
-      const cached = this.#blockLayoutCache.get(block.index);
-      if (!record || !cached) continue;
-      const blockTop = this.#getRecordTop(record.index);
-      for (const line of cached.lines) {
-        lines.push({
-          ...line,
-          y: line.y + blockTop,
-        });
+    for (const rank of ranks) {
+      const top = index.getByIndex(rank)!.rect.y;
+      const measurement = index.metrics(rank)!.measurement!;
+      for (const line of measurement.lines) {
+        const textNodePath = measurement.relativePaths ? [rank, ...line.textNodePath] : line.textNodePath;
+        lines.push({ ...line, textNodePath, y: top + line.y });
       }
     }
-    return { lines };
-  }
-
-  #createCacheBlocks(materializedBlocks: readonly DocBlockLayout[]): readonly DocBlockLayout[] {
-    const lineRanges = new Map<number, { lineStart: number; lineEnd: number }>();
-    let cursor = 0;
-    for (const block of materializedBlocks) {
-      const cached = this.#blockLayoutCache.get(block.index);
-      const count = cached?.lines.length ?? 0;
-      lineRanges.set(block.index, { lineStart: cursor, lineEnd: cursor + count });
-      cursor += count;
-    }
-
-    const blocks: DocBlockLayout[] = [];
-    let blockTop = 0;
-    for (const record of this.#records) {
-      const cached = this.#blockLayoutCache.get(record.index);
-      const range = lineRanges.get(record.index) ?? { lineStart: 0, lineEnd: 0 };
-      const height = this.#getRecordHeight(record);
-      blocks.push({
-        id: record.id,
-        index: record.index,
-        lineStart: range.lineStart,
-        lineEnd: range.lineEnd,
-        rect: {
-          x: cached && cached.lines.length > 0 ? getLeftMostLineX(cached.lines) : 0,
-          y: blockTop,
-          width: this.#contentWidth,
-          height: cached?.height ?? height,
-        },
-        flowHeight: cached?.flowHeight ?? height,
-        ...(cached?.boxes ? { boxes: cached.boxes } : {}),
-      });
-      blockTop += height;
-    }
-    return blocks;
-  }
-
-  #createBlockLayout(
-    record: VirtualBlockRecord,
-    cached: CachedBlockLayout,
-    lineStart: number,
-    lineEnd: number,
-  ): DocBlockLayout {
-    return {
-      id: record.id,
-      index: record.index,
-      lineStart,
-      lineEnd,
-      rect: { x: 0, y: this.#getRecordTop(record.index), width: this.#contentWidth, height: cached.height },
-      flowHeight: cached.flowHeight,
-      ...(cached.boxes ? { boxes: cached.boxes } : {}),
-    };
-  }
-
-  #selectMaterializedBlocks(cache: DocLayoutCache, indexes: readonly number[]): readonly DocBlockLayout[] {
-    const blocks: DocBlockLayout[] = [];
-    for (const index of indexes) {
-      const block = cache.getBlockByIndex(index);
-      if (block) blocks.push(block);
-    }
-    return blocks;
-  }
-
-  #getDocumentHeight(): number {
-    return Math.max(1, this.#blockHeights.totalHeight);
-  }
-
-  #getRecordTop(index: number): number {
-    return this.#blockHeights.getTop(index);
+    return new DocLayoutCache({ lines }, index);
   }
 
   #readElapsed(start: number): number {
@@ -542,20 +394,8 @@ export class DocVirtualLayoutStore {
   }
 }
 
-function getVirtualRecordHeight(record: VirtualBlockRecord): number {
-  return Math.max(1, record.measuredHeight ?? record.estimatedHeight);
-}
-
-function getLeftMostLineX(lines: readonly LayoutLine[]): number {
-  let left = Number.POSITIVE_INFINITY;
-  for (const line of lines) left = Math.min(left, line.x);
-  return left;
-}
-
-function createRecordHeights(records: readonly VirtualBlockRecord[]): number[] {
-  const heights: number[] = [];
-  for (const record of records) heights.push(getVirtualRecordHeight(record));
-  return heights;
+function blockIdentity(node: RichDocNode, index: number): Pick<DocBlockMetrics, 'id'> {
+  return node.id?.trim() ? { id: resolveDocNodeId(node, [index]) } : {};
 }
 
 function sameParagraphLayoutDefaults(

@@ -19,6 +19,7 @@ export {
   type DocBlockRenderFrameMode,
   type DocBlockRenderPolicyCandidateDebugMetrics,
 } from './DocBlockRenderDebugSnapshot';
+export { DocBlockIndex, type DocBlockMetrics } from './DocBlockIndex';
 export { DocLayoutCache, type DocBlockLayout, type DocLayoutRect } from './DocLayoutCache';
 export { DocLayoutEngine, type BlockLayoutSnapshot, type DocVerticalAlign } from './DocLayoutEngine';
 export { DocPageMap, type DocPageLayout } from './DocPageMap';

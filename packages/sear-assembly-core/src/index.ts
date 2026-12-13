@@ -34,6 +34,7 @@ export { DocCompositionManager, type DocCompositionLayout, type DocCompositionPr
 export { DocCursorManager, type CursorRenderInfo, type SelectionRect } from './DocCursorManager';
 export { DocImmediateRenderPainter, type DocImmediateRenderPainterContentInput } from './DocImmediateRenderPainter';
 export {
+  collectDocBlockSplice,
   collectDocReflowBlockIds,
   collectDocRenderOperations,
   collectDocRepaintBlockIds,

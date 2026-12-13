@@ -243,7 +243,7 @@ export abstract class Plugin<PluginStateType> extends StatePlugin<PluginStateTyp
    * {@link apply}, because a later pipeline step may still fail.
    * @param transaction - A committed transaction from the completed pipeline.
    */
-  public onTransactionCommitted?(transaction: Transaction): void;
+  public onTransactionCommitted?(transaction: Transaction, batch?: readonly Transaction[]): void;
 
   /**
    * Receives one non-empty cell during the shared Sheet state initialization scan.

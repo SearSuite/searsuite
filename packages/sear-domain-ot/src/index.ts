@@ -45,6 +45,7 @@ export { RectOT, RectOTActionName, createUpdateRectOTOperation, type UpdateRectO
 export {
   RichDocOT,
   RichDocOTActionName,
+  type RichDocRootDraft,
   type RichDocOTOperation,
   type RichDocOTOperationPath,
   type NodeSchema,

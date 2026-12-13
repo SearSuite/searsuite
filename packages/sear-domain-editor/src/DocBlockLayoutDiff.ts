@@ -4,6 +4,8 @@ import { type DocBlockLayout, type DocLayoutCache, type DocLayoutRect } from './
 export type DocBlockLayoutDiffStatus = 'unchanged' | 'shifted' | 'changed' | 'added' | 'removed';
 
 export interface DocBlockLayoutDiffOptions {
+  /** Structural edits invalidate all retained blocks, including those with matching geometry. */
+  readonly fullReflow?: boolean;
   /** Reflow blocks whose render output changed even if their measured layout shape did not. */
   readonly reflowBlockIds?: ReadonlySet<DocNodeId>;
   /** Repaint blocks whose render output changed without invalidating layout cache. */
@@ -31,7 +33,8 @@ export class DocBlockLayoutDiff {
   readonly #entriesById = new Map<DocNodeId, DocBlockLayoutDiffEntry>();
 
   #entries: readonly DocBlockLayoutDiffEntry[] | undefined;
-  #viewport?: { previous: DocLayoutCache; current: DocLayoutCache };
+  #source?: { previous: DocLayoutCache | null; current: DocLayoutCache; options: DocBlockLayoutDiffOptions };
+  #viewport = false;
 
   public constructor(entries: readonly DocBlockLayoutDiffEntry[]) {
     this.#entries = entries;
@@ -46,16 +49,23 @@ export class DocBlockLayoutDiff {
   /** Scrolling changes which lines are materialized without moving or editing any block. */
   public static forViewport(previous: DocLayoutCache, current: DocLayoutCache): DocBlockLayoutDiff {
     const diff = new DocBlockLayoutDiff([]);
-    diff.#viewport = { previous, current };
+    diff.#source = { previous, current, options: {} };
+    diff.#viewport = true;
     diff.#entries = undefined;
     return diff;
   }
 
-  /** Enumerate all unchanged blocks only when explicitly requested by a reader. */
+  /** Expand whole-document entries only for an explicit reader. */
   public get entries(): readonly DocBlockLayoutDiffEntry[] {
     if (this.#entries) return this.#entries;
-    const blocks = this.#viewport!.current.blocks;
-    this.#entries = Object.freeze(blocks.map((block) => this.getEntry(block.id)!));
+    const { previous, current } = this.#source!;
+    const entries = current.blocks.map((block) => this.getEntry(block.id)!);
+    if (previous && !this.#viewport) {
+      for (const block of previous.blocks) {
+        if (!current.getBlockById(block.id)) entries.push(this.getEntry(block.id)!);
+      }
+    }
+    this.#entries = Object.freeze(entries);
     return this.#entries;
   }
 
@@ -64,57 +74,53 @@ export class DocBlockLayoutDiff {
     current: DocLayoutCache,
     options: DocBlockLayoutDiffOptions = {},
   ): DocBlockLayoutDiff {
-    if (!previous) {
-      return new DocBlockLayoutDiff(
-        current.blocks.map((block) => ({
-          id: block.id,
-          index: block.index,
-          status: 'added',
-          previous: null,
-          current: block,
-          deltaY: 0,
-        })),
-      );
+    if (current.blockIndex) {
+      const diff = new DocBlockLayoutDiff([]);
+      diff.#entries = undefined;
+      diff.#source = {
+        previous,
+        current,
+        options: {
+          ...options,
+          ...(options.reflowBlockIds ? { reflowBlockIds: new Set(options.reflowBlockIds) } : {}),
+          ...(options.repaintBlockIds ? { repaintBlockIds: new Set(options.repaintBlockIds) } : {}),
+        },
+      };
+      return diff;
     }
-
-    const entries: DocBlockLayoutDiffEntry[] = [];
-    const currentIds = new Set<DocNodeId>();
-    for (const block of current.blocks) {
-      currentIds.add(block.id);
-      const before = previous.getBlockById(block.id);
-      entries.push(createCurrentEntry(before, block, options.reflowBlockIds, options.repaintBlockIds));
+    const entries = current.blocks.map((block) =>
+      compareBlock(previous?.getBlockById(block.id) ?? null, block, options),
+    );
+    for (const before of previous?.blocks ?? []) {
+      if (!current.getBlockById(before.id)) entries.push(removedEntry(before));
     }
-
-    for (const before of previous.blocks) {
-      if (currentIds.has(before.id)) continue;
-      entries.push({
-        id: before.id,
-        index: before.index,
-        status: 'removed',
-        previous: before,
-        current: null,
-        deltaY: 0,
-      });
-    }
-
     return new DocBlockLayoutDiff(entries);
+  }
+
+  /** Limit render planning to materialized ranks. A full reflow never copies retained pixels. */
+  public forBlocks(blocks: readonly DocBlockLayout[]): DocBlockLayoutDiff {
+    if (!this.#source) return this;
+    if (this.#viewport) return new DocBlockLayoutDiff([]);
+    const { previous, options } = this.#source;
+    return new DocBlockLayoutDiff(
+      blocks.map((block) => {
+        const before = previous?.getBlockByIndex(block.index);
+        return compareBlock(before?.id === block.id ? before : null, block, options);
+      }),
+    );
   }
 
   public getEntry(id: DocNodeId): DocBlockLayoutDiffEntry | null {
     const known = this.#entriesById.get(id);
-    if (known || !this.#viewport) return known ?? null;
-    const current = this.#viewport.current.getBlockById(id);
-    if (!current) return null;
-    const entry: DocBlockLayoutDiffEntry = Object.freeze({
-      id,
-      index: current.index,
-      status: 'unchanged',
-      previous: this.#viewport.previous.getBlockById(id),
-      current,
-      deltaY: 0,
-    });
-    this.#entriesById.set(id, entry);
-    return entry;
+    if (known || !this.#source) return known ?? null;
+    const { previous, current, options } = this.#source;
+    const block = current.getBlockById(id);
+    const before = previous?.getBlockById(id) ?? null;
+    if (!block && !before) return null;
+    const entry = block ? compareBlock(before, block, options) : removedEntry(before!);
+    const result = Object.freeze(this.#viewport ? { ...entry, status: 'unchanged' as const } : entry);
+    this.#entriesById.set(id, result);
+    return result;
   }
 
   public getChangedEntries(): readonly DocBlockLayoutDiffEntry[] {
@@ -139,11 +145,14 @@ export class DocBlockLayoutDiff {
   }
 }
 
-function createCurrentEntry(
+function removedEntry(previous: DocBlockLayout): DocBlockLayoutDiffEntry {
+  return { id: previous.id, index: previous.index, status: 'removed', previous, current: null, deltaY: 0 };
+}
+
+function compareBlock(
   previous: DocBlockLayout | null,
   current: DocBlockLayout,
-  reflowBlockIds: ReadonlySet<DocNodeId> | undefined,
-  repaintBlockIds: ReadonlySet<DocNodeId> | undefined,
+  options: DocBlockLayoutDiffOptions,
 ): DocBlockLayoutDiffEntry {
   if (!previous) {
     return {
@@ -158,8 +167,10 @@ function createCurrentEntry(
 
   const deltaY = current.rect.y - previous.rect.y;
   const layoutReusable = hasReusableLayoutShape(previous, current);
-  const renderChanged = (reflowBlockIds?.has(current.id) ?? false) || (repaintBlockIds?.has(current.id) ?? false);
-  const status: DocBlockLayoutDiffStatus = !layoutReusable || renderChanged ? 'changed' : deltaY === 0 ? 'unchanged' : 'shifted';
+  const renderChanged =
+    options.fullReflow || options.reflowBlockIds?.has(current.id) || options.repaintBlockIds?.has(current.id);
+  const status: DocBlockLayoutDiffStatus =
+    !layoutReusable || renderChanged ? 'changed' : deltaY === 0 ? 'unchanged' : 'shifted';
   return {
     id: current.id,
     index: current.index,
@@ -189,8 +200,6 @@ function isRasterReusableEntry(
   entry: DocBlockLayoutDiffEntry,
 ): entry is DocBlockLayoutDiffEntry & { previous: DocBlockLayout; current: DocBlockLayout } {
   return (
-    (entry.status === 'unchanged' || entry.status === 'shifted') &&
-    entry.previous !== null &&
-    entry.current !== null
+    (entry.status === 'unchanged' || entry.status === 'shifted') && entry.previous !== null && entry.current !== null
   );
 }

@@ -1,5 +1,6 @@
 import { RichDocNode } from '@searsuite/sear-domain-doc';
 import { SearError } from '@searsuite/sear-foundation-error';
+import { detachDocument, registerCommittedDocument, stagedDocument } from './DocDocumentVersion';
 import { type DocEditingState } from './DocEditingStatePlugin';
 
 const lockedValues = new WeakSet<object>();
@@ -13,7 +14,9 @@ export function lockCommittedDocEditingState(state: DocEditingState): void {
 /** Materializes committed node data without executable prototypes while reusing unchanged immutable values. */
 export function adoptCommittedDocEditingState(state: DocEditingState): DocEditingState {
   lockCommittedDocEditingState(state);
-  return detachNodeValues(state, new WeakMap<object, unknown>(), new WeakSet<object>());
+  const result = detachNodeValues(state, new WeakMap<object, unknown>(), new WeakSet<object>());
+  registerCommittedDocument(result.pendingDoc);
+  return result;
 }
 
 function detachNodeValues<T>(value: T, copies: WeakMap<object, unknown>, visiting: WeakSet<object>): T {
@@ -28,6 +31,15 @@ function detachNodeValues<T>(value: T, copies: WeakMap<object, unknown>, visitin
   }
   visiting.add(value);
 
+  const draft = stagedDocument(value);
+  if (draft) {
+    const nodes = detachDocument(draft, (node) => detachNodeValues(node, copies, visiting));
+    visiting.delete(value);
+    copies.set(value, nodes);
+    adoptedValues.add(nodes);
+    lockedValues.add(nodes);
+    return nodes as T;
+  }
   const updates = new Map<PropertyKey, unknown>();
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
@@ -53,6 +65,12 @@ function lockValue(value: unknown, seen: WeakSet<object>): void {
   if (typeof value === 'function') throw new SearError('Committed document state cannot contain functions.');
   if (value === null || typeof value !== 'object' || seen.has(value) || lockedValues.has(value)) return;
   seen.add(value);
+  const draft = stagedDocument(value);
+  if (draft) {
+    for (const rank of draft.changed) lockValue(draft.tree.at(rank)!.value, seen);
+    lockedValues.add(value);
+    return;
+  }
   for (const key of Reflect.ownKeys(value)) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor) continue;
