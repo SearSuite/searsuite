@@ -200,6 +200,15 @@ export class DocRenderLayoutService {
     viewport: DocEditorViewport,
     renderOperations: DocRenderOperations = EMPTY_RENDER_OPERATIONS,
   ): DocRenderLayout {
+    return this.#prepareLayout(contentRect, viewport, renderOperations);
+  }
+
+  #prepareLayout(
+    contentRect: DocEditorContentRect,
+    viewport: DocEditorViewport,
+    renderOperations: DocRenderOperations,
+    previous?: DocRenderLayout,
+  ): DocRenderLayout {
     this.#assertCommandWrite();
     const doc = this.#queries.run(ReadDocCommittedStateQuery, undefined).document;
     const defaultConfig = this.#configEngine.getDefaultConfig();
@@ -220,7 +229,7 @@ export class DocRenderLayoutService {
       reflowBlockIds,
       repaintBlockIds,
     };
-    let layout = this.#virtualLayouts.prepare(layoutInput);
+    let layout = this.#virtualLayouts.prepare(layoutInput, previous);
     const previousScroll = this.#scrollManager.getState();
     this.#updateContentBoundary(
       Math.max(
@@ -240,14 +249,13 @@ export class DocRenderLayoutService {
       layout.documentRect.y + layout.documentRect.height,
     );
     this.#latestVirtualLayoutSummary = this.#virtualLayouts.getLatestSummary();
-    const blockLayoutDiff = DocBlockLayoutDiff.compare(
-      this.#latestRenderLayout?.layoutCache ?? null,
-      layout.layoutCache,
-      {
-        reflowBlockIds: resolveFullReflowBlockIds(reflowBlockIds, layout.layoutCache),
-        repaintBlockIds,
-      },
-    );
+    const blockLayoutDiff =
+      previous && layout.pageMap === previous.pageMap
+        ? DocBlockLayoutDiff.forViewport(previous.layoutCache, layout.layoutCache)
+        : DocBlockLayoutDiff.compare(this.#latestRenderLayout?.layoutCache ?? null, layout.layoutCache, {
+            reflowBlockIds: resolveFullReflowBlockIds(reflowBlockIds, layout.layoutCache),
+            repaintBlockIds,
+          });
     const result = Object.freeze({
       layoutCache: layout.layoutCache,
       blockLayoutDiff,
@@ -301,7 +309,7 @@ export class DocRenderLayoutService {
 
   /** Reuses the previous full-document layout and updates only viewport-derived fields. */
   public prepareViewportLayout(contentRect: DocEditorContentRect, viewport: DocEditorViewport): DocRenderLayout {
-    return this.prepareRenderLayout(contentRect, viewport);
+    return this.#prepareLayout(contentRect, viewport, EMPTY_RENDER_OPERATIONS, this.#latestRenderLayout ?? undefined);
   }
 
   /** Reuses the latest layout snapshot and refreshes selection/caret geometry only. */

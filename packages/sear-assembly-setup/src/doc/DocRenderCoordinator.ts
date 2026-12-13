@@ -214,7 +214,7 @@ export class DocRenderCoordinator {
       ? this.#renderLayouts.prepareViewportLayout(currentContentRect, currentViewport)
       : this.#renderLayouts.prepareRenderLayout(currentContentRect, currentViewport, options.renderOperations);
     if (!options.reuseLayout && this.#renderLayouts.revealChangedCaret(currentContentRect, currentViewport)) {
-      layout = this.#renderLayouts.prepareViewportLayout(currentContentRect, currentViewport);
+      layout = this.#renderLayouts.prepareRenderLayout(currentContentRect, currentViewport);
     }
     this.#renderLayouts.recordRenderPrepareTiming(prepareMode, this.#platform.now() - prepareStart);
     const blockRasterCopy = options.reuseLayout
