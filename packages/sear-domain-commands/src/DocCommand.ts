@@ -257,9 +257,11 @@ export function deleteContentCommand(intent: DocDeleteIntent): DocCommand {
 
 /**
  * Creates a command that splits the current paragraph at the cursor.
+ * @param lines Text segments separated by paragraph breaks, including empty segments.
  * @returns Command that moves trailing text and nodes into a newly inserted paragraph.
  */
-export function splitParagraphCommand(): DocCommand {
+export function splitParagraphCommand(lines?: readonly string[]): DocCommand {
+  if (lines && lines.length < 2) return inputCommand(lines[0] ?? '');
   return function applySplitParagraphCommand(tr, state) {
     let document = state.pendingDoc;
     let position = state.docSelection.head;
@@ -270,7 +272,7 @@ export function splitParagraphCommand(): DocCommand {
       document = preview.document;
       position = preview.selection.head;
     }
-    splitDocTextBlock(tr, document, position, state.nodes, state.createNodeId);
+    splitDocTextBlock(tr, document, position, state.nodes, state.createNodeId, lines);
     return tr;
   };
 }

@@ -1,3 +1,4 @@
+import { concatImmutableQueryArrays } from '@searsuite/sear-assembly-commands';
 import { cloneRichDocument, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type NodeSchema, type RichDocRootDraft } from '@searsuite/sear-domain-ot';
 import { PersistentBPlusTree } from '@searsuite/sear-foundation-common';
@@ -43,7 +44,7 @@ export function stagedDocument(value: object): DocumentVersion | undefined {
 export function detachDocument(value: DocumentVersion, detach: (node: NodeSchema) => NodeSchema): RichDocNode[] {
   let tree = value.tree;
   for (const rank of value.changed) tree = tree.set(rank, detach(tree.at(rank)!.value));
-  const nodes = project(tree);
+  const nodes = concatImmutableQueryArrays(tree.leaves()) as RichDocNode[];
   committed.set(nodes, { ...value, tree });
   return nodes;
 }

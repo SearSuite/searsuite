@@ -1,8 +1,30 @@
 /** @jest-environment node */
 import { paraText, stringToRichDoc } from '@searsuite/sear-domain-doc';
 import { DocEditModel } from '../src';
+import { DocEditingStatePlugin } from '../src/input/DocEditingStatePlugin';
 
 describe('DocEditModel without presentation', () => {
+  it('replaces a selection with multiline text in one transaction and restores the suffix on undo and redo', () => {
+    const model = new DocEditModel(stringToRichDoc('before OLD after'));
+    const selection = { anchor: { path: [0, 0], offset: 7 }, head: { path: [0, 0], offset: 10 } };
+    model.setSelection(selection);
+    const apply = jest.spyOn(DocEditingStatePlugin.prototype, 'apply');
+    try {
+      model.handleInput({ type: 'insertText', text: 'a\r\n\nb\n' });
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(model.getDocument().map(paraText)).toEqual(['before a', '', 'b', ' after']);
+      expect(model.getSelection().head).toMatchObject({ path: [3, 0], offset: 0 });
+      model.handleInput({ type: 'keyDown', key: 'z', ctrlKey: true });
+      expect(model.getDocument().map(paraText)).toEqual(['before OLD after']);
+      expect(model.getSelection()).toEqual(selection);
+      model.handleInput({ type: 'keyDown', key: 'z', ctrlKey: true, shiftKey: true });
+      expect(model.getDocument().map(paraText)).toEqual(['before a', '', 'b', ' after']);
+    } finally {
+      apply.mockRestore();
+      model.dispose();
+    }
+  });
+
   it('owns multiline input and OT undo/redo without a renderer', () => {
     const model = new DocEditModel(stringToRichDoc('seed'));
     model.handleInput({ type: 'insertText', text: '\n中文😀' });
