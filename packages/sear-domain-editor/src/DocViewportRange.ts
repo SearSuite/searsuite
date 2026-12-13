@@ -1,6 +1,6 @@
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type DocLayoutCache, type DocBlockLayout } from './DocLayoutCache';
-import { type DocPageLayout, type DocPageMap } from './DocPageMap';
+import { type DocPageMap } from './DocPageMap';
 
 /** Minimal scroll/viewport contract needed to compute a document viewport range. */
 export interface DocViewportScrollSource {
@@ -38,15 +38,15 @@ export function computeViewportRange(
   const state = scrollSource.getState();
   const [, viewportHeight] = scrollSource.getShape();
 
-  const totalBlocks = layoutCache.blocks.length;
-  const totalPages = pageMap.pages.length;
+  const totalBlocks = layoutCache.blockIndex?.length ?? layoutCache.blocks.length;
+  const totalPages = pageMap.pageCount;
   const viewTop = state.y + offset.y;
   const viewBottom = viewTop + viewportHeight;
 
   let startBlock = 0;
   if (viewTop > 0 && totalBlocks > 0) {
     try {
-      startBlock = getBlockIndexByDimension(layoutCache.blocks, viewTop);
+      startBlock = getBlockIndexByDimension(layoutCache, viewTop);
       if (startBlock > 0) startBlock--;
     } catch {
       startBlock = 0;
@@ -56,7 +56,7 @@ export function computeViewportRange(
   let endBlock = totalBlocks - 1;
   if (viewBottom > 0 && totalBlocks > 0) {
     try {
-      endBlock = getBlockIndexByDimension(layoutCache.blocks, viewBottom);
+      endBlock = getBlockIndexByDimension(layoutCache, viewBottom);
       if (endBlock < totalBlocks - 1) endBlock++;
     } catch {
       endBlock = totalBlocks - 1;
@@ -66,7 +66,7 @@ export function computeViewportRange(
   let startPage = 0;
   if (viewTop > 0 && totalPages > 0) {
     try {
-      startPage = getPageIndexByDimension(pageMap.pages, viewTop);
+      startPage = getPageIndexByDimension(pageMap, viewTop);
       if (startPage > 0) startPage--;
     } catch {
       startPage = 0;
@@ -76,7 +76,7 @@ export function computeViewportRange(
   let endPage = totalPages - 1;
   if (viewBottom > 0 && totalPages > 0) {
     try {
-      endPage = getPageIndexByDimension(pageMap.pages, viewBottom);
+      endPage = getPageIndexByDimension(pageMap, viewBottom);
       if (endPage < totalPages - 1) endPage++;
     } catch {
       endPage = totalPages - 1;
@@ -85,7 +85,14 @@ export function computeViewportRange(
   return { startBlock, endBlock, startPage, endPage };
 }
 
-function getBlockIndexByDimension(blocks: readonly DocBlockLayout[], dimension: number): number {
+function getBlockIndexByDimension(cache: DocLayoutCache, dimension: number): number {
+  if (cache.blockIndex) {
+    const tree = cache.blockIndex;
+    if (dimension > tree.height) throw new SearError('Doc block dimension out of bounds');
+    const index = tree.findIndexAt(dimension);
+    return index > 0 && tree.getByIndex(index)?.rect.y === dimension ? index - 1 : index;
+  }
+  const blocks = cache.blocks;
   if (!blocks.length) return -1;
   const documentBottom = getBlockBottom(blocks[blocks.length - 1]);
   if (dimension < 0 || dimension > documentBottom) throw new SearError('Doc block dimension out of bounds');
@@ -99,16 +106,18 @@ function getBlockIndexByDimension(blocks: readonly DocBlockLayout[], dimension: 
   return left;
 }
 
-function getPageIndexByDimension(pages: readonly DocPageLayout[], dimension: number): number {
-  if (!pages.length) return -1;
-  const documentBottom = pages[pages.length - 1].rect.y + pages[pages.length - 1].rect.height;
+function getPageIndexByDimension(map: DocPageMap, dimension: number): number {
+  if (!map.pageCount) return -1;
+  const last = map.getPage(map.pageCount - 1) ?? map.pages[map.pageCount - 1];
+  const documentBottom = last.rect.y + last.rect.height;
   if (dimension < 0 || dimension > documentBottom) throw new SearError('Doc page dimension out of bounds');
 
   let left = 0;
-  let right = pages.length - 1;
+  let right = map.pageCount - 1;
   while (left < right) {
     const mid = Math.floor((left + right) / 2);
-    pages[mid].rect.y + pages[mid].rect.height < dimension ? (left = mid + 1) : (right = mid);
+    const page = map.getPage(mid) ?? map.pages[mid];
+    page.rect.y + page.rect.height < dimension ? (left = mid + 1) : (right = mid);
   }
   return left;
 }

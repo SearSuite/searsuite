@@ -378,6 +378,12 @@ Browser edits remain in memory and a page reload restores the seed data. `Export
 
 The default assembly installs its own feature bundle and Workbook history. Do not add a second history plugin or suppress runtime diagnostics.
 
+### Large document layouts
+
+Standalone Doc retains committed document versions and history in a persistent sequence, separate from layout. Local edits copy changed paths and validate new nodes before publication. Plugin-facing document arrays still require a linear projection, and exporting a detached history session materializes full snapshots. A command batch contributes one undo step only after successful publication.
+
+Standalone Doc indexes block heights with the persistent weighted B+ tree from `@searsuite/sear-foundation-common`. Each layout snapshot retains its original geometry while edits and measurements replace affected paths. Page and block range queries use the index. Rendering diagnostics describe materialized blocks, including the buffered viewport and caret. Reading complete block, page or diff arrays explicitly may take time proportional to document size.
+
 ## Repository
 
 Repository: [searsuite](https://github.com/SearSuite/searsuite).

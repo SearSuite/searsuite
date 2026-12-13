@@ -17,6 +17,8 @@ export interface DocBlockContentLayout {
   readonly chars?: readonly RichTextChar[];
   readonly flowHeight?: number;
   readonly canRefreshPaint?: boolean;
+  /** The measured lines can move with their paragraph when only the root rank changes. */
+  readonly relativePaths?: boolean;
 }
 
 /** A request for one node; child requests retain the full document path. */

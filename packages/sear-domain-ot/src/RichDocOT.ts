@@ -24,6 +24,14 @@ import {
 
 export * from './RichDocOTOperations';
 
+/** Transaction-local storage for top-level children. Nested content uses ordinary arrays. */
+export interface RichDocRootDraft {
+  get(index: number): NodeSchema | undefined;
+  set(index: number, node: NodeSchema): void;
+  splice(index: number, remove: number, insert?: NodeSchema): NodeSchema[];
+  finish(materialize: (node: NodeSchema) => NodeSchema): NodeSchema[];
+}
+
 /**
  * Operational Transformation implementation for the JSON rich-document model.
  *
@@ -61,6 +69,7 @@ export class RichDocOT extends BaseOT {
     snapshot: NodeSchema,
     operations: RichDocOTOperation[],
     createShallow: (schema: NodeSchema) => NodeSchema,
+    children?: RichDocRootDraft,
   ): NodeSchema {
     RichDocOT.checkValidOp(operations as OTOperation[]);
     const detachedOperations = OTClone(operations);
@@ -77,20 +86,22 @@ export class RichDocOT extends BaseOT {
       drafts.add(draft);
       return draft;
     }
-    const root = copy(snapshot);
+    const root = copy(children ? { ...snapshot, content: [] } : snapshot);
     function writableParent(node: NodeSchema, path: RichDocOTOperationPath): NodeSchema {
       for (let index = 0; index < path.length - 1; index++) {
         const key = path[index];
-        const child = typeof key === 'number' ? node.content?.[key] : undefined;
+        const child =
+          typeof key === 'number' ? (node === root && children ? children.get(key) : node.content?.[key]) : undefined;
         if (typeof key !== 'number' || !child) throw new SearError(`Invalid RichDoc path: ${path.join('.')}`);
         if (inserted.has(child)) return resolveRichDocParent(child, path.slice(index + 1));
         const draft = drafts.has(child) ? child : copy(child);
-        node.content![key] = draft;
+        if (node === root && children) children.set(key, draft);
+        else node.content![key] = draft;
         node = draft;
       }
       return node;
     }
-    RichDocOT.#applyOperations(root, detachedOperations, writableParent);
+    RichDocOT.#applyOperations(root, detachedOperations, writableParent, children);
 
     function finish(node: NodeSchema, withinInsertion: boolean): NodeSchema {
       const isNew = withinInsertion || inserted.has(node);
@@ -100,7 +111,8 @@ export class RichDocOT extends BaseOT {
       result.content = (node.content ?? []).map((child) => finish(child, isNew));
       return result;
     }
-    if (root.content) root.content = root.content.map((node) => finish(node, false));
+    if (children) root.content = children.finish((node) => finish(node, false));
+    else if (root.content) root.content = root.content.map((node) => finish(node, false));
     return root;
   }
 
@@ -108,28 +120,33 @@ export class RichDocOT extends BaseOT {
     snapshot: NodeSchema,
     operations: RichDocOTOperation[],
     resolveParent: typeof resolveRichDocParent,
+    children?: RichDocRootDraft,
   ): NodeSchema {
     for (const op of operations) {
       const parent = resolveParent(snapshot, op.p);
       const last = op.p[op.p.length - 1];
 
+      const content = (initialize = false) => {
+        if (parent === snapshot && children) return children;
+        if (initialize && !parent.content) parent.content = [];
+        if (!parent.content) throw new SearError('Missing RichDoc content');
+        return parent.content;
+      };
       if (isNodeReplaceOperation(op)) {
         const idx = last as number;
-        if (!parent.content) parent.content = [];
-        (parent.content as NodeSchema[]).splice(idx, 1, (op as ReplaceNodeOTOperation)[RichDocOTActionName.NodeInsert]);
+        content(true).splice(idx, 1, (op as ReplaceNodeOTOperation)[RichDocOTActionName.NodeInsert]);
       } else if (RichDocOTActionName.NodeInsert in op) {
         const idx = last as number;
-        if (!parent.content) parent.content = [];
-        (parent.content as NodeSchema[]).splice(idx, 0, (op as InsertNodeOTOperation)[RichDocOTActionName.NodeInsert]);
+        content(true).splice(idx, 0, (op as InsertNodeOTOperation)[RichDocOTActionName.NodeInsert]);
       } else if (RichDocOTActionName.NodeDelete in op) {
         const idx = last as number;
-        (parent.content as NodeSchema[]).splice(idx, 1);
+        content().splice(idx, 1);
       } else if (RichDocOTActionName.NodeMove in op) {
         const from = last as number;
         const to = (op as MoveNodeOTOperation)[RichDocOTActionName.NodeMove][0];
-        const content = parent.content as NodeSchema[];
-        const [node] = content.splice(from, 1);
-        content.splice(to, 0, node);
+        const [node] = content().splice(from, 1);
+        if (!node) throw new SearError('Invalid RichDoc move source');
+        content().splice(to, 0, node);
       } else if (RichDocOTActionName.StringInsert in op) {
         const offset = last as number;
         const str = (op as InsertStringOTOperation)[RichDocOTActionName.StringInsert];

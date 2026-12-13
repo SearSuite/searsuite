@@ -205,3 +205,5 @@ export type { CommandExecutionEvent } from './CommandExecutionEvent';
 export type { HistoryStatus } from './HistoryStatus';
 export type { OwnerKey } from './OwnerKey';
 export { createKeyGenerator } from './createKeyGenerator';
+
+export { PersistentBPlusTree } from './PersistentBPlusTree';

@@ -1,5 +1,9 @@
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
-import { DocEditingStatePlugin, adoptCommittedDocEditingState, type DocEditingState } from '@searsuite/sear-assembly-doc';
+import {
+  DocEditingStatePlugin,
+  adoptCommittedDocEditingState,
+  type DocEditingState,
+} from '@searsuite/sear-assembly-doc';
 import {
   Pipeline,
   PipelineStepExecutorRegistry,
@@ -260,10 +264,11 @@ export class DocKernel {
           this.#warn('Doc post-commit action failed.', error);
         }
       }
+      const batchTransactions = Object.freeze(transactions);
       for (const transaction of transactions)
         this.pluginManager.forEach((plugin) => {
           try {
-            plugin.onTransactionCommitted?.(transaction);
+            plugin.onTransactionCommitted?.(transaction, batchTransactions);
           } catch (error) {
             this.#warn('Doc transaction listener failed.', error);
           }

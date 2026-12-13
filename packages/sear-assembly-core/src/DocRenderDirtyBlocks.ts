@@ -72,6 +72,31 @@ export function collectDocRepaintBlockIds(
   return blockIds;
 }
 
+/** Bound a structural transaction in rank space without scanning the committed document.
+ * Walk backwards because each operation's path is relative to its own pre-edit sequence.
+ */
+export function collectDocBlockSplice(operations: DocRenderOperations, blockCount: number) {
+  if (!operations?.length) return null;
+  let start = blockCount;
+  let suffix = blockCount;
+  let count = blockCount;
+  for (let i = operations.length - 1; i >= 0; i--) {
+    const { ot } = operations[i];
+    const rank = ot.p[0];
+    if (typeof rank !== 'number' || !Number.isInteger(rank) || rank < 0) return null;
+    const structural = isTopLevelStructureOperation(ot);
+    if (structural && RichDocOTActionName.NodeMove in ot) return null;
+    const inserted = structural && RichDocOTActionName.NodeInsert in ot;
+    const deleted = structural && RichDocOTActionName.NodeDelete in ot;
+    const remaining = count - rank - (deleted && !inserted ? 0 : 1);
+    if (remaining < 0) return null;
+    start = Math.min(start, rank);
+    suffix = Math.min(suffix, remaining);
+    count += Number(deleted) - Number(inserted);
+  }
+  return { start, oldEnd: count - suffix, newEnd: blockCount - suffix, previousCount: count };
+}
+
 function createDocRenderOperation(operation: unknown, type: DocRenderOperationType): DocRenderOperation | null {
   if (!isRichDocOperation(operation)) return null;
   return { type, ot: operation };

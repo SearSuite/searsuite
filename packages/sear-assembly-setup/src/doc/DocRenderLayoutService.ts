@@ -1,6 +1,7 @@
 import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import {
+  collectDocBlockSplice,
   collectDocReflowBlockIds,
   collectDocRepaintBlockIds,
   DocCursorManager,
@@ -11,7 +12,7 @@ import { ReadDocCommittedStateQuery, ReadDocSelectionQuery } from '@searsuite/se
 import { type RichTextParagraphLayoutDefaults } from '@searsuite/sear-domain-doc';
 import {
   DocBlockLayoutDiff,
-  DocLayoutCache,
+  type DocLayoutCache,
   DocLayoutEngine,
   DocPageMap,
   type DocBlockLayout,
@@ -227,6 +228,9 @@ export class DocRenderLayoutService {
       } satisfies RichTextParagraphLayoutDefaults,
       cursorVisible: this.#extensions.get(DocViewRuntimeCapability.CaretState)?.isVisible() ?? true,
       reflowBlockIds,
+      splice: reflowBlockIds === null ? collectDocBlockSplice(renderOperations, doc.length) : null,
+      editedIndexes:
+        renderOperations?.map(({ ot }) => ot.p[0]).filter((index): index is number => typeof index === 'number') ?? [],
       repaintBlockIds,
     };
     let layout = this.#virtualLayouts.prepare(layoutInput, previous);
@@ -253,7 +257,7 @@ export class DocRenderLayoutService {
       previous && layout.pageMap === previous.pageMap
         ? DocBlockLayoutDiff.forViewport(previous.layoutCache, layout.layoutCache)
         : DocBlockLayoutDiff.compare(this.#latestRenderLayout?.layoutCache ?? null, layout.layoutCache, {
-            reflowBlockIds: resolveFullReflowBlockIds(reflowBlockIds, layout.layoutCache),
+            ...(reflowBlockIds === null ? { fullReflow: true } : { reflowBlockIds }),
             repaintBlockIds,
           });
     const result = Object.freeze({
@@ -373,14 +377,6 @@ export class DocRenderLayoutService {
     this.#sceneTree.updateBoundary(new PositionRect<HexColor>(0, 0, next[0], next[1]));
     this.#previousSceneBoundary = next;
   }
-}
-
-function resolveFullReflowBlockIds(
-  reflowBlockIds: ReturnType<typeof collectDocReflowBlockIds>,
-  layoutCache: DocLayoutCache,
-): ReadonlySet<(typeof layoutCache.blocks)[number]['id']> {
-  if (reflowBlockIds) return reflowBlockIds;
-  return new Set(layoutCache.blocks.map((block) => block.id));
 }
 
 function isSameContentRect(

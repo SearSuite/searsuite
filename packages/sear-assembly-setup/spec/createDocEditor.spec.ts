@@ -38,6 +38,7 @@ import {
   SetDocStrikethroughCommand,
   SetDocTextColorCommand,
   SetDocUnderlineCommand,
+  SplitDocParagraphCommand,
   ToggleDocBoldCommand,
   ToggleDocItalicCommand,
   ToggleDocStrikethroughCommand,
@@ -474,8 +475,10 @@ describe('createDocEditor', () => {
       expect(read().layoutCache.snapshot.lines.some((line) => line.textNodePath.join('.') === '1.0.0.0.0')).toBe(true);
       expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'B')).toBe(true);
       expect(block.boxes!.map((box) => box.borderEdges)).toEqual([
-        { left: true, top: true }, { left: false, top: true },
-        { left: true, top: false }, { left: false, top: false },
+        { left: true, top: true },
+        { left: false, top: true },
+        { left: true, top: false },
+        { left: false, top: false },
       ]);
       expect(renderContext.calls.some((call) => call.name === 'setFillStyle' && call.args[0] === '#b8c1c9')).toBe(true);
       const navigation = read().layoutCache.snapshot;
@@ -1383,6 +1386,45 @@ describe('createDocEditor', () => {
     } finally {
       pages.mockRestore();
       compare.mockRestore();
+      editor.destroy();
+    }
+  });
+
+  it('isolates retained geometry, queries and observation data through splits and undo', () => {
+    const paragraphs = Array.from({ length: 2000 }, (_, i) => 'Paragraph ' + i);
+    const { editor } = createRecordingDocEditor({ viewport: { width: 240, height: 90 }, paragraphs });
+    const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
+    const read = () => core.getDocRenderLayoutState()!.layoutCache;
+    const summary = () => editor.queries.run(ReadDocVirtualLayoutQuery, undefined)!;
+    const listener = jest.fn(() => editor.commands.isExecuting());
+    const stop = editor.observations.subscribe(DocVirtualLayoutObservation, listener);
+    try {
+      setCollapsedDocSelection(editor.commands, 0, 4);
+      const initial = read();
+      const before = summary();
+      const last = initial.blockIndex!.metrics(1999);
+      expect(Object.isFrozen(initial.blockIndex!.metrics(0)!.measurement!.lines[0].chars)).toBe(true);
+      expect(Reflect.set(initial.blockIndex!.metrics(0)!, 'flowHeight', 0)).toBe(false);
+      Reflect.set(before, 'totalBlocks', -1);
+      expect(summary().totalBlocks).toBe(2000);
+      editor.commands.run(SplitDocParagraphCommand, undefined);
+      const split = read();
+      expect(summary().totalBlocks).toBe(2001);
+      expect(split.blockIndex!.metrics(2000)).toBe(last);
+      expect(split.blockIndex!.metrics(2)).toBe(initial.blockIndex!.metrics(1));
+      expect(split.snapshot.lines.some((line) => line.textNodePath[0] === 2)).toBe(true);
+      expect(summary().cacheMisses).toBeLessThanOrEqual(2);
+      expect(initial.blockIndex!.length).toBe(2000);
+      expect(listener.mock.results.every((result) => result.value === false)).toBe(true);
+      const observed = editor.observations.getSnapshot(DocVirtualLayoutObservation)!;
+      Reflect.set(observed.timings, 'renderPrepareMs', -1);
+      expect(summary().timings.renderPrepareMs).not.toBe(-1);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(read().snapshot).toEqual(initial.snapshot);
+      expect(read().blockIndex!.metrics(1999)).toBe(last);
+      expect(split.blockIndex!.length).toBe(2001);
+    } finally {
+      stop();
       editor.destroy();
     }
   });
@@ -2831,6 +2873,7 @@ describe('createDocEditor', () => {
           execute(): DocCommandResult {
             const pipeline = new Pipeline(id);
             pipeline.addTransaction(id, runtime.document.input.createInputTransaction(failAfterStaging ? '?' : '!'));
+            pipeline.addTransaction(id, runtime.document.input.createInputTransaction('>'));
             if (failAfterStaging) {
               pipeline.addLocalAction(`${id}:fail`, function failThirdPartyPipeline(): void {
                 throw new Error('third-party pipeline failed');
@@ -2850,14 +2893,14 @@ describe('createDocEditor', () => {
     });
 
     editor.commands.run(ThirdPartyInsertDocCommand, void 0);
-    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('!Alpha');
+    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('>!Alpha');
     expect(editor.observations.getSnapshot(DocHistoryStatusObservation)).toEqual({
       canUndo: true,
       canRedo: false,
     });
 
     expect(() => editor.commands.run(FailingThirdPartyInsertDocCommand, void 0)).toThrow('third-party pipeline failed');
-    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('!Alpha');
+    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('>!Alpha');
     expect(editor.observations.getSnapshot(DocHistoryStatusObservation)).toEqual({
       canUndo: true,
       canRedo: false,
@@ -2865,6 +2908,10 @@ describe('createDocEditor', () => {
 
     editor.commands.run(UndoDocCommand, void 0);
     expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Alpha');
+    expect(editor.observations.getSnapshot(DocHistoryStatusObservation)).toEqual({ canUndo: false, canRedo: true });
+    expect(() => editor.commands.run(FailingThirdPartyInsertDocCommand, void 0)).toThrow('third-party pipeline failed');
+    editor.commands.run(RedoDocCommand, void 0);
+    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('>!Alpha');
     editor.destroy();
   });
 

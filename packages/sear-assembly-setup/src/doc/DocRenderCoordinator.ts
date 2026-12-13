@@ -217,9 +217,10 @@ export class DocRenderCoordinator {
       layout = this.#renderLayouts.prepareRenderLayout(currentContentRect, currentViewport);
     }
     this.#renderLayouts.recordRenderPrepareTiming(prepareMode, this.#platform.now() - prepareStart);
+    const frameLayout = { ...layout, blockLayoutDiff: layout.blockLayoutDiff.forBlocks(layout.visibleBlocks) };
     const blockRasterCopy = options.reuseLayout
       ? NO_INCREMENTAL_RENDER_PLAN
-      : this.#resolveBlockRasterCopyPlan(layout, currentViewport);
+      : this.#resolveBlockRasterCopyPlan(frameLayout, currentViewport);
     this.#renderEngine.setBlockRasterCopyPlan(blockRasterCopy.plan);
     const expectedFrameMode = options.reuseLayout ? 'scroll' : blockRasterCopy.plan ? 'block-copy' : 'full';
     this.#searCoreDoc.setDocRenderLayoutState(
@@ -227,7 +228,7 @@ export class DocRenderCoordinator {
         layout,
         currentContentRect,
         createBlockRenderDebugSnapshot(
-          layout,
+          frameLayout,
           blockRasterCopy.plan,
           expectedFrameMode,
           blockRasterCopy.decision,
@@ -241,7 +242,7 @@ export class DocRenderCoordinator {
     this.#renderEngine.render(this.#sceneGraph);
     this.#renderLayouts.recordBlockRenderDebugSnapshot(
       createBlockRenderDebugSnapshot(
-        layout,
+        frameLayout,
         blockRasterCopy.plan,
         this.#renderEngine.getLastScreenRenderMode() ?? 'skipped',
         blockRasterCopy.decision,
@@ -269,7 +270,12 @@ export class DocRenderCoordinator {
     if (plugin.key.key === DocContentViewKey.key && (!markDirty || useBlockRasterCopy)) {
       const layout = this.#searCoreDoc.getDocRenderLayoutState();
       const changedBlockKeys = useBlockRasterCopy
-        ? new Set(layout?.blockLayoutDiff.getChangedEntries().map((entry) => entry.id) ?? [])
+        ? new Set(
+            layout?.blockLayoutDiff
+              .forBlocks(layout.visibleBlocks)
+              .getChangedEntries()
+              .map((entry) => entry.id) ?? [],
+          )
         : new Set<string>();
       const reconcileOptions = {
         markDirty: useBlockRasterCopy ? false : markDirty,
@@ -487,9 +493,7 @@ function createBlockRenderDebugSnapshot(
     ...(candidate ? { incrementalRenderCandidate: createIncrementalRenderCandidateDebugMetrics(candidate) } : {}),
     changedBlocks,
     shiftedBlocks,
-    reusedBlocks: layout.blockLayoutDiff
-      .getShiftedEntries()
-      .flatMap((entry) => (entry.current ? [toWorldBlockRenderRect(entry.current, layout.documentRect)] : [])),
+    reusedBlocks: shiftedBlocks,
     rasterCopies,
     invalidRedrawRects: blockRasterCopyPlan?.invalidWorldRects.map(toDebugRect) ?? changedBlocks,
     copiedPixelArea: rasterCopies.reduce(sumCopyDestinationArea, 0),
