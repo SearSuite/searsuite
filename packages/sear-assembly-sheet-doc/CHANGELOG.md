@@ -1,5 +1,21 @@
 # @searsuite/sear-assembly-sheet-doc
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-assembly-core@0.0.6
+  - @searsuite/sear-assembly-plugin@0.0.6
+  - @searsuite/sear-render-context@0.0.6
+  - @searsuite/sear-render-metrics@0.0.6
+  - @searsuite/sear-sheet-editor-contract@0.0.6
+  - @searsuite/sear-assembly-doc@0.0.6
+  - @searsuite/sear-domain-doc@0.0.6
+  - @searsuite/sear-domain-editor@0.0.6
+  - @searsuite/sear-render-node@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @searsuite/sear-domain-cell
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-domain-cell-types@0.0.6
+  - @searsuite/sear-domain-formula-engine@0.0.6
+  - @searsuite/sear-domain-formula-engine-ts@0.0.6
+  - @searsuite/sear-domain-doc@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @searsuite/sear-assembly-workbook
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.6
+  - @searsuite/sear-assembly-workbook-kernel@0.0.6
+  - @searsuite/sear-assembly-setup@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @searsuite/sear-assembly-plugin
 
+## 0.0.6
+
+### Patch Changes
+
+- Support persistent document indexing, immutable snapshots and efficient transactional updates.
+- Updated dependencies
+  - @searsuite/sear-foundation-common@0.0.5
+  - @searsuite/sear-domain-state@0.0.5
+  - @searsuite/sear-domain-transaction@0.0.5
+  - @searsuite/sear-domain-matrix@0.0.6
+  - @searsuite/sear-domain-ot@0.0.3
+
 ## 0.0.5
 
 ### Patch Changes

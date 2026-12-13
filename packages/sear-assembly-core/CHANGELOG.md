@@ -1,5 +1,30 @@
 # @searsuite/sear-assembly-core
 
+## 0.0.6
+
+### Patch Changes
+
+- Support persistent document indexing, immutable snapshots and efficient transactional updates.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.6
+  - @searsuite/sear-assembly-plugin@0.0.6
+  - @searsuite/sear-assembly-config@0.0.6
+  - @searsuite/sear-assembly-sheet-kernel@0.0.6
+  - @searsuite/sear-domain-sheet@0.0.6
+  - @searsuite/sear-domain-transaction@0.0.5
+  - @searsuite/sear-render-context@0.0.6
+  - @searsuite/sear-render-engine@0.0.6
+  - @searsuite/sear-render-event-engine@0.0.6
+  - @searsuite/sear-render-metrics@0.0.6
+  - @searsuite/sear-render-registry@0.0.6
+  - @searsuite/sear-render-scroll@0.0.6
+  - @searsuite/sear-assembly-doc@0.0.6
+  - @searsuite/sear-assembly-doc-kernel@0.0.6
+  - @searsuite/sear-domain-doc@0.0.6
+  - @searsuite/sear-domain-editor@0.0.6
+  - @searsuite/sear-domain-ot@0.0.3
+  - @searsuite/sear-render-node@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

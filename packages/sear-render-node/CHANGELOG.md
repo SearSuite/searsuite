@@ -1,5 +1,18 @@
 # @searsuite/sear-render-node
 
+## 0.0.6
+
+### Patch Changes
+
+- Batch cell updates and multiline edits, improve fill handle dragging and avoid stale canvas content after resizing.
+- Updated dependencies
+  - @searsuite/sear-assembly-config@0.0.6
+  - @searsuite/sear-domain-cell-types@0.0.6
+  - @searsuite/sear-render-context@0.0.6
+  - @searsuite/sear-render-metrics@0.0.6
+  - @searsuite/sear-assembly-doc@0.0.6
+  - @searsuite/sear-domain-doc@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

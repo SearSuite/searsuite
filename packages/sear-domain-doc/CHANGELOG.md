@@ -1,5 +1,11 @@
 # @searsuite/sear-domain-doc
 
+## 0.0.6
+
+### Patch Changes
+
+- Add document zoom and improve table borders, cursor placement, layout reuse and undo performance in large documents.
+
 ## 0.0.5
 
 ### Patch Changes

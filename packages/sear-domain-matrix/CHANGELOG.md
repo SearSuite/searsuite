@@ -1,5 +1,15 @@
 # @searsuite/sear-domain-matrix
 
+## 0.0.6
+
+### Patch Changes
+
+- Batch cell updates and multiline edits, improve fill handle dragging and avoid stale canvas content after resizing.
+- Updated dependencies
+  - @searsuite/sear-foundation-common@0.0.5
+  - @searsuite/sear-domain-state@0.0.5
+  - @searsuite/sear-domain-ot@0.0.3
+
 ## 0.0.5
 
 ### Patch Changes

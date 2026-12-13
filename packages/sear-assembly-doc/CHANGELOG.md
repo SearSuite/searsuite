@@ -1,5 +1,20 @@
 # @searsuite/sear-assembly-doc
 
+## 0.0.6
+
+### Patch Changes
+
+- Add document zoom and improve table borders, cursor placement, layout reuse and undo performance in large documents.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.6
+  - @searsuite/sear-assembly-plugin@0.0.6
+  - @searsuite/sear-foundation-common@0.0.5
+  - @searsuite/sear-assembly-config@0.0.6
+  - @searsuite/sear-domain-transaction@0.0.5
+  - @searsuite/sear-domain-doc@0.0.6
+  - @searsuite/sear-domain-commands@0.0.6
+  - @searsuite/sear-domain-ot@0.0.3
+
 ## 0.0.5
 
 ### Patch Changes

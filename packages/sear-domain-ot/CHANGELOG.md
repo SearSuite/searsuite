@@ -1,5 +1,11 @@
 # @searsuite/sear-domain-ot
 
+## 0.0.3
+
+### Patch Changes
+
+- Batch cell updates and multiline edits, improve fill handle dragging and avoid stale canvas content after resizing.
+
 ## 0.0.2
 
 ### Patch Changes

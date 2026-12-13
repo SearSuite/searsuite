@@ -1,5 +1,11 @@
 # @searsuite/sear-foundation-common
 
+## 0.0.5
+
+### Patch Changes
+
+- Support persistent document indexing, immutable snapshots and efficient transactional updates.
+
 ## 0.0.4
 
 ### Patch Changes

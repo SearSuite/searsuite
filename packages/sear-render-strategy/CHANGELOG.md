@@ -1,5 +1,16 @@
 # @searsuite/sear-render-strategy
 
+## 0.0.6
+
+### Patch Changes
+
+- Batch cell updates and multiline edits, improve fill handle dragging and avoid stale canvas content after resizing.
+- Updated dependencies
+  - @searsuite/sear-assembly-config@0.0.6
+  - @searsuite/sear-render-context@0.0.6
+  - @searsuite/sear-render-scroll@0.0.6
+  - @searsuite/sear-render-node@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes
