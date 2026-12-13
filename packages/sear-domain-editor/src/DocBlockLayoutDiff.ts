@@ -30,13 +30,33 @@ export interface DocBlockRasterReuse {
 export class DocBlockLayoutDiff {
   readonly #entriesById = new Map<DocNodeId, DocBlockLayoutDiffEntry>();
 
-  public constructor(public readonly entries: readonly DocBlockLayoutDiffEntry[]) {
+  #entries: readonly DocBlockLayoutDiffEntry[] | undefined;
+  #viewport?: { previous: DocLayoutCache; current: DocLayoutCache };
+
+  public constructor(entries: readonly DocBlockLayoutDiffEntry[]) {
+    this.#entries = entries;
     entries.forEach((entry) => {
       Object.freeze(entry);
       this.#entriesById.set(entry.id, entry);
     });
     Object.freeze(entries);
     Object.freeze(this);
+  }
+
+  /** Scrolling changes which lines are materialized without moving or editing any block. */
+  public static forViewport(previous: DocLayoutCache, current: DocLayoutCache): DocBlockLayoutDiff {
+    const diff = new DocBlockLayoutDiff([]);
+    diff.#viewport = { previous, current };
+    diff.#entries = undefined;
+    return diff;
+  }
+
+  /** Enumerate all unchanged blocks only when explicitly requested by a reader. */
+  public get entries(): readonly DocBlockLayoutDiffEntry[] {
+    if (this.#entries) return this.#entries;
+    const blocks = this.#viewport!.current.blocks;
+    this.#entries = Object.freeze(blocks.map((block) => this.getEntry(block.id)!));
+    return this.#entries;
   }
 
   public static compare(
@@ -81,15 +101,28 @@ export class DocBlockLayoutDiff {
   }
 
   public getEntry(id: DocNodeId): DocBlockLayoutDiffEntry | null {
-    return this.#entriesById.get(id) ?? null;
+    const known = this.#entriesById.get(id);
+    if (known || !this.#viewport) return known ?? null;
+    const current = this.#viewport.current.getBlockById(id);
+    if (!current) return null;
+    const entry: DocBlockLayoutDiffEntry = Object.freeze({
+      id,
+      index: current.index,
+      status: 'unchanged',
+      previous: this.#viewport.previous.getBlockById(id),
+      current,
+      deltaY: 0,
+    });
+    this.#entriesById.set(id, entry);
+    return entry;
   }
 
   public getChangedEntries(): readonly DocBlockLayoutDiffEntry[] {
-    return this.entries.filter(isChangedEntry);
+    return this.#viewport ? [] : this.entries.filter(isChangedEntry);
   }
 
   public getShiftedEntries(): readonly DocBlockLayoutDiffEntry[] {
-    return this.entries.filter((entry) => entry.status === 'shifted');
+    return this.#viewport ? [] : this.entries.filter((entry) => entry.status === 'shifted');
   }
 
   public getReusableRasterCopies(): readonly DocBlockRasterReuse[] {
@@ -102,7 +135,7 @@ export class DocBlockLayoutDiff {
   }
 
   public hasChanges(): boolean {
-    return this.entries.some((entry) => entry.status !== 'unchanged');
+    return !this.#viewport && this.entries.some((entry) => entry.status !== 'unchanged');
   }
 }
 

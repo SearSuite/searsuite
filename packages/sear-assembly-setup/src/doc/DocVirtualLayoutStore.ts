@@ -147,7 +147,7 @@ export class DocVirtualLayoutStore {
     );
   }
 
-  public prepare(input: DocVirtualLayoutInput): DocVirtualLayoutResult {
+  public prepare(input: DocVirtualLayoutInput, previous?: DocVirtualLayoutResult): DocVirtualLayoutResult {
     this.#assertCommandWrite();
     const totalStart = this.#platform.now();
     const contentWidth = Math.max(0, input.contentRect.width);
@@ -173,14 +173,42 @@ export class DocVirtualLayoutStore {
     }
 
     const snapshotCacheStart = this.#platform.now();
-    const blocks = this.#createCacheBlocks(materialized.blockLayouts);
-    const snapshot = {
-      ...this.#createSnapshot(materialized.blockLayouts),
-      blocks: blocks.filter((block) => block.lineEnd > block.lineStart),
-    };
-    const cache = new DocLayoutCache(snapshot, blocks);
-    const pageMap = DocPageMap.fromLayoutCache(cache, Math.max(1, input.contentRect.height));
-    const visibleBlocks = this.#selectMaterializedBlocks(cache, materializedIndexes);
+    const pageHeight = Math.max(1, input.contentRect.height);
+    const reusable =
+      previous &&
+      modelStats.status === 'reused' &&
+      !materialized.heightChanged &&
+      materialized.cacheMisses === 0 &&
+      previous.pageMap.pageHeight === pageHeight;
+    let cache: DocLayoutCache;
+    let pageMap: DocPageMap;
+    let visibleBlocks: readonly DocBlockLayout[];
+    if (reusable) {
+      pageMap = previous.pageMap;
+      const sameWindow =
+        previous.visibleBlocks.length === materializedIndexes.length &&
+        previous.visibleBlocks.every((block, index) => block.index === materializedIndexes[index]);
+      if (sameWindow) {
+        cache = previous.layoutCache;
+        visibleBlocks = previous.visibleBlocks;
+      } else {
+        const lines = this.#createSnapshot(materialized.blockLayouts).lines;
+        cache = new DocLayoutCache({ lines }, previous.layoutCache);
+        visibleBlocks = this.#selectMaterializedBlocks(cache, materializedIndexes);
+      }
+    } else {
+      const blocks = this.#createCacheBlocks(materialized.blockLayouts);
+      cache = new DocLayoutCache(
+        {
+          ...this.#createSnapshot(materialized.blockLayouts),
+          blocks: blocks.filter((block) => block.lineEnd > block.lineStart),
+        },
+        blocks,
+      );
+      pageMap = DocPageMap.fromLayoutCache(cache, pageHeight);
+      visibleBlocks = this.#selectMaterializedBlocks(cache, materializedIndexes);
+    }
+    const snapshot = cache.snapshot;
     const snapshotCacheMs = this.#readElapsed(snapshotCacheStart);
     const documentRect = {
       x: input.contentRect.x,

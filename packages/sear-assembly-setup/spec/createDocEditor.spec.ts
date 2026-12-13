@@ -131,6 +131,7 @@ import {
   UpdateDocDefaultConfigCommand,
   type DocInlineStyleState,
 } from '@searsuite/sear-assembly-doc-kernel';
+import { DocBlockLayoutDiff, DocPageMap } from '@searsuite/sear-domain-editor';
 import { DocRenderLayoutService } from '../src/doc/DocRenderLayoutService';
 import {
   ApplyDocViewportScrollCommand,
@@ -1335,6 +1336,55 @@ describe('createDocEditor', () => {
 
     editor.destroy();
     prepareLayoutSpy.mockRestore();
+  });
+
+  it('shares scroll geometry across cached windows and refreshes navigation line ranges', async () => {
+    const paragraphs = Array.from({ length: 500 }, (_, index) => 'Paragraph ' + index);
+    const { editor } = createRecordingDocEditor({ viewport: { width: 240, height: 90 }, paragraphs });
+    const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
+    const read = () => core.getDocRenderLayoutState()!;
+    const pages = jest.spyOn(DocPageMap, 'fromLayoutCache');
+    const compare = jest.spyOn(DocBlockLayoutDiff, 'compare');
+    const scroll = async (y: number) => {
+      editor.commands.run(ScrollDocViewportToCommand, { x: 0, y });
+      await nextAnimationFrame();
+      return read();
+    };
+    try {
+      const initial = read();
+      const nearby = await scroll(12);
+      expect(nearby.scroll.y).toBe(12);
+      expect(nearby.layoutCache).toBe(initial.layoutCache);
+      expect(nearby.blockLayoutDiff.hasChanges()).toBe(false);
+      expect(pages).not.toHaveBeenCalled();
+      expect(compare).not.toHaveBeenCalled();
+
+      const distant = await scroll(900);
+      expect(pages).toHaveBeenCalled();
+      expect(compare).toHaveBeenCalled();
+      pages.mockClear();
+      compare.mockClear();
+      const back = await scroll(0);
+      expect(pages).not.toHaveBeenCalled();
+      expect(compare).not.toHaveBeenCalled();
+      expect(back.layoutCache.snapshot).toEqual(initial.layoutCache.snapshot);
+      const last = distant.visibleBlocks.at(-1)!;
+      expect(last.lineEnd).toBeGreaterThan(0);
+      expect(back.layoutCache.getBlockById(last.id)?.lineEnd).toBe(0);
+      expect(back.layoutCache.blocks[last.index].rect).toBe(last.rect);
+      expect(back.blockLayoutDiff.getEntry(last.id)?.status).toBe('unchanged');
+      expect(back.blockLayoutDiff.entries).toHaveLength(paragraphs.length);
+      expect(distant.layoutCache.getBlockByIndex(last.index)).toBe(last);
+      const again = await scroll(900);
+      expect(again.layoutCache.snapshot).toEqual(distant.layoutCache.snapshot);
+      expect(again.layoutCache.getBlockById(last.id)).toEqual(last);
+      expect(pages).not.toHaveBeenCalled();
+      expect(compare).not.toHaveBeenCalled();
+    } finally {
+      pages.mockRestore();
+      compare.mockRestore();
+      editor.destroy();
+    }
   });
 
   it('routes standalone document edits through plugin-owned render output', () => {

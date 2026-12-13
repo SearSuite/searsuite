@@ -44,15 +44,38 @@ export interface DocBlockLayout {
 export class DocLayoutCache {
   readonly #indexedLayout: IndexedSnapshot<LayoutSnapshot, DocBlockLayout, DocNodeId>;
 
+  readonly #snapshot: LayoutSnapshot;
+  readonly #viewportBlocks = new Map<number, DocBlockLayout>();
+  #blocks?: readonly DocBlockLayout[];
+
   /** Creates a layout cache from already computed block records. */
   public constructor(
     /** Layout snapshot used to derive this cache. */
     snapshot: LayoutSnapshot,
-    /** Top-level block layout records ordered by document position, or a custom indexed store. */
-    blocksOrIndex: readonly DocBlockLayout[] | IndexedSnapshot<LayoutSnapshot, DocBlockLayout, DocNodeId>,
+    /** Top-level block layout records ordered by document position, a custom index, or unchanged geometry for a new viewport. */
+    blocksOrIndex:
+      | readonly DocBlockLayout[]
+      | IndexedSnapshot<LayoutSnapshot, DocBlockLayout, DocNodeId>
+      | DocLayoutCache,
   ) {
+    if (blocksOrIndex instanceof DocLayoutCache) {
+      // Keep a single geometry index across scrolls. Line offsets belong to this snapshot only.
+      this.#indexedLayout = blocksOrIndex.#indexedLayout;
+      for (const [index, range] of groupLinesByBlock(snapshot.lines)) {
+        const base = this.#indexedLayout.getByIndex(index);
+        if (base)
+          this.#viewportBlocks.set(
+            index,
+            Object.freeze({ ...base, lineStart: range.lineStart, lineEnd: range.lineEnd }),
+          );
+      }
+      this.#snapshot = lockLayoutSnapshot({ lines: snapshot.lines, blocks: [...this.#viewportBlocks.values()] });
+      Object.freeze(this);
+      return;
+    }
     this.#indexedLayout = createIndexedLayout(snapshot, blocksOrIndex);
-    lockLayoutSnapshot(this.#indexedLayout.snapshot);
+    this.#snapshot = lockLayoutSnapshot(this.#indexedLayout.snapshot);
+    this.#blocks = this.#indexedLayout.items;
     this.#indexedLayout.items.forEach((block) => {
       Object.freeze(block.rect);
       if (block.boxes) {
@@ -67,12 +90,23 @@ export class DocLayoutCache {
 
   /** Layout snapshot used to derive this cache. */
   public get snapshot(): LayoutSnapshot {
-    return this.#indexedLayout.snapshot;
+    return this.#snapshot;
   }
 
   /** Top-level block layout records ordered by document position. */
   public get blocks(): readonly DocBlockLayout[] {
-    return this.#indexedLayout.items;
+    // Only callers explicitly requesting the entire document pay for the ordered projection.
+    return (this.#blocks ??= Object.freeze(this.#indexedLayout.items.map((block) => this.#projectBlock(block))));
+  }
+
+  #projectBlock(block: DocBlockLayout): DocBlockLayout {
+    if (this.#snapshot === this.#indexedLayout.snapshot) return block;
+    const visible = this.#viewportBlocks.get(block.index);
+    if (visible) return visible;
+    if (block.lineEnd === 0) return block;
+    const hidden = Object.freeze({ ...block, lineStart: 0, lineEnd: 0 });
+    this.#viewportBlocks.set(block.index, hidden);
+    return hidden;
   }
 
   /** Builds a block layout cache from a rich document and its layout snapshot. */
@@ -110,12 +144,14 @@ export class DocLayoutCache {
 
   /** Returns the cached layout record for a top-level block index. */
   public getBlockByIndex(index: number): DocBlockLayout | null {
-    return this.#indexedLayout.getByIndex(index);
+    const block = this.#indexedLayout.getByIndex(index);
+    return block && this.#projectBlock(block);
   }
 
   /** Returns the cached layout record for a document block id. */
   public getBlockById(id: DocNodeId): DocBlockLayout | null {
-    return this.#indexedLayout.getByKey(id);
+    const block = this.#indexedLayout.getByKey(id);
+    return block && this.#projectBlock(block);
   }
 
   /** Returns block ids for the supplied top-level block indexes. */
