@@ -1410,6 +1410,8 @@ describe('createDocEditor', () => {
       editor.commands.run(SplitDocParagraphCommand, undefined);
       const split = read();
       expect(summary().totalBlocks).toBe(2001);
+      const frame = core.getDocRenderLayoutState()!.blockRender!;
+      expect(frame.frameMode).toBe(frame.rasterCopies.length ? 'block-copy' : 'full');
       expect(split.blockIndex!.metrics(2000)).toBe(last);
       expect(split.blockIndex!.metrics(2)).toBe(initial.blockIndex!.metrics(1));
       expect(split.snapshot.lines.some((line) => line.textNodePath[0] === 2)).toBe(true);

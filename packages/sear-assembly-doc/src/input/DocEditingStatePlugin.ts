@@ -301,12 +301,21 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
 
   /** Builds a workspace transaction from a rich-document domain command. */
   public createTransaction(command: DocCommand, docTransaction: DocTransaction = new DocTransaction()): Transaction {
+    let existingIds: Set<string> | undefined;
     if (this.session.typingAttrs) docTransaction.setMeta('doc.currentTypingAttrs', this.session.typingAttrs);
     const tr = command(docTransaction, {
       ...this.getState(),
       lastSnapshot: this.#lastSnapshot,
       nodes: this.#nodes,
-      createNodeId: () => this.#platform?.createId('doc-node') ?? this.#createLocalNodeId(),
+      createNodeId: () => {
+        if (this.#platform) return this.#platform.createId('doc-node');
+        existingIds ??= this.#collectNodeIds();
+        let id: string;
+        do {
+          id = `local-doc-node-${++this.#localNodeId}`;
+        } while (existingIds.has(id));
+        return id;
+      },
     });
     const transaction = createTransaction(this.pluginKey);
     transaction.addOperation(tr.steps.flatMap((s) => s.ops) as never);
@@ -345,20 +354,16 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     });
   }
 
-  #createLocalNodeId(): string {
+  #collectNodeIds(): Set<string> {
     const existing = new Set<string>();
     function collect(nodes: readonly RichDocNode[]): void {
       for (const node of nodes) {
         if (node.id) existing.add(node.id);
-        collect(node.content);
+        if (node.content?.length) collect(node.content);
       }
     }
     collect(this.session.pendingDoc);
-    let id: string;
-    do {
-      id = `local-doc-node-${++this.#localNodeId}`;
-    } while (existing.has(id));
-    return id;
+    return existing;
   }
 
   /** Builds a transaction for soft-enter paragraph splitting. */

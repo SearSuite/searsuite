@@ -3,6 +3,7 @@ import { BaseOT, OTClone } from './BaseOT';
 import { MatrixOTActionName } from './MatrixOTActionName';
 import { type MatrixOTOperation } from './MatrixOTOperation';
 import { type MatrixOTSnapshot } from './MatrixOTSnapshot';
+import { isUpdateCellOperation } from './isUpdateCellOperation';
 
 /** Applies matrix OT operations to a mutable matrix snapshot. */
 export function applyMatrixOperations<T, S extends MatrixOTSnapshot<T>>(
@@ -11,6 +12,13 @@ export function applyMatrixOperations<T, S extends MatrixOTSnapshot<T>>(
 ): S {
   BaseOT.checkValidOp(operations);
   const clonedOperations = OTClone(operations) as MatrixOTOperation<T>[];
+  if (
+    snapshot.tryApplyCellUpdates &&
+    clonedOperations.length >= 32 &&
+    clonedOperations.every(isUpdateCellOperation<T>) &&
+    clonedOperations.every((op) => Object.keys(op).every((key) => key === 'p' || key === MatrixOTActionName.UpdateCell)) &&
+    snapshot.tryApplyCellUpdates(clonedOperations)
+  ) return snapshot;
   for (const operation of clonedOperations) {
     if (MatrixOTActionName.RowInsert in operation && operation.ri !== void 0)
       snapshot.addRow(operation.p[0], operation.ri);

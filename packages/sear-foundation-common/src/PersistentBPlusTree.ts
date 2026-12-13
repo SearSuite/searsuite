@@ -121,6 +121,15 @@ export class PersistentBPlusTree<T> {
     if (start < end) walk(this.#root, 0, 0);
   }
 
+  /** Iterates frozen leaf arrays in rank order, retaining the identity of shared leaves. */
+  public *leaves(): IterableIterator<readonly T[]> {
+    function* walk(node: Node<T>): IterableIterator<readonly T[]> {
+      if (!node.children) yield node.values;
+      else for (const child of node.children) yield* walk(child);
+    }
+    yield* walk(this.#root);
+  }
+
   /** Invalid ranks and identity replacements preserve the original version. */
   public set(index: number, value: T): PersistentBPlusTree<T> {
     if (this.at(index)?.value === value) return this;
@@ -192,7 +201,7 @@ function leaf<T>(values: T[], measure: (item: T) => number, extentOf: (item: T) 
     extent = Math.max(extent, weight + extentOf(value));
     weight += measure(value);
   }
-  return { values, count: values.length, weight, extent };
+  return { values: Object.freeze(values), count: values.length, weight, extent };
 }
 
 function branch<T>(children: Node<T>[]): Branch<T> {

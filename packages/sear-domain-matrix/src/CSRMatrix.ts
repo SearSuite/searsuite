@@ -1,6 +1,6 @@
 import { SearError } from '@searsuite/sear-foundation-error';
 import { SparseMatrix } from './SparseMatrix';
-import { MatrixOT, MatrixOTOperation } from '@searsuite/sear-domain-ot';
+import { MatrixOT, MatrixOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { BuildInStateName } from '@searsuite/sear-foundation-common';
 
 /**
@@ -327,6 +327,67 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
       rowStart = row + 1;
     }
     return false;
+  }
+
+  /** Merges a row-ordered fill or its reverse undo with sparse storage in one pass. */
+  public tryApplyCellUpdates(updates: readonly UpdateCellOTOperation<T>[]): boolean {
+    this.assertMutable();
+    if (
+      this.listeners.length ||
+      this.addItem !== CSRMatrix.prototype.addItem ||
+      this.removeItem !== CSRMatrix.prototype.removeItem ||
+      this.isVaildPosition !== CSRMatrix.prototype.isVaildPosition ||
+      this.isOutOfBounds !== CSRMatrix.prototype.isOutOfBounds ||
+      !updates.length
+    )
+      return false;
+    const compare = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1];
+    const ordered = compare(updates[0].p, updates[updates.length - 1].p) > 0 ? [...updates].reverse() : updates;
+    for (let i = 0; i < ordered.length; i++) {
+      const { p } = ordered[i];
+      if (
+        p.length !== 2 ||
+        !Number.isSafeInteger(p[0]) ||
+        !Number.isSafeInteger(p[1]) ||
+        p[0] < 0 ||
+        p[0] >= this.numRows ||
+        p[1] < 0 ||
+        p[1] >= this.numCols ||
+        (i > 0 && compare(ordered[i - 1].p, p) >= 0)
+      )
+        return false;
+    }
+    const data: T[] = [];
+    const indptr: number[] = [];
+    const indices = new Array<number>(this.numRows + 1);
+    let next = 0;
+    let stored = 0;
+    const copyUntil = (end: number, column: number) => {
+      while (stored < end && this.indptr[stored] < column) {
+        indptr.push(this.indptr[stored]);
+        data.push(this.data[stored++]);
+      }
+    };
+    for (let row = 0; row < this.numRows; row++) {
+      indices[row] = data.length;
+      const end = this.indices[row + 1];
+      while (next < ordered.length && ordered[next].p[0] === row) {
+        const { p, uc } = ordered[next++];
+        copyUntil(end, p[1]);
+        if (stored < end && this.indptr[stored] === p[1]) stored++;
+        if (uc.value !== null) {
+          indptr.push(p[1]);
+          data.push(uc.value);
+        }
+      }
+      copyUntil(end, Infinity);
+    }
+    indices[this.numRows] = data.length;
+    this.indices = indices;
+    this.indptr = indptr;
+    this.data = data;
+    this.notifyListeners();
+    return true;
   }
 
   /**

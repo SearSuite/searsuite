@@ -12,6 +12,7 @@ import {
   MatrixOTActionName,
   MatrixTransactionOT,
   MatrixTransactionOTRelation,
+  isUpdateCellOperation,
   type MatrixOTOperation,
   type Operation,
 } from '@searsuite/sear-domain-ot';
@@ -172,6 +173,11 @@ export class SheetDataPlugin extends Plugin<SheetDataPluginState> {
     transaction: Transaction,
   ): MatrixOTOperation<CellMatrixElement>[] {
     if (transaction.pluginKey !== SheetDataPlugin.pluginKey) return [];
+    // Complete cell updates already carry their inverses. Only dependent projections need replay.
+    const operations = transaction.operations as Operation[];
+    if (operations.every((op) => isUpdateCellOperation(op) && op.uc.prev !== undefined)) {
+      return operations.map((op) => createInvertibleSheetDataOperation(matrix, op)!);
+    }
     return createInvertibleProjectedOperations(
       matrix,
       transaction.operations as Operation[],

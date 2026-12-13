@@ -6,6 +6,7 @@ import { FixBoxNode, createDragGuideNode, type Node } from '@searsuite/sear-rend
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-domain-sheet';
 import { type CellProperties } from '@searsuite/sear-render-registry';
+import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
 
 import { getSheetOverlayClipRect } from '../getSheetOverlayClipRect';
 import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
@@ -82,12 +83,21 @@ export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellPro
           ),
         ];
       }
+      // Overlay coordinates are world-relative. Keep frozen endpoints anchored to the viewport.
+      const scroll = searCore.renderEngine.scrollManager;
+      const freeze = highlight.overlay ? readSheetFreeze(dataEngine) : undefined;
+      const shiftX = freeze?.columns ? scroll.getState().x : 0;
+      const shiftY = freeze?.rows ? scroll.getState().y : 0;
+      const left = freeze && highlight.start[1] < freeze.columns ? shiftX : 0;
+      const top = freeze && highlight.start[0] < freeze.rows ? shiftY : 0;
+      const right = freeze && highlight.end[1] < freeze.columns ? shiftX : 0;
+      const bottom = freeze && highlight.end[0] < freeze.rows ? shiftY : 0;
       const inset = highlight.inset ?? 0;
       const insetPositionRect = new PositionRect(
-        positionRect.x + inset,
-        positionRect.y + inset,
-        Math.max(0, positionRect.width - inset * 2),
-        Math.max(0, positionRect.height - inset * 2),
+        positionRect.x + left + inset,
+        positionRect.y + top + inset,
+        Math.max(0, positionRect.width + right - left - inset * 2),
+        Math.max(0, positionRect.height + bottom - top - inset * 2),
       );
       return [
         new FixBoxNode<CellProperties>(insetPositionRect, {
@@ -100,7 +110,7 @@ export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellPro
           ...(highlight.overlay
             ? {
                 isEdit: true,
-                overlayClipRect: getSheetOverlayClipRect(searCore.renderEngine.scrollManager, offsetX, offsetY),
+                overlayClipRect: getSheetOverlayClipRect(scroll, offsetX, offsetY),
               }
             : {}),
         }),

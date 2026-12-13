@@ -219,6 +219,7 @@ export {
   type DocQueryResult,
 } from './DocQueryDefinition';
 export { DocQueryRegistry } from './DocQueryRegistry';
+export { concatImmutableQueryArrays } from './assertImmutableQueryResult';
 export {
   defineQuery,
   defineReaderQuery,

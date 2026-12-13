@@ -222,6 +222,14 @@ export class DocRenderCoordinator {
       ? NO_INCREMENTAL_RENDER_PLAN
       : this.#resolveBlockRasterCopyPlan(frameLayout, currentViewport);
     this.#renderEngine.setBlockRasterCopyPlan(blockRasterCopy.plan);
+    // A structural edit without reusable pixels should paint the viewport once, not replay overlapping dirty blocks.
+    if (
+      !options.reuseLayout &&
+      !blockRasterCopy.plan &&
+      frameLayout.blockLayoutDiff.getChangedEntries().some(({ status }) => status === 'added' || status === 'removed')
+    ) {
+      this.#renderEngine.invalidateScreenCache();
+    }
     const expectedFrameMode = options.reuseLayout ? 'scroll' : blockRasterCopy.plan ? 'block-copy' : 'full';
     this.#searCoreDoc.setDocRenderLayoutState(
       this.#createRenderLayoutState(

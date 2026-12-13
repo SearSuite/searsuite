@@ -1,6 +1,16 @@
 import { PersistentBPlusTree } from '../src';
 
 describe('PersistentBPlusTree', () => {
+  it('exposes frozen leaves and shares untouched chunks across edits', () => {
+    const tree = PersistentBPlusTree.from(Array.from({ length: 100 }, (_, i) => i), () => 1);
+    const before = [...tree.leaves()];
+    const after = [...tree.set(0, -1).leaves()];
+    expect(Object.isFrozen(before[0])).toBe(true);
+    expect(after[0]).not.toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after.flat()).toEqual([-1, ...before.flat().slice(1)]);
+  });
+
   it('keeps old ranks and prefix sums across splits, redistributions, merges and root collapse', () => {
     const values = Array.from({ length: 1100 }, (_, i) => 1 + (i % 7) / 4);
     const original = PersistentBPlusTree.from(values, (value) => value);

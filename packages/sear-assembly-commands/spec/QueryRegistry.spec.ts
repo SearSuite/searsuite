@@ -1,7 +1,24 @@
 import { defineImmutableQuery, defineQuery } from '../src/QueryDefinition';
 import { QueryRegistry } from '../src/QueryRegistry';
+import { concatImmutableQueryArrays } from '../src/assertImmutableQueryResult';
 
 describe('immutable query projections', () => {
+  it('validates chunks and preserves immutable element identities across projections', () => {
+    const node = Object.freeze({ text: 'a' });
+    const chunk = Object.freeze([node]);
+    const result = concatImmutableQueryArrays([chunk, chunk]);
+    expect(result[0]).toBe(node);
+    expect(result[1]).toBe(node);
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(() => concatImmutableQueryArrays([[node]])).toThrow();
+    expect(() => concatImmutableQueryArrays([Object.freeze(new Array(2))])).toThrow();
+    expect(() => concatImmutableQueryArrays([Object.freeze([{ nested: {} }])])).toThrow();
+    expect(() => concatImmutableQueryArrays([Object.freeze([() => {}])])).toThrow();
+    expect(() => concatImmutableQueryArrays([Object.freeze([Object.freeze(new Map())])])).toThrow();
+    const accessor = Object.defineProperty([], '0', { get: () => node });
+    expect(() => concatImmutableQueryArrays([Object.freeze(accessor)])).toThrow();
+  });
+
   it('retains immutable identity while ordinary queries still detach results', () => {
     const registry = new QueryRegistry();
     const state = Object.freeze({ nested: Object.freeze({ value: 1 }) });

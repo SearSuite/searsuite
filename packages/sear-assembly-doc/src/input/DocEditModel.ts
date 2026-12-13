@@ -1,5 +1,5 @@
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
-import { DocCursorDirection } from '@searsuite/sear-domain-commands';
+import { DocCursorDirection, splitParagraphCommand } from '@searsuite/sear-domain-commands';
 import {
   DocNodeRegistry,
   RichTextInlineStyleRegistry,
@@ -111,6 +111,12 @@ export class DocEditModel {
     if (input.type === 'insertText') {
       this.#composition = '';
       const lines = input.text.replace(/\r\n?/g, '\n').split('\n');
+      if (lines.length > 1 && !Object.keys(this.#typingStyle).length) {
+        this.#executeTransaction('sheet.embedded.insertMultiline', () =>
+          this.#input.createTransaction(splitParagraphCommand(lines)),
+        );
+        return this.#update('content');
+      }
       let recorded = false;
       for (const [index, line] of lines.entries()) {
         if (index > 0) {
