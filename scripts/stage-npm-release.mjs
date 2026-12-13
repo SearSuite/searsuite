@@ -15,7 +15,6 @@ const maxNewArg = cliArgs.find((arg) => arg.startsWith('--max-new='));
 const maxNew = maxNewArg ? Number(maxNewArg.split('=')[1]) : Infinity;
 const maxRetriesArg = cliArgs.find((arg) => arg.startsWith('--max-retries='));
 const maxRetries = maxRetriesArg ? Number(maxRetriesArg.split('=')[1]) : 3;
-const minimumGapMs = 30_000;
 const retryDelaysMs = [60_000, 5 * 60_000, 15 * 60_000].slice(0, maxRetries);
 const auditCache = join(tmpdir(), 'searsuite-stage-audit-cache');
 
@@ -261,7 +260,6 @@ async function main() {
       skippedPublished++;
       continue;
     }
-    if (newlyStaged > 0) await sleep(minimumGapMs);
     const id = await stage(tarball, manifest.name, manifest.version);
     newlyStaged++;
     console.log(`Staged ${newlyStaged}: ${manifest.name}@${manifest.version} (${id})`);

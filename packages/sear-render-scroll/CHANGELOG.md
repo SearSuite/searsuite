@@ -1,5 +1,13 @@
 # @searsuite/sear-render-scroll
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-assembly-config@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

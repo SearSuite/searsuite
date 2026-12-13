@@ -1,5 +1,13 @@
 # @searsuite/sear-domain-collaboration
 
+## 0.0.3
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.3
+
 ## 0.0.2
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @searsuite/sear-domain-state
 
+## 0.0.5
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-foundation-common@0.0.5
+
 ## 0.0.4
 
 ### Patch Changes

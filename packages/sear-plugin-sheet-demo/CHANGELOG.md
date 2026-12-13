@@ -1,5 +1,20 @@
 # @searsuite/sear-plugin-sheet-demo
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.6
+  - @searsuite/sear-assembly-plugin@0.0.6
+  - @searsuite/sear-domain-cell-types@0.0.6
+  - @searsuite/sear-domain-sheet@0.0.6
+  - @searsuite/sear-domain-state@0.0.5
+  - @searsuite/sear-domain-transaction@0.0.5
+  - @searsuite/sear-domain-matrix@0.0.6
+  - @searsuite/sear-domain-ot@0.0.3
+
 ## 0.0.5
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @searsuite/sear-plugin-i18n
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.6
+  - @searsuite/sear-assembly-plugin@0.0.6
+  - @searsuite/sear-domain-cell-types@0.0.6
+  - @searsuite/sear-domain-formula-engine@0.0.6
+  - @searsuite/sear-domain-formula-engine-ts@0.0.6
+  - @searsuite/sear-domain-transaction@0.0.5
+  - @searsuite/sear-plugin-formula@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

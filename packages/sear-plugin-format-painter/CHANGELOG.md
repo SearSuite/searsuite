@@ -1,5 +1,15 @@
 # @searsuite/sear-plugin-format-painter
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.6
+  - @searsuite/sear-assembly-plugin@0.0.6
+  - @searsuite/sear-domain-transaction@0.0.5
+
 ## 0.0.5
 
 ### Patch Changes

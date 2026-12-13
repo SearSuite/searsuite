@@ -1,5 +1,14 @@
 # @searsuite/sear-render-metrics
 
+## 0.0.6
+
+### Patch Changes
+
+- Update runtime dependencies for document editing and spreadsheet rendering.
+- Updated dependencies
+  - @searsuite/sear-render-context@0.0.6
+  - @searsuite/sear-domain-doc@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

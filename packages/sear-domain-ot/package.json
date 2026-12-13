@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-domain-ot",
   "description": "Provides operational transformation primitives for matrices, rectangles, and rich documents.",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [
