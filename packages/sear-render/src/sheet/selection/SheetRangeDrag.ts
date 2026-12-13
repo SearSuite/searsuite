@@ -166,7 +166,7 @@ export class SheetRangeDrag {
       this.#cursorRules.registerPosition({
         key: 'sheet.selection.fill-handle',
         layer: 95,
-        cursor: CursorToken.Copy,
+        cursor: CursorToken.FillHandle,
         test: ({ world, view, target }) => target?.region === CellRegion.Grid && this.#hitsFillHandle(world, view),
       }),
     );
@@ -200,6 +200,9 @@ export class SheetRangeDrag {
                 stroke: '#16834b',
                 strokeWidth: 2,
                 fill: 'rgba(22, 131, 75, 0.08)',
+                overlay: true,
+                // Keep the preview below both primary and additional selection outlines.
+                depth: -1,
                 skipHit: true,
               },
             ];
@@ -345,7 +348,7 @@ export class SheetRangeDrag {
       analysis:
         fill || axis !== null ? null : this.#queries.run(AnalyzeSheetRangeMove, { source, target: source.start }),
     };
-    this.#cursor.override(fill ? CursorToken.Copy : CursorToken.Grabbing);
+    this.#cursor.override(fill ? CursorToken.FillHandle : CursorToken.Grabbing);
     this.#disposeCapture = this.#pointer.start({
       onMove: (point) =>
         this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Update, point }),
@@ -482,18 +485,16 @@ export class SheetRangeDrag {
     }
     const cell = this.#cellAt(world);
     if (session.mode === 'fill') {
-      if (!session.fillDirection) {
-        const dx = point.view.x - session.origin.view.x;
-        const dy = point.view.y - session.origin.view.y;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) > 6)
-          session.fillDirection = Math.abs(dy) >= Math.abs(dx) ? 'row' : 'column';
-      }
+      const dx = Math.abs(point.view.x - session.origin.view.x);
+      const dy = Math.abs(point.view.y - session.origin.view.y);
+      // Re-evaluate the dominant axis on every move and release, including a return to the handle.
+      session.fillDirection = Math.max(dx, dy) <= 6 ? null : dy >= dx ? 'row' : 'column';
       session.target =
         session.fillDirection === 'row'
           ? [cell[0], session.source.end[1]]
           : session.fillDirection === 'column'
           ? [session.source.end[0], cell[1]]
-          : cell;
+          : [...session.source.end];
       this.#highlights.invalidate();
       return;
     }

@@ -9,6 +9,7 @@ import { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { ConfigUnit } from '@searsuite/sear-assembly-config';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
+import { getSheetOverlayClipRect } from '../getSheetOverlayClipRect';
 import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { CellType } from '@searsuite/sear-domain-cell-types';
@@ -1089,16 +1090,10 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     const isFullRowSelection = anchor[1] === 0 && focus[1] === lastCol;
     const isFullColumnSelection = anchor[0] === 0 && focus[0] === lastRow;
     const shouldBeClipInDirtyRender = isFullRowSelection || isFullColumnSelection;
-    const [viewportWidth, viewportHeight] = searCore.renderEngine.scrollManager.getShape();
     const overlayClipRect =
       frozenTop || frozenLeft
         ? undefined
-        : {
-            x: scrollState.x + offset.x,
-            y: scrollState.y + offset.y,
-            width: Math.max(0, viewportWidth - offset.x),
-            height: Math.max(0, viewportHeight - offset.y),
-          };
+        : getSheetOverlayClipRect(searCore.renderEngine.scrollManager, offset.x, offset.y);
     const activePoint = selectionState[0].getPoint(0);
     const activeMerge = this.#findMergedSelectionRange(activePoint);
     const activeRect = getSheetRangePositionRect(activeMerge?.start ?? activePoint, activeMerge?.end ?? activePoint, {
