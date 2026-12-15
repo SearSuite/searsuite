@@ -2,6 +2,7 @@ import { normalizeNearInteger } from '../shared/numericRounding';
 import { type FormulaFunction, type FormulaValue } from '@searsuite/sear-domain-formula-engine';
 import { isFormulaText } from '@searsuite/sear-foundation-utils';
 import { numericDateText } from '../../shared/formulaNumericDateText';
+import { readArrayArgument } from '../../shared/arrayArgumentValues';
 import { readArg } from '../../shared/helpers';
 import { isFormulaErrorValue, numberError, readScalar, valueError } from '../shared/mathUtils';
 
@@ -10,12 +11,26 @@ export function roundingFunction(name: string, operation: (value: number, digits
     name,
     evaluate(args, context): FormulaValue {
       if (args.length !== 2) return valueError();
-      const value = readScalar(args, 0, context);
-      if (isFormulaErrorValue(value)) return value;
-      const digits = readScalar(args, 1, context);
-      if (isFormulaErrorValue(digits)) return digits;
-      const result = operation(value, Math.trunc(digits));
-      return Number.isFinite(result) ? result : numberError();
+      const rawValue = readArrayArgument(args[0]!, context, true);
+      const rawDigits = args[1]?.kind === 'missing' ? 0 : readArrayArgument(args[1]!, context, true);
+      if (isFormulaErrorValue(rawValue) || isFormulaErrorValue(rawDigits)) return isFormulaErrorValue(rawValue) ? rawValue : rawDigits;
+      const calculate = (item: FormulaValue, digit: FormulaValue): FormulaValue => {
+        const value = readScalar([{ kind: 'value', value: item }], 0, context);
+        if (isFormulaErrorValue(value)) return value;
+        const digits = readScalar([{ kind: 'value', value: digit }], 0, context, 0);
+        if (isFormulaErrorValue(digits)) return digits;
+        const result = operation(value, Math.trunc(digits));
+        return Number.isFinite(result) ? result : numberError();
+      };
+      if (!Array.isArray(rawValue) && !Array.isArray(rawDigits)) return calculate(rawValue, rawDigits);
+      const values = Array.isArray(rawValue) ? rawValue : [[rawValue]];
+      const digits = Array.isArray(rawDigits) ? rawDigits : [[rawDigits]];
+      return values.map((row, rowIndex) => (Array.isArray(row) ? row : [row]).map((item, columnIndex) => {
+        const digitRow = digits.length === 1 ? 0 : rowIndex;
+        const digitValues = digits[digitRow] as FormulaValue[] | undefined;
+        const digit = digitValues?.[(digitValues.length === 1 ? 0 : columnIndex)] ?? 0;
+        return calculate(item, digit);
+      }));
     },
   };
 }

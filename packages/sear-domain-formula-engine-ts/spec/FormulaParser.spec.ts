@@ -7,6 +7,12 @@ import {
 } from '@searsuite/sear-domain-formula-engine';
 import { MatrixOTActionName } from '@searsuite/sear-domain-ot';
 
+it('parses a deleted-sheet reference formatted with its retained cell address', () => {
+  const parser = new FormulaParser();
+  expect(parser.parse('=#REF!A1*3')).toMatchObject({ kind: 'binary', left: { kind: 'error', code: '#REF!' } });
+  expect(parser.parse('=SUM(#REF!$A$1:B2)')).toMatchObject({ kind: 'call', args: [{ kind: 'error', code: '#REF!' }] });
+});
+
 describe('FormulaParser', () => {
   let parser: FormulaParser;
 
@@ -15,13 +21,22 @@ describe('FormulaParser', () => {
   });
 
   describe('parse', () => {
-    it('BUGS-22 accepts the implicit intersection prefix on a scalar reference', () => {
-      expect(parser.parse('=@A1')).toEqual(parser.parse('=A1'));
+    it('BUGS-22 preserves the implicit intersection prefix on a scalar reference', () => {
+      expect(parser.parse('=@A1')).toMatchObject({ kind: FormulaNodeKind.Unary, op: '@' });
     });
 
     it('BUGS-23 parses a sheet-qualified reference error as an error value', () => {
       expect(parser.parse('=Sheet1!#REF!')).toEqual({ kind: FormulaNodeKind.Error, code: FormulaErrorCode.Reference });
       expect(() => parser.parse('=Sheet1!#NAME?x')).toThrow();
+    });
+
+    it('accepts Unicode sheet and unknown function identifiers', () => {
+      expect(parser.parse('=数据表!A1')).toMatchObject({ kind: FormulaNodeKind.WorkbookCell, sheetName: '数据表' });
+      expect(parser.parse('=求和(1,2)')).toMatchObject({ kind: FormulaNodeKind.Call, name: '求和' });
+    });
+
+    it('allows whitespace around a range separator', () => {
+      expect(parser.parse('=SUM(A1 : A3)')).toMatchObject({ kind: FormulaNodeKind.Call });
     });
     it('parses number literal', () => {
       expect(parser.parse('=42')).toEqual({ kind: 'number', value: 42 });
@@ -76,6 +91,10 @@ describe('FormulaParser', () => {
 
     it('parses boolean FALSE', () => {
       expect(parser.parse('=FALSE')).toEqual({ kind: 'boolean', value: false });
+    });
+
+    it('rejects nested array constants instead of creating inconsistent shapes', () => {
+      expect(() => parser.parse('={{1,2};{3,4}}')).toThrow(/Nested array constants/);
     });
 
     it('parses persisted reference errors inside expressions', () => {
@@ -454,7 +473,7 @@ describe('FormulaParser', () => {
       expect(() => parser.parse('=1e')).toThrow(/Invalid number/);
       expect(() => parser.parse('=1e+')).toThrow(/Invalid number/);
       expect(() => parser.parse('=1.2.3')).toThrow(/Invalid number/);
-      expect(() => parser.parse('=1e309')).toThrow(/Invalid number/);
+      expect(parser.parse('=1e309')).toMatchObject({ kind: FormulaNodeKind.Number, rawLiteral: '1e309' });
       expect(() => parser.parse('="unterminated')).toThrow(/Unterminated string literal/);
       expect(() => parser.parse('="""')).toThrow(/Unterminated string literal/);
     });

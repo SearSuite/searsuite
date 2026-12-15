@@ -13,7 +13,7 @@ import {
 import { isFormulaError, isFormulaText, toNumberOrError } from '@searsuite/sear-foundation-utils';
 import { flatten } from '../shared/mathUtils';
 import { readArg, forEachFormulaRangeCellWithMetadata } from '../../shared/helpers';
-import { resolveConditionalReference } from '../../shared/conditionalReference';
+import { resolveConditionalReference, resolveUnionReferenceAreas } from '../../shared/conditionalReference';
 import { numericDateText } from '../../shared/formulaNumericDateText';
 
 export const AVERAGE: FormulaFunction = {
@@ -44,7 +44,14 @@ export const AVERAGE: FormulaFunction = {
         : average * (count / nextCount) + value / nextCount;
       count = nextCount;
     };
+    const expanded: FormulaArg[] = [];
     for (const arg of args) {
+      const areas = resolveUnionReferenceAreas(arg, context);
+      if (areas && !Array.isArray(areas)) return areas;
+      if (areas) expanded.push(...areas.map((reference): FormulaArg => ({ kind: 'reference', reference })));
+      else expanded.push(arg);
+    }
+    for (const arg of expanded) {
       const range = resolveConditionalReference(arg, context);
       if (range && !('kind' in range)) {
         let rangeError: FormulaValue | undefined;

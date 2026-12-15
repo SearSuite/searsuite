@@ -46,8 +46,6 @@ export const MATCH: FormulaFunction = {
             ),
         )
       : flatten(rows);
-    if (mode === -1 && values.some((value, index) => index > 0 && compareValues(values[index - 1]!, value) < 0))
-      return lookupNAError();
     return mapLookupTargets(args[0], context, (target) => {
       let best = -1;
       for (let i = 0; i < values.length; i++) {

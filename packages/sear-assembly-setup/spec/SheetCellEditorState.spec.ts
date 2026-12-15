@@ -20,6 +20,7 @@ import { stringToRichDoc, paraText } from '@searsuite/sear-domain-doc';
 import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { createUpdateRectOTOperation, RectOTActionName } from '@searsuite/sear-domain-ot';
+import { ReadSheetCellTextStyleQuery, SetRangeTextIndentCommand, SetRangeTextWrapCommand } from '@searsuite/sear-plugin-cell-format';
 
 function readCell(h: ReturnType<typeof createSheetEditorHarness>, row = 1, column = 1) {
   return h.editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(row, column);
@@ -30,6 +31,35 @@ function open(h: ReturnType<typeof createSheetEditorHarness>, replaceContent = f
 }
 
 describe('cell editing state and commands', () => {
+  it('BUG-094 adjusts mixed indentation levels, preserving wrap and cell data through undo and redo', () => {
+    const h = createSheetEditorHarness((state) => {
+      state.sheetData.addItem(0, 0, { type: 'string', value: 'text' });
+      state.sheetData.addItem(0, 1, { type: 'number', value: 25 });
+    });
+    try {
+      const first = { anchor: [0, 0], focus: [0, 0] } as const;
+      const both = { anchor: [0, 0], focus: [0, 1] } as const;
+      const style = h.editor.queries.run(ReadSheetCellTextStyleQuery, undefined);
+      h.editor.commands.run(SetRangeTextWrapCommand, { ranges: [{ ...first, wrap: true }] });
+      h.editor.commands.run(SetRangeTextIndentCommand, { ranges: [{ ...first, indent: 15 }] });
+      h.editor.commands.run(SetRangeTextIndentCommand, { ranges: [{ ...both, indent: 'increase' }] });
+      expect(style.getItem(0, 0)).toEqual({ wrap: true, indent: 15 });
+      expect(style.getItem(0, 1)).toEqual({ indent: 1 });
+      h.editor.commands.run(SetRangeTextIndentCommand, { ranges: [{ ...both, indent: 'decrease' }] });
+      expect(style.getItem(0, 0)).toEqual({ wrap: true, indent: 14 });
+      expect(style.getItem(0, 1)).toBeNull();
+      h.editor.commands.run(UndoSheetCommand, undefined);
+      expect(style.getItem(0, 0)).toEqual({ wrap: true, indent: 15 });
+      expect(style.getItem(0, 1)).toEqual({ indent: 1 });
+      h.editor.commands.run(RedoSheetCommand, undefined);
+      expect(style.getItem(0, 0)).toEqual({ wrap: true, indent: 14 });
+      expect(style.getItem(0, 1)).toBeNull();
+      expect(readCell(h, 0, 0)?.value).toBe('text');
+      expect(readCell(h, 0, 1)?.value).toBe(25);
+    } finally {
+      h.editor.destroy();
+    }
+  });
   it.each([
     ['plain', 'hello'],
     ['number', 123],

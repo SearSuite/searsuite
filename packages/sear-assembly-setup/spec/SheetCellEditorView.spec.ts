@@ -1,6 +1,7 @@
 import { createSheetEditorHarness } from './support/SheetEditorHarness';
 import {
   OpenCellEditorCommand,
+  CommitCellEditCommand,
   HandleDocumentInputCommand,
   CancelCellEditCommand,
   IsCellEditingQuery,
@@ -9,6 +10,7 @@ import {
 } from '@searsuite/sear-plugin-cell-editor';
 import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
 import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
+import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { ResizeSheetViewportCommand } from '../src';
 import { CellRegion } from '@searsuite/sear-render-registry';
 import { RequestCellEditorRenderCommand, SheetSelectionView } from '@searsuite/sear-render';
@@ -95,6 +97,35 @@ describe('cell editor presentation lifecycle', () => {
       expect(h.editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(1, 1)?.value).toBe(
         'edited',
       );
+    } finally {
+      h.editor.destroy();
+    }
+  });
+  it('BUG-098 leaves an invalid formula draft when selecting another cell', () => {
+    const sheetState = createEmptySheetDocumentState(10, 8);
+    sheetState.sheetData.addItem(6, 0, { type: 'number', value: 42 });
+    const h = createSheetEditorHarness(undefined, { sheetState });
+    try {
+      h.editor.commands.run(OpenCellEditorCommand, { row: 6, column: 0, replaceContent: true });
+      h.editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: '=SUM({1,,3})' });
+      h.editor.commands.run(CommitCellEditCommand, undefined);
+      expect(h.editor.queries.run(IsCellEditingQuery, undefined)).toBe(true);
+      expect(h.editor.observations.getSnapshot(FormulaInputAssistObservation).diagnostic?.kind).toBe('error');
+
+      h.view.onMouseDown(h.core, click(8, 0, 50, 300));
+      expect(h.editor.queries.run(IsCellEditingQuery, undefined)).toBe(false);
+      expect(h.editor.observations.getSnapshot(SheetFormulaBarObservation).text).toBe('');
+
+      for (const [column, text] of ['99', '77'].entries()) {
+        h.view.onMouseDown(h.core, click(8, column, 50 + 100 * column, 300));
+        h.editor.commands.run(OpenCellEditorCommand, { row: 8, column, replaceContent: true });
+        h.editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text });
+        h.editor.commands.run(CommitCellEditCommand, undefined);
+      }
+      const { sheetData } = h.editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
+      expect(sheetData.getItem(6, 0)?.value).toBe(42);
+      expect(sheetData.getItem(8, 0)?.value).toBe(99);
+      expect(sheetData.getItem(8, 1)?.value).toBe(77);
     } finally {
       h.editor.destroy();
     }

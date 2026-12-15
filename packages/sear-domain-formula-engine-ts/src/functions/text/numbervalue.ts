@@ -16,6 +16,6 @@ export const NUMBERVALUE: FormulaFunction = {
     if (isFormulaErrorValue(groupSeparator)) return groupSeparator;
     if (args[0] && isBlankScalarInput(args[0], context)) return 0;
     if (text === '') return 0;
-    return parseNumberValue(text, decimalSeparator, groupSeparator);
+    return parseNumberValue(text.replace(/\s+/g, ''), decimalSeparator, groupSeparator);
   },
 };

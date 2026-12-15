@@ -329,7 +329,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   #handlePointerDown(searCore: SearCoreSheet, input: SheetSelectionPointerInput): void {
     const target = input.target;
 
-    if (!target) throw new SearError('SheetSelectionPlugin onMouseDown event target is null');
+    if (!target) return;
 
     const properties = target;
     const additive = Boolean((input.metaKey || input.ctrlKey) && properties.region === CellRegion.Grid);

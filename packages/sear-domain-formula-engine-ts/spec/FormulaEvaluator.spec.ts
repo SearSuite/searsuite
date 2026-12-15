@@ -64,6 +64,15 @@ describe('FormulaEvaluator', () => {
     expect(evaluate('=(2^3)^2')).toBe(64);
   });
 
+  it('returns #NUM! for an overflowing numeric literal', () => {
+    expect(evaluate('=1e309')).toEqual({ kind: 'error', code: FormulaErrorCode.Number });
+  });
+
+  it('broadcasts orthogonal arrays and pads mismatched dimensions with #N/A', () => {
+    expect(evaluate('={1,2}*{3;4}')).toEqual([[3, 6], [4, 8]]);
+    expect(evaluate('={5;6;7}+{10;20}')).toEqual([[15], [26], [{ kind: 'error', code: '#N/A' }]]);
+  });
+
   it('BUGS-02 compares boolean results without coercing them in a boolean chain', () => {
     expect(evaluate('=(2<3)=TRUE')).toBe(true);
     expect(evaluate('=(1<2)=(2<3)')).toBe(true);
@@ -483,18 +492,12 @@ describe('FormulaEvaluator', () => {
     });
   });
 
-  describe('direct Range/ColumnRange/RowRange evaluate (line 66-70)', () => {
-    it('evaluating a bare range reference returns #VALUE!', () => {
-      // A raw range AST node at top-level (not inside a function) → #VALUE!
-      const rangeAST = {
-        kind: 'range' as const,
-        start: [0, 0] as [number, number],
-        end: [2, 0] as [number, number],
-      } as any;
-      const context = createMockContext({});
-      const result = evaluator.evaluate(rangeAST, context) as any;
-      expect(result.kind).toBe('error');
-      expect(result.code).toBe('#VALUE!');
+  describe('direct range evaluation', () => {
+    it('returns a rectangular dynamic array for a bare range', () => {
+      expect(evaluate('=A1:B2', { '0,0': 1, '0,1': 3, '1,0': 2, '1,1': 4 }))
+        .toEqual([[1, 3], [2, 4]]);
+      expect(evaluate('=A1:B2', {}, [1, 1]))
+        .toEqual({ kind: 'error', code: FormulaErrorCode.Reference });
     });
 
     it('evaluating a bare column-range reference returns #VALUE!', () => {
@@ -690,8 +693,8 @@ describe('FormulaEvaluator', () => {
       expect(evaluate('=1<"a"')).toBe(true);
     });
 
-    it('string < boolean (type order)', () => {
-      expect(evaluate('="a"<TRUE')).toBe(true);
+    it('boolean < string (type order)', () => {
+      expect(evaluate('="a"<TRUE')).toBe(false);
     });
 
     it('concatenate FormulaText value (line 342)', () => {

@@ -9,6 +9,7 @@ export const FormulaErrorCode = {
   Spill: '#SPILL!',
   Calculation: '#CALC!',
   Number: '#NUM!',
+  GettingData: '#GETTING_DATA',
 } as const;
 
 /** Type contract carried by the canonical FormulaErrorCode value. */

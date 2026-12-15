@@ -1,3 +1,4 @@
+import { numberArg } from '../lookup/lookupHelpers';
 import {
   FormulaErrorCode,
   FormulaNodeKind,
@@ -50,9 +51,24 @@ function resolveAstReference(
     case FormulaNodeKind.ColumnRange:
     case FormulaNodeKind.RowRange:
       return resolveFormulaRange(ast, context);
+    case FormulaNodeKind.Binary: {
+      if (ast.op !== ':') return undefined;
+      const left = resolveAstReference(ast.left, context), right = resolveAstReference(ast.right, context);
+      if (!left || !right) return createFormulaError(FormulaErrorCode.Value);
+      if (isFormulaError(left)) return left;
+      if (isFormulaError(right)) return right;
+      if (left.source.kind !== right.source.kind ||
+          ('sheetName' in left.source && 'sheetName' in right.source && left.source.sheetName !== right.source.sheetName))
+        return createFormulaError(FormulaErrorCode.Reference);
+      const range = { source: left.source, startRow: Math.min(left.startRow, right.startRow),
+        startCol: Math.min(left.startCol, right.startCol), endRow: Math.max(left.endRow, right.endRow), endCol: Math.max(left.endCol, right.endCol) };
+      context.registerDynamicDependency?.(range);
+      return range;
+    }
     case FormulaNodeKind.Call: {
       if (ast.name.toUpperCase() === 'IF' && ast.args.length >= 2 && ast.args.length <= 3) {
         const condition = context.evaluateFormula?.(ast.args[0]!) ?? createFormulaError(FormulaErrorCode.Value);
+        if (Array.isArray(condition)) return undefined;
         const selected = isTruthy(condition);
         if (isFormulaError(selected)) return selected;
         const branch = selected ? ast.args[1] : ast.args[2];
@@ -60,6 +76,20 @@ function resolveAstReference(
       }
       const args: FormulaArg[] = ast.args.map((argument) =>
         argument.kind === FormulaNodeKind.Missing ? { kind: 'missing' } : { kind: 'expression', ast: argument });
+      if (ast.name.toUpperCase() === 'INDEX' && args.length >= 2 && args.length <= 3) {
+        const base = resolveConditionalReference(args[0], context);
+        if (!base || isFormulaError(base)) return base;
+        const row = numberArg(args[1], context), column = args[2] ? numberArg(args[2], context) : 1;
+        if (isFormulaError(row)) return row;
+        if (isFormulaError(column)) return column;
+        const r = Math.trunc(row), c = Math.trunc(column);
+        if (r < 0 || c < 0 || r > base.endRow - base.startRow + 1 || c > base.endCol - base.startCol + 1)
+          return createFormulaError(FormulaErrorCode.Reference);
+        return { ...base, startRow: r === 0 ? base.startRow : base.startRow + r - 1,
+          endRow: r === 0 ? base.endRow : base.startRow + r - 1,
+          startCol: c === 0 ? base.startCol : base.startCol + c - 1,
+          endCol: c === 0 ? base.endCol : base.startCol + c - 1 };
+      }
       if (ast.name.toUpperCase() === 'INDIRECT') return resolveIndirectReference(args, context);
       if (ast.name.toUpperCase() === 'OFFSET') return resolveOffsetReference(args, context, resolveConditionalReference);
       return undefined;

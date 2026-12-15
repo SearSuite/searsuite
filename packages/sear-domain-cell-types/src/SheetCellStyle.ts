@@ -7,8 +7,11 @@ export interface SheetCellTextStyle {
   readonly fontSize?: number;
   readonly bold?: boolean;
   readonly italic?: boolean;
+  readonly underline?: boolean;
+  readonly strikethrough?: boolean;
   readonly color?: string;
   readonly wrap?: boolean;
+  readonly indent?: number;
 }
 
 /** Queryable cell appearance, independent of nodes, coordinates, layout, and drawing APIs. */

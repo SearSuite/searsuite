@@ -73,6 +73,8 @@ export function registerSheetFillRangeCommand(
       input.mode === 'exact' || sourceHeight !== 1 || sourceWidth !== 1
         ? null
         : formats?.singleCellFillStep(source.start[0], source.start[1]) ?? null;
+    const singleTextSeries = input.mode !== 'exact' && sourceHeight === 1 && sourceWidth === 1
+      ? inferSheetFillSeries([cells.getItem(source.start[0], source.start[1])]) : null;
     const seriesAxis =
       input.mode === 'exact'
         ? null
@@ -80,9 +82,9 @@ export function registerSheetFillRangeCommand(
         ? 'row'
         : sourceHeight === 1 && sourceWidth >= 2 && target[0] === source.end[0]
         ? 'column'
-        : singleStep != null && target[1] === source.start[1] && target[0] !== source.start[0]
+        : (singleStep != null || singleTextSeries !== null) && target[1] === source.start[1] && target[0] !== source.start[0]
         ? 'row'
-        : singleStep != null && target[0] === source.start[0] && target[1] !== source.start[1]
+        : (singleStep != null || singleTextSeries !== null) && target[0] === source.start[0] && target[1] !== source.start[1]
         ? 'column'
         : null;
     const seriesSource =

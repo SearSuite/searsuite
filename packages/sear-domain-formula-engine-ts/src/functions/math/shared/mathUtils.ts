@@ -360,10 +360,38 @@ export function evaluateBinaryNumeric(
     name,
     evaluate(args, context): FormulaValue {
       if (args.length !== 2) return arityError();
-      const left = readScalar(args, 0, context);
-      if (isFormulaErrorValue(left)) return left;
-      const right = readScalar(args, 1, context);
-      return isFormulaErrorValue(right) ? right : operation(left, right);
+      const leftValue = readArrayArgument(args[0]!, context, true);
+      const rightValue = isFormulaArgumentKind(args[1]!, 'missing') ? 0 : readArrayArgument(args[1]!, context, true);
+      if (isFormulaErrorValue(leftValue)) return leftValue;
+      if (isFormulaErrorValue(rightValue)) return rightValue;
+      if (!Array.isArray(leftValue) && !Array.isArray(rightValue)) {
+        const left = numericScalarValue(leftValue, context, false, true);
+        if (isFormulaErrorValue(left)) return left;
+        const right = numericScalarValue(rightValue, context, false, true);
+        return isFormulaErrorValue(right) ? right : operation(left, right);
+      }
+      const leftRows = Array.isArray(leftValue) ? leftValue : [[leftValue]];
+      const rightRows = Array.isArray(rightValue) ? rightValue : [[rightValue]];
+      const rows = Math.max(leftRows.length, rightRows.length);
+      const columns = Math.max(
+        ...leftRows.map((row) => (Array.isArray(row) ? row.length : 1)),
+        ...rightRows.map((row) => (Array.isArray(row) ? row.length : 1)),
+      );
+      return Array.from({ length: rows }, (_, rowIndex) => Array.from({ length: columns }, (_, columnIndex) => {
+        const leftRow = leftRows.length === 1 ? 0 : rowIndex;
+        const rightRow = rightRows.length === 1 ? 0 : rowIndex;
+        const leftSource = leftRows[leftRow] as FormulaValue[] | undefined;
+        const rightSource = rightRows[rightRow] as FormulaValue[] | undefined;
+        const leftWidth = leftSource?.length ?? 0;
+        const rightWidth = rightSource?.length ?? 0;
+        const leftCell = leftSource?.[leftWidth === 1 ? 0 : columnIndex];
+        const rightCell = rightSource?.[rightWidth === 1 ? 0 : columnIndex];
+        if (leftCell === undefined || rightCell === undefined) return createFormulaError(FormulaErrorCode.NotAvailable);
+        const left = numericScalarValue(leftCell, context, false, true);
+        if (isFormulaErrorValue(left)) return left;
+        const right = numericScalarValue(rightCell, context, false, true);
+        return isFormulaErrorValue(right) ? right : operation(left, right);
+      }));
     },
   };
 }

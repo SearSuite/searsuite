@@ -47,7 +47,7 @@ export { AffixNode, AffixTextNode } from './AffixNode';
 export { SheetCornerNode } from './SheetCornerNode';
 export { SceneGraph } from './SceneGraph';
 export { StickyNode } from './StickyNode';
-export { TextNode } from './TextNode';
+export { TextNode, getSheetTextIndentInsets } from './TextNode';
 export { BlockManager } from './BlockManager';
 export { RichTextVisualNode, type RichTextVisualNodeInput } from './RichTextVisualNode';
 export { RichTextLineRenderer } from './RichTextLinePainter';

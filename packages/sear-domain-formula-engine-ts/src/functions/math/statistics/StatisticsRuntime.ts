@@ -20,12 +20,14 @@ import { collectReferenceCells, flatten, isRangeArgument, matrixFromArg } from '
 import { directStatisticalNumber, statisticalScalarNumber } from './statisticalInput';
 import { isBlankScalarInput } from '../../shared/blankScalarInput';
 import { numericDateText } from '../../shared/formulaNumericDateText';
-import { resolveConditionalReference } from '../../shared/conditionalReference';
+import { resolveConditionalReference, resolveUnionReferenceAreas } from '../../shared/conditionalReference';
 import { regressionInputShape, regressionInputSize, sameRegressionInputShape } from './regressionInputShape';
 import { multipleRegression, type RegressionStatistics } from './multipleRegression';
 import { standardizedCentralMoments } from './centralMoments';
 import { stableVariance } from '../../shared/stableVariance';
 import { evaluateForecastEts } from './forecastEtsModel';
+
+import { liftCriteriaArrays } from '../../shared/liftCriteriaArrays';
 
 type NumResult = any;
 type CellEntry = { value: FormulaValue; cell?: FormulaRangeCell };
@@ -71,8 +73,20 @@ function numericCell(value: FormulaValue): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function entriesForArg(arg: FormulaArg, context: EvalContext): CellEntry[] | FormulaError {
+function entriesForArg(arg: FormulaArg, context: EvalContext, allowUnion = false): CellEntry[] | FormulaError {
   if (!arg) return valueError();
+  if (allowUnion) {
+    const areas = resolveUnionReferenceAreas(arg, context);
+    if (isError(areas)) return areas;
+    if (areas) {
+      const result: CellEntry[] = [];
+      for (const area of areas) {
+        const error = forEachFormulaRangeCellWithMetadata(area, context, (cell) => { result.push({ value: cell.value, cell }); });
+        if (error) return error;
+      }
+      return result;
+    }
+  }
   const reference = resolveConditionalReference(arg, context);
   if (reference) {
     if ('kind' in reference) return reference;
@@ -99,7 +113,7 @@ function entries(args: FormulaArg[], context: EvalContext): CellEntry[] | Formul
   const result: CellEntry[] = [];
   for (const arg of args) {
     if (isFormulaArgumentKind(arg, 'missing')) continue;
-    const next = entriesForArg(arg, context);
+    const next = entriesForArg(arg, context, true);
     if (isError(next)) return next;
     result.push(...next);
   }
@@ -113,13 +127,14 @@ function numericValues(
 ): any {
   const result: number[] = [];
   for (const arg of args) {
-    const next = entriesForArg(arg, context);
+    const next = entriesForArg(arg, context, true);
     if (isError(next)) return next;
     const reference = isRangeArgument(arg);
     for (const entry of next) {
       if (isError(entry.value)) return entry.value;
-      if (reference && entry.cell?.source === 'empty') continue;
-      const numeric = reference
+      const isReference = reference || entry.cell !== undefined;
+      if (isReference && entry.cell?.source === 'empty') continue;
+      const numeric = isReference
         ? numericCell(entry.value)
         : typeof entry.value === 'number'
         ? entry.value
@@ -135,6 +150,7 @@ function numericValues(
 function deviationValues(args: FormulaArg[], context: EvalContext): number[] | FormulaError {
   const result: number[] = [];
   for (const arg of args) {
+    if (isFormulaArgumentKind(arg, 'missing')) continue;
     if (isBlankScalarInput(arg, context)) continue;
     const direct = directStatisticalNumber(arg, context);
     if (isError(direct)) return direct;
@@ -676,6 +692,10 @@ function conditionalValues(
   requireMatchingLengths = false,
   selectedOverride?: CellEntry[],
 ): FormulaValue {
+  const lifted = liftCriteriaArrays(args,
+    args.map((_, index) => index).filter((index) => index > selectedIndex && (index - selectedIndex) % 2 === 0),
+    context, (scalarArgs) => conditionalValues(scalarArgs, context, selectedIndex, mode, requireMatchingLengths, selectedOverride));
+  if (lifted !== undefined) return lifted;
   const selected = selectedOverride ?? criteriaValues(args[selectedIndex]!, context);
   if (isError(selected)) return selected;
   const pairs: Array<{ entries: CellEntry[]; criterion: FormulaValue }> = [];
@@ -786,9 +806,13 @@ function evaluateStatistics(name: string, args: FormulaArg[], context: EvalConte
       if (isError(cells)) return cells;
       return cells.reduce((total, entry) => total + (isBlankEntry(entry) ? 1 : 0), 0);
     }
-    case 'COUNTIF':
+    case 'COUNTIF': {
       if (args.length !== 2) return valueError();
-      return conditionalValues([args[0]!, args[0]!, args[1]!], context, 0, 'count');
+      const range = args[0]!;
+      const ast = range.kind === 'expression' ? range.ast : range.kind === 'value' ? range.sourceAst : undefined;
+      if (ast?.kind === FormulaNodeKind.Tuple) return valueError();
+      return conditionalValues([range, range, args[1]!], context, 0, 'count');
+    }
     case 'COUNTIFS':
       if (args.length < 2 || args.length % 2 !== 0) return valueError();
       return conditionalValues([args[0]!, args[0]!, ...args.slice(1)], context, 0, 'count', true);
@@ -843,6 +867,7 @@ function evaluateStatistics(name: string, args: FormulaArg[], context: EvalConte
     case 'MIN': {
       const values = deviationValues(args, context);
       if (isError(values)) return values;
+      if (name === 'MIN' && args.some((arg) => isFormulaArgumentKind(arg, 'missing'))) values.push(0);
       if (values.length === 0) return 0;
       return name === 'MAX' ? Math.max(...values) : Math.min(...values);
     }

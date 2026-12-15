@@ -229,10 +229,14 @@ describe('RecalcScheduler', () => {
     );
   });
 
-  it('handles cycle keys (lines 99-100)', () => {
+  it('BUG-087 publishes zero and reports a cycle when iteration is disabled', () => {
     graph.getLastCycleKeys = jest.fn().mockReturnValue([cellKey(1, 1)]);
     scheduler.markDirty([cellKey(1, 1)]);
-    expect(resultStore.set).toHaveBeenCalledWith(cellKey(1, 1), expect.objectContaining({ code: '#REF!' }));
+    expect(resultStore.set).toHaveBeenCalledWith(cellKey(1, 1), 0);
+    expect(trace.emit).toHaveBeenCalledWith(expect.objectContaining({
+      type: FormulaBatchFlushedEventType,
+      circularReferences: [{ row: 1, col: 1 }],
+    }));
     expect(graph.markClean).toHaveBeenCalledWith(cellKey(1, 1));
   });
 

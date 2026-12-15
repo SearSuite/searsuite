@@ -2,7 +2,7 @@ export function parseNumberValue(source: string, decimalSeparator = '.', groupSe
   decimalSeparator = decimalSeparator[0] ?? '';
   groupSeparator = groupSeparator[0] ?? '';
   if (!decimalSeparator || decimalSeparator === groupSeparator) return null;
-  let text = source.trim().replace(/\s+/g, '');
+  let text = source.trim().replace(/^\p{Sc}\s*/u, '');
   if (!text) return null;
 
   let percentCount = 0;

@@ -380,6 +380,19 @@ describe('Sheet selection keyboard regression', () => {
     }
   });
 
+  it('BUGS-66 ignores a pointer with no cell hit and accepts the next grid click', () => {
+    const { editor, core, selection } = createEditor();
+    try {
+      const before = editor.queries.run(GetSelection, undefined);
+      expect(() => selection.onMouseDown(core, { target: null, origin: { button: 0 } } as never)).not.toThrow();
+      expect(editor.queries.run(GetSelection, undefined)).toEqual(before);
+      selection.onMouseDown(core, { target: { properties: { region: CellRegion.Grid,
+        startRowIndex: 1, endRowIndex: 1, startColIndex: 1, endColIndex: 1 } }, origin: { button: 0 } } as never);
+      selection.onMouseUp(core, {} as never);
+      expect(editor.queries.run(GetActiveCell, undefined)).toEqual([1, 1]);
+    } finally { editor.destroy(); }
+  });
+
   it('routes pointer selection session transitions through the command bus', () => {
     const { editor, core, selection } = createEditor();
     const phases: string[] = [];

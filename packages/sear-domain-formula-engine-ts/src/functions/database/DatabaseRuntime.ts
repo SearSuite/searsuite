@@ -33,7 +33,9 @@ function evaluateDatabase(name: string, args: FormulaArg[], context: EvalContext
   const criteria = matrixFromArg(args[2], context);
   if (isErrorValue(criteria)) return criteria;
   if (database.length < 2 || (database[0]?.length ?? 0) === 0 || criteria.length < 1) return valueError();
-  const field = resolveField(args, context, database[0]);
+  const field = name === 'DCOUNT' && (args[1]?.kind === 'missing' || !args[1])
+    ? -1
+    : resolveField(args, context, database[0]);
   if (isFormulaError(field)) return field;
   const predicates = compileCriteria(criteria, database[0]);
   if (isFormulaError(predicates)) return predicates;
@@ -41,6 +43,8 @@ function evaluateDatabase(name: string, args: FormulaArg[], context: EvalContext
     .slice(1)
     .map((row, index) => ({ row, rowOffset: index + 1 }))
     .filter(({ row }) => predicates.length === 0 || predicates.some((predicate) => predicate(row)));
+  if (name === 'DCOUNT' && field === -1)
+    return selected.filter(({ row }) => row.some((value) => typeof value === 'number' && Number.isFinite(value))).length;
   const values = selected.map(({ row }) => row[field]).filter((value): value is FormulaValue => value !== undefined);
   if (name === 'DCOUNT') return values.filter((value) => typeof value === 'number' && Number.isFinite(value)).length;
   if (name === 'DCOUNTA') {

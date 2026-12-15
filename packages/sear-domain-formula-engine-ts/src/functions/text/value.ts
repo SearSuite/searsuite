@@ -14,10 +14,20 @@ export const VALUE: FormulaFunction = {
     if (args[0] && isBlankScalarInput(args[0], context)) return 0;
     const normalized = text.trim().replace(/^[\p{Sc}]\s*/u, '');
     const numericBody = normalized.replace(/%+$/, '');
-    const validGroups = !numericBody.includes(',') || /^[+-]?\d{1,3}(,\d{3})+(?:\.\d*)?$/.test(numericBody);
+    const validGroups = !/\s/.test(normalized) &&
+      (!numericBody.includes(',') || /^[+-]?\d{1,3}(,\d{3})+(?:\.\d*)?$/.test(numericBody));
     if (validGroups) {
       const numeric = parseNumberValue(normalized);
       if (numeric !== null) return numeric;
+    }
+    const mixedFraction = /^([+-]?\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(normalized);
+    if (mixedFraction) {
+      const whole = Number(mixedFraction[1]);
+      const numerator = Number(mixedFraction[2]);
+      const denominator = Number(mixedFraction[3]);
+      if (denominator !== 0 && numerator < denominator) {
+        return whole < 0 ? whole - numerator / denominator : whole + numerator / denominator;
+      }
     }
     return parseExcelDateTime(text, dateTimeParseOptions(context))?.serial ?? valueError();
   },

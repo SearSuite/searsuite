@@ -170,11 +170,17 @@ export function compareValues(
 ): number {
   if (isFormulaError(left)) return 1;
   if (isFormulaError(right)) return -1;
-  const leftNumber = typeof left === 'number' ? left : typeof left === 'boolean' ? (left ? 1 : 0) : Number(left);
-  const rightNumber = typeof right === 'number' ? right : typeof right === 'boolean' ? (right ? 1 : 0) : Number(right);
-  if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) return leftNumber - rightNumber;
-  const l = String(typeof left === 'object' && left && 'value' in left ? left.value : left).toLowerCase();
-  const r = String(typeof right === 'object' && right && 'value' in right ? right.value : right).toLowerCase();
+  const unwrap = (value: FormulaValue): FormulaValue => isFormulaText(value) ? value.value : value;
+  const leftValue = unwrap(left);
+  const rightValue = unwrap(right);
+  const category = (value: FormulaValue) => typeof value === 'number' ? 0 : typeof value === 'boolean' ? 1 : typeof value === 'string' ? 2 : 3;
+  const leftCategory = category(leftValue);
+  const rightCategory = category(rightValue);
+  if (leftCategory !== rightCategory) return leftCategory - rightCategory;
+  if (typeof leftValue === 'number' && typeof rightValue === 'number') return leftValue - rightValue;
+  if (typeof leftValue === 'boolean' && typeof rightValue === 'boolean') return Number(leftValue) - Number(rightValue);
+  const l = String(leftValue).toLowerCase();
+  const r = String(rightValue).toLowerCase();
   if (
     compareText &&
     (typeof left === 'string' || isFormulaText(left)) &&
@@ -192,6 +198,15 @@ export function compareSortValues(left: FormulaValue, right: FormulaValue): numb
     const r = rightText.toLowerCase();
     return l < r ? -1 : l > r ? 1 : 0;
   }
+  const sortCategory = (value: FormulaValue) => {
+    if (typeof value === 'number') return 0;
+    if (typeof value === 'string' || isFormulaText(value)) return 1;
+    if (typeof value === 'boolean') return 2;
+    return 3;
+  };
+  const leftCategory = sortCategory(left);
+  const rightCategory = sortCategory(right);
+  if (leftCategory !== rightCategory) return leftCategory - rightCategory;
   return compareValues(left, right);
 }
 

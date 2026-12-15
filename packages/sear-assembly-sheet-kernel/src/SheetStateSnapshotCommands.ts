@@ -1,3 +1,5 @@
+import { type IFormulaSourceProvider } from '@searsuite/sear-domain-formula-engine';
+import { CellType } from '@searsuite/sear-domain-cell-types';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { type PluginKey, type PluginManager } from '@searsuite/sear-assembly-plugin';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
@@ -29,29 +31,38 @@ export interface ExportSheetStateCommandResult extends SheetCommandResult {
 export const ExportSheetStateCommand = defineSheetCommand<void, ExportSheetStateCommandResult>('sheet.exportState');
 
 /** Registers sheet state snapshot commands for the default sheet assembly. */
-export function registerSheetStateSnapshotCommands(commands: SheetCommandBus, pluginManager: PluginManager): void {
+export function registerSheetStateSnapshotCommands(commands: SheetCommandBus, pluginManager: PluginManager, formulaSources?: IFormulaSourceProvider): void {
   commands.register(ExportSheetStateCommand, function createExportSheetStateCommand() {
-    return new ExportSheetStateSnapshotCommand(pluginManager);
+    return new ExportSheetStateSnapshotCommand(pluginManager, formulaSources);
   });
 }
 
 class ExportSheetStateSnapshotCommand implements SheetCommand<ExportSheetStateCommandResult> {
   readonly #pluginManager: PluginManager;
+  readonly #formulaSources: IFormulaSourceProvider | undefined;
 
   /** Stable command id mirrored from ExportSheetStateCommand. */
   public readonly id = ExportSheetStateCommand.id;
 
   /** Creates a command that reads and clones the current sheet state. */
-  public constructor(pluginManager: PluginManager) {
+  public constructor(pluginManager: PluginManager, formulaSources?: IFormulaSourceProvider) {
     this.#pluginManager = pluginManager;
+    this.#formulaSources = formulaSources;
   }
 
   /** Returns the cloned sheet state without mutating editor state. */
   public execute(_context: SheetCommandContext): ExportSheetStateCommandResult {
-    return {
-      pipeline: new Pipeline(this.id),
-      sheetState: captureSheetDocumentState(this.#pluginManager),
-    };
+    const sheetState = captureSheetDocumentState(this.#pluginManager);
+    // Preserve the same bound source used by editing and evaluation when remounting or saving.
+    if (this.#formulaSources) {
+      sheetState.sheetData.forEachStored((cell, row, col) => {
+        if (cell.type !== CellType.Formula) return;
+        const formula = this.#formulaSources?.getFormulaSource(row, col);
+        if (formula !== undefined && formula !== cell.formula)
+          sheetState.sheetData.addItem(row, col, { ...cell, formula });
+      });
+    }
+    return { pipeline: new Pipeline(this.id), sheetState };
   }
 }
 

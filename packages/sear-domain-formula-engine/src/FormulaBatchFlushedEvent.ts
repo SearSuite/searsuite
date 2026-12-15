@@ -8,4 +8,6 @@ export interface FormulaBatchFlushedEvent extends FormulaCalculationTraceEventBa
   readonly generation: number;
   readonly results: readonly FormulaFlushedCellResult[];
   readonly pendingCount: number;
+  /** Cells that were set to zero because iterative calculation is disabled. */
+  readonly circularReferences?: readonly { readonly row: number; readonly col: number }[];
 }

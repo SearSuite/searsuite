@@ -35,6 +35,22 @@ function evaluate(
 }
 
 describe('math and trigonometry built-ins', () => {
+  it('BUGS-96 lifts array criteria across conditional aggregations', () => {
+    const data = { '0,0': 'a', '1,0': 'ax', '2,0': 'a', '3,0': '~x', '4,0': 'b',
+      '0,1': 1, '1,1': 2, '2,1': 3, '3,1': 4, '4,1': 5 };
+    for (const formula of ['=COUNTIF(A1:A5,{"a","b"})', '=COUNTIFS(A1:A5,{"a","b"})']) {
+      expect(evaluate(formula, data)).toEqual([[2, 1]]);
+    }
+    for (const formula of ['=SUMIF(A1:A5,{"a","b"},B1:B5)', '=SUMIFS(B1:B5,A1:A5,{"a","b"})']) {
+      expect(evaluate(formula, data)).toEqual([[4, 5]]);
+    }
+    expect(evaluate('=AVERAGEIF(A1:A5,{"a","b"},B1:B5)', data)).toEqual([[2, 5]]);
+    expect(evaluate('=SUM(COUNTIF(A1:A5,{"a","b"}))', data)).toBe(3);
+    expect(evaluate('=COUNTIFS(A1:A5,{"a","b"},B1:B5,{">0";">3"})', data)).toEqual([[2, 1], [0, 1]]);
+    expect(evaluate('=COUNTIF(A1:A5,D1:E1)', { ...data, '0,3': 'a', '0,4': 'b' })).toEqual([[2, 1]]);
+    expect(evaluate('=COUNTIF(A1:A5,"a")', data)).toBe(2);
+  });
+
   it('BUG-336 applies ABS to each array element', () => {
     expect(evaluate('=ABS({-1,2})')).toEqual([[1, 2]]);
     expect(evaluate('=ABS(IF({TRUE,FALSE},-1,1/0))'))
@@ -930,6 +946,7 @@ describe('math built-in registry and scale', () => {
   });
 
   it('BUG-513/537/675/706/707 validates Roman text and extreme arithmetic', () => {
+    expect(evaluate('=ARABIC("-MMXI")')).toBe(-2011);
     for (const roman of ['IC', 'VX']) {
       expect(evaluate(`=ARABIC("${roman}")`)).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
     }
@@ -1020,6 +1037,11 @@ describe('math built-in registry and scale', () => {
     expect(evaluate('=MINVERSE({0.0000000000001})')).toEqual([[1e13]]);
     expect(evaluate('=MINVERSE({1,0.0000000000001;0,1})'))
       .toEqual([[1, -1e-13], [0, 1]]);
+  });
+
+  it('returns #NUM! instead of leaking non-finite matrix results', () => {
+    expect(evaluate('=MDETERM({1E308,0;0,1E308})')).toEqual({ kind: 'error', code: FormulaErrorCode.Number });
+    expect(evaluate('=MINVERSE(1E-323)')).toEqual({ kind: 'error', code: FormulaErrorCode.Number });
   });
 
   it('BUG-321 rounds only true midpoints to even', () => {

@@ -161,6 +161,16 @@ describe('information formulas', () => {
     });
   });
 
+  it('returns controlled results when workbook metadata omits sheets', () => {
+    const incomplete = { metadata: { ...metadata, readWorkbook: () => ({ currentSheetId: 's1' } as never) } };
+    expect(evaluateCategoryFormula('=INFO("numfile")', {}, incomplete)).toBe(1);
+    expect(evaluateCategoryFormula('=SHEETS()', {}, incomplete)).toBe(1);
+    expect(evaluateCategoryFormula('=SHEET()', {}, incomplete)).toEqual({
+      kind: 'error',
+      code: FormulaErrorCode.NotAvailable,
+    });
+  });
+
   it('reads STOCKHISTORY only from the synchronous host cache', () => {
     const services = new FormulaExternalServiceRegistry();
     const service: FormulaStockHistoryService = {

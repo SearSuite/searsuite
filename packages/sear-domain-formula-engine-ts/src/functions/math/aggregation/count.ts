@@ -26,7 +26,7 @@ import {
 } from '@searsuite/sear-domain-formula-engine';
 import { isFormulaError, isNumber } from '@searsuite/sear-foundation-utils';
 import { forEachFormulaRangeCellWithMetadata, isCurrentSheetRange, resolveFormulaRange } from '../../shared/helpers';
-import { resolveConditionalReference } from '../../shared/conditionalReference';
+import { resolveConditionalReference, resolveUnionReferenceAreas } from '../../shared/conditionalReference';
 import { directStatisticalNumber } from '../statistics/statisticalInput';
 
 function countArrayValues(values: FormulaValue[]): number {
@@ -90,6 +90,16 @@ export const COUNT: FormulaFunction = {
     let total = 0;
 
     for (const arg of args) {
+      const areas = resolveUnionReferenceAreas(arg, context);
+      if (areas && !Array.isArray(areas)) return areas;
+      if (areas) {
+        for (const area of areas) {
+          const count = countResolvedRange(area, context);
+          if (!isNumber(count)) return count;
+          total += count;
+        }
+        continue;
+      }
       if (
         isFormulaArgumentKind(arg, FormulaNodeKind.Range) ||
         isFormulaArgumentKind(arg, FormulaNodeKind.WorkbookRange) ||

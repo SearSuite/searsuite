@@ -12,15 +12,21 @@ import { FillSheetRangeCommand } from '../src';
 import { registerSheetFillRangeCommand } from '../src/SheetFillRangeCommand';
 
 describe('FillSheetRangeCommand', () => {
-  it('R2-001 advances a single formatted date and preserves exact-copy mode', () => {
-    const cells = new Map<string, CellMatrixElement>([['0,0', { type: 'number', value: 45292 }]]);
+  it.each([
+    [45292, 'row', [45292, 45293, 45294, 45295, 45296]],
+    ['Item 1', 'column', ['Item 1', 'Item 2', 'Item 3', 'Item 4', 'Item 5']],
+    ['Monday', 'row', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']],
+    ['Jan', 'row', ['Jan', 'Feb', 'Mar', 'Apr', 'May']],
+  ] as const)('BUGS-64 extends a single %s series and preserves exact-copy mode', (initial, axis, expected) => {
+    const cell: CellMatrixElement = typeof initial === 'number' ? { type: 'number', value: initial } : { type: 'string', value: initial };
+    const cells = new Map<string, CellMatrixElement>([['0,0', cell]]);
     const queries = new SheetQueryRegistry();
     queries.register(ReadSheetCellDataQuery, () => ({
       shape: [10, 10],
       getItem: (row, col) => cells.get(`${row},${col}`) ?? null,
     }));
     const formats = new SheetFormatTransferRegistry();
-    formats.register({ id: 'date', singleCellFillStep: (row, col) => (row === 0 && col === 0 ? 1 : null) });
+    formats.register({ id: 'date', singleCellFillStep: (row, col) => (typeof initial === 'number' && row === 0 && col === 0 ? 1 : null) });
     const commands = new SheetCommandBus();
     registerSheetFillRangeCommand(
       commands,
@@ -47,16 +53,14 @@ describe('FillSheetRangeCommand', () => {
       applyEffect: () => void 0,
     });
 
-    commands.run(FillSheetRangeCommand, { source: { start: [0, 0], end: [0, 0] }, target: [4, 0] });
-    expect(Array.from({ length: 5 }, (_, row) => cells.get(`${row},0`)?.value)).toEqual([
-      45292, 45293, 45294, 45295, 45296,
-    ]);
+    commands.run(FillSheetRangeCommand, { source: { start: [0, 0], end: [0, 0] }, target: axis === 'row' ? [4, 0] : [0, 4] });
+    expect(Array.from({ length: 5 }, (_, index) => cells.get(axis === 'row' ? `${index},0` : `0,${index}`)?.value)).toEqual(expected);
     commands.run(FillSheetRangeCommand, {
       source: { start: [0, 0], end: [0, 0] },
       target: [0, 1],
       mode: 'exact',
     });
-    expect(cells.get('0,1')?.value).toBe(45292);
+    expect(cells.get('0,1')?.value).toBe(initial);
   });
 
   it('rejects an invalid fill atomically and permits a later valid fill', () => {

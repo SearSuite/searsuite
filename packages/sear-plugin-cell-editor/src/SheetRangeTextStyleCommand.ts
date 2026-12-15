@@ -1,3 +1,4 @@
+import { ReadSheetCellTextStyleQuery, SheetCellTextStylePlugin, type SheetCellTextStyle } from '@searsuite/sear-plugin-cell-format';
 import {
   createSheetTransaction,
   normalizeSheetCommandRange,
@@ -26,7 +27,7 @@ export interface SheetRangeTextStyleInput {
   readonly styles: readonly (SheetRangeInput & TextStyleAttributes)[];
 }
 
-/** Counts unique stored cells across all selected ranges and samples their effective text attributes. */
+/** Counts unique cells across all selected ranges and samples their effective text attributes. */
 export interface SheetRangeTextStyleResult extends SheetCommandResult {
   readonly changedCells: number;
   readonly unchangedCells: number;
@@ -34,7 +35,7 @@ export interface SheetRangeTextStyleResult extends SheetCommandResult {
   readonly sample: readonly { row: number; col: number; style: Readonly<Record<string, unknown>> }[];
 }
 
-/** Applies text styles to the complete content of text cells in explicit styled ranges. */
+/** Applies text styles to the content and typography of cells in explicit styled ranges. */
 export const SetRangeCellTextStyleCommand = defineSheetCommand<SheetRangeTextStyleInput, SheetRangeTextStyleResult>(
   'range.setCellTextStyle',
 );
@@ -53,12 +54,14 @@ export function registerSheetRangeTextStyleCommand(
     const cells = new Map<
       string,
       {
-        previous: CellMatrixElement;
+        previous: CellMatrixElement | null;
         row: number;
         col: number;
         attrs: Readonly<Record<string, unknown>>;
       }
     >();
+    const styleReader = queries.has(ReadSheetCellTextStyleQuery) ? queries.run(ReadSheetCellTextStyleQuery, undefined) : undefined;
+    const styleOperations: ReturnType<typeof createUpdateCellOTOperation<SheetCellTextStyle>>[] = [];
     let unchangedCells = 0;
     let skippedNonTextCells = 0;
     const sample: { row: number; col: number; style: Readonly<Record<string, unknown>> }[] = [];
@@ -67,11 +70,16 @@ export function registerSheetRangeTextStyleCommand(
       const { attrs } = entry;
       if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs))
         throw new SearError('Provide text style attributes.');
-      const collectCell = (previous: CellMatrixElement, row: number, col: number): void => {
+      const collectCell = (previous: CellMatrixElement | null, row: number, col: number): void => {
         const key = `${row}:${col}`;
         const prior = cells.get(key);
         cells.set(key, { previous, row, col, attrs: prior ? { ...prior.attrs, ...attrs } : attrs });
       };
+      if (styleReader && Object.keys(typographyAttributes(attrs)).length > 0) {
+        for (let row = range.start[0]; row <= range.end[0]; row++)
+          for (let col = range.start[1]; col <= range.end[1]; col++) collectCell(data.getItem(row, col), row, col);
+        continue;
+      }
       if (data.forEachStoredInRange) {
         data.forEachStoredInRange(...range.start, ...range.end, collectCell);
         continue;
@@ -84,8 +92,14 @@ export function registerSheetRangeTextStyleCommand(
       }
     }
     for (const { previous, row, col, attrs } of cells.values()) {
-      if (previous.type !== CellType.String && previous.type !== CellType.RichText) {
-        skippedNonTextCells++;
+      if (previous?.type !== CellType.String && previous?.type !== CellType.RichText) {
+        const attributes = typographyAttributes(attrs);
+        if (!styleReader || Object.keys(attributes).length === 0) { skippedNonTextCells++; continue; }
+        const before = styleReader.getItem(row, col);
+        const next = { ...before, ...attributes };
+        if (deepEqual(before ?? {}, next)) { unchangedCells++; continue; }
+        styleOperations.push(createUpdateCellOTOperation<SheetCellTextStyle>([row, col], next, before));
+        if (sample.length < 8) sample.push({ row, col, style: { ...next } });
         continue;
       }
       const document =
@@ -109,18 +123,32 @@ export function registerSheetRangeTextStyleCommand(
       const value: CellMatrixElement = { type: CellType.RichText, value: next };
       operations.push(createUpdateCellOTOperation<CellMatrixElement>([row, col], value, previous));
     }
+    const pipeline = Pipeline.fromTransaction(
+      SetRangeCellTextStyleCommand.id,
+      createSheetTransaction(SheetDataPlugin.pluginKey, operations),
+    );
+    if (styleOperations.length > 0)
+      pipeline.addTransaction('cell-typography', createSheetTransaction(SheetCellTextStylePlugin.pluginKey, styleOperations));
     return {
       id: SetRangeCellTextStyleCommand.id,
       execute: () => ({
-        pipeline: Pipeline.fromTransaction(
-          SetRangeCellTextStyleCommand.id,
-          createSheetTransaction(SheetDataPlugin.pluginKey, operations),
-        ),
-        changedCells: operations.length,
+        pipeline,
+        changedCells: operations.length + styleOperations.length,
         unchangedCells,
         skippedNonTextCells,
         sample,
       }),
     };
   });
+}
+
+function typographyAttributes(attrs: Readonly<Record<string, unknown>>): SheetCellTextStyle {
+  const result: Record<string, unknown> = {};
+  for (const key of ['bold', 'italic', 'underline', 'strikethrough'])
+    if (typeof attrs[key] === 'boolean') result[key] = attrs[key];
+  for (const key of ['fontFamily', 'color'])
+    if (typeof attrs[key] === 'string' && attrs[key] !== '') result[key] = attrs[key];
+  if (typeof attrs['fontSize'] === 'number' && Number.isFinite(attrs['fontSize']) && attrs['fontSize'] > 0)
+    result['fontSize'] = attrs['fontSize'];
+  return result as SheetCellTextStyle;
 }

@@ -113,6 +113,10 @@ describe('spreadsheet format engine', () => {
     expect(formatExcelText(2_958_465, 'yyyy-mm-dd')).toBe('9999-12-31');
     expect(formatExcelText(2_958_466, 'yyyy-mm-dd')).toEqual({ kind: 'error', code: '#VALUE!' });
     expect(formatExcelText(2_958_465.9999999, 'yyyy-mm-dd hh:mm:ss')).toEqual({ kind: 'error', code: '#VALUE!' });
+    expect(formatSpreadsheetNumber(2_958_466, 'yyyy-mm-dd')).toBe('2958466');
+    expect(formatSpreadsheetNumber(0.5, '[hh]')).toBe('12');
+    expect(formatSpreadsheetNumber(0.5, '[mm]')).toBe('720');
+    expect(formatSpreadsheetNumber(0.5, '[ss]')).toBe('43200');
   });
 
   it('supports thousand scaling, scientific notation, and fractions', () => {
@@ -133,6 +137,24 @@ describe('spreadsheet format engine', () => {
     expect(formatExcelText(0.2, '?/0')).toBe('1/5');
     expect(formatExcelText(0.5, '?/0')).toBe('1/2');
     expect(formatExcelText(0.5, '?/16')).toBe('8/16');
+  });
+
+  it('falls back to General when a single conditional section does not match', () => {
+    expect(formatSpreadsheetNumber(-5, '[>0]"pos"')).toBe('-5');
+    expect(formatSpreadsheetNumber(6, '[=5]"five"')).toBe('6');
+  });
+
+  it('keeps quoted and escaped @ characters literal in numeric format codes', () => {
+    expect(formatSpreadsheetNumber(5, '0 "@"')).toBe('5 @');
+    expect(formatSpreadsheetNumber(5, '0 \\@')).toBe('5 @');
+    expect(formatSpreadsheetNumber(0.5, '@')).toBe('0.5');
+    expect(formatSpreadsheetNumber(0.5, '@"-x"')).toBe('0.5-x');
+    expect(formatSpreadsheetNumber(5, '[Red]0 @')).toBe('5 5');
+  });
+
+  it('formats numeric values with General and @ placeholders', () => {
+    expect(formatSpreadsheetNumber(1234.567, 'General')).toBe('1234.567');
+    expect(formatSpreadsheetNumber(5, '@')).toBe('5');
   });
 
   it('preserves question-mark alignment spaces in fraction text', () => {
@@ -184,6 +206,7 @@ describe('spreadsheet format engine', () => {
     expect(formatDollar(-1234.5, 1)).toBe('($1,234.5)');
     expect(formatFixed(1234.567, 2, false)).toBe('1,234.57');
     expect(parseNumberValue('1.234,5%', ',', '.')).toBe(12.345);
+    expect(parseNumberValue('$5')).toBe(5);
     expect(parseNumberValue('bad')).toBeNull();
   });
 

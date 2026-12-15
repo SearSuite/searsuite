@@ -22,7 +22,6 @@ export function isTruthy(value: FormulaValue): boolean | FormulaError {
     const upper = value.trim().toUpperCase();
     if (upper === 'TRUE') return true;
     if (upper === 'FALSE') return false;
-    if (upper === '') return createFormulaError(FormulaErrorCode.Value);
     return createFormulaError(FormulaErrorCode.Value);
   }
   return createFormulaError(FormulaErrorCode.Value);

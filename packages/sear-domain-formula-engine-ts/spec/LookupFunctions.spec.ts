@@ -295,14 +295,21 @@ describe('lookup and reference formulas', () => {
     const error = { kind: 'error' as const, code: FormulaErrorCode.Number };
     const context = createContext({ getCellValue: (row, col) => (row === 0 && col === 0 ? error : row * 2 + col) });
     expect(evaluate('=DROP(A1:B2,1)', context)).toEqual([[2, 3]]);
-    expect(evaluate('=DROP(A1,1)', context)).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
-    expect(evaluate('=DROP(5,1)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
-    expect(evaluate('=DROP({1,2;3,4},3)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
-    expect(evaluate('=DROP({1,2;3,4},-3)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
-    expect(evaluate('=DROP({1,2;3,4},2.0002)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
-    expect(evaluate('=DROP({1,2;3,4},-2.675)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
-    expect(evaluate('=DROP(A1:C1,1)', context)).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
-    expect(evaluate('=DROP({1,2;3,4},2)')).toEqual({ kind: 'error', code: FormulaErrorCode.Calculation });
+  });
+
+  it.each([
+    'DROP({1,2;3,4},2)',
+    'DROP({1,2;3,4},3)',
+    'DROP({1,2;3,4},-3)',
+    'DROP({1,2;3,4},2.0002)',
+    'DROP({1,2;3,4},-2.675)',
+    'DROP({1,2;3,4},0,2)',
+    'DROP(A1:A2,2)',
+    'DROP(A1:A2,3)',
+    'DROP(A1,1)',
+    'DROP(5,1)',
+  ])('BUGS-43 reports #CALC! for empty or oversized drops: %s', (expression) => {
+    expect(evaluate(`=ERROR.TYPE(${expression})`)).toBe(14);
   });
 
   it('wraps vectors with truncated positive counts and requested padding', () => {
@@ -547,6 +554,16 @@ describe('lookup and reference formulas', () => {
     expect(evaluate('=MATCH(1.5,{5;4;2;1},-1)')).toBe(3);
     expect(evaluate('=MATCH("a*",{"abc";"def"},0)')).toBe(1);
     expect(evaluate('=MATCH("d*",{"abc";"def"},0)')).toBe(2);
+  });
+
+  it.each([
+    ['=MATCH(1,{1,2,3},-2)', 1],
+    ['=MATCH(1,{1,2,3},-1)', 1],
+    ['=MATCH(0.5,{1,2,3},-2)', 3],
+    ['=MATCH(1.5,{3,2,1},-2)', 2],
+    ['=MATCH(2,{1,2,3},-2)', { kind: 'error', code: FormulaErrorCode.NotAvailable }],
+  ])('BUGS-75 follows WPS descending approximate matching: %s', (formula, expected) => {
+    expect(evaluate(formula)).toEqual(expected);
   });
 
   it('matches text wildcards in exact VLOOKUP and HLOOKUP', () => {

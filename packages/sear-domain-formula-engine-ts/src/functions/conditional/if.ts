@@ -53,6 +53,8 @@ export const IF: FormulaFunction = {
     const condition = isTruthy(value);
     if (isFormulaError(condition)) return condition;
     const selected = condition ? args[1] : args[2];
-    return selected === undefined ? false : readLazyArg(selected, context);
+    if (selected === undefined) return false;
+    if (selected.kind === 'missing') return 0;
+    return readLazyArg(selected, context);
   },
 };

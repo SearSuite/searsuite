@@ -3,10 +3,10 @@ import { matrixArg, numberArg, booleanArg, compareSortValues, lookupValueError, 
 
 function sortCategory(value: FormulaValue): number {
   if (typeof value === 'number') return 0;
-  if (typeof value === 'boolean') return 1;
+  if (typeof value === 'boolean') return 2;
   if (value === null || value === '' || typeof value === 'object' && 'value' in value && value.value === '')
     return 3;
-  return 2;
+  return 1;
 }
 
 /** SORT orders rows by one column. Example: =SORT(A1:B3,1,1). */
@@ -22,7 +22,8 @@ export const SORT: FormulaFunction = {
     if (isFormulaError(order)) return order;
     const byColumn = booleanArg(args[3], context);
     if (isFormulaError(byColumn)) return byColumn;
-    const sortable = byColumn ? transpose(matrix) : matrix;
+    const rowVector = !byColumn && matrix.length === 1 && matrix[0]!.length > 1;
+    const sortable = byColumn || rowVector ? transpose(matrix) : matrix;
     const column = Math.trunc(index);
     if (column < 1 || column > sortable[0]!.length || ![1, -1].includes(order))
       return lookupValueError();
@@ -32,6 +33,6 @@ export const SORT: FormulaFunction = {
       const categoryDifference = sortCategory(left) - sortCategory(right);
       return (categoryDifference || compareSortValues(left, right)) * order;
     });
-    return byColumn ? transpose(sorted) : sorted;
+    return byColumn || rowVector ? transpose(sorted) : sorted;
   },
 };

@@ -19,10 +19,14 @@ import {
 import { isFormulaErrorValue, matrixDimensions, matrixFromArg, numericOrZero } from '../shared/mathUtils';
 import { resolveConditionalReference } from '../../shared/conditionalReference';
 
+import { liftCriteriaArrays } from '../../shared/liftCriteriaArrays';
+
 export const SUMIF: FormulaFunction = {
   name: 'SUMIF',
   evaluate(args: FormulaArg[], context: EvalContext): FormulaValue {
     if (args.length < 2 || args.length > 3) return createFormulaError(FormulaErrorCode.Value);
+    const lifted = liftCriteriaArrays(args, [1], context, (scalarArgs) => SUMIF.evaluate(scalarArgs, context));
+    if (lifted !== undefined) return lifted;
     const criteriaRange = resolveConditionalReference(args[0], context);
     const criteria = readArg(args[1], context);
     if (isFormulaErrorValue(criteria)) {

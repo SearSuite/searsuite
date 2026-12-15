@@ -239,14 +239,13 @@ export class RecalcScheduler {
     if (cycleKeys.length > 0) {
       const context = this.#createEvalContext();
       const settings = this.#iterationSettings?.getSettings();
+      const iterate = settings?.enabled && settings.maxIterations > 0 && settings.maxChange >= 0;
       this.#flushResults(
-        settings?.enabled && settings.maxIterations > 0 && settings.maxChange >= 0
+        iterate
           ? this.#evaluateCycle(cycleKeys, context, settings.maxIterations, settings.maxChange)
-          : cycleKeys.map((key) => ({
-              key,
-              value: createFormulaError(FormulaErrorCode.Reference),
-            })),
+          : cycleKeys.map((key) => ({ key, value: 0 })),
         context,
+        !iterate,
       );
       for (const key of cycleKeys) this.#graph.markClean(key);
     }
@@ -569,7 +568,7 @@ export class RecalcScheduler {
    * 2. Write resultStore.
    * 3. Notify the render invalidator bound by the assembly layer so new results become visible.
    */
-  #flushResults(results: EvalResult[], context: EvalContext): void {
+  #flushResults(results: EvalResult[], context: EvalContext, hasCircularReferences = false): void {
     this.#assertCommandWrite();
     if (results.length === 0) return;
     const changedKeys: CellKey[] = [];
@@ -627,6 +626,7 @@ export class RecalcScheduler {
       generation: this.#currentGeneration,
       results: flushedResults,
       pendingCount: this.#graph.pendingCount,
+      ...(hasCircularReferences && { circularReferences: flushedResults.map(({ row, col }) => ({ row, col })) }),
     });
     this.#renderInvalidator.publishResults(changedKeys);
   }

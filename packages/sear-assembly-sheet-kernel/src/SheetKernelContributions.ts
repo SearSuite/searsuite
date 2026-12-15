@@ -1,3 +1,4 @@
+import { IFormulaSourceProvider } from '@searsuite/sear-domain-formula-engine';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import {
@@ -92,7 +93,7 @@ export function registerSheetKernelContributions(
     commands,
     container.resolve<SheetDisplayedValueChanges>(SheetDisplayedValueChanges.symbol),
   );
-  registerSheetStateSnapshotCommands(commands, runtime.plugins);
+  registerSheetStateSnapshotCommands(commands, runtime.plugins, container.resolve<IFormulaSourceProvider>(IFormulaSourceProvider.symbol));
   registerSheetSessionStateCommands(commands, runtime.session);
 }
 
