@@ -291,6 +291,11 @@ describe('text formula functions', () => {
     expect(evaluate('=ARRAYTOTEXT(A1:B1,1)', { '0,0': 1, '0,1': 'x' })).toBe('{1,"x"}');
   });
 
+  it('parses mixed fraction text in VALUE', () => {
+    expect(evaluate('=VALUE("1 1/2")')).toBe(1.5);
+    expect(evaluate('=VALUE("3 3/4")')).toBe(3.75);
+  });
+
   it('supports byte-oriented text functions with a DBCS text locale', () => {
     expect(evaluate('=LENB("A中B")', {}, CjkFormulaTextLocale)).toBe(4);
     expect(evaluate('=LEFTB("A中B",2)', {}, CjkFormulaTextLocale)).toBe('A ');

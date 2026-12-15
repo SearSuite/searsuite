@@ -27,6 +27,10 @@ describe('logical formulas', () => {
     expect(evaluateCategoryFormula('=NOT("1")')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
     expect(evaluateCategoryFormula('=IF("0",42,1/0)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
     expect(evaluateCategoryFormula('=NOT("FALSE")')).toBe(true);
+    // WPS reference IF/00114 selects the false branch for literal logical text.
+    expect(evaluateCategoryFormula('=IF("FALSE",42,1/0)')).toEqual({ kind: 'error', code: FormulaErrorCode.DivisionByZero });
+    expect(evaluateCategoryFormula('=IF("TRUE",1,2)')).toBe(1);
+
     expect(evaluateCategoryFormula('=IFS("",1,TRUE,2)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
     expect(evaluateCategoryFormula('=IFNA(NA(),42)')).toBe(42);
     expect(evaluateCategoryFormula('=IFNA(1/0,42)')).toEqual({ kind: 'error', code: FormulaErrorCode.DivisionByZero });

@@ -9,11 +9,16 @@ import { matchesCriteria, readArg } from '../../shared/helpers';
 import { resolveConditionalReference } from '../../shared/conditionalReference';
 import { sumIfsRanges } from './sumifsUtils';
 
+import { liftCriteriaArrays } from '../../shared/liftCriteriaArrays';
+
 export const SUMIFS: FormulaFunction = {
   name: 'SUMIFS',
   evaluate(args, context): FormulaValue {
     if (args.length < 3 || args.length % 2 === 0) return valueError();
 
+    const lifted = liftCriteriaArrays(args, args.map((_, index) => index).filter((index) => index > 0 && index % 2 === 0),
+      context, (scalarArgs) => SUMIFS.evaluate(scalarArgs, context));
+    if (lifted !== undefined) return lifted;
     const sumRange = resolveConditionalReference(args[0]!, context);
     const criteriaRanges = args.slice(1).filter((_, index) => index % 2 === 0);
     const criteriaArgs = args.slice(1).filter((_, index) => index % 2 === 1);

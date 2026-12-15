@@ -1,15 +1,22 @@
+import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
 /** @jest-environment node */
 
 import { createHeadlessEditor, createHeadlessWorkbookEditor, type HeadlessWorkbookEditor } from '../src';
 import {
   ActivateWorkbookSheetCommand,
+  RemoveWorkbookSheetCommand,
+  UndoWorkbookCommand,
+  ExportWorkbookStateCommand,
+  SetWorkbookFormulaTableCommand,
+  WorkbookFormulaObjectsMetadataKey,
   WorkbookStructureMoveError,
   WorkbookFormulaPlugin,
 } from '@searsuite/sear-assembly-workbook-kernel';
-import { MoveRowsCommand } from '@searsuite/sear-assembly-commands';
+import { MoveRowsCommand, InsertRowCommand, DeleteRowCommand } from '@searsuite/sear-assembly-commands';
 import { UndoSheetCommand, RedoSheetCommand } from '@searsuite/sear-plugin-history';
-import { createWorkbookDocumentState } from '@searsuite/sear-domain-workbook';
-import { GetFormulaCellStatusCommand, waitForFormulaIdle } from '@searsuite/sear-plugin-formula';
+import { createWorkbookDocumentState, WorkbookError } from '@searsuite/sear-domain-workbook';
+import { FormulaCalculationTraceObservation, GetFormulaCellStatusCommand, waitForFormulaIdle } from '@searsuite/sear-plugin-formula';
+import { CommitCellEditCommand, HandleDocumentInputCommand, OpenCellEditorCommand } from '@searsuite/sear-plugin-cell-editor';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { AlignmentMatrix, VerticalAlignmentMatrix } from '@searsuite/sear-plugin-alignment';
 import { CellFillMatrix } from '@searsuite/sear-plugin-cell-fill';
@@ -18,7 +25,7 @@ import { DuplicateMatrix } from '@searsuite/sear-plugin-duplicate';
 import { CellFormatMatrix } from '@searsuite/sear-plugin-cell-format';
 import { CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 import { CellType } from '@searsuite/sear-domain-cell-types';
-import { FormulaDateSystem } from '@searsuite/sear-domain-formula-engine';
+import { FormulaBatchFlushedEventType, FormulaDateSystem } from '@searsuite/sear-domain-formula-engine';
 import { ColumnShapeDimensionsCSRMatrix, CSRMatrix, RowShapeDimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import type { SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 
@@ -55,6 +62,98 @@ function formulaStatus(editor: { commands: { run: Function } }, row: number, col
 }
 
 describe('headless formula and workbook runtime', () => {
+  it('BUGS-78 rejects malformed table arguments with a workbook error and accepts a later valid table', () => {
+    const workbook = createHeadlessWorkbookEditor({ documentState: createWorkbookDocumentState<SheetDocumentState>({
+      id: 'bugs-78', sheets: [{ id: 'main', name: 'Sheet1' }], sheetStates: { main: createSheetState([]) },
+    }) });
+    try {
+      const before = workbook.document.getState();
+      const invalidInputs = [
+        null,
+        {},
+        { name: 'T1', range: 'Sheet1!A1:B3' },
+        { name: 'T1', sheet: 42, range: 'A1:B3' },
+        { name: 'T1', sheet: 'Sheet1', range: 'A1:' },
+      ];
+      for (const input of invalidInputs) {
+        expect(() => workbook.commands.run(SetWorkbookFormulaTableCommand, input as never)).toThrow(WorkbookError);
+        expect(workbook.document.getState()).toEqual(before);
+      }
+      workbook.commands.run(SetWorkbookFormulaTableCommand, { name: 'Data', sheet: 'Sheet1', range: 'A1:B3', headers: true });
+      expect(workbook.document.getState().metadata).toMatchObject({ [WorkbookFormulaObjectsMetadataKey]: { tables: [{ name: 'Data', sheet: 'Sheet1', range: 'A1:B3' }] } });
+    } finally { workbook.destroy(); }
+  });
+
+  it('BUGS-18 reports unapplied workbook history instead of claiming a sheet edit was undone', async () => {
+    const workbook = createHeadlessWorkbookEditor({ plugins: [WorkbookFormulaPlugin], documentState: createWorkbookDocumentState<SheetDocumentState>({
+      id: 'bugs-18', sheets: [{ id: 'main', name: 'Main' }],
+      sheetStates: { main: createSheetState([[0, 0, { type: CellType.Number, value: 10 }], [1, 0, { type: CellType.Number, value: 20 }]]) },
+    }) });
+    try {
+      const editor = workbook.sheets.getActiveEditor();
+      editor.commands.run(DeleteRowCommand, { index: 0, count: 1 });
+      const receipt = await workbook.commands.run(UndoWorkbookCommand, undefined);
+      expect(receipt.result.applied).toBe(false);
+      expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 0)?.value).toBe(20);
+      editor.commands.run(UndoSheetCommand, undefined);
+      expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 0)?.value).toBe(10);
+    } finally { workbook.destroy(); }
+  });
+
+  it('BUGS-89 shifts cross-sheet references after inserting source rows', async () => {
+    const workbook = createHeadlessWorkbookEditor({ plugins: [WorkbookFormulaPlugin], documentState: createWorkbookDocumentState<SheetDocumentState>({
+      id: 'bugs-89', sheets: [{ id: 'source', name: 'Sheet1' }, { id: 'target', name: 'Sheet2' }],
+      sheetStates: {
+        source: createSheetState([[0, 0, { type: CellType.Number, value: 10 }], [1, 0, { type: CellType.Number, value: 20 }]]),
+        target: createSheetState([[0, 0, { type: CellType.Formula, formula: '=Sheet1!A1*3' }], [1, 0, { type: CellType.Formula, formula: '=SUM(Sheet1!A1:A2)' }]]),
+      },
+    }) });
+    try {
+      workbook.sheets.getActiveEditor().commands.run(InsertRowCommand, { index: 0, count: 1 });
+      await workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+      const editor = workbook.sheets.getActiveEditor();
+      await waitForFormulaIdle(editor.commands);
+      const data = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
+      expect(data.getItem(0, 0)?.formula).toBe('=Sheet1!A2*3');
+      expect(data.getItem(1, 0)?.formula).toBe('=SUM(Sheet1!A2:A3)');
+      expect(formulaStatus(editor, 0, 0).result).toBe(30);
+      expect(formulaStatus(editor, 1, 0).result).toBe(30);
+      const saved = (await workbook.commands.run(ExportWorkbookStateCommand, undefined)).result.documentState;
+      const restored = createHeadlessWorkbookEditor({ documentState: saved, plugins: [WorkbookFormulaPlugin] });
+      try {
+        await restored.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+        const target = restored.sheets.getActiveEditor(); await waitForFormulaIdle(target.commands);
+        expect(formulaStatus(target, 0, 0).result).toBe(30);
+        expect(formulaStatus(target, 1, 0).result).toBe(30);
+      } finally { restored.destroy(); }
+    } finally { workbook.destroy(); }
+  });
+
+  it('BUGS-19 rewrites references when their source sheet is removed', async () => {
+    const workbook = createHeadlessWorkbookEditor({ plugins: [WorkbookFormulaPlugin], documentState: createWorkbookDocumentState<SheetDocumentState>({
+      id: 'bugs-19', sheets: [{ id: 'source', name: 'Sheet1' }, { id: 'target', name: 'Sheet2' }],
+      sheetStates: { source: createSheetState([[0, 0, { type: CellType.Number, value: 10 }]]),
+        target: createSheetState([[0, 0, { type: CellType.Formula, formula: '=Sheet1!A1*3' }]]) },
+    }) });
+    try {
+      await workbook.commands.run(RemoveWorkbookSheetCommand, { sheetId: 'source' });
+      const editor = workbook.sheets.getActiveEditor(); await waitForFormulaIdle(editor.commands);
+      const cell = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 0);
+      expect(cell?.formula).toBe('=#REF!A1*3');
+      expect(formulaStatus(editor, 0, 0).result).toEqual({ kind: 'error', code: '#REF!' });
+      const saved = (await workbook.commands.run(ExportWorkbookStateCommand, undefined)).result.documentState;
+      const restored = createHeadlessWorkbookEditor({ documentState: saved, plugins: [WorkbookFormulaPlugin] });
+      try {
+        const target = restored.sheets.getActiveEditor(); await waitForFormulaIdle(target.commands);
+        expect(formulaStatus(target, 0, 0).result).toEqual({ kind: 'error', code: '#REF!' });
+      } finally { restored.destroy(); }
+      await workbook.commands.run(UndoWorkbookCommand, undefined);
+      await workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+      const target = workbook.sheets.getActiveEditor(); await waitForFormulaIdle(target.commands);
+      expect(formulaStatus(target, 0, 0).result).toBe(30);
+    } finally { workbook.destroy(); }
+  });
+
   it('uses per-workbook iteration settings for circular formulas', async () => {
     const makeWorkbook = (id: string, enabled: boolean) =>
       createHeadlessWorkbookEditor({
@@ -72,10 +171,37 @@ describe('headless formula and workbook runtime', () => {
       const ordinarySheet = ordinary.sheets.getActiveEditor();
       await Promise.all([waitForFormulaIdle(iterativeSheet.commands), waitForFormulaIdle(ordinarySheet.commands)]);
       expect(formulaStatus(iterativeSheet, 0, 0).result).toBeCloseTo(2, 8);
-      expect(formulaStatus(ordinarySheet, 0, 0).result).toEqual({ kind: 'error', code: '#REF!' });
+      expect(formulaStatus(ordinarySheet, 0, 0).result).toBe(0);
     } finally {
       ordinary.destroy();
       iterative.destroy();
+    }
+  });
+
+  it('BUGS-87 reports a mutual circular reference and recalculates after it is removed', async () => {
+    const editor = createHeadlessEditor({ sheetState: createSheetState([]) });
+    try {
+      const onCircular = jest.fn();
+      editor.observations.subscribe(FormulaCalculationTraceObservation, (event) => {
+        if (event.type === FormulaBatchFlushedEventType && event.circularReferences) onCircular(event.circularReferences);
+      });
+      const write = (column: number, text: string) => {
+        editor.commands.run(OpenCellEditorCommand, { row: 0, column, replaceContent: true });
+        editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text });
+        editor.commands.run(CommitCellEditCommand, undefined);
+      };
+      write(0, '=B1+1');
+      write(1, '=A1+1');
+      await waitForFormulaIdle(editor.commands);
+      expect(formulaStatus(editor, 0, 0).result).toBe(0);
+      expect(formulaStatus(editor, 0, 1).result).toBe(0);
+      expect(onCircular).toHaveBeenCalledWith(expect.arrayContaining([{ row: 0, col: 0 }, { row: 0, col: 1 }]));
+      write(1, '5');
+      await waitForFormulaIdle(editor.commands);
+      expect(formulaStatus(editor, 0, 0).result).toBe(6);
+      expect(onCircular).toHaveBeenCalledTimes(1);
+    } finally {
+      editor.destroy();
     }
   });
 

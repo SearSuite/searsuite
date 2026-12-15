@@ -1,4 +1,4 @@
-import type { SheetCellTextStyle } from '@searsuite/sear-plugin-cell-format';
+import type { SheetCellProtection, SheetCellTextStyle } from '@searsuite/sear-plugin-cell-format';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { AlignmentMatrix, VerticalAlignmentMatrix } from '@searsuite/sear-plugin-alignment';
 import { CellFillMatrix } from '@searsuite/sear-plugin-cell-fill';
@@ -37,6 +37,7 @@ export interface SheetDocumentState {
   /** Sparse duplicate-item highlight state. */
   duplicates: DuplicateMatrix;
   readonly cellTextStyles?: CSRMatrix<SheetCellTextStyle | null>;
+  readonly cellProtections?: CSRMatrix<SheetCellProtection | null>;
   /** Sparse per-cell number-format state. */
   cellFormats: CellFormatMatrix;
   /** Sparse per-row fixed state. */

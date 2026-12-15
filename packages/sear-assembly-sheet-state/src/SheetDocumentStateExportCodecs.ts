@@ -16,7 +16,7 @@ import { DataValidationMatrix, SheetDataValidationPlugin } from '@searsuite/sear
 import { SheetFilterMatrix, SheetFilterPlugin } from '@searsuite/sear-plugin-filter';
 import { SheetCellBorderPlugin } from '@searsuite/sear-plugin-cell-border';
 import { SheetDuplicatePlugin } from '@searsuite/sear-plugin-duplicate';
-import { SheetCellFormatPlugin, SheetCellTextStylePlugin } from '@searsuite/sear-plugin-cell-format';
+import { SheetCellFormatPlugin, SheetCellProtectionPlugin, SheetCellTextStylePlugin } from '@searsuite/sear-plugin-cell-format';
 import { SheetFixedRowPlugin } from '@searsuite/sear-plugin-fixed-row';
 import { SheetFreezePlugin } from '@searsuite/sear-plugin-freeze';
 
@@ -35,6 +35,7 @@ const DefaultSheetDocumentStateContributions = [
   SheetDuplicatePlugin.documentState,
   SheetCellFormatPlugin.documentState,
   SheetCellTextStylePlugin.documentState,
+  SheetCellProtectionPlugin.documentState,
   SheetFixedRowPlugin.documentState,
   SheetFreezePlugin.documentState,
   SheetCellMergePlugin.documentState,

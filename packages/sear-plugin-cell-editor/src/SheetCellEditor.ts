@@ -1118,7 +1118,10 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   }
 
   #createCommitCellEditCommand(input: SheetCommitCellEditInput | void): PipelineExecutionCommand {
-    if (!this.#canCommitFormula(input?.fillSelection)) {
+    const nextSelection = input?.nextSelection;
+    const draft = this.#checkCommitDraft(input?.fillSelection);
+    const discard = draft === 'invalid-formula' && input?.reason === SheetCellEditorExitReason.OutsideClick && nextSelection;
+    if (draft !== 'valid' && !discard) {
       return new PipelineExecutionCommand(
         CommitCellEditCommand.id,
         new Pipeline(SheetCellEditorPipelineName.CommitEdit),
@@ -1129,13 +1132,12 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       (!Number.isFinite(input.minimumRowHeight) || input.minimumRowHeight <= 0)
     )
       throw new SearError('Minimum row height must be positive and finite.');
-    const nextSelection = input?.nextSelection;
     const name =
       input?.pipelineName ??
       (nextSelection ? SheetCellEditorPipelineName.EditExitAndSelect : SheetCellEditorPipelineName.CommitEdit);
-    const pipeline = input?.fillSelection
-      ? this.#buildCommitPipeline(name, true, input?.minimumRowHeight)
-      : this.#buildCommitPipeline(name, false, input?.minimumRowHeight);
+    const pipeline = discard
+      ? this.#buildCancelPipeline(name)
+      : this.#buildCommitPipeline(name, input?.fillSelection, input?.minimumRowHeight);
     if (nextSelection) {
       pipeline.add(SheetCellEditorPipelineStepName.SelectCell, this.#createSelectionTransaction(nextSelection));
       pipeline.addInteraction(SheetSelectionPipelineStepName.RecordSelectionChange, {
@@ -1145,7 +1147,10 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
         source: SheetSelectionSource.Pointer,
       });
     }
-    this.#appendEditExitInteraction(pipeline, input?.reason ?? SheetCellEditorExitReason.Commit);
+    this.#appendEditExitInteraction(
+      pipeline,
+      discard ? SheetCellEditorExitReason.Cancel : (input?.reason ?? SheetCellEditorExitReason.Commit),
+    );
     return new PipelineExecutionCommand(CommitCellEditCommand.id, pipeline, input?.historyGroup);
   }
 
@@ -1204,12 +1209,17 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   }
 
   #createCancelCellEditCommand(_input: SheetCancelCellEditInput | void): PipelineExecutionCommand {
-    const { transaction } = this.#performCleanup();
-    const pipeline = new Pipeline(SheetCellEditorPipelineName.CancelEdit);
-    pipeline.add(SheetCellEditorPipelineStepName.ExitEditMode, transaction);
+    const pipeline = this.#buildCancelPipeline(SheetCellEditorPipelineName.CancelEdit);
     this.#appendEditExitInteraction(pipeline, SheetCellEditorExitReason.Cancel);
-    pipeline.addPostCommit('finish-cell-edit', () => this.#finishEditSession('cancel'));
     return new PipelineExecutionCommand(CancelCellEditCommand.id, pipeline);
+  }
+
+  #buildCancelPipeline(name: string): Pipeline {
+    const { transaction } = this.#performCleanup();
+    const pipeline = new Pipeline(name);
+    pipeline.add(SheetCellEditorPipelineStepName.ExitEditMode, transaction);
+    pipeline.addPostCommit('finish-cell-edit', () => this.#finishEditSession('cancel'));
+    return pipeline;
   }
 
   #openCellEditor(row: number, col: number, replaceContent: boolean): void {
@@ -1289,7 +1299,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     return !this.#isEditing;
   }
 
-  #canCommitFormula(fillSelection = false): boolean {
+  #checkCommitDraft(fillSelection = false): 'valid' | 'invalid-formula' | 'invalid-value' {
     const document = (this.#editSession?.getDocument() ?? this.#session.pendingDoc) as RichDocNode[];
     const text = completeFormulaForCommit(document.map(paraText).join('\n'));
     const diagnostic = this.#formulaParser
@@ -1299,16 +1309,16 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       const limit = SheetCellInputValidationRegistry.validateTextLimits(text);
       if (limit?.reject) {
         this.#publishCellInputRejection(limit.message ?? 'Invalid cell value', text.length);
-        return false;
+        return 'invalid-value';
       }
       const anchor = this.getState()[0].getPoint(0);
       for (const [row, col] of this.#getCommitTargets(anchor, fillSelection)) {
         const validation = this.#inputValidation?.validate(row, col, text);
         if (!validation?.reject) continue;
         this.#publishCellInputRejection(validation.message ?? 'Invalid cell value', text.length, [row, col]);
-        return false;
+        return 'invalid-value';
       }
-      return true;
+      return 'valid';
     }
     this.#publishFormulaAssist({
       ...this.#formulaAssistState,
@@ -1316,7 +1326,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       diagnostic,
       anchor: this.#formulaAssistState.anchor,
     });
-    return false;
+    return 'invalid-formula';
   }
 
   #getCommitTargets(anchor: Point, fillSelection: boolean): Point[] {

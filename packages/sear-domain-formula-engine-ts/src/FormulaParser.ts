@@ -285,7 +285,7 @@ export class FormulaParser implements IFormulaParser {
 
     if (ch === '@') {
       this.#advance();
-      return this.#parseExponent();
+      return { kind: FormulaNodeKind.Unary, op: '@', operand: this.#parseExponent() };
     }
 
     // Prefix unary operator: - or +.
@@ -319,6 +319,15 @@ export class FormulaParser implements IFormulaParser {
         }
         this.#advance();
         result = { kind: FormulaNodeKind.Spill, reference: result };
+        continue;
+      }
+      if (this.#peek() === ':') {
+        this.#advance();
+        const right = this.#parseAtom();
+        if ((!isReferenceExpression(result) && result.kind !== FormulaNodeKind.Call) ||
+            (!isReferenceExpression(right) && right.kind !== FormulaNodeKind.Call))
+          throw new SearError('Range endpoints must be references.');
+        result = { kind: FormulaNodeKind.Binary, op: ':', left: result, right };
         continue;
       }
       if (this.#pos > beforeWhitespace && isReferenceExpression(result) && isReferenceStart(this.#peek())) {
@@ -391,6 +400,10 @@ export class FormulaParser implements IFormulaParser {
         this.#input.slice(this.#pos, this.#pos + value.length).toUpperCase() === value);
       if (code) {
         this.#pos += code.length;
+        if (code === FormulaErrorCode.Reference) {
+          const retainedAddress = /^(?:\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}\$?\d+)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d+:\$?\d+)/.exec(this.#input.slice(this.#pos));
+          this.#pos += retainedAddress?.[0].length ?? 0;
+        }
         return { kind: FormulaNodeKind.Error, code };
       }
     }
@@ -421,7 +434,7 @@ export class FormulaParser implements IFormulaParser {
     // Boolean: TRUE, FALSE.
     // Cell reference: A1, $A$1, AA10.
     // Range reference: A1:C3.
-    if (ch !== void 0 && /[A-Za-z_$]/.test(ch)) {
+    if (ch !== void 0 && isIdentifierStart(ch)) {
       return this.#parseIdentifier();
     }
 
@@ -441,7 +454,6 @@ export class FormulaParser implements IFormulaParser {
       throw new SearError(`Invalid number at position ${this.#pos}`);
     }
     const value = parseSpreadsheetNumericLiteral(literal);
-    if (!Number.isFinite(value)) throw new SearError(`Invalid number: ${literal}`);
     this.#pos += literal.length;
     // Retain source spelling for formula round-trips and argument-bound checks.
     const rawLiteral = /[eE]/.test(literal) || Number(literal) !== value || Number(literal) > Number.MAX_SAFE_INTEGER
@@ -492,7 +504,11 @@ export class FormulaParser implements IFormulaParser {
         return { kind: FormulaNodeKind.Array, rows };
       }
 
-      row.push(this.#parseExpression());
+      const item = this.#parseExpression();
+      if (item.kind === FormulaNodeKind.Array) {
+        throw new SearError(`Nested array constants are not supported at position ${this.#pos}`);
+      }
+      row.push(item);
       this.#skipWhitespace();
       const separator = this.#peek();
       if (separator === ',') {
@@ -535,7 +551,7 @@ export class FormulaParser implements IFormulaParser {
   #parseIdentifier(): FormulaAST {
     // Read the identifier.
     let name = '';
-    while (this.#pos < this.#input.length && /[A-Za-z0-9_$.]/.test(this.#input[this.#pos])) {
+    while (this.#pos < this.#input.length && isIdentifierPart(this.#input[this.#pos])) {
       name += this.#input[this.#pos];
       this.#pos++;
     }
@@ -572,6 +588,11 @@ export class FormulaParser implements IFormulaParser {
     // Check whether this is a function call: identifier followed by '('.
     if (this.#peek() === '(') {
       return this.#parseFunctionCall(name);
+    }
+
+    if (this.#peek() === '!') {
+      this.#advance();
+      return this.#parseWorkbookCellOrRangeRef(name);
     }
 
     // Check whether this is a boolean.
@@ -699,16 +720,11 @@ export class FormulaParser implements IFormulaParser {
     // Check whether this is a range reference: cellRef ':' cellRef.
     const afterFirst = this.#pos;
     this.#skipWhitespace();
-    if (this.#peek() === ':') {
+    if (this.#peek() === ':' && !/^:\s*(?:(?:INDEX|OFFSET|INDIRECT)\s*\(|\()/i.test(this.#input.slice(this.#pos))) {
       this.#advance(); // Consume ':'.
 
       // Parse the second cell reference.
-      let secondName = '';
-      while (this.#pos < this.#input.length && /[A-Za-z0-9_$]/.test(this.#input[this.#pos])) {
-        secondName += this.#input[this.#pos];
-        this.#pos++;
-      }
-      const second = this.#parseSingleCellRef(secondName);
+      const second = this.#parseSingleCellRef(this.#readCellReferenceText());
 
       return {
         kind: FormulaNodeKind.Range,
@@ -1209,5 +1225,13 @@ function isReferenceExpression(ast: FormulaAST): boolean {
 }
 
 function isReferenceStart(ch: string | undefined): boolean {
-  return ch !== undefined && /[A-Za-z_$'0-9]/.test(ch);
+  return ch !== undefined && (isIdentifierStart(ch) || /[0-9'(]/.test(ch));
+}
+
+function isIdentifierStart(ch: string | undefined): boolean {
+  return ch !== undefined && /^[\p{L}_$]$/u.test(ch);
+}
+
+function isIdentifierPart(ch: string | undefined): boolean {
+  return ch !== undefined && /^[\p{L}\p{N}_$.]$/u.test(ch);
 }

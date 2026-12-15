@@ -1,3 +1,5 @@
+import { resolveConditionalReference } from './functions/shared/conditionalReference';
+import { forEachFormulaRangeCell } from './functions/shared/helpers';
 /**
  * Formula evaluator: TS implementation of IFormulaEvaluator.
  *
@@ -70,7 +72,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
     switch (ast.kind) {
       // ─── Literal Nodes: Return Values Directly ───
       case FormulaNodeKind.Number:
-        return ast.value;
+        return Number.isFinite(ast.value) ? ast.value : createFormulaError(FormulaErrorCode.Number);
       case FormulaNodeKind.String:
         return ast.value;
       case FormulaNodeKind.Boolean:
@@ -108,14 +110,10 @@ export class FormulaEvaluator implements IFormulaEvaluator {
       case FormulaNodeKind.Spill:
         return this.#evaluateSpill(ast.reference, context);
 
-      // ─── Range Reference: Cannot Be Evaluated Directly ───
+      // Bare cell ranges share the array-expression path used by unary operators.
       case FormulaNodeKind.Range:
       case FormulaNodeKind.WorkbookRange:
-        // Range references are invalid in direct-value positions, such as
-        // =A1:A3 without a wrapping function. They are valid only as function
-        // arguments, where evaluateCall handles them.
-        return createFormulaError(FormulaErrorCode.Value);
-
+        return this.#evaluateArrayExpression(ast, context);
       case FormulaNodeKind.ColumnRange:
       case FormulaNodeKind.RowRange:
         return createFormulaError(FormulaErrorCode.Value);
@@ -217,6 +215,14 @@ export class FormulaEvaluator implements IFormulaEvaluator {
    * 3. Execute the operation.
    */
   #evaluateBinary(op: string, leftAST: FormulaAST, rightAST: FormulaAST, context: EvalContext): FormulaValue {
+    if (op === ':') {
+      const reference = resolveConditionalReference({ kind: 'expression', ast: { kind: FormulaNodeKind.Binary, op: ':', left: leftAST, right: rightAST } },
+        { ...context, evaluateFormula: (ast) => this.evaluate(ast, context) });
+      if (!reference || 'kind' in reference) return reference ?? createFormulaError(FormulaErrorCode.Value);
+      const rows: FormulaValue[][] = Array.from({ length: reference.endRow - reference.startRow + 1 }, () => []);
+      const error = forEachFormulaRangeCell(reference, context, (value, row) => { rows[row]!.push(value); });
+      return error ?? rows;
+    }
     const left = this.#evaluateArrayExpression(leftAST, context);
     const right = this.#evaluateArrayExpression(rightAST, context);
     const chainedComparison = COMPARISON_OPERATORS.has(op) &&
@@ -237,6 +243,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
 
     if (Array.isArray(operand)) {
       const rows = operand as FormulaValue[][];
+      if (op === '@') return rows[0]?.[0] ?? null;
       return rows.map((row) =>
         (Array.isArray(row) ? row : [row]).map((value) => this.#applyScalarUnary(op, value, context)),
       );
@@ -292,6 +299,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
       const argAST = resolveWorkbookColumns(raw, context);
       if (argAST.kind === FormulaNodeKind.Missing) return { kind: 'missing' };
       if (fn.lazy === true) return { kind: 'expression', ast: argAST };
+      if (argAST.kind === FormulaNodeKind.Binary && argAST.op === ':') return { kind: 'expression', ast: argAST };
       if (argAST.kind === FormulaNodeKind.Intersection) {
         const reference = resolveReferenceIntersection(argAST, nestedContext);
         return isFormulaError(reference) ? { kind: 'value', value: reference } : reference;
@@ -517,31 +525,17 @@ export class FormulaEvaluator implements IFormulaEvaluator {
   ): FormulaValue {
     const leftRows = Array.isArray(left) ? (left as FormulaValue[][]) : undefined;
     const rightRows = Array.isArray(right) ? (right as FormulaValue[][]) : undefined;
-    const rowCount = leftRows?.length ?? rightRows?.length ?? 1;
-    const colCount = leftRows
-      ? Math.max(...leftRows.map((r) => (Array.isArray(r) ? r.length : 1)), 0)
-      : rightRows
-      ? Math.max(...rightRows.map((r) => (Array.isArray(r) ? r.length : 1)), 0)
-      : 1;
+    const leftShape = arrayShape(leftRows);
+    const rightShape = arrayShape(rightRows);
+    const rowCount = Math.max(leftShape.rows, rightShape.rows);
+    const colCount = Math.max(leftShape.columns, rightShape.columns);
     if (rowCount === 0 || colCount === 0) return createFormulaError(FormulaErrorCode.Value);
     const out: FormulaValue[][] = [];
     for (let r = 0; r < rowCount; r++) {
       const row: FormulaValue[] = [];
       for (let c = 0; c < colCount; c++) {
-        const lv = leftRows
-          ? Array.isArray(leftRows[r])
-            ? leftRows[r][c]
-            : c === 0
-            ? leftRows[r]
-            : createFormulaError(FormulaErrorCode.Value)
-          : left;
-        const rv = rightRows
-          ? Array.isArray(rightRows[r])
-            ? rightRows[r][c]
-            : c === 0
-            ? rightRows[r]
-            : createFormulaError(FormulaErrorCode.Value)
-          : right;
+        const lv = broadcastArrayValue(left, leftRows, leftShape, r, c);
+        const rv = broadcastArrayValue(right, rightRows, rightShape, r, c);
         row.push(this.#applyScalarBinary(op, lv, rv, context, chainedComparison));
       }
       out.push(row);
@@ -611,6 +605,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
   #applyScalarUnary(op: string, operand: FormulaValue, context: EvalContext): FormulaValue {
     if (isFormulaError(operand)) return operand;
     if (op === 'NOT') return typeof operand === 'boolean' ? !operand : createFormulaError(FormulaErrorCode.Value);
+    if (op === '@') return operand;
     const n = this.#numericOperand(operand, context);
     if (isFormulaError(n)) return n;
     if (op === '-') return n === 0 ? 0 : -n;
@@ -656,8 +651,8 @@ export class FormulaEvaluator implements IFormulaEvaluator {
     if (right === null) right = typeof left === 'string' || isFormulaText(left) ? '' : typeof left === 'boolean' ? false : 0;
     const typeOrder = (v: FormulaValue): number => {
       if (typeof v === 'number') return 0;
-      if (typeof v === 'string' || isFormulaText(v)) return 1;
-      if (typeof v === 'boolean') return 2;
+      if (typeof v === 'boolean') return 1;
+      if (typeof v === 'string' || isFormulaText(v)) return 2;
       return 3;
     };
 
@@ -682,4 +677,28 @@ export class FormulaEvaluator implements IFormulaEvaluator {
 
     return 0;
   }
+}
+
+function arrayShape(value: FormulaValue[][] | undefined): { rows: number; columns: number } {
+  if (!value) return { rows: 1, columns: 1 };
+  return {
+    rows: value.length,
+    columns: Math.max(...value.map((row) => (Array.isArray(row) ? row.length : 1)), 0),
+  };
+}
+
+function broadcastArrayValue(
+  scalar: FormulaValue,
+  matrix: FormulaValue[][] | undefined,
+  shape: { rows: number; columns: number },
+  row: number,
+  column: number,
+): FormulaValue {
+  if (!matrix) return scalar;
+  const sourceRow = shape.rows === 1 ? 0 : row;
+  const sourceColumn = shape.columns === 1 ? 0 : column;
+  if (sourceRow >= shape.rows || sourceColumn >= shape.columns) return createFormulaError(FormulaErrorCode.NotAvailable);
+  const values = matrix[sourceRow];
+  if (!values) return createFormulaError(FormulaErrorCode.NotAvailable);
+  return values[sourceColumn] ?? createFormulaError(FormulaErrorCode.NotAvailable);
 }

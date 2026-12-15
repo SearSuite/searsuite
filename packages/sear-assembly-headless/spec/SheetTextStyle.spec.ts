@@ -26,11 +26,11 @@ it('BUG-583 styles complete text cells in an explicit range and undoes in one st
       attrs: { bold: true, italic: true, underline: true, strikethrough: true, fontFamily: 'Georgia', fontSize: 16 },
     }] });
     expect(first).toMatchObject({
-      success: true, changedCells: 2, skippedNonTextCells: 1, unchangedCells: 0,
-      execution: { operationCount: 2 }, sample: [{ style: { bold: true } }, { style: { bold: true } }],
+      success: true, changedCells: 4, skippedNonTextCells: 0, unchangedCells: 0,
+      execution: { operationCount: 4 }, sample: Array.from({ length: 4 }, () => ({ style: { bold: true } })),
     });
     const repeat = editor.commands.run(SetRangeCellTextStyleCommand, { styles: [{ ...range, attrs: { bold: true } }] });
-    expect(repeat).toMatchObject({ success: true, changedCells: 0, unchangedCells: 2, skippedNonTextCells: 1 });
+    expect(repeat).toMatchObject({ success: true, changedCells: 0, unchangedCells: 4, skippedNonTextCells: 0 });
     for (const [row, col, text] of [
       [0, 0, 'apple'],
       [1, 1, 'pear'],
@@ -100,4 +100,25 @@ it('wraps empty and populated ranges atomically and preserves existing font sett
   } finally {
     editor.destroy();
   }
+});
+
+it('BUGS-93 styles numeric, formula and blank cells without changing their data and undoes once', () => {
+  const state = createEmptySheetDocumentState(3, 3);
+  state.sheetData.addItem(0, 0, { type: 'number', value: 42 });
+  state.sheetData.addItem(0, 1, { type: 'formula', formula: '=A1*2' });
+  const editor = createHeadlessEditor({ sheetState: state });
+  const read = () => editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
+  try {
+    editor.commands.run(SetRangeCellTextStyleCommand, { styles: [{ anchor: [0, 0], focus: [0, 2],
+      attrs: { bold: true, italic: true, underline: true, strikethrough: true, color: '#ff0000' } }] });
+    const styled = read();
+    expect(styled.sheetData.getItem(0, 0)).toEqual({ type: 'number', value: 42 });
+    expect(styled.sheetData.getItem(0, 1)).toEqual({ type: 'formula', formula: '=A1*2' });
+    expect(styled.sheetData.getItem(0, 2)).toBeNull();
+    for (let col = 0; col < 3; col++) expect(styled.cellTextStyles?.getItem(0, col)).toMatchObject({ bold: true, italic: true, underline: true, strikethrough: true, color: '#ff0000' });
+    editor.commands.run(UndoSheetCommand, undefined);
+    for (let col = 0; col < 3; col++) expect(read().cellTextStyles?.getItem(0, col)).toBeNull();
+    editor.commands.run(RedoSheetCommand, undefined);
+    expect(read().cellTextStyles?.getItem(0, 2)?.bold).toBe(true);
+  } finally { editor.destroy(); }
 });

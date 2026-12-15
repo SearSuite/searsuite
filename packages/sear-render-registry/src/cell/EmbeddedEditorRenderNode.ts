@@ -5,6 +5,7 @@ import {
   FrameDirtyTracker,
   RenderNode,
   TextNode,
+  getSheetTextIndentInsets,
   type ClipRegion,
   type NodeProperties,
 } from '@searsuite/sear-render-node';
@@ -65,40 +66,36 @@ export class EmbeddedEditorRenderNode<T extends NodeProperties = NodeProperties>
       readonly sheetCellFontFamily?: string;
     };
     const thisNode = this;
+    const layoutRect = () => {
+      const { x, y, width, height } = thisNode.positionRect;
+      const { start, end } = getSheetTextIndentInsets(
+        thisNode.#editSession ? undefined : thisNode.properties.textStyle?.indent, thisNode.horizontalAlign, width,
+      );
+      return { x: x + start, y, width: width - start - end, height };
+    };
     const context: SheetEmbeddedEditorContext = {
       renderContext,
       defaultFontSize: sheetConfig.sheetCellFontSize,
       defaultFontFamily: sheetConfig.sheetCellFontFamily,
       geometry: {
         get cellRect() {
-          return {
-            x: thisNode.positionRect.x,
-            y: thisNode.positionRect.y,
-            width: thisNode.positionRect.width,
-            height: thisNode.positionRect.height,
-          };
+          return layoutRect();
         },
         get clipRect() {
-          return {
-            x: thisNode.positionRect.x,
-            y: thisNode.positionRect.y,
-            width: thisNode.positionRect.width,
-            height: thisNode.positionRect.height,
-          };
+          return layoutRect();
         },
-        toLocalPoint: (point) => ({
-          x: point.x - thisNode.positionRect.x,
-          y: point.y - thisNode.positionRect.y,
-        }),
-        toSheetPoint: (point) => ({
-          x: point.x + thisNode.positionRect.x,
-          y: point.y + thisNode.positionRect.y,
-        }),
-        containsPoint: (point) =>
-          point.x >= thisNode.positionRect.x &&
-          point.y >= thisNode.positionRect.y &&
-          point.x <= thisNode.positionRect.x + thisNode.positionRect.width &&
-          point.y <= thisNode.positionRect.y + thisNode.positionRect.height,
+        toLocalPoint: (point) => {
+          const { x, y } = layoutRect();
+          return { x: point.x - x, y: point.y - y };
+        },
+        toSheetPoint: (point) => {
+          const { x, y } = layoutRect();
+          return { x: point.x + x, y: point.y + y };
+        },
+        containsPoint: (point) => {
+          const { x, y, width, height } = layoutRect();
+          return point.x >= x && point.y >= y && point.x <= x + width && point.y <= y + height;
+        },
       },
       documentAccessor: {
         read: () => thisNode.#document,

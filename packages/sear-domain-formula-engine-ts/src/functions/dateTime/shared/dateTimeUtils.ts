@@ -205,6 +205,31 @@ function parseDateSerial(text: string, currentYear: number, symbols: NormalizedD
   match = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(source);
   if (match) return parseStrictDateParts(parseTextYear(match[3]!), Number(match[1]), Number(match[2]));
 
+  match = /^([^-\s,]+)\s+(\d{1,2})(?:,\s*|\s+)(\d{2,4})$/.exec(source);
+  if (match) {
+    const month = symbols.months.get(normalizeSymbolKey(match[1]!));
+    if (month) return parseStrictDateParts(parseTextYear(match[3]!), month, Number(match[2]));
+  }
+
+  match = /^(\d{1,2})\s+([^-\s,]+)\s+(\d{2,4})$/.exec(source);
+  if (match) {
+    const month = symbols.months.get(normalizeSymbolKey(match[2]!));
+    if (month) return parseStrictDateParts(parseTextYear(match[3]!), month, Number(match[1]));
+  }
+
+  match = /^([^-\s,]+)\s+(\d{1,4})$/.exec(source);
+  if (match) {
+    const month = symbols.months.get(normalizeSymbolKey(match[1]!));
+    if (!month) return null;
+    const dayOrYear = match[2]!;
+    const date = dayOrYear.length <= 2 ? parseStrictDateParts(currentYear, month, Number(dayOrYear)) : null;
+    if (date !== null) return date;
+    return dayOrYear.length >= 2 ? parseStrictDateParts(parseTextYear(dayOrYear), month, 1) : null;
+  }
+
+  match = /^(\d{1,2})[-/](\d{1,2})$/.exec(source);
+  if (match) return parseStrictDateParts(currentYear, Number(match[1]), Number(match[2]));
+
   match = /^(\d{1,2})-([^-]+?)(?:-(\d{2,4}))?$/.exec(source);
   if (match) {
     const month = symbols.months.get(normalizeSymbolKey(match[2]!));

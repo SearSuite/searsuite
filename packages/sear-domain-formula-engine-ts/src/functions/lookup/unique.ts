@@ -11,7 +11,8 @@ export const UNIQUE: FormulaFunction = {
     const exactlyOnce = booleanArg(args[2], context);
     if (isFormulaError(byColumn)) return byColumn;
     if (isFormulaError(exactlyOnce)) return exactlyOnce;
-    const vectors = byColumn
+    const rowVector = !byColumn && matrix.length === 1 && matrix[0]!.length > 1;
+    const vectors = byColumn || rowVector
       ? matrix[0]!.map((_, index) => matrix.map((row) => row[index]!))
       : matrix;
     const sameVector = (left: FormulaValue[], right: FormulaValue[]) =>
@@ -23,7 +24,7 @@ export const UNIQUE: FormulaFunction = {
       ? vectors.filter((other) => sameVector(vector, other)).length === 1
       : vectors.findIndex((other) => sameVector(vector, other)) === index);
     if (selected.length === 0) return createFormulaError(FormulaErrorCode.Calculation);
-    const output = byColumn
+    const output = byColumn || rowVector
       ? matrix.map((_, row) => selected.map((vector) => vector[row]!))
       : selected;
     return output.map((row) => row.map((value) => value === null ? '' : value));

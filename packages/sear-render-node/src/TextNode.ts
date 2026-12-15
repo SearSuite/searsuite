@@ -18,6 +18,13 @@ import { Platform } from '@searsuite/sear-foundation-platform';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
 
+/** Converts a cell indent level to a horizontal inset in logical pixels. */
+export function getSheetTextIndentInsets(indent: number | undefined, align: SheetHorizontalAlignment | undefined, width: number) {
+  const pixels = Math.min(width, Math.max(0, indent ?? 0) * 8);
+  if (align === SheetHorizontalAlignment.Center) return { start: 0, end: 0 };
+  return align === SheetHorizontalAlignment.Right ? { start: 0, end: pixels } : { start: pixels, end: 0 };
+}
+
 /** Scene node that renders plain text derived from string or rich-text content. */
 export class TextNode<T extends NodeProperties> extends RenderNode<T> {
   /** Text value rendered by this node. */
@@ -87,8 +94,9 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
 
     // if (!parent) throw new SearError('Parent node not found');
     const { x, y, width, height, horizontalAlign, verticalAlign } = parent;
-    const contentInsetStart = this.properties.contentInsetStart ?? 0;
-    const contentInsetEnd = this.properties.contentInsetEnd ?? 0;
+    const indent = getSheetTextIndentInsets(this.properties.textStyle?.indent, horizontalAlign, width);
+    const contentInsetStart = (this.properties.contentInsetStart ?? 0) + indent.start;
+    const contentInsetEnd = (this.properties.contentInsetEnd ?? 0) + indent.end;
     const config = this.configEngine.getDefaultConfig() as Partial<SheetConfig>;
     const cellPadding = config.cellPadding ?? 4;
     const sheetCellFont = createSheetCellFont(config, this.properties.textStyle);
@@ -147,7 +155,9 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
           const remaining = availableWidth - measure(line).width;
           const inset = horizontalAlign === SheetHorizontalAlignment.Center ? remaining / 2
             : horizontalAlign === SheetHorizontalAlignment.Right ? remaining : 0;
-          context.fillText(line, x + cellPadding + contentInsetStart + inset, baseline);
+          const lineX = x + cellPadding + contentInsetStart + inset;
+          context.fillText(line, lineX, baseline);
+          drawCellTextDecorations(context, textStyle, lineX, baseline, measure(line).width, metrics.fontAscent ?? metrics.height);
           baseline += lineHeight;
         }
         context.restore();
@@ -170,7 +180,9 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
           if (horizontalAlign === SheetHorizontalAlignment.Center) lineX += (availableWidth - metrics.width) / 2;
           else if (horizontalAlign === SheetHorizontalAlignment.Right)
             lineX = Math.max(lineX, x + width - cellPadding - contentInsetEnd - metrics.width);
-          context.fillText(line, lineX, y + verticalPadding + ascent + index * lineHeight, availableWidth);
+          const baseline = y + verticalPadding + ascent + index * lineHeight;
+          context.fillText(line, lineX, baseline, availableWidth);
+          drawCellTextDecorations(context, textStyle, lineX, baseline, Math.min(metrics.width, availableWidth), ascent);
         });
         context.restore();
         return;
@@ -218,6 +230,7 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
       context.setFont(sheetCellFont);
       if (contentInsetStart || contentInsetEnd) context.fillText(text, textX, textY, availableWidth);
       else context.fillText(text, textX, textY);
+      drawCellTextDecorations(context, textStyle, textX, textY, metrics.width, fontAscent);
     }
 
     context.restore();
@@ -228,6 +241,16 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
 
   /** Text nodes are cleared through their parent box dirty region. */
   public clear(context: RenderContext): void {}
+}
+
+function drawCellTextDecorations(context: RenderContext, style: SheetCellTextStyle | undefined,
+  x: number, baseline: number, width: number, ascent: number): void {
+  if (!style?.underline && !style?.strikethrough) return;
+  context.beginPath();
+  const thickness = Math.max(1, ascent / 12);
+  if (style.underline) context.rect(x, baseline + thickness, width, thickness);
+  if (style.strikethrough) context.rect(x, baseline - ascent * 0.35, width, thickness);
+  context.fill();
 }
 
 function fitGeneralNumber(

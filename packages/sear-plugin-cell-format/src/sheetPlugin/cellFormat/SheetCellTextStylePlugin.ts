@@ -1,5 +1,6 @@
-import { createSheetTransaction, type SheetCommandBus, TransactionPipelineCommand } from '@searsuite/sear-assembly-commands';
-import { planTextWrapOperations, SetRangeTextWrapCommand } from './SetRangeTextWrapCommand';
+import { ReadSheetCellTextStyleQuery } from './ReadSheetCellTextStyleQuery';
+import { createSheetTransaction, type SheetCommandBus, type SheetQueryRegistry, TransactionPipelineCommand } from '@searsuite/sear-assembly-commands';
+import { planTextIndentOperations, planTextWrapOperations, SetRangeTextIndentCommand, SetRangeTextWrapCommand } from './SetRangeTextWrapCommand';
 import { SheetCellTextStyleFieldKey } from './SheetCellTextStyleDataField';
 import { createCellFormatOperation } from './createCellFormatOperation';
 import { type SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
@@ -92,6 +93,24 @@ export class SheetCellTextStylePlugin extends Plugin<TextStyleState> {
       SetRangeTextWrapCommand.id,
       createSheetTransaction(this.key, planTextWrapOperations(input, this.getState().cellTextStyles)),
     ));
+    commands.register(SetRangeTextIndentCommand, (input) => new TransactionPipelineCommand(
+      SetRangeTextIndentCommand.id,
+      createSheetTransaction(this.key, planTextIndentOperations(input, this.getState().cellTextStyles)),
+    ));
+  }
+
+  public registerQueries(queries: SheetQueryRegistry): void {
+    const plugin = this;
+    queries.register(ReadSheetCellTextStyleQuery, () => ({
+      get shape(): [number, number] {
+        const shape = plugin.getState().cellTextStyles.shape;
+        return [shape[0], shape[1]];
+      },
+      getItem: (row: number, column: number) => {
+        const style = this.getState().cellTextStyles.getItem(row, column);
+        return style == null ? null : { ...style };
+      },
+    }));
   }
 
   public registerState() {

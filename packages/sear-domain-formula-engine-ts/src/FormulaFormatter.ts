@@ -72,7 +72,10 @@ export class FormulaFormatter {
       case FormulaNodeKind.Unary: {
         const precedence = ast.op === '%' ? 6 : 5;
         const operand = this.#formatNode(ast.operand, precedence, options);
-        const formatted = ast.op === '%' ? `${operand}%` : `${ast.op}${operand}`;
+        const safeOperand = ast.op !== '%' && ast.operand.kind === FormulaNodeKind.Binary && ast.operand.op === '^'
+          ? `(${operand})`
+          : operand;
+        const formatted = ast.op === '%' ? `${operand}%` : `${ast.op}${safeOperand}`;
         return parenthesizeIfNeeded(formatted, precedence, parentPrecedence);
       }
       case FormulaNodeKind.Binary: {
@@ -103,6 +106,7 @@ function formatColumnRef(col: number, absolute: boolean): string {
 }
 
 function binaryPrecedence(op: string): number {
+  if (op === ':') return 7;
   if (op === '=' || op === '<>' || op === '<' || op === '>' || op === '<=' || op === '>=') return 1;
   if (op === '&') return 2;
   if (op === '+' || op === '-') return 3;

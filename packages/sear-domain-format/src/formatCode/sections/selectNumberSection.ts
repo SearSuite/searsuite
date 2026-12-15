@@ -5,6 +5,9 @@ export function selectNumberSection(value: number, sections: FormatSection[]): F
   if (conditional.length > 0) {
     const matched = sections.find((section) => !section.condition || conditionMatches(value, section.condition));
     if (matched) return matched;
+    // A single conditional section has no implicit catch-all section. Excel
+    // falls back to General when its condition does not match.
+    if (sections.length === 1) return undefined;
   }
   if (sections.length === 1) return sections[0];
   if (value > 0) return sections[0];

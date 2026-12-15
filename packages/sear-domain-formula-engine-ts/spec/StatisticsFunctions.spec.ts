@@ -285,6 +285,22 @@ function expectClose(actual: FormulaValue, expected: number, digits = 6): void {
 }
 
 describe('statistics formula coverage', () => {
+  it('BUGS-92 aggregates all areas of a reference union', () => {
+    const data: Record<string, FormulaValue> = { '0,0': 5, '1,0': -3, '2,0': 0, '0,1': 10, '1,1': 20, '2,1': 30 };
+    expect(evaluate('=COUNT((A1:A3,B1:B3))', data)).toBe(6);
+    expect(evaluate('=MAX((A1:A3,B1:B3))', data)).toBe(30);
+    expect(evaluate('=MIN((A1:A3,B1:B3))', data)).toBe(-3);
+    expectClose(evaluate('=AVERAGE((A1:A3,B1:B3))', data), 62 / 6);
+    expect(evaluate('=COUNT((A1:A3,B1:B3))', { ...data, '0,0': true, '1,0': '12' })).toBe(4);
+    expect(evaluate('=MAX((A1:A3,B1:B3))', { ...data, '0,0': { kind: 'error', code: '#DIV/0!' } })).toEqual({ kind: 'error', code: '#DIV/0!' });
+  });
+
+  it('BUGS-92 COUNTIF rejects a union as a single criteria range', () => {
+    const data: Record<string, FormulaValue> = { '0,0': 5, '1,0': -3, '2,0': 0, '0,1': 10, '1,1': 20, '2,1': 30 };
+    expect(evaluate('=COUNTIF((A1:A3,B1:B3),">0")', data)).toEqual({ kind: 'error', code: '#VALUE!' });
+    expect(evaluate('=COUNTIF(A1:A3,">0")+COUNTIF(B1:B3,">0")', data)).toBe(4);
+  });
+
   it('BUG-222 distinguishes an empty criteria cell from numeric zero', () => {
     const data: Record<string, FormulaValue> = {
       '9,3': 0,
@@ -305,6 +321,8 @@ describe('statistics formula coverage', () => {
     expect(evaluate('=COUNTIF({"apple","pear","zebra"},"<m")')).toBe(1);
     expect(evaluate('=SUMIF({"apple","pear","zebra"},">m",{10,20,30})')).toBe(50);
     expect(evaluate('=COUNTIF({1,2,3},">2")')).toBe(1);
+    expect(evaluate('=COUNTIF({0.1,0.2,0.3},">10%")')).toBe(2);
+    expect(evaluate('=SUMIF({0.1,0.2},">10%",{100,200})')).toBe(200);
   });
 
   it('BUG-224 matches an error cell with its error code as text criteria', () => {

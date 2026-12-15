@@ -50,9 +50,9 @@ export function formatExcelDateTime(
     else if (lower === 'mmmmm') result += monthName(parts.month, formatterLocale, 'long').slice(0, 1);
     else if (lower === 'mmmm') result += monthName(parts.month, formatterLocale, 'long');
     else if (lower === 'mmm') result += monthName(parts.month, formatterLocale, 'short');
-    else if (lower === '[h]') result += String(Math.floor(Math.abs(roundedTotalSeconds) / 3600));
-    else if (lower === '[m]') result += String(Math.floor(Math.abs(roundedTotalSeconds) / 60));
-    else if (lower === '[s]') result += String(Math.floor(Math.abs(roundedTotalSeconds)));
+    else if (lower === '[h]' || lower === '[hh]') result += String(Math.floor(Math.abs(roundedTotalSeconds) / 3600));
+    else if (lower === '[m]' || lower === '[mm]') result += String(Math.floor(Math.abs(roundedTotalSeconds) / 60));
+    else if (lower === '[s]' || lower === '[ss]') result += String(Math.floor(Math.abs(roundedTotalSeconds)));
     else if (lower === 'hh' || lower === 'h') {
       const displayHour = usesTwelveHourClock ? hour % 12 || 12 : hour;
       result += lower === 'hh' ? String(displayHour).padStart(2, '0') : String(displayHour);
@@ -86,7 +86,7 @@ function readLiteral(pattern: string, index: number): { text: string; end: numbe
 
 function readToken(pattern: string, index: number): string | null {
   return (
-    /^(AM\/PM|A\/P|\[h\]|\[m\]|\[s\]|yyyy|mmmmm|mmmm|dddd|mmm|ddd|yy|hh|mm|dd|ss|\.0+|h|m|d|s|b)/i.exec(
+    /^(AM\/PM|A\/P|\[hh?\]|\[mm?\]|\[ss?\]|yyyy|mmmmm|mmmm|dddd|mmm|ddd|yy|hh|mm|dd|ss|\.0+|h|m|d|s|b)/i.exec(
       pattern.slice(index),
     )?.[0] ?? null
   );

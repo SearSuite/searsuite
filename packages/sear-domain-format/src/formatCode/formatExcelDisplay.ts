@@ -39,9 +39,16 @@ export function formatExcelDisplay(
   if (typeof value === 'boolean') return { text: value ? 'TRUE' : 'FALSE' };
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
 
+  // General and @ are value placeholders when used with a numeric value.
+  // Treating them as ordinary literals produces the format code itself (for
+  // example, TEXT(5, "@") => "@").
+  if (/^\s*(?:general|@)\s*$/i.test(formatText)) return { text: String(value) };
+
   const section = selectNumberSection(value, sections);
   if (!section) return { text: String(value) };
-  const cleaned = stripSectionDirectives(section.raw);
+  const literalValue = [...String(value)].map((character) => `\\${character}`).join('');
+  const replaced = replaceTextPlaceholders(section.raw, literalValue);
+  const cleaned = stripSectionDirectives(replaced.text);
   if (cleaned === '') return withSectionMetadata('', section);
   const sectionLocale = section.locale === undefined ? locale : withLocaleSeparators(locale, section.locale);
   const text = looksLikeDateTimeFormat(cleaned)

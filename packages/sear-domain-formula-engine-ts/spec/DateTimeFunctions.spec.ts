@@ -106,6 +106,11 @@ describe('date/time built-ins', () => {
     ['=DATEDIF("6/1/2001","8/15/2002","YD")', 75],
     ['=DATEVALUE("2011-8-22")', 40777],
     ['=DATEVALUE("22-MAY-2011")', 40685],
+    ['=DATEVALUE("May 22, 2011")', 40685],
+    ['=DATEVALUE("22 May 2011")', 40685],
+    ['=DATEVALUE("May 2011")', 40664],
+    ['=DATEVALUE("March 15, 2023")', 45000],
+    ['=DATEVALUE("3-15")', 40617],
     ['=DATEVALUE("2011/02/23")', 40597],
     ['=DATEVALUE("5-JUL")', 40729],
     ['=DATEVALUE(B1&"/"&B2&"/"&B3)', createFormulaError(FormulaErrorCode.Value), { '0,1': '11', '1,1': '3', '2,1': '2011' }],
@@ -183,6 +188,16 @@ describe('date/time built-ins', () => {
         },
       ),
     ).toBe(39634);
+  });
+
+  it('BUGS-76 distinguishes month-day text from month-year text', () => {
+    const context = { currentDateTime: () => Date.UTC(2026, 11, 15) };
+    expect(evaluate('=DATEVALUE("May 22")', {}, context)).toBe(46164);
+    expect(evaluate('=DATEVALUE("May 31")', {}, context)).toBe(46173);
+    expect(evaluate('=DATEVALUE("May 32")', {}, context)).toBe(11810);
+    expect(evaluate('=DATEVALUE("Feb 29")', {}, context)).toBe(47150);
+    expect(evaluate('=DATEVALUE("May 22,2011")', {}, context)).toBe(40685);
+    expect(evaluate('=DATEVALUE("May 2011")', {}, context)).toBe(40664);
   });
 
   it('uses the text-year cutoff without changing numeric DATE years', () => {

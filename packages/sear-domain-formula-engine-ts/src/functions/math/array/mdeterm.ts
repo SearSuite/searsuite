@@ -3,7 +3,7 @@
  * Example: =MDETERM({1,2;3,4}) returns -2.
  */
 import { type FormulaFunction, type FormulaValue } from '@searsuite/sear-domain-formula-engine';
-import { isFormulaErrorValue, matrixDimensions, matrixFromArg, matrixNumbers, valueError } from '../shared/mathUtils';
+import { isFormulaErrorValue, matrixDimensions, matrixFromArg, matrixNumbers, numberError, valueError } from '../shared/mathUtils';
 import { determinant } from './arrayUtils';
 
 export const MDETERM: FormulaFunction = {
@@ -16,6 +16,7 @@ export const MDETERM: FormulaFunction = {
     if (isFormulaErrorValue(numbers)) return numbers;
     const dimensions = matrixDimensions(matrix);
     if (isFormulaErrorValue(dimensions) || dimensions[0] !== dimensions[1]) return valueError();
-    return determinant(numbers);
+    const result = determinant(numbers);
+    return Number.isFinite(result) ? result : numberError();
   },
 };

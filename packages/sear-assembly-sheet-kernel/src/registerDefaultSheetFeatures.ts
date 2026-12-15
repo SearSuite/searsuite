@@ -62,7 +62,10 @@ import {
 import { SheetCellBorderPlugin, CellBorderMatrix } from '@searsuite/sear-plugin-cell-border';
 import { DuplicateMatrix, SheetDuplicatePlugin } from '@searsuite/sear-plugin-duplicate';
 import { SheetFindReplacePlugin } from '@searsuite/sear-plugin-find-replace';
-import { CellFormatMatrix, readSheetCellFormats, SheetCellFormatPlugin, SheetCellTextStylePlugin } from '@searsuite/sear-plugin-cell-format';
+import {
+  CellFormatMatrix, readSheetCellFormats, SheetCellFormatPlugin, SheetCellProtectionPlugin, SheetCellTextStylePlugin,
+  type SheetCellProtection,
+} from '@searsuite/sear-plugin-cell-format';
 import { FixedRowMatrix, SheetFixedRowPlugin } from '@searsuite/sear-plugin-fixed-row';
 import { SheetFreezeMatrix, SheetFreezePlugin } from '@searsuite/sear-plugin-freeze';
 import { SheetSortPlugin } from '@searsuite/sear-plugin-sort';
@@ -111,6 +114,7 @@ export interface DefaultSheetFeatureState {
   /** Sparse matrix containing duplicate-item highlight settings. */
   readonly duplicates: DuplicateMatrix;
   readonly cellTextStyles?: CSRMatrix<SheetCellTextStyle | null>;
+  readonly cellProtections?: CSRMatrix<SheetCellProtection | null>;
   /** Sparse matrix containing explicit cell number formats. */
   readonly cellFormats: CellFormatMatrix;
   /** Sparse matrix containing fixed row settings. */
@@ -286,6 +290,13 @@ export function registerDefaultSheetFeatures(
   });
   container.registerInstance(SheetCellTextStylePlugin.symbol, textStylePlugin);
   manager.registerPlugin(textStylePlugin);
+  const protectionPlugin = new SheetCellProtectionPlugin({
+    cellProtections: state.cellProtections ?? new CSRMatrix<SheetCellProtection | null>(void 0, [
+      state.sheetData.shape[0], state.sheetData.shape[1],
+    ]),
+  });
+  container.registerInstance(SheetCellProtectionPlugin.symbol, protectionPlugin);
+  manager.registerPlugin(protectionPlugin);
   const cellFormatPlugin = new SheetCellFormatPlugin({ cellFormats: state.cellFormats });
   container.registerInstance(SheetCellFormatPlugin.symbol, cellFormatPlugin);
   manager.registerPlugin(cellFormatPlugin);

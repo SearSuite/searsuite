@@ -1,3 +1,4 @@
+import { WorkbookError, WorkbookErrorCode } from '@searsuite/sear-domain-workbook';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -113,13 +114,27 @@ export class WorkbookFormulaObjectsPlugin extends WorkbookPlugin {
   }
 
   #setTable(input: WorkbookFormulaTable) {
+    if (!input || typeof input !== 'object' || typeof input.sheet !== 'string' || !input.sheet.trim() ||
+        typeof input.name !== 'string' || typeof input.range !== 'string' || !input.range.trim() ||
+        (input.headers !== undefined && typeof input.headers !== 'boolean'))
+      throw new WorkbookError(WorkbookErrorCode.invalidReference, 'Provide a table name, sheet name and cell range.');
     const state = this.#requireRuntime().document.getState();
     const sheet = state.sheets.find((entry) => entry.name.toUpperCase() === input.sheet.toUpperCase());
     if (!sheet || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(input.name)) {
-      throw new SearError('Invalid workbook formula table.');
+      throw new WorkbookError(WorkbookErrorCode.invalidReference, 'Invalid workbook formula table.');
     }
-    const range = this.#parser.parse(`=${input.range}`);
-    if (range.kind !== FormulaNodeKind.Range) throw new SearError('Formula table range must be a cell range.');
+    let isCellRange: boolean;
+    try {
+      isCellRange = this.#parser.parse(`=${input.range}`).kind === FormulaNodeKind.Range;
+    } catch (error) {
+      if (!(error instanceof SearError)) throw error;
+      throw new WorkbookError(WorkbookErrorCode.invalidReference, 'Invalid formula table range.', {
+        range: input.range,
+        diagnostic: error.message,
+      });
+    }
+    if (!isCellRange)
+      throw new WorkbookError(WorkbookErrorCode.invalidReference, 'Formula table range must be a cell range.');
     return this.#updateObjects('setTable', (objects) => ({
       ...objects,
       tables: [

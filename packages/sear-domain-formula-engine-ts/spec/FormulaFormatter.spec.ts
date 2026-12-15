@@ -21,6 +21,11 @@ describe('FormulaFormatter', () => {
     }
   });
 
+  it('preserves parentheses when unary minus wraps a power expression', () => {
+    expect(formatter.format(parser.parse('=-(5^2)'))).toBe('=-(5^2)');
+    expect(formatter.format(parser.parse('=-(A1^2)'))).toBe('=-(A1^2)');
+  });
+
   it('round-trips direct and chained expression invocations', () => {
     const formula = '=F(X,F(Y,X+Y))(1)(2)';
 

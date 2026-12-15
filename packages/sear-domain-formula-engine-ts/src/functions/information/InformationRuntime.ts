@@ -150,7 +150,7 @@ function evaluateInfo(args: FormulaArg[], context: EvalContext): FormulaValue {
     case 'directory':
       return environment?.directory ?? '';
     case 'numfile':
-      return workbook?.sheets.length ?? 1;
+      return workbook?.sheets?.length ?? 1;
     case 'origin': {
       const visible = context.metadata?.readVisibleOrigin?.();
       return `$${columnName(visible?.col ?? 0)}$${(visible?.row ?? 0) + 1}`;
@@ -177,10 +177,11 @@ function evaluateSheet(name: string, args: FormulaArg[], context: EvalContext): 
   }
   const workbook = context.metadata?.readWorkbook?.();
   if (name === 'SHEETS') {
-    if (!argument || argument.kind === 'missing') return workbook?.sheets.length ?? 1;
+    if (!argument || argument.kind === 'missing') return workbook?.sheets?.length ?? 1;
     if (isReference(argument, context)) return 1;
     return workbook ? valueError() : createFormulaError(FormulaErrorCode.NotAvailable);
   }
+  if (workbook && !Array.isArray(workbook.sheets)) return createFormulaError(FormulaErrorCode.NotAvailable);
   if (!workbook) {
     if (!argument || argument.kind === 'missing') return 1;
     const localReference = metadataReference(argument, context);
@@ -238,6 +239,8 @@ function evaluateStockHistory(args: FormulaArg[], context: EvalContext): Formula
 
 function evaluateIsBlank(args: FormulaArg[], context: EvalContext): FormulaValue {
   if (args.length !== 1) return valueError();
+  const value = readArrayArgument(args[0], context, true);
+  if (Array.isArray(value)) return mapArrayValues(value, (item) => item === null);
   const reference = metadataReference(args[0], context);
   return reference ? context.metadata?.readCell(reference)?.source === 'empty' : false;
 }

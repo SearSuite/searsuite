@@ -12,7 +12,7 @@ export function cleanFormatLiterals(value: string): string {
       inQuote = !inQuote;
       continue;
     }
-    if (!inQuote && ch === '\\') {
+    if (!inQuote && (ch === '\\' || ch === '!')) {
       result += value[++i] ?? '';
       continue;
     }

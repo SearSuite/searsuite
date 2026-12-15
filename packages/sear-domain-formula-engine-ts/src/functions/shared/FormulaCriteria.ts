@@ -32,7 +32,10 @@ export function matchesCriteria(
   if (typeof value === 'number' && isLeadingZeroDecimalNumberText(operand)) {
     return matchesNumericCriteria(value, Number(operand), operator);
   }
-  const numericOperand = isDecimalNumberText(operand) ? Number(operand) : NaN;
+  const percentOperand = /^(.*)%$/.exec(operand);
+  const numericOperand = percentOperand && isDecimalNumberText(percentOperand[1]!)
+    ? Number(percentOperand[1]) / 100
+    : isDecimalNumberText(operand) ? Number(operand) : NaN;
   if (source === 'empty' && Number.isFinite(numericOperand) && operator === '=') return false;
   const valueText = textOf(value);
   const valueNumber = (typeof value === 'string' || isFormulaText(value)) && !isDecimalNumberText(valueText)

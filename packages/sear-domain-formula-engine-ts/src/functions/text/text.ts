@@ -24,7 +24,7 @@ export const TEXT: FormulaFunction = {
       const number = toNumberOrError(text);
       if (!isFormulaError(number)) return formatExcelText(number, format);
       const date = parseExcelDate(text, dateTimeParseOptions(context));
-      return date === null ? text : formatExcelText(date, format);
+      return date === null ? formatExcelText(text, format) : formatExcelText(date, format);
     }
     return formatExcelText(value, format);
   },

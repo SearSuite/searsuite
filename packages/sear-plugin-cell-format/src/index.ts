@@ -25,3 +25,16 @@ export { readSheetCellTextStyles, SheetCellTextStyleFieldKey } from './sheetPlug
 export { SheetCellTextStylePlugin } from './sheetPlugin/cellFormat/SheetCellTextStylePlugin';
 export type { SheetCellTextStyle } from '@searsuite/sear-domain-cell-types';
 export { SetRangeTextWrapCommand, type SheetSetRangeTextWrapInput } from './sheetPlugin/cellFormat/SetRangeTextWrapCommand';
+export { MaxSheetTextIndent, SetRangeTextIndentCommand, type SheetSetRangeTextIndentInput } from './sheetPlugin/cellFormat/SetRangeTextWrapCommand';
+
+export { ReadSheetCellTextStyleQuery, type SheetCellTextStyleReader } from './sheetPlugin/cellFormat/ReadSheetCellTextStyleQuery';
+export {
+  SheetCellProtectionPlugin, SheetCellProtectionFieldKey, readSheetCellProtections,
+} from './sheetPlugin/cellFormat/SheetCellProtectionPlugin';
+export {
+  ReadRangeCellProtectionQuery,
+  SetRangeCellProtectionCommand,
+  type SheetCellProtection,
+  type SheetCellProtectionSelection,
+  type SheetSetRangeCellProtectionInput,
+} from './sheetPlugin/cellFormat/SheetCellProtectionCommands';

@@ -24,6 +24,15 @@ export function formatNumberPattern(
   const patternWithoutScaling = removeTrailingScalingCommas(pattern);
   const firstPlaceholder = findFirstNumericPlaceholder(patternWithoutScaling);
   if (firstPlaceholder < 0) {
+    if (percentCount > 0) {
+      const rendered = formatDecimalPattern(Math.abs(scaled), '0.###############', locale);
+      let inserted = false;
+      return cleanFormatLiterals(patternWithoutScaling).replace(/%/g, () => {
+        if (inserted) return '%';
+        inserted = true;
+        return `${rendered}%`;
+      });
+    }
     const numericLiteral = /^(-?[1-9]+)(\.[1-9]+)$/.exec(patternWithoutScaling);
     return numericLiteral
       ? `${numericLiteral[1]}${formatDecimalPattern(absolute, '0', locale)}${numericLiteral[2]}`
@@ -33,7 +42,8 @@ export function formatNumberPattern(
   const numericStart = patternWithoutScaling[firstPlaceholder - 1] === '.' ? firstPlaceholder - 1 : firstPlaceholder;
   const prefix = cleanFormatLiterals(patternWithoutScaling.slice(0, numericStart));
   const suffix = cleanFormatLiterals(patternWithoutScaling.slice(lastPlaceholder + 1));
-  const numericPattern = patternWithoutScaling.slice(numericStart, lastPlaceholder + 1);
+  const numericPattern = patternWithoutScaling.slice(numericStart, lastPlaceholder + 1)
+    .replace(/!([^])/g, '$1');
   const plainDecimal = !numericPattern.includes('/') && !/E[+-]?/i.test(numericPattern);
   const decimalIndex = numericPattern.lastIndexOf('.');
   const fractionalPattern = decimalIndex < 0 ? '' : numericPattern.slice(decimalIndex + 1);
