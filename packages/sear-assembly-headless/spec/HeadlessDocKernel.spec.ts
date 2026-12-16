@@ -1,6 +1,8 @@
 import {
   ClearDocCompositionCommand,
+  ConvertDocTableToSheetCommand,
   DocCompositionObservation,
+  DocTableSheetAdapterPlugin,
   ReadDocCompositionQuery,
   ReadDocHistoryStatusQuery,
   SetDocCompositionCommand,
@@ -33,7 +35,16 @@ import {
   createDocKernelEditor,
 } from '@searsuite/sear-assembly-doc-kernel';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocNodeRegistry, ParagraphNode, TextNode, type RichDocNode } from '@searsuite/sear-domain-doc';
+import {
+  DocNodeRegistry,
+  DocTableCellAttribute,
+  DocTableNodeType,
+  ParagraphNode,
+  TextNode,
+  type RichDocNode,
+  type TableCellSchema,
+  type TableSchema,
+} from '@searsuite/sear-domain-doc';
 import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
 import { Injectable, type Container } from '@searsuite/sear-foundation-di';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
@@ -48,6 +59,60 @@ function documentOf(text: string): RichDocNode[] {
     }),
   ];
 }
+
+test('optionally projects a whole Doc table to detached Sheet data through the Doc command bus', () => {
+  const richText = [
+    {
+      type: ParagraphNode.nodeType,
+      content: [{ type: TextNode.nodeType, text: '=SUM(A1:A3)', attrs: { textStyle: { color: '#123456' } } }],
+    },
+    { type: ParagraphNode.nodeType, content: [{ type: TextNode.nodeType, text: '第二段' }] },
+  ];
+  const anchor: TableCellSchema = {
+    type: DocTableNodeType.Cell,
+    attrs: { [DocTableCellAttribute.RowSpan]: 3, [DocTableCellAttribute.ColumnSpan]: 2 },
+    content: richText,
+  };
+  const cell = { type: DocTableNodeType.Cell, content: documentOf('右侧') } as const;
+  const table: TableSchema = {
+    type: DocTableNodeType.Table,
+    attrs: { rows: 1, columns: 2 },
+    content: [
+      { type: DocTableNodeType.HeaderRow, content: [anchor] },
+      { type: DocTableNodeType.Row, content: [] },
+      { type: DocTableNodeType.Row, content: [cell] },
+    ],
+  };
+  const editor = createHeadlessDocEditor({
+    plugins: [DocTableSheetAdapterPlugin],
+    documentState: { document: documentOf('文档内容') },
+  });
+  const defaultEditor = createHeadlessDocEditor({ documentState: { document: [] } });
+  try {
+    expect(defaultEditor.commands.has(ConvertDocTableToSheetCommand)).toBe(false);
+    const before = editor.queries.run(ReadDocDocumentQuery, undefined);
+    const { sheetMatrix, cellMergeMatrix, success } = editor.commands.run(ConvertDocTableToSheetCommand, { table });
+    expect(success).toBe(true);
+    expect(sheetMatrix.shape).toEqual([3, 3]);
+    expect(cellMergeMatrix.shape).toEqual([3, 3]);
+    expect(sheetMatrix.getItem(0, 0)).toEqual({ type: 'richtext', value: richText });
+    expect(sheetMatrix.getItem(1, 1)).toBeNull();
+    expect(sheetMatrix.getItem(2, 0)).toBeNull();
+    expect(sheetMatrix.getItem(2, 2)).toEqual({ type: 'richtext', value: cell.content });
+    expect(cellMergeMatrix.getItem(0, 0)).toEqual({ endRow: 2, endColumn: 1 });
+    expect(cellMergeMatrix.findRange(2, 1)?.getPoint(0)).toEqual([0, 0]);
+    expect(cellMergeMatrix.findRange(2, 2)).toBeNull();
+
+    const projectedAnchor = sheetMatrix.getItem(0, 0)?.value as typeof richText;
+    projectedAnchor[0].content[0].text = '矩阵副本';
+    expect(richText[0].content[0].text).toBe('=SUM(A1:A3)');
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+    expect(editor.queries.run(ReadDocHistoryStatusQuery, undefined)).toEqual({ canUndo: false, canRedo: false });
+  } finally {
+    editor.destroy();
+    defaultEditor.destroy();
+  }
+});
 
 const Increment = defineDocCommand<void>('test.doc.increment');
 const FailAfterStaging = defineDocCommand<void>('test.doc.failAfterStaging');

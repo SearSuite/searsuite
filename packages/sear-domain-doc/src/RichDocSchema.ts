@@ -2,6 +2,7 @@ export {
   DocTableCellAttribute,
   DocTableNodeType,
   type NodeSchema,
+  type ReadonlyDocNodeSchema,
   type Schema,
   type TableCellAttrs,
   type TableCellSchema,

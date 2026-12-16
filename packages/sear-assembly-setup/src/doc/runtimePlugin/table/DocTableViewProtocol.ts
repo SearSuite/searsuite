@@ -1,10 +1,7 @@
-import { type Schema, type TableNode } from '@searsuite/sear-domain-doc';
+import { type ReadonlyDocNodeSchema, type TableNode } from '@searsuite/sear-domain-doc';
 
 /** Read-only schema shared across the view boundary, including nested rich text. */
-export type DocTableViewNode = Readonly<Omit<Schema, 'attrs' | 'content'>> & {
-  readonly attrs?: Readonly<Record<string, unknown>>;
-  readonly content?: readonly DocTableViewNode[];
-};
+export type DocTableViewNode = ReadonlyDocNodeSchema;
 
 /** The complete committed table supplied by Doc to a mounted view. */
 export interface DocTableViewSnapshot {
