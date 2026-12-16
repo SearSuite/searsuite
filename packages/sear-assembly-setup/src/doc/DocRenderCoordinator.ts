@@ -446,7 +446,7 @@ function toWorldBlockRenderRect(
   return {
     x: origin.x,
     y: origin.y + block.rect.y,
-    width: origin.width,
+    width: block.rect.width,
     height: Math.max(block.rect.height, block.flowHeight, 1),
   };
 }

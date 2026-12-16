@@ -1,10 +1,11 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
+import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
 
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ScrollManagerState } from '@searsuite/sear-render-scroll';
-import { ConfigUnit } from '@searsuite/sear-assembly-config';
+import { ConfigUnit, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SheetHorizontalAlignment } from '@searsuite/sear-plugin-alignment';
 import { Node } from '@searsuite/sear-render-node';
@@ -22,7 +23,7 @@ interface ISheetRowNumber {}
 @Injectable()
 export class SheetRowNumberView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
   /** Reads the row header render configuration from ConfigEngine. */
-  public getConfig(searCore: SearCoreSheet): typeof SheetRowNumberView.defaultConfig {
+  public getConfig(searCore: SheetGridRenderContext): typeof SheetRowNumberView.defaultConfig {
     return searCore.configEngine.getConfig(this.key) as typeof SheetRowNumberView.defaultConfig;
   }
 
@@ -31,7 +32,7 @@ export class SheetRowNumberView extends ViewExtensionBase<SearCoreSheet, CellPro
 
   /** Default visual configuration for row headers. */
   public static readonly defaultConfig = {
-    defaultWidth: 50,
+    defaultWidth: defaultSheetConfig.sheetOffsetX,
     defaultBackgroundColor: 'rgba(250, 251, 251, 1)',
     defaultBorderColor: 'rgba(220, 221, 229, 1)',
   };
@@ -67,7 +68,10 @@ export class SheetRowNumberView extends ViewExtensionBase<SearCoreSheet, CellPro
    * @param offset - World offset applied by sticky rendering.
    * @returns Render nodes for visible row headers.
    */
-  public render(searCore: SearCoreSheet, offset: { x: number; y: number } = { x: 0, y: 0 }): Node<CellProperties>[] {
+  public render(
+    searCore: SheetGridRenderContext,
+    offset: { x: number; y: number } = { x: 0, y: 0 },
+  ): Node<CellProperties>[] {
     const dataEngine = searCore.dataEngine;
     const rowSizes = readSheetRowSizes(dataEngine);
     const columnSizes = readSheetColumnSizes(dataEngine);
@@ -104,12 +108,11 @@ export class SheetRowNumberView extends ViewExtensionBase<SearCoreSheet, CellPro
       const height = rowSizes.getItem(0, i) || 0;
       if (height === 0) continue;
 
-      const x = columnSizes.getDimensionLeftBoundaryByIndex(0);
       const y = rowSizes.getDimensionLeftBoundaryByIndex(i);
 
       const fixedY = fixedRowOffsets.get(i);
       const positionRect = {
-        x: x + offset.x,
+        x: offset.x,
         y: fixedY ?? y + offset.y,
         width: defaultWidth,
         height,

@@ -323,7 +323,7 @@ export class DocRenderLayoutService {
   ): DocRenderLayout | null {
     this.#assertCommandWrite();
     const latest = this.#latestRenderLayout;
-    if (!latest || !isSameContentRect(latest.documentRect, contentRect)) return null;
+    if (!latest || !isSameContentRect(latest, contentRect)) return null;
     const selection = this.#queries.run(ReadDocSelectionQuery, undefined);
     const cursorRelative = this.#layoutEngine.cursorToPoint(selection.head, latest.layoutCache.snapshot);
     const composingCaretPixelOffset = this.#virtualLayouts.measureComposition(
@@ -379,11 +379,10 @@ export class DocRenderLayoutService {
   }
 }
 
-function isSameContentRect(
-  documentRect: { readonly x: number; readonly y: number; readonly width: number },
-  contentRect: DocEditorContentRect,
-): boolean {
+function isSameContentRect(layout: DocRenderLayout, contentRect: DocEditorContentRect): boolean {
   return (
-    documentRect.x === contentRect.x && documentRect.y === contentRect.y && documentRect.width === contentRect.width
+    layout.documentRect.x === contentRect.x &&
+    layout.documentRect.y === contentRect.y &&
+    layout.layoutCache.blockIndex?.width === contentRect.width
   );
 }

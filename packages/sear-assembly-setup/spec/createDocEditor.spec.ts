@@ -61,6 +61,7 @@ import {
 import {
   DocCaretViewKey,
   DocContentViewKey,
+  DocSheetTableView,
   FocusDocCommand,
   RenderDocCommand,
   type DocInputBindingRegistryCapability,
@@ -386,12 +387,14 @@ function createRecordingDocEditor(input: {
   readonly paragraphs: readonly string[];
   readonly document?: RichDocNode[];
   readonly renderContext?: RecordingDocRenderContext;
+  readonly viewExtensions?: Parameters<typeof createDocEditor>[0]['viewExtensions'];
   readonly incrementalRenderPolicyLimits?: Parameters<typeof createDocEditor>[0]['incrementalRenderPolicyLimits'];
 }) {
   const renderContext = input.renderContext ?? new RecordingDocRenderContext();
   const editor = createDocEditor({
     viewport: input.viewport,
     documentState: { document: input.document ?? createRichDocument(...input.paragraphs) },
+    ...(input.viewExtensions ? { viewExtensions: input.viewExtensions } : {}),
     ...(input.incrementalRenderPolicyLimits
       ? { incrementalRenderPolicyLimits: input.incrementalRenderPolicyLimits }
       : {}),
@@ -597,6 +600,57 @@ describe('createDocEditor', () => {
       ).toMatchObject({ text: `${longText}X` });
       editor.commands.run(UndoDocCommand, undefined);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('takes embedded table dimensions from the Sheet scene and keeps the Doc source', () => {
+    const cell = (text: string, attrs = {}) => ({
+      type: DocTableNodeType.Cell,
+      attrs,
+      content: [{ type: ParagraphNode.nodeType, content: [{ type: TextNode.nodeType, text }] }],
+    });
+    const table = DocNodeRegistry.create({
+      type: DocTableNodeType.Table,
+      content: [
+        {
+          type: DocTableNodeType.Row,
+          content: [cell('MERGED', { [DocTableCellAttribute.ColumnSpan]: 2 }), cell('RIGHT')],
+        },
+      ],
+    });
+    const { editor, renderContext } = createRecordingDocEditor({
+      viewport: { width: 200, height: 250 },
+      paragraphs: [],
+      document: [table, createRichDocument('AFTER')[0]],
+      viewExtensions: [DocSheetTableView],
+    });
+    try {
+      const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
+      const read = () => core.getDocRenderLayoutState()!;
+      const before = editor.queries.run(ReadDocDocumentQuery, undefined);
+      const block = read().layoutCache.getBlockByIndex(0)!;
+      expect(block.rect).toEqual({ x: 0, y: 0, width: 350, height: 48 });
+      expect(block.boxes).toBeUndefined();
+      expect(read().layoutCache.getBlockByIndex(1)!.rect).toMatchObject({ width: 200 });
+      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(48);
+      expect(read().documentRect.width).toBe(350);
+      expect(renderContext.calls).toContainEqual({ name: 'fillText', args: ['MERGED', 54, expect.any(Number)] });
+
+      editor.commands.run(ScrollDocViewportToCommand, { x: 150, y: 0 });
+      editor.commands.run(RenderDocViewportCommand, undefined);
+      expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'RIGHT')).toBe(true);
+      editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 250 });
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual(block.rect);
+      expect(read().documentRect.width).toBe(600);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+
+      const next = editor.queries.run(ReadDocDocumentQuery, undefined).document;
+      const text = next[0].content[0].content[0].content[0].content[0] as TextNode;
+      text.text = 'UPDATED';
+      editor.commands.run(LoadDocumentCommand, { document: next });
+      expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'UPDATED')).toBe(true);
     } finally {
       editor.destroy();
     }

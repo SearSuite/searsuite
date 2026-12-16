@@ -45,6 +45,7 @@
 
 export { SheetGridRender } from './sheet/SheetGridRender';
 export { SheetGridView } from './sheet/SheetGrid';
+export type { SheetGridRenderContext } from './sheet/SheetGridRenderContext';
 export { activeFixedRowOffsets } from './sheet/SheetFreezeLayout';
 
 export { SheetRowNumberView } from './sheet/SheetRowNumber';

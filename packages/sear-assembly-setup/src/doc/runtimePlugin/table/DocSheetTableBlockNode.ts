@@ -1,0 +1,50 @@
+import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
+import { type RenderContext } from '@searsuite/sear-render-context';
+import { applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
+import { type DocEmbeddedSearCoreEditor } from '../../../sheet/embedded/createDocEmbeddedSearCoreEditor';
+
+type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
+
+/** Places the complete Sheet scene in the document at the measured block origin. */
+export class DocSheetTableBlockNode extends RichTextVisualNode {
+  #view?: MountedSheet;
+
+  public constructor(block: DocBlockLayout, rect: PositionRectProps, private readonly mount: () => MountedSheet) {
+    super({
+      rect,
+      nodeKey: block.id,
+      blockId: block.id,
+      blockIndex: block.index,
+      renderRole: 'block',
+      semanticRole: 'sheet-table',
+      depth: 1,
+    });
+  }
+
+  public drawScene(context: RenderContext, clip?: ClipRegion): void {
+    const rect = clip && !Array.isArray(clip) ? clip : this.positionRect;
+    const x = Math.max(0, rect.x - this.x);
+    const y = Math.max(0, rect.y - this.y);
+    const width = Math.min(this.width, rect.x + rect.width - this.x) - x;
+    const height = Math.min(this.height, rect.y + rect.height - this.y) - y;
+    if (width <= 0 || height <= 0) return;
+
+    context.save();
+    try {
+      applyClip(context, clip);
+      context.translate(this.x, this.y);
+      context.beginPath();
+      context.rect(0, 0, this.width, this.height);
+      context.clip();
+      this.#view ??= this.mount();
+      this.#view.paint(context, { x, y, width, height });
+    } finally {
+      context.restore();
+    }
+  }
+
+  protected override onDisposed(): void {
+    this.#view?.dispose();
+  }
+}

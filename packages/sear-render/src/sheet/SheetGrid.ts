@@ -1,4 +1,5 @@
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
+import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { Injectable, Inject } from '@searsuite/sear-foundation-di';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
@@ -71,16 +72,19 @@ export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperti
    * @param searCore - Sheet core containing data and render services.
    * @returns Render nodes for corner, headers, merged cells, and grid cells.
    */
-  public render(searCore: SearCoreSheet): Node<CellProperties>[] {
+  public render(searCore: SheetGridRenderContext): Node<CellProperties>[] {
     return this.#buildViewport(searCore);
   }
 
   /** Carries visible body cells forward while rebuilding sticky chrome at its new offset. */
-  public renderScrolled(searCore: SearCoreSheet, previous: readonly Node<CellProperties>[]): Node<CellProperties>[] {
+  public renderScrolled(
+    searCore: SheetGridRenderContext,
+    previous: readonly Node<CellProperties>[],
+  ): Node<CellProperties>[] {
     return this.#buildViewport(searCore, previous);
   }
 
-  #buildViewport(searCore: SearCoreSheet, previous?: readonly Node<CellProperties>[]): Node<CellProperties>[] {
+  #buildViewport(searCore: SheetGridRenderContext, previous?: readonly Node<CellProperties>[]): Node<CellProperties>[] {
     const conrnerNodes = this.#sheetCornerPlugin.render(searCore);
     const conrnerConfig = this.#sheetCornerPlugin.getConfig(searCore);
     const { width, height } = conrnerConfig;
@@ -110,7 +114,11 @@ export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperti
     ];
   }
 
-  #renderFreezeBoundaries(searCore: SearCoreSheet, headerWidth: number, headerHeight: number): Node<CellProperties>[] {
+  #renderFreezeBoundaries(
+    searCore: SheetGridRenderContext,
+    headerWidth: number,
+    headerHeight: number,
+  ): Node<CellProperties>[] {
     const dataEngine = searCore.dataEngine;
     if (!dataEngine) return [];
     const freeze = readSheetFreeze(dataEngine);

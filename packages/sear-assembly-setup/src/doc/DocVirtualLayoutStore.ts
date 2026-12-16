@@ -204,7 +204,7 @@ export class DocVirtualLayoutStore {
     const documentRect = {
       x: input.contentRect.x,
       y: input.contentRect.y,
-      width: input.contentRect.width,
+      width: index.contentWidth,
       height: Math.max(1, index.height),
     };
 
@@ -304,7 +304,12 @@ export class DocVirtualLayoutStore {
         const lines = this.#refreshPaint(node, old.measurement.lines);
         tree = tree.set(rank, { ...old, measurement: { ...old.measurement, lines } });
       } else {
-        tree = tree.set(rank, { ...blockIdentity(node, rank), height: old.height, flowHeight: old.flowHeight });
+        tree = tree.set(rank, {
+          ...blockIdentity(node, rank),
+          height: old.height,
+          flowHeight: old.flowHeight,
+          ...(old.width === undefined ? {} : { width: old.width }),
+        });
       }
     }
     return tree;
@@ -345,6 +350,7 @@ export class DocVirtualLayoutStore {
     return {
       ...blockIdentity(node, index),
       height,
+      ...(measured.width === undefined ? {} : { width: measured.width }),
       flowHeight: Math.max(1, measured.flowHeight ?? height),
       measurement: {
         index,
