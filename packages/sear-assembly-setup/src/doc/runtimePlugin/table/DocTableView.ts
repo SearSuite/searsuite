@@ -1,4 +1,5 @@
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { DocTableNodeType } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 import { DocView, type DocViewSetupContext } from '../../DocViewContracts';
@@ -18,10 +19,10 @@ export class DocTableView extends DocView {
   public configure({ container }: DocViewSetupContext): void {
     const layouts = container.resolve<DocBlockLayoutRegistry>(DocBlockLayoutRegistry.symbol);
     this.#dispose = [
-      layouts.register({ nodeType: 'table', layout: layoutDocTable }),
-      layouts.register({ nodeType: 'tableRow', layout: layoutDocTableRow }),
-      layouts.register({ nodeType: 'tableHeader', layout: layoutDocTableRow }),
-      layouts.register({ nodeType: 'tableCell', layout: layoutDocTableCell }),
+      layouts.register({ nodeType: DocTableNodeType.Table, layout: layoutDocTable }),
+      layouts.register({ nodeType: DocTableNodeType.Row, layout: layoutDocTableRow }),
+      layouts.register({ nodeType: DocTableNodeType.HeaderRow, layout: layoutDocTableRow }),
+      layouts.register({ nodeType: DocTableNodeType.Cell, layout: layoutDocTableCell }),
     ];
   }
 
