@@ -69,6 +69,8 @@ import { WebKeyboardRouter } from '@searsuite/sear-browser-adapters';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
 import {
   DocNodeRegistry,
+  DocTableCellAttribute,
+  DocTableNodeType,
   ParagraphNode,
   TableNode,
   TextNode,
@@ -513,6 +515,88 @@ describe('createDocEditor', () => {
       ).toMatchObject({ color: '#ff0000' });
       expect(read().layoutCache.getBlockByIndex(1)!.boxes).toHaveLength(4);
       expect(renderContext.calls.some((call) => call.name === 'setFillStyle' && call.args[0] === '#ff0000')).toBe(true);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('lays out merged table anchors across rows and columns and hits their source cells', () => {
+    const longText = 'wrapped text '.repeat(140);
+    const cell = (text: string, attrs?: Record<string, unknown>) => ({
+      type: DocTableNodeType.Cell,
+      ...(attrs ? { attrs } : {}),
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    });
+    const table = DocNodeRegistry.create({
+      type: DocTableNodeType.Table,
+      content: [
+        {
+          type: DocTableNodeType.HeaderRow,
+          content: [
+            cell(longText, {
+              [DocTableCellAttribute.RowSpan]: 3,
+              [DocTableCellAttribute.ColumnSpan]: 2,
+              backgroundColor: '#e0f3fe',
+            }),
+            cell('B', { [DocTableCellAttribute.RowSpan]: 2 }),
+          ],
+        },
+        { type: DocTableNodeType.Row, content: [] },
+        { type: DocTableNodeType.Row, content: [cell('C')] },
+        {
+          type: DocTableNodeType.Row,
+          content: [cell('D', { [DocTableCellAttribute.ColumnSpan]: 2 }), cell('E')],
+        },
+      ],
+    });
+    const { editor, renderContext } = createRecordingDocEditor({
+      viewport: { width: 300, height: 550 },
+      paragraphs: [],
+      document: [table, createRichDocument('AFTER')[0]],
+    });
+    try {
+      const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
+      const layout = core.getDocRenderLayoutState()!.layoutCache;
+      const block = layout.getBlockByIndex(0)!;
+      const boxes = block.boxes!;
+      expect(boxes).toHaveLength(5);
+      const [anchor, right, shifted, wide, last] = boxes;
+      expect(anchor).toMatchObject({
+        contentPath: [0, 0, 0],
+        x: 0,
+        y: 0,
+        width: 200,
+        backgroundColor: '#e0f3fe',
+        borderEdges: { left: true, top: true },
+      });
+      expect(anchor.height).toBeGreaterThan(96);
+      expect(right).toMatchObject({ contentPath: [0, 0, 1], x: 200, y: 0, width: 100, height: 64 });
+      expect(shifted).toMatchObject({
+        contentPath: [0, 2, 0],
+        x: 200,
+        y: right.height,
+        height: anchor.height - right.height,
+        borderEdges: { left: false, top: false },
+      });
+      expect(wide).toMatchObject({ contentPath: [0, 3, 0], x: 0, y: anchor.height, width: 200 });
+      expect(last).toMatchObject({ contentPath: [0, 3, 1], x: 200, y: wide.y, width: 100 });
+      expect(layout.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(block.rect.y + wide.y + wide.height);
+      expect(renderContext.calls.some((call) => call.name === 'setFillStyle' && call.args[0] === '#e0f3fe')).toBe(true);
+
+      const before = editor.queries.run(ReadDocDocumentQuery, undefined);
+      const cursor = core.resolveCursorFromPoint(185, block.rect.y + anchor.height - 2, layout.snapshot);
+      expect(cursor).toEqual({ path: [0, 0, 0, 0, 0], offset: longText.length });
+      expect(core.resolveCursorFromPoint(290, block.rect.y + shifted.y + 20, layout.snapshot)).toEqual({
+        path: [0, 2, 0, 0, 0],
+        offset: 1,
+      });
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: cursor, head: cursor } });
+      editor.commands.run(InsertDocTextCommand, { text: 'X' });
+      expect(
+        editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].content[0].content[0].content[0],
+      ).toMatchObject({ text: `${longText}X` });
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
     } finally {
       editor.destroy();
     }

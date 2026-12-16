@@ -28,7 +28,13 @@ export interface DocBlockLayoutInput {
   readonly width: number;
   readonly paragraphDefaults: RichTextParagraphLayoutDefaults;
   readonly columns?: number;
-  layoutChild(node: RichDocNode, childIndex: number, width: number, columns?: number): DocBlockContentLayout;
+  /** Measures a child or descendant at indices relative to this node. */
+  layoutChild(
+    node: RichDocNode,
+    childPath: number | readonly number[],
+    width: number,
+    columns?: number,
+  ): DocBlockContentLayout;
   measureInline(node: RichDocNode, childIndex: number): readonly RichTextChar[];
   measureParagraph(
     node: RichDocNode,
@@ -95,8 +101,13 @@ export class DocBlockLayoutRegistry {
         path,
         width,
         ...(columns === undefined ? {} : { columns }),
-        layoutChild: (child, childIndex, childWidth, childColumns) =>
-          visit(child, [...path, childIndex], childWidth, childColumns),
+        layoutChild: (child, childPath, childWidth, childColumns) =>
+          visit(
+            child,
+            typeof childPath === 'number' ? [...path, childPath] : [...path, ...childPath],
+            childWidth,
+            childColumns,
+          ),
       });
     };
     const result = visit(input.node, input.path, input.width, input.columns);
