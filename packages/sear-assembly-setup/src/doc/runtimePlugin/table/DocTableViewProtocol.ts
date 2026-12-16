@@ -7,7 +7,7 @@ export type DocTableViewNode = ReadonlyDocNodeSchema;
 export interface DocTableViewSnapshot {
   /** Increases when Doc replaces the snapshot for this session, including on undo and redo. */
   readonly revision: number;
-  /** Original Doc table tree, with rows, cells and rich content in document order. */
+  /** Original Doc tree in document order. Merged cells occur once and carry their spans on the anchor. */
   readonly table: DocTableViewNode & { readonly type: typeof TableNode.nodeType };
 }
 
@@ -15,9 +15,9 @@ export interface DocTableViewSnapshot {
 export interface DocTableViewCellEdit {
   /** Revision of the snapshot used to address the cell. */
   readonly revision: number;
-  /** Zero-based row in the source table. */
+  /** Zero-based index of the anchor row among the source table's children. */
   readonly row: number;
-  /** Zero-based column in the source row. */
+  /** Zero-based index of the anchor cell among that row's children, regardless of visual placement. */
   readonly column: number;
   /** Replacement Doc blocks for the cell, in document order. */
   readonly content: readonly DocTableViewNode[];

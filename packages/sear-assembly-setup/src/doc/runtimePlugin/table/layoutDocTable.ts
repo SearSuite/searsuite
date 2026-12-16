@@ -1,9 +1,25 @@
-import { parseRichTextParagraphSpacing, type LayoutLine, type RichTextBlockBox } from '@searsuite/sear-domain-doc';
+import {
+  DocTableCellAttribute,
+  parseRichTextParagraphSpacing,
+  type LayoutLine,
+  type RichTextBlockBox,
+} from '@searsuite/sear-domain-doc';
 import { type DocBlockContentLayout, type DocBlockLayoutInput } from '../../DocBlockLayoutRegistry';
+import { layoutMergedDocTable } from './layoutMergedDocTable';
 
 /** Table owns columns and vertical placement of its row layouts. */
 export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayout {
   const rows = input.node.content;
+  if (
+    rows.some((row) =>
+      row.content.some(
+        ({ attrs }) =>
+          (attrs[DocTableCellAttribute.RowSpan] ?? 1) !== 1 || (attrs[DocTableCellAttribute.ColumnSpan] ?? 1) !== 1,
+      ),
+    )
+  ) {
+    return layoutMergedDocTable(input);
+  }
   const columns = rows.reduce((max, row) => Math.max(max, row.content.length), 1);
   const lines: LayoutLine[] = [];
   const boxes: RichTextBlockBox[] = [];
