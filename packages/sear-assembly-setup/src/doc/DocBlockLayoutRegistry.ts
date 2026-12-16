@@ -13,6 +13,8 @@ import { layoutDocParagraph, layoutDocText } from './runtimePlugin/paragraph/lay
 export interface DocBlockContentLayout {
   readonly lines: readonly LayoutLine[];
   readonly height: number;
+  /** Intrinsic width supplied by a block that owns its own view. */
+  readonly width?: number;
   readonly boxes?: readonly RichTextBlockBox[];
   readonly chars?: readonly RichTextChar[];
   readonly flowHeight?: number;

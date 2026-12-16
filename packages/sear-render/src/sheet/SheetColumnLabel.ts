@@ -1,11 +1,12 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
+import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
 
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ScrollManagerState } from '@searsuite/sear-render-scroll';
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { ConfigUnit } from '@searsuite/sear-assembly-config';
+import { ConfigUnit, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { AffixCell, CellProperties, CellRegion } from '@searsuite/sear-render-registry';
 import { Node } from '@searsuite/sear-render-node';
 import { SheetHorizontalAlignment } from '@searsuite/sear-plugin-alignment';
@@ -22,7 +23,7 @@ interface ISheetColumnLabel {}
 @Injectable()
 export class SheetColumnLabelView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
   /** Reads the column header render configuration from ConfigEngine. */
-  public getConfig(searCore: SearCoreSheet): typeof SheetColumnLabelView.defaultConfig {
+  public getConfig(searCore: SheetGridRenderContext): typeof SheetColumnLabelView.defaultConfig {
     return searCore.configEngine.getConfig(this.key) as typeof SheetColumnLabelView.defaultConfig;
   }
 
@@ -31,7 +32,7 @@ export class SheetColumnLabelView extends ViewExtensionBase<SearCoreSheet, CellP
 
   /** Default visual configuration for column headers. */
   public static readonly defaultConfig = {
-    defaultHeight: 24,
+    defaultHeight: defaultSheetConfig.sheetOffsetY,
     defaultBackgroundColor: 'rgba(250, 251, 251, 1)',
     defaultBorderColor: 'rgba(220, 221, 229, 1)',
   };
@@ -66,7 +67,10 @@ export class SheetColumnLabelView extends ViewExtensionBase<SearCoreSheet, CellP
    * @param offset - World offset applied by sticky rendering.
    * @returns Render nodes for visible column headers.
    */
-  public render(searCore: SearCoreSheet, offset: { x: number; y: number } = { x: 0, y: 0 }): Node<CellProperties>[] {
+  public render(
+    searCore: SheetGridRenderContext,
+    offset: { x: number; y: number } = { x: 0, y: 0 },
+  ): Node<CellProperties>[] {
     const dataEngine = searCore.dataEngine;
     const rowSizes = readSheetRowSizes(dataEngine);
     const columnSizes = readSheetColumnSizes(dataEngine);
@@ -100,11 +104,10 @@ export class SheetColumnLabelView extends ViewExtensionBase<SearCoreSheet, CellP
       if (width === 0) continue;
 
       const x = columnSizes.getDimensionLeftBoundaryByIndex(i);
-      const y = rowSizes.getDimensionLeftBoundaryByIndex(0);
 
       const positionRect = {
         x: x + offset.x,
-        y: y + offset.y,
+        y: offset.y,
         width,
         height: defaultHeight,
       };

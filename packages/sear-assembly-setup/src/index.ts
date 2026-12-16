@@ -284,3 +284,11 @@ export { FocusDocCommand } from './doc/DocViewCommands';
 export * from './doc/DocViewQueries';
 export * from './doc/runtimePlugin/zoom/DocZoomCommands';
 export { DocZoomView } from './doc/runtimePlugin/zoom/DocZoomView';
+
+export { DocSheetTableView } from './doc/runtimePlugin/table/DocSheetTableView';
+export { DocTableBlockRenderer } from './doc/runtimePlugin/table/DocTableBlockRenderer';
+export {
+  createDocEmbeddedSearCoreEditor,
+  type DocEmbeddedSearCoreEditor,
+} from './sheet/embedded/createDocEmbeddedSearCoreEditor';
+export type { EmbeddedSheetHost } from './sheet/embedded/mountEmbeddedSheetView';

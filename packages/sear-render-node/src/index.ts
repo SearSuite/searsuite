@@ -64,7 +64,7 @@ export { RichTextCaretNode } from './RichTextCaretNode';
 export { RichTextCompositionNode } from './RichTextCompositionNode';
 export { RichTextRunNode } from './RichTextRunNode';
 export { ViewportOverlayNode } from './ViewportOverlayNode';
-export { createRichTextRunRect } from './RichTextRenderNodeUtils';
+export { applyClip, createRichTextRunRect } from './RichTextRenderNodeUtils';
 export {
   type RichTextBlockId,
   type RichTextInlineStyle,

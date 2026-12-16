@@ -1,4 +1,5 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
+import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Injectable, Inject } from '@searsuite/sear-foundation-di';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
@@ -40,7 +41,7 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
   readonly #cellVisualReaders: SheetCellVisualReaderRegistry;
 
   /** Reads the body grid render configuration from ConfigEngine. */
-  public getConfig(searCore: SearCoreSheet): typeof sheetGridRenderPluginRenderConfig {
+  public getConfig(searCore: SheetGridRenderContext): typeof sheetGridRenderPluginRenderConfig {
     return searCore.configEngine.getConfig(this.key) as typeof sheetGridRenderPluginRenderConfig;
   }
 
@@ -73,7 +74,7 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
    * @returns Render nodes for visible body cells.
    */
   public render(
-    searCore: SearCoreSheet,
+    searCore: SheetGridRenderContext,
     offset: { x: number; y: number } = { x: 0, y: 0 },
     previous: readonly Node<CellProperties>[] = [],
   ): Node<CellProperties>[] {

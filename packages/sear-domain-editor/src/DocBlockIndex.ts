@@ -12,6 +12,7 @@ import { type DocBlockLayout } from './DocLayoutCache';
 export interface DocBlockMetrics {
   readonly id?: DocNodeId;
   readonly height: number;
+  readonly width?: number;
   readonly flowHeight: number;
   readonly measurement?: {
     readonly index: number;
@@ -30,18 +31,28 @@ export class DocBlockIndex {
   readonly #projected = new Map<number, DocBlockLayout>();
   #ranks?: Map<DocNodeId, number>;
 
-  private constructor(tree: PersistentBPlusTree<DocBlockMetrics>, public readonly width: number) {
+  private constructor(
+    tree: PersistentBPlusTree<DocBlockMetrics>,
+    /** Width used for ordinary block wrapping. */
+    public readonly width: number,
+    private readonly widerBlocks: ReadonlyMap<number, number>,
+  ) {
     this.#tree = tree;
     Object.freeze(this);
   }
 
   public static from(values: readonly DocBlockMetrics[], width: number): DocBlockIndex {
+    const widerBlocks = new Map<number, number>();
     const tree = PersistentBPlusTree.from(
-      values.map(lockMetrics),
+      values.map((value) => {
+        const blockWidth = value.width ?? width;
+        if (blockWidth > width) widerBlocks.set(blockWidth, (widerBlocks.get(blockWidth) ?? 0) + 1);
+        return lockMetrics(value);
+      }),
       (value) => value.flowHeight,
       (value) => Math.max(value.flowHeight, value.height),
     );
-    return new DocBlockIndex(tree, width);
+    return new DocBlockIndex(tree, width, widerBlocks);
   }
 
   public get length(): number {
@@ -50,6 +61,12 @@ export class DocBlockIndex {
   public get height(): number {
     return this.#tree.totalWeight;
   }
+  public get contentWidth(): number {
+    let width = this.width;
+    for (const blockWidth of this.widerBlocks.keys()) width = Math.max(width, blockWidth);
+    return width;
+  }
+
   public get extent(): number {
     return this.#tree.extent;
   }
@@ -63,15 +80,36 @@ export class DocBlockIndex {
   }
 
   public set(index: number, value: DocBlockMetrics): DocBlockIndex {
-    return new DocBlockIndex(this.#tree.set(index, lockMetrics(value)), this.width);
+    return new DocBlockIndex(
+      this.#tree.set(index, lockMetrics(value)),
+      this.width,
+      this.#withBlockWidth(this.widerBlocks.size ? this.metrics(index)?.width : undefined, value.width),
+    );
   }
 
   public insert(index: number, value: DocBlockMetrics): DocBlockIndex {
-    return new DocBlockIndex(this.#tree.insert(index, lockMetrics(value)), this.width);
+    return new DocBlockIndex(
+      this.#tree.insert(index, lockMetrics(value)),
+      this.width,
+      this.#withBlockWidth(undefined, value.width),
+    );
   }
 
   public remove(index: number): DocBlockIndex {
-    return new DocBlockIndex(this.#tree.remove(index), this.width);
+    const widths = this.widerBlocks.size ? this.#withBlockWidth(this.metrics(index)?.width) : this.widerBlocks;
+    return new DocBlockIndex(this.#tree.remove(index), this.width, widths);
+  }
+
+  #withBlockWidth(before = this.width, after = this.width): ReadonlyMap<number, number> {
+    if (before === after || Math.max(before, after) <= this.width) return this.widerBlocks;
+    const next = new Map(this.widerBlocks);
+    if (before > this.width) {
+      const count = next.get(before) ?? 0;
+      if (count > 1) next.set(before, count - 1);
+      else next.delete(before);
+    }
+    if (after > this.width) next.set(after, (next.get(after) ?? 0) + 1);
+    return next;
   }
 
   public getByIndex(index: number): DocBlockLayout | null {
@@ -109,7 +147,8 @@ export class DocBlockIndex {
   }
 
   #project(value: DocBlockMetrics, index: number, y: number): DocBlockLayout {
-    const measured = value.measurement?.relativePaths || value.measurement?.index === index ? value.measurement : undefined;
+    const measured =
+      value.measurement?.relativePaths || value.measurement?.index === index ? value.measurement : undefined;
     let x = Number.POSITIVE_INFINITY;
     if (measured) for (const line of measured.lines) x = Math.min(x, line.x);
     const block = Object.freeze({
@@ -117,7 +156,7 @@ export class DocBlockIndex {
       index,
       lineStart: 0,
       lineEnd: 0,
-      rect: Object.freeze({ x: Number.isFinite(x) ? x : 0, y, width: this.width, height: value.height }),
+      rect: Object.freeze({ x: Number.isFinite(x) ? x : 0, y, width: value.width ?? this.width, height: value.height }),
       flowHeight: value.flowHeight,
       ...(measured?.boxes ? { boxes: measured.boxes } : {}),
     });

@@ -1,8 +1,9 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
+import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { ConfigUnit } from '@searsuite/sear-assembly-config';
+import { ConfigUnit, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 
 import { readSheetCellMerges } from '@searsuite/sear-plugin-cell-merge';
 import { readSheetFixedRows } from '@searsuite/sear-plugin-fixed-row';
@@ -35,7 +36,7 @@ export class SheetCellMergeRender extends ViewExtensionBase<SearCoreSheet, CellP
     this.#cellVisualReaders = cellVisualReaders;
   }
 
-  public getConfig(searCore: SearCoreSheet): typeof renderConfig {
+  public getConfig(searCore: SheetGridRenderContext): typeof renderConfig {
     return searCore.configEngine.getConfig(this.key) as typeof renderConfig;
   }
 
@@ -47,7 +48,10 @@ export class SheetCellMergeRender extends ViewExtensionBase<SearCoreSheet, CellP
   public onMouseMove(_searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): void {}
   public onMouseUp(_searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): void {}
 
-  public render(searCore: SearCoreSheet, offset: { x: number; y: number } = { x: 50, y: 24 }) {
+  public render(
+    searCore: SheetGridRenderContext,
+    offset: { x: number; y: number } = { x: defaultSheetConfig.sheetOffsetX, y: defaultSheetConfig.sheetOffsetY },
+  ) {
     const dataEngine = searCore.getDataEngine();
     const sheetData = readSheetDataMatrix(dataEngine);
     const rowSizes = readSheetRowSizes(dataEngine);
