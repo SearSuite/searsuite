@@ -189,6 +189,14 @@ class RecordingDocRenderContext extends MeasuredHeadlessRenderContext {
     this.calls.push({ name: 'strokeRect', args: [x, y, width, height] });
   }
 
+  public override rect(x: number, y: number, width: number, height: number): void {
+    this.calls.push({ name: 'rect', args: [x, y, width, height] });
+  }
+
+  public override moveTo(x: number, y: number): void {
+    this.calls.push({ name: 'moveTo', args: [x, y] });
+  }
+
   public override stroke(): void {
     this.calls.push({ name: 'stroke', args: [] });
   }
@@ -607,7 +615,7 @@ describe('createDocEditor', () => {
     }
   });
 
-  it('takes embedded table dimensions from the Sheet scene and keeps the Doc source', () => {
+  it('uses compact embedded headers for layout, painting and Sheet selection without changing the Doc', () => {
     const input = new EventTarget();
     @Injectable()
     class TablePointerPlatform extends HeadlessPlatform {
@@ -630,6 +638,7 @@ describe('createDocEditor', () => {
           type: DocTableNodeType.Row,
           content: [cell('MERGED', { [DocTableCellAttribute.ColumnSpan]: 2 }), cell('RIGHT')],
         },
+        { type: DocTableNodeType.Row, content: [cell('A2'), cell('B2'), cell('C2')] },
       ],
     });
     const { editor, renderContext } = createRecordingDocEditor({
@@ -644,12 +653,25 @@ describe('createDocEditor', () => {
       const read = () => core.getDocRenderLayoutState()!;
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const block = read().layoutCache.getBlockByIndex(0)!;
-      expect(block.rect).toEqual({ x: 0, y: 0, width: 350, height: 48 });
+      expect(block.rect).toEqual({ x: 0, y: 0, width: 310, height: 58 });
       expect(block.boxes).toBeUndefined();
       expect(read().layoutCache.getBlockByIndex(1)!.rect).toMatchObject({ width: 200 });
-      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(48);
-      expect(read().documentRect.width).toBe(350);
-      expect(renderContext.calls).toContainEqual({ name: 'fillText', args: ['MERGED', 54, expect.any(Number)] });
+      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(58);
+      expect(read().documentRect.width).toBe(310);
+      expect(renderContext.calls).toContainEqual({ name: 'fillText', args: ['MERGED', 14, expect.any(Number)] });
+      for (const args of [
+        [0, 0, 10, 10],
+        [10, 0, 100, 10],
+        [110, 0, 100, 10],
+        [0, 10, 10, 24],
+        [0, 34, 10, 24],
+      ]) {
+        expect(renderContext.calls).toContainEqual({ name: 'rect', args });
+      }
+      expect(renderContext.calls).toContainEqual({ name: 'moveTo', args: [110, 0] });
+      expect(renderContext.calls).toContainEqual({ name: 'moveTo', args: [0, 34] });
+      expect(renderContext.calls.some((call) => call.name === 'fillText' && ['1', 'A'].includes(String(call.args[0]))))
+        .toBe(false);
 
       editor.commands.run(ScrollDocViewportToCommand, { x: 150, y: 0 });
       editor.commands.run(RenderDocViewportCommand, undefined);
@@ -660,14 +682,17 @@ describe('createDocEditor', () => {
 
       const docSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
       const origin = read().documentRect;
-      const click = new MouseEvent('mousedown', {
-        clientX: origin.x + 175,
-        clientY: origin.y + 36,
-        cancelable: true,
-      });
-      input.dispatchEvent(click);
-      expect(click.defaultPrevented).toBe(true);
-      expect(renderContext.calls).toContainEqual({ name: 'strokeRect', args: [51, 25, 198, 22] });
+      const select = (x: number, y: number, rect: number[]): void => {
+        const start = renderContext.calls.length;
+        const click = new MouseEvent('mousedown', { clientX: origin.x + x, clientY: origin.y + y, cancelable: true });
+        input.dispatchEvent(click);
+        expect(click.defaultPrevented).toBe(true);
+        expect(renderContext.calls.slice(start)).toContainEqual({ name: 'strokeRect', args: rect });
+      };
+      select(175, 10, [11, 11, 198, 22]); // The first body pixel selects the merged cell.
+      select(275, 9, [211, 11, 98, 46]);
+      select(9, 52, [11, 35, 298, 22]);
+      select(9, 9, [11, 11, 298, 46]);
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
 

@@ -2,6 +2,7 @@ import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
+import { docSheetTableHeaderOffset } from './DocSheetTableHeaders';
 import { mountEmbeddedSheetView, type EmbeddedSheetHost } from './mountEmbeddedSheetView';
 
 /** Creates a Sheet presentation of detached cell values and merges for a document block. */
@@ -18,14 +19,14 @@ export function createDocEmbeddedSearCoreEditor({
   const columnSizes = new DimensionsCSRMatrix(undefined, [1, columns]);
   columnSizes.setDefaultValue(defaultSheetConfig.defaultColumnSize);
   const size = Object.freeze({
-    width: defaultSheetConfig.sheetOffsetX + (columns ? columnSizes.getDimensionRightBoundaryByIndex(columns - 1) : 0),
-    height: defaultSheetConfig.sheetOffsetY + (rows ? rowSizes.getDimensionRightBoundaryByIndex(rows - 1) : 0),
+    width: docSheetTableHeaderOffset.x + (columns ? columnSizes.getDimensionRightBoundaryByIndex(columns - 1) : 0),
+    height: docSheetTableHeaderOffset.y + (rows ? rowSizes.getDimensionRightBoundaryByIndex(rows - 1) : 0),
   });
 
   return {
     getSize: () => size,
     mount: (host: EmbeddedSheetHost) =>
-      mountEmbeddedSheetView(host, size, { sheetMatrix, cellMergeMatrix, rowSizes, columnSizes }),
+      mountEmbeddedSheetView(host, size, { sheetMatrix, cellMergeMatrix, rowSizes, columnSizes }, docSheetTableHeaderOffset),
   };
 }
 
