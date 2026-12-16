@@ -20,11 +20,7 @@ import { SheetCellMergeFieldKey, type CellMergeMatrix } from '@searsuite/sear-pl
 import {
   createBuiltinSheetCellView,
   SheetCellMergeRender,
-  SheetColumnLabelView,
-  SheetCornerView,
   SheetGridRender,
-  SheetGridView,
-  SheetRowNumberView,
   type SheetGridRenderContext,
 } from '@searsuite/sear-render';
 import { RenderContext } from '@searsuite/sear-render-context';
@@ -46,6 +42,7 @@ import {
 } from '@searsuite/sear-render-registry';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
+import { paintDocSheetTableHeaders } from './DocSheetTableHeaders';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 
 export interface EmbeddedSheetHost {
@@ -63,14 +60,19 @@ interface EmbeddedSheetData {
 
 const projectionKey = new PluginKey('EmbeddedSheetProjection');
 
-/** Uses the standalone Sheet views in a local scene with the host's paint surface. */
+/** Mounts the Sheet body and the Doc table headers on the host's paint surface. */
 export function mountEmbeddedSheetView(
   host: EmbeddedSheetHost,
   size: { readonly width: number; readonly height: number },
   projection: EmbeddedSheetData,
+  headerOffset: Readonly<{ x: number; y: number }>,
 ) {
   const container = new Container();
-  const configEngine = new ConfigEngine(defaultSheetConfig);
+  const configEngine = new ConfigEngine({
+    ...defaultSheetConfig,
+    sheetOffsetX: headerOffset.x,
+    sheetOffsetY: headerOffset.y,
+  });
   const surface = new PositionRect(0, 0, size.width, size.height);
   container.registerInstance(ConfigEngine.symbol, configEngine);
   container.registerBorrowedInstance(RenderContext.symbol, host.renderContext);
@@ -101,13 +103,14 @@ export function mountEmbeddedSheetView(
   const cellView = createBuiltinSheetCellView(coordinator, types);
   const scrollManager = new ScrollManager(0, 0);
   const dataEngine = createEmbeddedSheetDataEngine(projection);
+  const geometry = {
+    rowSizes: projection.rowSizes,
+    columnSizes: projection.columnSizes,
+    offsetX: headerOffset.x,
+    offsetY: headerOffset.y,
+  };
   const selection = mountEmbeddedSheetSelection(
-    {
-      rowSizes: projection.rowSizes,
-      columnSizes: projection.columnSizes,
-      offsetX: defaultSheetConfig.sheetOffsetX,
-      offsetY: defaultSheetConfig.sheetOffsetY,
-    },
+    geometry,
     projection.cellMergeMatrix,
     () => createEmbeddedSheetSelection(dataEngine, configEngine, projection.cellMergeMatrix, host.platform),
   );
@@ -118,12 +121,7 @@ export function mountEmbeddedSheetView(
     renderEngine: { renderCoordinatorManager: coordinator, scrollManager },
   };
   const visuals = new SheetCellVisualReaderRegistry();
-  const grid = new SheetGridView(
-    new SheetCornerView(),
-    new SheetColumnLabelView(),
-    new SheetRowNumberView(),
-    new SheetGridRender(visuals),
-  );
+  const grid = new SheetGridRender(visuals);
   const merges = new SheetCellMergeRender(visuals);
   let previous: PositionRectProps | undefined;
   let disposed = false;
@@ -168,11 +166,12 @@ export function mountEmbeddedSheetView(
       ) {
         scrollManager.resize(rect.width, rect.height);
         scrollManager.setPosition(rect.x, rect.y);
-        scene.updateViewportNodes(grid.key.key, grid.renderScrolled(runtime, scene.getPluginNodes(grid.key.key)));
-        if (!previous) scene.addPluginNode(merges.key.key, merges.render(runtime), { markDirty: false });
+        scene.updateViewportNodes(grid.key.key, grid.render(runtime, headerOffset, scene.getPluginNodes(grid.key.key)));
+        if (!previous) scene.addPluginNode(merges.key.key, merges.render(runtime, headerOffset), { markDirty: false });
         previous = rect;
       }
       for (const node of scene.query(rect)) node.drawScene(context);
+      paintDocSheetTableHeaders(context, geometry, rect, scrollManager);
     },
     dispose,
   };
