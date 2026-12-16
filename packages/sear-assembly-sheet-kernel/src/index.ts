@@ -26,6 +26,7 @@ export * from './runtimePlugin/formatPainter/registerSheetFormatPainterPlugin';
 export * from './runtimePlugin/formula/registerSheetFormulaPlugin';
 export * from './runtimePlugin/history/registerSheetHistoryPlugin';
 export * from './runtimePlugin/interaction/registerSheetEditingFeatures';
+export { createEmbeddedSheetSelection } from './runtimePlugin/interaction/createEmbeddedSheetSelection';
 export * from './runtimePlugin/postFormulaInteraction/registerSheetPostFormulaFeatures';
 export * from './runtimePlugin/sort/createSheetSortValueReader';
 export * from './sealSheetKernelRuntime';

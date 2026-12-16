@@ -12,6 +12,7 @@ export class DocInputBindingRegistry {
   readonly #textHandlers = new Set<TextInputHandlers>();
   readonly #keyboardHandlers = new Set<KeyboardRouterHandlers>();
   readonly #keyboardChanges = new Set<() => void>();
+  readonly #embeddedInputOwners = new Set<() => boolean>();
   #isCommandExecuting: (() => boolean) | null = null;
   #isTearingDown: (() => boolean) | null = null;
   #destroyed = false;
@@ -48,6 +49,23 @@ export class DocInputBindingRegistry {
     return this.#unregisterKeyboardHandlers.bind(this, registered);
   }
 
+  /** Lets an embedded view claim native input while it has a local selection. */
+  public registerEmbeddedInputOwner(isActive: () => boolean): () => void {
+    this.#assertWritable();
+    this.#embeddedInputOwners.add(isActive);
+    return () => {
+      if (!this.#embeddedInputOwners.has(isActive)) return;
+      this.#assertWritable(true);
+      this.#embeddedInputOwners.delete(isActive);
+    };
+  }
+
+  /** Reports whether native input belongs to an embedded view. */
+  public hasEmbeddedInputOwner(): boolean {
+    for (const isActive of this.#embeddedInputOwners) if (isActive()) return true;
+    return false;
+  }
+
   /** Creates the composed text handlers passed to the host text adapter. */
   public createTextHandlers(): TextInputHandlers {
     return {
@@ -63,6 +81,7 @@ export class DocInputBindingRegistry {
       for (const key of Object.keys(registered)) {
         if (Reflect.get(handlers, key) || typeof Reflect.get(registered, key) !== 'function') continue;
         Reflect.set(handlers, key, (...args: unknown[]) => {
+          if (this.hasEmbeddedInputOwner()) return false;
           const results: unknown[] = [];
           for (const contribution of this.#keyboardHandlers) {
             const callback: unknown = Reflect.get(contribution, key);
@@ -94,6 +113,7 @@ export class DocInputBindingRegistry {
     this.#assertWritable(true);
     this.#textHandlers.clear();
     this.#keyboardHandlers.clear();
+    this.#embeddedInputOwners.clear();
     this.#publishKeyboardChanges();
     this.#keyboardChanges.clear();
     this.#destroyed = true;
@@ -113,10 +133,12 @@ export class DocInputBindingRegistry {
   }
 
   #dispatchTextInput(event: TextInputEvent): void {
+    if (this.hasEmbeddedInputOwner()) return;
     for (const handler of this.#textHandlers) handler.onTextInput?.(event);
   }
 
   #dispatchTextDelete(): void {
+    if (this.hasEmbeddedInputOwner()) return;
     for (const handler of this.#textHandlers) handler.onDelete?.();
   }
 }

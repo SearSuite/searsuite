@@ -48,7 +48,7 @@ import {
   type DocPluginSetupContext,
   type DocPluginSetupRuntime,
 } from '@searsuite/sear-assembly-doc';
-import { DocKernel, ReadDocDocumentQuery, ReadDocTextQuery } from '@searsuite/sear-assembly-doc-kernel';
+import { DocKernel, ReadDocDocumentQuery, ReadDocSelectionQuery, ReadDocTextQuery } from '@searsuite/sear-assembly-doc-kernel';
 import {
   Pipeline,
   PluginKey,
@@ -83,6 +83,7 @@ import {
 } from '@searsuite/sear-domain-doc';
 import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { Container, Injectable } from '@searsuite/sear-foundation-di';
+import { type PlatformEventListenerOptions } from '@searsuite/sear-foundation-platform';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
@@ -387,6 +388,7 @@ function createRecordingDocEditor(input: {
   readonly paragraphs: readonly string[];
   readonly document?: RichDocNode[];
   readonly renderContext?: RecordingDocRenderContext;
+  readonly platform?: typeof HeadlessPlatform;
   readonly viewExtensions?: Parameters<typeof createDocEditor>[0]['viewExtensions'];
   readonly incrementalRenderPolicyLimits?: Parameters<typeof createDocEditor>[0]['incrementalRenderPolicyLimits'];
 }) {
@@ -400,7 +402,7 @@ function createRecordingDocEditor(input: {
       : {}),
     adapters: {
       eventRegistrar: HeadlessEventRegistrar,
-      platform: HeadlessPlatform,
+      platform: input.platform ?? HeadlessPlatform,
       createRenderContext() {
         return renderContext;
       },
@@ -606,6 +608,16 @@ describe('createDocEditor', () => {
   });
 
   it('takes embedded table dimensions from the Sheet scene and keeps the Doc source', () => {
+    const input = new EventTarget();
+    @Injectable()
+    class TablePointerPlatform extends HeadlessPlatform {
+      public override addEventListener(
+        _target: unknown, type: string, listener: (event: unknown) => void, options?: PlatformEventListenerOptions,
+      ): () => void {
+        input.addEventListener(type, listener, options);
+        return () => input.removeEventListener(type, listener, options);
+      }
+    }
     const cell = (text: string, attrs = {}) => ({
       type: DocTableNodeType.Cell,
       attrs,
@@ -625,6 +637,7 @@ describe('createDocEditor', () => {
       paragraphs: [],
       document: [table, createRichDocument('AFTER')[0]],
       viewExtensions: [DocSheetTableView],
+      platform: TablePointerPlatform,
     });
     try {
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
@@ -644,6 +657,18 @@ describe('createDocEditor', () => {
       editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 250 });
       expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual(block.rect);
       expect(read().documentRect.width).toBe(600);
+
+      const docSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
+      const origin = read().documentRect;
+      const click = new MouseEvent('mousedown', {
+        clientX: origin.x + 175,
+        clientY: origin.y + 36,
+        cancelable: true,
+      });
+      input.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+      expect(renderContext.calls).toContainEqual({ name: 'strokeRect', args: [51, 25, 198, 22] });
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
 
       const next = editor.queries.run(ReadDocDocumentQuery, undefined).document;

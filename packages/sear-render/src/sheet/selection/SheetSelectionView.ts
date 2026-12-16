@@ -60,10 +60,7 @@ import {
 } from '@searsuite/sear-plugin-selection';
 import { RestartSheetSelectionNavigationCommand } from './SelectionViewCommands';
 import { getSheetSelectionShadeRects } from './getSheetSelectionShadeRects';
-const sheetSelectionPluginConfig = {
-  defaultBorderColor: 'rgba(56, 110, 246, 1)',
-  defaultBackgroundColor: 'rgba(56, 110, 246, 0.12)',
-};
+import { sheetSelectionColors as sheetSelectionPluginConfig } from './sheetSelectionColors';
 
 interface SheetGeometryFields {
   rowSizes: DimensionsCSRMatrix;

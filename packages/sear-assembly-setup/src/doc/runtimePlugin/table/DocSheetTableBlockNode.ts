@@ -1,6 +1,6 @@
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
-import { type RenderContext } from '@searsuite/sear-render-context';
+import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render-context';
 import { applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
 import { type DocEmbeddedSearCoreEditor } from '../../../sheet/embedded/createDocEmbeddedSearCoreEditor';
 
@@ -8,7 +8,7 @@ type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
 
 /** Places the complete Sheet scene in the document at the measured block origin. */
 export class DocSheetTableBlockNode extends RichTextVisualNode {
-  #view?: MountedSheet;
+  #view: MountedSheet | undefined;
 
   public constructor(block: DocBlockLayout, rect: PositionRectProps, private readonly mount: () => MountedSheet) {
     super({
@@ -44,7 +44,24 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     }
   }
 
+  /** Starts selection at a document-world point inside this table. */
+  public startSelection(point: CoordinatePoint): boolean {
+    this.#view ??= this.mount();
+    return this.#view.selection.start({ x: point.x - this.x, y: point.y - this.y });
+  }
+
+  /** Extends selection from the pointer-down cell even when the pointer leaves the table. */
+  public extendSelection(point: CoordinatePoint): boolean {
+    return this.#view?.selection.extend({ x: point.x - this.x, y: point.y - this.y }) ?? false;
+  }
+
+  /** Paints the Sheet selection in the table's own coordinate space. */
+  public paintSelection(context: RenderContext): void {
+    this.#view?.selection.paint(context);
+  }
+
   protected override onDisposed(): void {
     this.#view?.dispose();
+    this.#view = undefined;
   }
 }

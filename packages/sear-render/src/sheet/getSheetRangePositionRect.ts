@@ -14,8 +14,8 @@ export interface SheetRangePositionContext {
  * Returns null when the range is invalid or outside the current sheet bounds.
  */
 export function getSheetRangePositionRect(
-  start: Point,
-  end: Point,
+  start: Readonly<Point>,
+  end: Readonly<Point>,
   context: SheetRangePositionContext,
 ): PositionRect<undefined> | null {
   const [startRow, startCol] = start;
