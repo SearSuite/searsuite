@@ -5,6 +5,7 @@ import {
 } from '@searsuite/sear-assembly-doc';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { Injectable } from '@searsuite/sear-foundation-di';
+import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocView, type DocViewSetupContext } from '../../DocViewContracts';
 
 /** Bridges native clipboard events to document queries and atomic semantic commands. */
@@ -15,11 +16,16 @@ export class DocClipboardView extends DocView {
   public constructor() {
     super(new PluginKey('DocClipboardView'));
   }
-  public configure({ runtime }: DocViewSetupContext): void {
+  public configure({ container, runtime }: DocViewSetupContext): void {
     if (!runtime.queries.has(ReadDocClipboardSelectionQuery) || !runtime.commands.has(PasteDocClipboardCommand)) return;
+    const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     this.#dispose = runtime.input.text.subscribeClipboard({
-      onCopy: () => runtime.queries.run(ReadDocClipboardSelectionQuery, undefined)?.data ?? null,
+      onCopy: () =>
+        input.hasEmbeddedInputOwner()
+          ? null
+          : runtime.queries.run(ReadDocClipboardSelectionQuery, undefined)?.data ?? null,
       onCut: () => {
+        if (input.hasEmbeddedInputOwner()) return null;
         const capture = runtime.queries.run(ReadDocClipboardSelectionQuery, undefined);
         return capture
           ? {
@@ -34,7 +40,7 @@ export class DocClipboardView extends DocView {
           : null;
       },
       onPaste: (data) => {
-        runtime.commands.run(PasteDocClipboardCommand, { data });
+        if (!input.hasEmbeddedInputOwner()) runtime.commands.run(PasteDocClipboardCommand, { data });
       },
     });
   }

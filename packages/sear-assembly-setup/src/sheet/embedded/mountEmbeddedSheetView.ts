@@ -1,5 +1,6 @@
 import { ConfigEngine, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { createEmbeddedSheetSelection } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
 import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
@@ -45,6 +46,7 @@ import {
 } from '@searsuite/sear-render-registry';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
+import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 
 export interface EmbeddedSheetHost {
   readonly renderContext: RenderContext;
@@ -99,6 +101,16 @@ export function mountEmbeddedSheetView(
   const cellView = createBuiltinSheetCellView(coordinator, types);
   const scrollManager = new ScrollManager(0, 0);
   const dataEngine = createEmbeddedSheetDataEngine(projection);
+  const selection = mountEmbeddedSheetSelection(
+    {
+      rowSizes: projection.rowSizes,
+      columnSizes: projection.columnSizes,
+      offsetX: defaultSheetConfig.sheetOffsetX,
+      offsetY: defaultSheetConfig.sheetOffsetY,
+    },
+    projection.cellMergeMatrix,
+    () => createEmbeddedSheetSelection(dataEngine, configEngine, projection.cellMergeMatrix, host.platform),
+  );
   const runtime: SheetGridRenderContext = {
     configEngine,
     dataEngine,
@@ -122,6 +134,7 @@ export function mountEmbeddedSheetView(
     try {
       scene.dispose();
     } finally {
+      selection.dispose();
       cellView.destroyView?.();
       container.reset();
     }
@@ -143,6 +156,7 @@ export function mountEmbeddedSheetView(
   }
 
   return {
+    selection,
     paint(context: RenderContext, visible: PositionRectProps): void {
       const rect = new PositionRect(visible.x, visible.y, visible.width, visible.height);
       if (

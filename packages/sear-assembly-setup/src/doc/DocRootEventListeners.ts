@@ -11,6 +11,23 @@ export function addRootListener(
   return platform.addEventListener(root, type, listener);
 }
 
+/** Lets an embedded view claim a pointer press before document selection handles it. */
+export function addDocPointerStartCapture(
+  platform: Platform,
+  root: unknown,
+  onStart: (pointer: DocPointerInput) => void,
+): () => void {
+  return platform.addEventListener(
+    root,
+    PlatformEventName.MouseDown,
+    (event) => {
+      const pointer = readDocPointerInput(event);
+      if (pointer) onStart(pointer);
+    },
+    { capture: true },
+  );
+}
+
 /** Binds platform pointer-drag events for document interaction runtimes. */
 export function addDocPointerDragListeners(
   platform: Platform,

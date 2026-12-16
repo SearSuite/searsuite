@@ -121,6 +121,8 @@ export * from './sheet/selection/createRangeMovePreview';
 export * from './sheet/selection/SheetAxisDragView';
 export * from './sheet/selection/SelectionViewCommands';
 export * from './sheet/selection/SheetSelectionView';
+export { getSheetSelectionShadeRects } from './sheet/selection/getSheetSelectionShadeRects';
+export { sheetSelectionColors } from './sheet/selection/sheetSelectionColors';
 export { resolveAxisInsertionBoundary } from './sheet/selection/resolveAxisInsertionBoundary';
 
 export * from './sheet/cellEditor/Highlighter';
