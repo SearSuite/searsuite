@@ -26,6 +26,12 @@ export interface TextSchema extends NodeSchema {
 /** Persisted rich-document schema node. */
 export type Schema = NodeSchema | TextSchema;
 
+/** Read-only view of a complete node tree for consumers of document snapshots. */
+export type ReadonlyDocNodeSchema = Readonly<Omit<Schema, 'attrs' | 'content'>> & {
+  readonly attrs?: Readonly<Record<string, unknown>>;
+  readonly content?: readonly ReadonlyDocNodeSchema[];
+};
+
 /** Persisted node types belonging to a document table. */
 export enum DocTableNodeType {
   Table = 'table',

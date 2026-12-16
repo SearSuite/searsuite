@@ -1,0 +1,81 @@
+import { CellType, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
+import {
+  DocTableCellAttribute,
+  DocTableNodeType,
+  readTableCellSpan,
+  type ReadonlyDocNodeSchema,
+} from '@searsuite/sear-domain-doc';
+import { SheetMatrix, cloneCellMatrixElement } from '@searsuite/sear-domain-sheet';
+import { SearError } from '@searsuite/sear-foundation-error';
+import { CellMergeMatrix, type SheetCellMerge } from '@searsuite/sear-plugin-cell-merge';
+
+interface SpanningCell {
+  readonly startColumn: number;
+  readonly endColumn: number;
+  readonly endRow: number;
+}
+
+/** Places source anchors in logical grid coordinates and builds independent sparse matrices. */
+export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
+  readonly sheetMatrix: SheetMatrix;
+  readonly cellMergeMatrix: CellMergeMatrix;
+} {
+  if (table.type !== DocTableNodeType.Table) {
+    throw new SearError('Expected a Doc table for Sheet conversion.', { type: table.type });
+  }
+
+  const rows = table.content ?? [];
+  const values: [number, number, CellMatrixElement][] = [];
+  const merges: [number, number, SheetCellMerge][] = [];
+  let occupied: SpanningCell[] = [];
+  let columns = 0;
+
+  rows.forEach((row, rowIndex) => {
+    if (row.type !== DocTableNodeType.Row && row.type !== DocTableNodeType.HeaderRow) {
+      throw new SearError('Expected a Doc table row.', { row: rowIndex, type: row.type });
+    }
+
+    const carried = occupied.filter((cell) => cell.endRow >= rowIndex);
+    occupied = [...carried];
+    let next = 0;
+    let column = 0;
+    for (const cell of row.content ?? []) {
+      if (cell.type !== DocTableNodeType.Cell) {
+        throw new SearError('Expected a Doc table cell.', { row: rowIndex, type: cell.type });
+      }
+      const { [DocTableCellAttribute.ColumnSpan]: width, [DocTableCellAttribute.RowSpan]: height } = readTableCellSpan(
+        cell.attrs,
+      );
+      // Carried spans are sorted. Jump over each intersecting interval as a whole.
+      while (next < carried.length && carried[next].startColumn < column + width) {
+        column = carried[next++].endColumn + 1;
+      }
+
+      const nextColumn = column + width;
+      if (!Number.isSafeInteger(nextColumn)) {
+        throw new SearError('Doc table exceeds the Sheet matrix column range.', { row: rowIndex, column, width });
+      }
+      const endColumn = nextColumn - 1;
+      // Match native table layout when an imported rowspan extends beyond the stored rows.
+      const endRow = rowIndex + Math.min(height, rows.length - rowIndex) - 1;
+      if (endRow > rowIndex) occupied.push({ startColumn: column, endColumn, endRow });
+      if (endRow > rowIndex || endColumn > column) {
+        merges.push([rowIndex, column, { endRow, endColumn }]);
+      }
+      if (cell.content?.length) {
+        values.push([rowIndex, column, { type: CellType.RichText, value: cloneCellMatrixElement(cell.content) }]);
+      }
+      column = nextColumn;
+    }
+    occupied.sort((left, right) => left.startColumn - right.startColumn);
+    columns = Math.max(columns, column);
+  });
+
+  const shape: [number, number] = [rows.length, columns];
+  const cellMergeMatrix = new CellMergeMatrix(undefined, shape);
+  for (const [row, column, merge] of merges) cellMergeMatrix.setItem(row, column, merge);
+  return {
+    sheetMatrix: SheetMatrix.fromRowEntries(shape, values),
+    cellMergeMatrix,
+  };
+}

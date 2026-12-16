@@ -207,6 +207,9 @@ importers:
       '@searsuite/sear-assembly-plugin':
         specifier: workspace:*
         version: link:../sear-assembly-plugin
+      '@searsuite/sear-domain-cell-types':
+        specifier: workspace:*
+        version: link:../sear-domain-cell-types
       '@searsuite/sear-domain-commands':
         specifier: workspace:*
         version: link:../sear-domain-commands
@@ -219,6 +222,9 @@ importers:
       '@searsuite/sear-domain-ot':
         specifier: workspace:*
         version: link:../sear-domain-ot
+      '@searsuite/sear-domain-sheet':
+        specifier: workspace:*
+        version: link:../sear-domain-sheet
       '@searsuite/sear-domain-transaction':
         specifier: workspace:*
         version: link:../sear-domain-transaction
@@ -237,6 +243,9 @@ importers:
       '@searsuite/sear-foundation-subscription':
         specifier: workspace:*
         version: link:../sear-foundation-subscription
+      '@searsuite/sear-plugin-cell-merge':
+        specifier: workspace:*
+        version: link:../sear-plugin-cell-merge
 
   packages/sear-assembly-doc-kernel:
     dependencies:

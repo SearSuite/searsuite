@@ -28,6 +28,7 @@
 export * from './blockPlugin/paragraph/ParagraphCommands';
 export * from './blockPlugin/paragraph/ParagraphPlugin';
 export * from './blockPlugin/table/TablePlugin';
+export * from './blockPlugin/tableSheetAdapter/DocTableSheetAdapterPlugin';
 export * from './commands/DocEditingCommands';
 export * from './inlinePlugin/bold/BoldTextStylePlugin';
 export * from './inlinePlugin/softBreak/SoftBreakPlugin';
