@@ -25,3 +25,43 @@ export interface TextSchema extends NodeSchema {
 
 /** Persisted rich-document schema node. */
 export type Schema = NodeSchema | TextSchema;
+
+/** Persisted node types belonging to a document table. */
+export enum DocTableNodeType {
+  Table = 'table',
+  Row = 'tableRow',
+  HeaderRow = 'tableHeader',
+  Cell = 'tableCell',
+}
+
+/** Persisted attribute keys for the logical span of a table cell. */
+export enum DocTableCellAttribute {
+  RowSpan = 'rowspan',
+  ColumnSpan = 'colspan',
+}
+
+/** Persisted attributes of a table cell, including its logical span. */
+export interface TableCellAttrs extends Record<string, unknown> {
+  /** Number of logical rows occupied, including the anchor row. Defaults to 1. */
+  [DocTableCellAttribute.RowSpan]?: number;
+  /** Number of logical columns occupied, including the anchor column. Defaults to 1. */
+  [DocTableCellAttribute.ColumnSpan]?: number;
+}
+
+/** A table cell stores content once, at the top-left anchor of its span. */
+export interface TableCellSchema extends NodeSchema {
+  type: `${DocTableNodeType.Cell}`;
+  attrs?: TableCellAttrs;
+}
+
+/** Physical cells in column order. Grid positions covered by a span have no child node. */
+export interface TableRowSchema extends NodeSchema {
+  type: `${DocTableNodeType.Row | DocTableNodeType.HeaderRow}`;
+  content?: TableCellSchema[];
+}
+
+/** Persisted table rows in logical row order, including rows fully covered by earlier spans. */
+export interface TableSchema extends NodeSchema {
+  type: `${DocTableNodeType.Table}`;
+  content?: TableRowSchema[];
+}

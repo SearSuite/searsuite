@@ -1,7 +1,7 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { ParagraphNode } from './ParagraphNode';
-import { TableCellNode } from './TableCellNode';
+import { readTableCellSpan, TableCellNode } from './TableCellNode';
 import { TableHeaderNode } from './TableHeaderNode';
 import { TableNode } from './TableNode';
 import { TableRowNode } from './TableRowNode';
@@ -41,15 +41,15 @@ export class DocNodeRegistry {
   readonly #creators = new Map<string, (schema: Schema) => RichDocNode>([
     ['paragraph', (schema) => new ParagraphNode(schema)],
     ['text', (schema) => new TextNode(schema)],
-    ['table', (schema) => new TableNode(schema)],
-    ['tableRow', (schema) => new TableRowNode(schema)],
-    ['tableHeader', (schema) => new TableHeaderNode(schema)],
-    ['tableCell', (schema) => new TableCellNode(schema)],
+    [TableNode.nodeType, (schema) => new TableNode(schema)],
+    [TableRowNode.nodeType, (schema) => new TableRowNode(schema)],
+    [TableHeaderNode.nodeType, (schema) => new TableHeaderNode(schema)],
+    [TableCellNode.nodeType, (schema) => new TableCellNode(schema)],
   ]);
   readonly #roles = new Map<string, DocNodeRole>([
     ['paragraph', DocNodeRole.Block],
     ['text', DocNodeRole.Text],
-    ['table', DocNodeRole.Block],
+    [TableNode.nodeType, DocNodeRole.Block],
   ]);
   #assertWrite: (() => void) | undefined;
   #defaultBlockType = 'paragraph';
@@ -107,8 +107,16 @@ export class DocNodeRegistry {
 
   /** Creates built-in values without reading or mutating any editor's registrations. */
   public static create(schema: Schema): RichDocNode {
-    if (!['paragraph', 'text', 'table', 'tableRow', 'tableHeader', 'tableCell'].includes(schema.type))
-      throw new SearError(`Unknown node type: ${schema.type}`);
+    const types: readonly string[] = [
+      ParagraphNode.nodeType,
+      TextNode.nodeType,
+      TableNode.nodeType,
+      TableRowNode.nodeType,
+      TableHeaderNode.nodeType,
+      TableCellNode.nodeType,
+    ];
+    if (!types.includes(schema.type)) throw new SearError(`Unknown node type: ${schema.type}`);
+    if (schema.type === TableCellNode.nodeType) readTableCellSpan(schema.attrs);
     const node = {
       id: schema.id,
       type: schema.type,
@@ -125,7 +133,7 @@ export class DocNodeRegistry {
     return false;
   }
   public static isBlockType(type: string): boolean {
-    return type === 'paragraph' || type === 'table';
+    return type === 'paragraph' || type === TableNode.nodeType;
   }
   public static requireDefaultBlockType(): string {
     return 'paragraph';
