@@ -4,7 +4,7 @@ import { SessionStateRestorePhase, defineSessionState, type SessionStateRegistry
 import { defineStateObservation, type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type ScrollManager, type ScrollManagerState } from '@searsuite/sear-render-scroll';
 
-import { DocContentViewKey } from './DocViewKeys';
+import { DocLayoutProjectionKey } from './DocViewKeys';
 import { type DocEditorViewport } from './createDocEditor';
 import { type DocRenderCoordinator } from './DocRenderCoordinator';
 import { type DocViewportEnvironment } from './DocViewportEnvironment';
@@ -103,7 +103,7 @@ function createResizeDocViewportCommand(
       pipeline.addLocalAction(ResizeDocViewportCommand.id, function applyDocViewportResize(): void {
         viewportEnvironment.applyViewportResize(size);
       });
-      pipeline.invalidate(`${ResizeDocViewportCommand.id}:render`, DocContentViewKey);
+      pipeline.invalidate(`${ResizeDocViewportCommand.id}:render`, DocLayoutProjectionKey);
       return { pipeline };
     },
   };

@@ -68,7 +68,7 @@ export function createFontSizeContribution(): RichTextInlineStyleContribution {
   return {
     key: `text.${FontSizeTextStyleKey.FontSize}`,
     read: readFontSize,
-    mutations: [{ styleKey: FontSizeTextStyleKey.FontSize, apply: applyFontSizeMutation }],
+    mutations: [{ styleKey: FontSizeTextStyleKey.FontSize, apply: applyFontSizeMutation, acceptsTypographyValue: (value) => typeof value === 'number' && Number.isFinite(value) && value > 0 }],
   };
 }
 

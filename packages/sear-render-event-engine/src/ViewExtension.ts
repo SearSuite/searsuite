@@ -18,8 +18,12 @@ export interface ViewExtension<Context, Properties extends NodeProperties> {
   readonly depth?: number;
   /** Enables diagnostics when presentation priorities collide. */
   readonly warnOnDuplicateDepth?: boolean;
-  /** Sole state owners whose commits leave this view's retained nodes valid. */
-  readonly retainOnOwnerChange?: readonly StateOwnerKey[];
+  /** Retains the scene on commits that affect only interaction state. */
+  readonly retainOnInteractionChange?: boolean;
+  /** Requires a content layout frame when this document view is invalidated. */
+  readonly requiresDocumentLayout?: boolean;
+  /** Scene nodes use document block identities and can be reconciled from a layout diff. */
+  readonly retainsDocumentBlocks?: boolean;
   /** True while this contribution changes the painting of other retained views on commit. */
   readonly invalidatesRetainedViews?: boolean;
   /** Rectangular, viewport-bounded decorations composited over the cached body. */

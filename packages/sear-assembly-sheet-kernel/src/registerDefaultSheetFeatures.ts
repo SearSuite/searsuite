@@ -1,3 +1,5 @@
+import { CellFormulaValueConverterRegistry, type CellFormulaValueConverter } from '@searsuite/sear-plugin-formula';
+import { CellDefaultAlignmentRegistry, createDefaultCellAlignmentRegistry } from '@searsuite/sear-domain-cell-types';
 import type { SheetCellTextStyle } from '@searsuite/sear-domain-cell-types';
 import { SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
 import { SheetRulePriorityRegistry } from '@searsuite/sear-domain-cell-types';
@@ -37,7 +39,8 @@ import {
   CSRMatrix,
   type RowShapeDimensionsCSRMatrix,
 } from '@searsuite/sear-domain-matrix';
-import { type Container } from '@searsuite/sear-foundation-di';
+import { type Container, Scope } from '@searsuite/sear-foundation-di';
+import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import {
   readSheetDataMatrix,
@@ -150,9 +153,12 @@ export function registerDefaultSheetFeatures(
   );
   container.registerInstance(SheetDataPlugin.symbol, sheetDataPlugin);
   manager.registerPlugin(sheetDataPlugin);
+  if (!container.hasBinding(CellDefaultAlignmentRegistry.symbol))
+    container.registerFactory(CellDefaultAlignmentRegistry.symbol, () => createDefaultCellAlignmentRegistry(), Scope.Singleton);
   const alignmentPlugin = new SheetAlignmentPlugin(
     { cellAlignments: state.cellAlignments },
     () => sheetDataPlugin.getState().sheetData,
+    container.resolve(CellDefaultAlignmentRegistry.symbol),
   );
   container.registerInstance(SheetAlignmentPlugin.symbol, alignmentPlugin);
   manager.registerPlugin(alignmentPlugin);
@@ -331,7 +337,7 @@ export function registerDefaultSheetFeatures(
   );
   registerTextFormatTransferCodecs(
     container.resolve<CellFormatTransferRegistry>(CellFormatTransferRegistry.symbol),
-    () => createDocDocumentFormatting(),
+    () => createDocDocumentFormatting(container.resolve(RichTextInlineStyleRegistry.symbol)),
   );
   registerSheetClipboardPlugin(container, manager);
   registerSheetFormulaPlugin(container, manager);
@@ -489,6 +495,11 @@ export function registerDefaultSheetFeatures(
   registerSheetFormatPainterPlugin(container, manager);
   registerSheetClearStylePlugin(container, manager);
   registerSheetCheckboxPlugin(container, manager);
+  if (container.hasBinding(CellFormulaValueConverterRegistry.inheritedSymbol)) {
+    const registry = container.resolve<CellFormulaValueConverterRegistry>(CellFormulaValueConverterRegistry.symbol);
+    const inherited = container.resolve<readonly CellFormulaValueConverter[]>(CellFormulaValueConverterRegistry.inheritedSymbol);
+    inherited.forEach((converter) => registry.register(converter));
+  }
   registerSheetDropdownPlugin(container, manager, {
     readValue: highlightValues.readValue,
     forEachValueInRange: (top, left, bottom, right, visit) =>

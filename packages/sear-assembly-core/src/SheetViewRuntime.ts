@@ -75,10 +75,9 @@ export class SheetViewRuntime {
       return;
     this.refreshBoundaries();
     this.#extensions.forEach((extension) => extension.onCommit?.(this.#core));
-    const owner = commit.changedOwners.length === 1 && !commit.projections.length ? commit.changedOwners[0] : undefined;
     const views = this.#extensions.getAll();
     const retain = (view: ViewExtension<SearCoreSheet, CellProperties>) =>
-      owner !== undefined && view.retainOnOwnerChange?.some((key) => key.key === owner.key);
+      commit.interactionOnly && !commit.projections.length && view.retainOnInteractionChange;
     if (
       views.some(retain) &&
       !views.some((view) => view.invalidatesRetainedViews) &&

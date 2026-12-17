@@ -82,7 +82,7 @@ export function createItalicContribution(): RichTextInlineStyleContribution {
   return {
     key: `text.${ItalicTextStyleKey.Italic}`,
     read: (input) => (isItalic(readTextStyleAttrs(input.attrs)) ? { [ItalicTextStyleKey.Italic]: true } : void 0),
-    mutations: [{ styleKey: ItalicTextStyleKey.Italic, apply: applyItalicMutation }],
+    mutations: [{ styleKey: ItalicTextStyleKey.Italic, apply: applyItalicMutation, toggleShortcut: { key: 'i' }, acceptsTypographyValue: (value) => typeof value === 'boolean' }],
   };
 }
 

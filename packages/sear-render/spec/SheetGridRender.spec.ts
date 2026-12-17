@@ -2,7 +2,7 @@ import { SheetGridRender } from '../src/sheet/SheetGridRender';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { SheetDataFieldNamespace, SheetDataMatrixFieldKey } from '@searsuite/sear-domain-sheet';
 import { SheetHorizontalAlignment, SheetVerticalAlignment } from '@searsuite/sear-plugin-alignment';
-import { type SheetCellVisualReaderRegistry } from '@searsuite/sear-render-registry';
+import { StringCell, type CellProperties, type SheetCellVisualReaderRegistry } from '@searsuite/sear-render-registry';
 import {
   SheetColumnHiddenOriginalSizesFieldKey,
   SheetColumnSizesFieldKey,
@@ -10,6 +10,10 @@ import {
   SheetRowSizesFieldKey,
 } from '@searsuite/sear-plugin-resize';
 import { SheetFixedRowsFieldKey } from '@searsuite/sear-plugin-fixed-row';
+
+function canOverflowText(data: CellProperties, properties: CellProperties): boolean {
+  return data.type === 'string' && StringCell.canOverflowText(data, properties);
+}
 
 function dimensions(size: number, count: number) {
   return {
@@ -53,7 +57,7 @@ describe('SheetGridRender', () => {
       }),
       configEngine: { getConfig: () => ({ defaultBorderColor: 'border' }) },
       renderEngine: {
-        renderCoordinatorManager: { create, createCellContext: () => ({}) },
+        renderCoordinatorManager: { create, canOverflowText, createCellContext: () => ({}) },
         scrollManager: { getState: () => scroll, getShape: () => [60, 40] },
       },
     };
@@ -89,7 +93,7 @@ describe('SheetGridRender', () => {
         createDataEngine({ sheetData, rowSizes: dimensions(24, 2), columnSizes: dimensions(100, 5) }),
       configEngine: { getConfig: () => ({ defaultBorderColor: 'border' }) },
       renderEngine: {
-        renderCoordinatorManager: { create, createCellContext: () => ({}) },
+        renderCoordinatorManager: { create, canOverflowText, createCellContext: () => ({}) },
         scrollManager: { getState: () => ({ x: 0, y: 0 }), getShape: () => [500, 48] },
       },
     };
@@ -129,7 +133,7 @@ describe('SheetGridRender', () => {
         getDefaultConfig: () => ({ defaultCellAlign: SheetHorizontalAlignment.Left }),
       },
       renderEngine: {
-        renderCoordinatorManager: { create, createCellContext: jest.fn(() => ({ source: 'grid' })) },
+        renderCoordinatorManager: { create, canOverflowText, createCellContext: jest.fn(() => ({ source: 'grid' })) },
         scrollManager: { getState: () => ({ x: 0, y: 0 }), getShape: () => [160, 40] },
       },
     };
@@ -190,7 +194,7 @@ describe('SheetGridRender', () => {
       getDataEngine: () => createDataEngine(state),
       configEngine: { getConfig: () => ({ defaultBorderColor: 'border', defaultBackgroundColor: '#fefefe' }) },
       renderEngine: {
-        renderCoordinatorManager: { create, createCellContext: jest.fn() },
+        renderCoordinatorManager: { create, canOverflowText, createCellContext: jest.fn() },
         scrollManager: { getState: () => ({ x: 0, y: 200 }), getShape: () => [160, 40] },
       },
     };
@@ -244,7 +248,7 @@ describe('SheetGridRender', () => {
         getDefaultConfig: () => ({}), // missing defaultCellAlign to fallback to Left
       },
       renderEngine: {
-        renderCoordinatorManager: { create, createCellContext: jest.fn() },
+        renderCoordinatorManager: { create, canOverflowText, createCellContext: jest.fn() },
         scrollManager: { getState: () => ({ x: 0, y: 0 }), getShape: () => [240, 60] }, // view for 3x3
       },
     };

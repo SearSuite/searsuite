@@ -68,7 +68,7 @@ export function createFontFamilyContribution(): RichTextInlineStyleContribution 
   return {
     key: `text.${FontFamilyTextStyleKey.FontFamily}`,
     read: readFontFamily,
-    mutations: [{ styleKey: FontFamilyTextStyleKey.FontFamily, apply: applyFontFamilyMutation }],
+    mutations: [{ styleKey: FontFamilyTextStyleKey.FontFamily, apply: applyFontFamilyMutation, acceptsTypographyValue: (value) => typeof value === 'string' && value !== '' }],
   };
 }
 

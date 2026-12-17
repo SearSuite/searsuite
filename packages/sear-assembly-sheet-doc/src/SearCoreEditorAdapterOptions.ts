@@ -4,6 +4,8 @@ import type {
   SheetEmbeddedEditorViewImplementation,
 } from './embeddedView/SheetEmbeddedEditorView';
 import type { RenderContext } from '@searsuite/sear-render-context';
+import type { RichTextInlineStyleContribution } from '@searsuite/sear-domain-doc';
+import type { RichTextRunRenderContribution } from '@searsuite/sear-render-node';
 import type { TextShaper } from '@searsuite/sear-render-metrics';
 
 /** Configuration for the Doc instance embedded inside a Sheet cell. */
@@ -24,6 +26,10 @@ export interface SearCoreEditorAdapterOptions {
   readonly plugins?: readonly (SheetEmbeddedEditorPlugin | SheetEmbeddedEditorPluginImplementation)[];
   /** Adapter presentation contributions; an empty list installs no default geometry or overflow views. */
   readonly viewExtensions?: readonly (SheetEmbeddedEditorView | SheetEmbeddedEditorViewImplementation)[];
+  /** Editor-local style definitions consumed when the embedded runtime is initialized. */
+  readonly inlineStyleContributions?: () => readonly RichTextInlineStyleContribution[];
+  /** Run-rendering definitions selected independently of semantic style contributions. */
+  readonly inlineStyleRenderers?: readonly RichTextRunRenderContribution[];
   /** Host text shaper; defaults to the portable render-context measurement adapter. */
   readonly createTextShaper?: (renderContext: RenderContext) => TextShaper;
 }

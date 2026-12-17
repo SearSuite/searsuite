@@ -1,13 +1,7 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
-  createBoldRenderContribution,
-  createItalicRenderContribution,
-  createUnderlineRenderContribution,
-  createStrikethroughRenderContribution,
-  createFontSizeRenderContribution,
-  createFontFamilyRenderContribution,
-  createTextColorRenderContribution,
+  createBuiltinRichTextRunRenderContributions,
   type RichTextRunRenderRegistry,
 } from '@searsuite/sear-render-node';
 import {
@@ -27,15 +21,7 @@ export class DocTextStyleView extends DocView {
     super(new PluginKey('DocTextStyleView'));
   }
   public registerInlineStyleRenderers(registry: RichTextRunRenderRegistry): void {
-    [
-      createBoldRenderContribution,
-      createItalicRenderContribution,
-      createUnderlineRenderContribution,
-      createStrikethroughRenderContribution,
-      createFontSizeRenderContribution,
-      createFontFamilyRenderContribution,
-      createTextColorRenderContribution,
-    ].forEach((create) => registry.register(create()));
+    createBuiltinRichTextRunRenderContributions().forEach((contribution) => registry.register(contribution));
   }
   public registerKeyboardHandlers({ bindings, commands }: DocKeyboardHandlerRegistrationContext): void {
     const run = (command: typeof ToggleDocBoldCommand) => () => {

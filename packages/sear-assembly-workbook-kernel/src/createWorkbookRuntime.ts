@@ -1,3 +1,5 @@
+import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
+import { sealCellExtensionWrites } from '@searsuite/sear-domain-cell-types';
 import { type SheetCommandClient } from '@searsuite/sear-assembly-commands';
 import {
   cloneSessionStateValue,
@@ -425,14 +427,11 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
       this.#observations,
       assertExtensionCommand,
       this.#commands.runWithoutMutationAuthority.bind(this.#commands),
-      (value, definition) => {
-        if (definition.id === WorkbookActiveSheetEditorObservation.id)
-          return { ...(value as WorkbookActiveSheetEditorSnapshot) };
-        if (definition.id === WorkbookDocumentStateObservation.id) return value;
-        return cloneSessionStateValue(value);
-      },
+      (value) => cloneSessionStateValue(value),
     );
     RuntimeCapabilityRegistry.prototype.enforceWriteBoundary.call(this.#extensions, assertExtensionCommand);
+    if (this.#container.hasBinding(CellFormulaValueConverterRegistry.symbol))
+      sealCellExtensionWrites(this.#container.resolve(CellFormulaValueConverterRegistry.symbol), assertExtensionCommand);
     sealWorkbookPluginTeardownWrites(this.#plugins, assertExtensionCommand);
     const editor = this.#createPublicEditor();
     this.#configuration.onCreated?.(editor);

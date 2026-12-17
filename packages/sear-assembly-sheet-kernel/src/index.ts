@@ -38,6 +38,7 @@ export { type SheetCommitSnapshot } from './SheetCommitSnapshot';
 export * from './SheetConfigCommands';
 export * from './SheetFormulaPriority';
 export * from './SheetFormulaSchedulerDataSource';
+export * from './createDefaultSheetFormulaValueConverters';
 export * from './SheetInputValidationCommands';
 export { SheetKernel, type SheetKernelPublication } from './SheetKernel';
 export * from './SheetKernelContracts';

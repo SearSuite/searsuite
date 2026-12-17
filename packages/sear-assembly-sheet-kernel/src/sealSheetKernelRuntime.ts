@@ -21,6 +21,7 @@ import { CellDisplayTextRegistry } from '@searsuite/sear-domain-cell';
 import {
   CellClipboardCodecRegistry,
   CellCommitStrategyRegistry,
+  CellDefaultAlignmentRegistry,
   CellFormatTransferRegistry,
   SheetCellInputValidationRegistry,
   SheetCellStyleRegistry,
@@ -29,6 +30,7 @@ import {
   sealCellExtensionWrites,
 } from '@searsuite/sear-domain-cell-types';
 import { type Container } from '@searsuite/sear-foundation-di';
+import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import {
   ApplySheetCollaborationEventCommand,
@@ -81,9 +83,11 @@ export function sealSheetKernelRuntime(
     commands.runWithoutMutationAuthority.bind(commands),
   );
   RuntimeCapabilityRegistry.prototype.enforceWriteBoundary.call(runtime.extensions, assertWrite);
+  container.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).enforceWriteBoundary(assertWrite);
   [
     runtime.cells.catalog,
     container.resolve<CellCommitStrategyRegistry>(CellCommitStrategyRegistry.symbol),
+    container.resolve<CellDefaultAlignmentRegistry>(CellDefaultAlignmentRegistry.symbol),
     container.resolve<CellDisplayTextRegistry>(CellDisplayTextRegistry.symbol),
     container.resolve<CellClipboardCodecRegistry>(CellClipboardCodecRegistry.symbol),
     container.resolve<CellFormatTransferRegistry>(CellFormatTransferRegistry.symbol),

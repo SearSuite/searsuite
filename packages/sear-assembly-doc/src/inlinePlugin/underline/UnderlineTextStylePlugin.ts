@@ -83,7 +83,7 @@ export function createUnderlineContribution(): RichTextInlineStyleContribution {
     key: `text.${UnderlineTextStyleKey.Underline}`,
     read: (input) =>
       isUnderline(readTextStyleAttrs(input.attrs)) ? { [UnderlineTextStyleKey.Underline]: true } : void 0,
-    mutations: [{ styleKey: UnderlineTextStyleKey.Underline, apply: applyUnderlineMutation }],
+    mutations: [{ styleKey: UnderlineTextStyleKey.Underline, apply: applyUnderlineMutation, toggleShortcut: { key: 'u' }, acceptsTypographyValue: (value) => typeof value === 'boolean' }],
   };
 }
 

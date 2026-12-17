@@ -1,4 +1,3 @@
-import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { readSheetCellBorders } from '@searsuite/sear-plugin-cell-border';
@@ -11,7 +10,7 @@ import { renderCellBorders } from './renderCellBorders';
 /** Independent scene projection of the border owner's committed field. */
 export class SheetCellBorderView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
   /** The cell scene is independent of the selected range. */
-  public readonly retainOnOwnerChange = [SheetSelectionPlugin.pluginKey];
+  public readonly retainOnInteractionChange = true;
 
   public constructor() {
     super(new PluginKey('SheetCellBorderView'));

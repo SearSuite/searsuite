@@ -122,3 +122,16 @@ export function createUnderlineRenderContribution(): RichTextRunRenderContributi
     },
   };
 }
+
+/** Built-in run renderers selected by default document presentations. */
+export function createBuiltinRichTextRunRenderContributions(): readonly RichTextRunRenderContribution[] {
+  return [
+    createFontFamilyRenderContribution(),
+    createFontSizeRenderContribution(),
+    createBoldRenderContribution(),
+    createItalicRenderContribution(),
+    createUnderlineRenderContribution(),
+    createStrikethroughRenderContribution(),
+    createTextColorRenderContribution(),
+  ];
+}

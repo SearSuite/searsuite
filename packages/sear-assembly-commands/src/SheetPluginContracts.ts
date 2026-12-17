@@ -158,6 +158,10 @@ export abstract class SheetPlugin<State>
 {
   /** Registers editor-local dependencies before this contribution is constructed. */
   public static registerServices?(context: SheetPluginServiceContext): void;
+  /** True for state changes that leave the underlying Sheet content scene unchanged. */
+  public readonly interactionOnly?: boolean;
+  /** Captures a reader of cells where formula arrays cannot spill. */
+  public createFormulaSpillObstacleReader?(): (row: number, column: number) => boolean;
   /** Contributes semantic cell styles without supplying drawing nodes or native input. */
   public registerCellStyles?(registry: SheetCellStyleRegistry, defaults: SheetCellStyleDefaults): void;
   /** Registers typed commands; subsequent mutations run through the owning command bus. */

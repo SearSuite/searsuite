@@ -1,3 +1,4 @@
+import { type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { Pipeline, PluginKey, PluginManager, SearContractViolationError } from '@searsuite/sear-assembly-plugin';
 import { SheetKernel, type SheetCommitSnapshot } from '@searsuite/sear-assembly-sheet-kernel';
@@ -64,6 +65,7 @@ export class SearCoreSheet {
         Object.freeze({
           revision: commit.revision,
           changedOwners: Object.freeze([...commit.changes.keys()].map((owner) => owner.key)),
+          interactionOnly: commit.changes.size > 0 && [...commit.changes.keys()].every((owner: SheetPlugin<unknown>) => owner.interactionOnly === true),
           projections: commit.effect?.projections ?? Object.freeze([]),
           interactionChanged: commit.effect?.interactionChanged ?? false,
         }),

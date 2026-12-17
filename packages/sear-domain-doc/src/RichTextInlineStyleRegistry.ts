@@ -22,6 +22,10 @@ export interface RichTextInlineStyleMutationInput {
 export interface RichTextInlineStyleMutation {
   /** Stable style key used by commands to resolve this mutation. */
   readonly styleKey: string;
+  /** Optional primary-modifier shortcut for toggling a boolean style. */
+  readonly toggleShortcut?: { readonly key: string; readonly shift?: boolean };
+  /** Whether a value is valid when projected to whole-cell typography. */
+  acceptsTypographyValue?(value: unknown): boolean;
   /** Applies the normalized style value to a text node's persisted attrs. */
   apply(input: RichTextInlineStyleMutationInput): Record<string, unknown>;
 }
@@ -61,6 +65,8 @@ export class RichTextInlineStyleRegistry {
     const mutations = contribution.mutations?.map((mutation) => Object.freeze({
       styleKey: mutation.styleKey,
       apply: mutation.apply,
+      ...(mutation.toggleShortcut ? { toggleShortcut: Object.freeze({ ...mutation.toggleShortcut }) } : {}),
+      ...(mutation.acceptsTypographyValue ? { acceptsTypographyValue: mutation.acceptsTypographyValue } : {}),
     }));
     for (const mutation of mutations ?? []) {
       const existing = this.#findMutation(mutation.styleKey);
@@ -108,6 +114,31 @@ export class RichTextInlineStyleRegistry {
   /** Resolves a plugin-owned persisted inline style mutation by style key when registered. */
   public getMutation(styleKey: string): RichTextInlineStyleMutation | undefined {
     return this.#findMutation(styleKey);
+  }
+
+  /** Lists the immutable definitions for composing a separate editor-local registry. */
+  public getContributions(): readonly RichTextInlineStyleContribution[] {
+    return [...this.#contributions.values()];
+  }
+
+  /** Resolves the style whose registered shortcut matches a normalized primary-modifier input. */
+  public findToggleShortcut(key: string, shift: boolean): string | undefined {
+    for (const contribution of this.#contributions.values()) {
+      const mutation = contribution.mutations?.find(({ toggleShortcut }) =>
+        toggleShortcut?.key === key && Boolean(toggleShortcut?.shift) === shift,
+      );
+      if (mutation) return mutation.styleKey;
+    }
+    return undefined;
+  }
+
+  /** Projects only typography values accepted by their style owners. */
+  public readTypography(attrs: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(attrs)) {
+      if (this.#findMutation(key)?.acceptsTypographyValue?.(value)) result[key] = value;
+    }
+    return result;
   }
 
   /** Returns all registered persisted inline-style mutation keys in registration order. */

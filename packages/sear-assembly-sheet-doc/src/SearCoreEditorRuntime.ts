@@ -5,13 +5,7 @@ import {
   type DocPreparedEditorRenderLayout,
 } from '@searsuite/sear-assembly-core';
 import {
-  createBoldContribution,
-  createFontFamilyContribution,
-  createFontSizeContribution,
-  createItalicContribution,
-  createStrikethroughContribution,
-  createTextColorContribution,
-  createUnderlineContribution,
+  createDocEditStyleRegistry,
   SheetClipboardPlugin,
   SheetEmbeddedEditorPluginRegistry,
   SheetFormulaReferencePlugin,
@@ -35,13 +29,7 @@ import { RenderContext } from '@searsuite/sear-render-context';
 import { createFontDescriptor, RenderContextTextShaper } from '@searsuite/sear-render-metrics';
 import {
   BlockManager,
-  createBoldRenderContribution,
-  createFontFamilyRenderContribution,
-  createFontSizeRenderContribution,
-  createItalicRenderContribution,
-  createStrikethroughRenderContribution,
-  createTextColorRenderContribution,
-  createUnderlineRenderContribution,
+  createBuiltinRichTextRunRenderContributions,
   RichTextCaretNode,
   RichTextCompositionNode,
   RichTextContentNode,
@@ -108,22 +96,10 @@ export class SearCoreEditorRuntime {
 
     const textShaper =
       options.createTextShaper?.(context.renderContext) ?? new RenderContextTextShaper(context.renderContext);
-    this.inlineStyles = new RichTextInlineStyleRegistry();
-    this.inlineStyles.register(createFontFamilyContribution());
-    this.inlineStyles.register(createFontSizeContribution());
-    this.inlineStyles.register(createBoldContribution());
-    this.inlineStyles.register(createItalicContribution());
-    this.inlineStyles.register(createUnderlineContribution());
-    this.inlineStyles.register(createStrikethroughContribution());
-    this.inlineStyles.register(createTextColorContribution());
+    this.inlineStyles = createDocEditStyleRegistry(options.inlineStyleContributions?.());
     this.runRenderRegistry = new RichTextRunRenderRegistry();
-    this.runRenderRegistry.register(createFontFamilyRenderContribution());
-    this.runRenderRegistry.register(createFontSizeRenderContribution());
-    this.runRenderRegistry.register(createBoldRenderContribution());
-    this.runRenderRegistry.register(createItalicRenderContribution());
-    this.runRenderRegistry.register(createUnderlineRenderContribution());
-    this.runRenderRegistry.register(createStrikethroughRenderContribution());
-    this.runRenderRegistry.register(createTextColorRenderContribution());
+    const runRenderers = options.inlineStyleRenderers ?? createBuiltinRichTextRunRenderContributions();
+    runRenderers.forEach((contribution) => this.runRenderRegistry.register(contribution));
     const runRenderer = new RichTextRunRenderer(this.runRenderRegistry);
     this.#lineRenderer = new RichTextLineRenderer(this.inlineStyles, runRenderer);
     this.lineBoxes = new RichTextLineBoxRegistry();

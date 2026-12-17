@@ -27,6 +27,7 @@ export class DocTableView extends DocView {
         nodeType: DocTableNodeType.Table,
         layout: (input) =>
           renderer && input.path.length === 1 ? { lines: [], ...renderer.measure(input.node) } : layoutDocTable(input),
+        ...(renderer ? { createBlock: renderer.createBlock.bind(renderer) } : {}),
       }),
       layouts.register({ nodeType: DocTableNodeType.Row, layout: layoutDocTableRow }),
       layouts.register({ nodeType: DocTableNodeType.HeaderRow, layout: layoutDocTableRow }),

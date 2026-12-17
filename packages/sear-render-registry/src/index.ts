@@ -38,6 +38,9 @@ export {
   CellRenderType,
   type CellProperties,
   type CellContext,
+  type CellContentMetrics,
+  type CellMeasurementContext,
+  type CellPresentationPolicy,
   IFormulaResultProvider,
 } from './Cell';
 

@@ -1,3 +1,4 @@
+import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
 import {
   SheetPlugin,
   SheetQueryRegistry,
@@ -1344,6 +1345,13 @@ describe('createWorkbookEditor', () => {
     };
 
     class InstalledWorkbookFormulaPlugin extends WorkbookFormulaPlugin {
+      public static override registerServices(context: WorkbookPluginServiceContext): void {
+        super.registerServices(context);
+        context.container.resolve<CellFormulaValueConverterRegistry>(CellFormulaValueConverterRegistry.symbol).register({
+          cellType: 'customNumeric',
+          toFormulaValue: (cell) => Number(cell.value),
+        });
+      }
       public constructor() {
         super();
         workbookFormulaPlugins.push(this);
@@ -1356,7 +1364,7 @@ describe('createWorkbookEditor', () => {
     sheetOneData.addItem(1, 0, { type: CellType.Formula, formula: '=SUMIF(Two!A1:A2,">4",Two!B1:B2)' });
     sheetOneData.addItem(1, 1, { type: CellType.Formula, formula: '=VLOOKUP(5,Two!A1:B2,2,FALSE)' });
     const sheetTwoData = new SheetMatrix(void 0, [2, 2]);
-    sheetTwoData.addItem(0, 0, { type: CellType.Number, value: 1 });
+    sheetTwoData.addItem(0, 0, { type: 'customNumeric', value: '1' });
     sheetTwoData.addItem(0, 1, { type: CellType.Number, value: 3 });
     sheetTwoData.addItem(1, 0, { type: CellType.Number, value: 5 });
     sheetTwoData.addItem(1, 1, { type: CellType.Number, value: 7 });

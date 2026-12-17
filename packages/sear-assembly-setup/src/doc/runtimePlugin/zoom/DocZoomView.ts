@@ -10,7 +10,7 @@ import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { DocView, type DocKeyboardHandlerRegistrationContext, type DocViewSetupContext } from '../../DocViewContracts';
-import { DocContentViewKey } from '../../DocViewKeys';
+import { DocLayoutProjectionKey } from '../../DocViewKeys';
 import { DocViewportEnvironment } from '../../DocViewportEnvironment';
 import {
   DocZoomObservation,
@@ -61,7 +61,7 @@ export class DocZoomView extends DocView {
               }
             });
           });
-          pipeline.invalidate(`${SetDocZoomCommand.id}:render`, DocContentViewKey);
+          pipeline.invalidate(`${SetDocZoomCommand.id}:render`, DocLayoutProjectionKey);
           return { pipeline };
         },
       };

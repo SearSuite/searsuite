@@ -1,4 +1,3 @@
-import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { Injectable, Inject } from '@searsuite/sear-foundation-di';
@@ -25,7 +24,7 @@ const key = new PluginKey('SheetGrid');
 @Injectable()
 export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
   /** The cell scene is independent of the selected range. */
-  public readonly retainOnOwnerChange = [SheetSelectionPlugin.pluginKey];
+  public readonly retainOnInteractionChange = true;
 
   #sheetCornerPlugin: SheetCornerView;
   #sheetColumnLabelPlugin: SheetColumnLabelView;

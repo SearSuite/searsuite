@@ -1,3 +1,4 @@
+import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 import { SheetCommandEffectRegistry } from '@searsuite/sear-assembly-commands';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { prepareSheetKernel, SheetKernel } from '@searsuite/sear-assembly-sheet-kernel';
@@ -99,7 +100,9 @@ function assembleSheetEditor(
   const business = prepareSheetKernel(editorDIContainer, lifecycle, options);
   const { configEngine, dataEngine } = business;
   const { stage } = registerEditorBaseServices(editorDIContainer, viewport);
-  const embeddedEditor = options.embeddedEditor ?? createSheetEmbeddedSearCoreEditor();
+  const embeddedEditor = options.embeddedEditor ?? createSheetEmbeddedSearCoreEditor({
+    inlineStyleContributions: () => editorDIContainer.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).getContributions(),
+  });
   editorDIContainer.registerFactory(SheetEmbeddedEditor.symbol, () => embeddedEditor, Scope.Singleton);
   const pluginServiceContext: SheetPluginServiceContext = {
     container: editorDIContainer,

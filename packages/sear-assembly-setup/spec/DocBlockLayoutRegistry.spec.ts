@@ -57,3 +57,20 @@ it('protects retained registration and disposal handles after visual assembly is
   dispose();
   expect(registry.has('table')).toBe(false);
 });
+
+it('dispatches a custom block renderer through the same editor-local node registration', () => {
+  const registry = new DocBlockLayoutRegistry();
+  const source = DocNodeRegistry.create({ type: 'paragraph', content: [] });
+  source.type = 'customBlock';
+  const block = { index: 0 } as Parameters<DocBlockLayoutRegistry['createBlock']>[1];
+  const rect = { x: 0, y: 0, width: 30, height: 10 };
+  const node = {} as NonNullable<ReturnType<DocBlockLayoutRegistry['createBlock']>>;
+  const createBlock = jest.fn(() => node);
+  const dispose = registry.register({ nodeType: 'customBlock', layout: () => ({ lines: [], height: 10 }), createBlock });
+  expect(registry.hasBlockRenderers()).toBe(true);
+  expect(registry.createBlock(source, block, rect)).toBe(node);
+  expect(createBlock).toHaveBeenCalledWith(source, block, rect);
+  dispose();
+  expect(registry.hasBlockRenderers()).toBe(false);
+  expect(registry.createBlock(source, block, rect)).toBeUndefined();
+});

@@ -50,8 +50,7 @@ import {
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 
 import { createFontDescriptor, TextShaper } from '@searsuite/sear-render-metrics';
-import { CellType } from '@searsuite/sear-domain-cell-types';
-import { SheetEmbeddedEditor, type SheetDocumentNode } from '@searsuite/sear-sheet-editor-contract';
+import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 import {
   BeginSheetResizeDragCommand,
   EndSheetResizeDragCommand,
@@ -526,14 +525,9 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
       );
       if (!text) return null;
       const plainMetrics = this.#measureCellMetrics(text, font);
-      if (cellData.type !== CellType.RichText || !Array.isArray(cellData.value)) return plainMetrics;
-      const richMetrics = this.#embeddedEditor?.measureUnwrapped?.(cellData.value as SheetDocumentNode[], font);
-      return richMetrics
-        ? {
-            width: Math.max(plainMetrics.width, richMetrics.width),
-            height: Math.max(plainMetrics.height, richMetrics.height),
-          }
-        : plainMetrics;
+      return searCore.renderEngine.renderCoordinatorManager.measureCellContent(cellData, plainMetrics, {
+        measureRichText: (document) => this.#embeddedEditor?.measureUnwrapped?.(document, font),
+      });
     };
 
     let sizes: SheetDimensionResizeInput[] = [];

@@ -205,14 +205,14 @@ describe('SearCoreSheet as a visual kernel subscriber', () => {
     f.views.register({
       [ViewExtensionRole]: true,
       key: new PluginKey('grid'),
-      retainOnOwnerChange: [selection],
+      retainOnInteractionChange: true,
       render: gridRender,
     });
     Object.assign(f.render.scrollManager, { getState: () => ({ x: 0, y: 0 }) });
     const renderOverlay = jest.fn();
     Object.assign(f.render, { canRestoreOverlay: () => true, renderOverlay });
     const runtime = new SheetViewRuntime(f.core, f.views, f.platform);
-    const commit = { changedOwners: [selection], projections: [], interactionChanged: false };
+    const commit = { changedOwners: [selection], projections: [], interactionChanged: false, interactionOnly: true };
     runtime.onCommit({ ...commit, revision: 1 });
     runtime.requestRender([f.view]);
     runtime.onCommit({ ...commit, revision: 2 });

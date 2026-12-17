@@ -67,7 +67,8 @@ function extractRichDocumentNodeText(node: unknown): string {
   return Array.isArray(value.content) ? value.content.map(extractRichDocumentNodeText).join('') : '';
 }
 
-function getFormulaErrorValue(value: unknown): FormulaValue | null {
+/** Reads a persisted formula error before any cell-specific conversion. */
+export function readStoredFormulaError(value: unknown): FormulaValue | null {
   if (!value || typeof value !== 'object' || (value as { kind?: unknown }).kind !== 'error') return null;
   const code = (value as { code?: unknown }).code;
   return createFormulaError(isFormulaErrorCode(code) ? code : FormulaErrorCode.Value);
@@ -82,10 +83,12 @@ function getFormulaErrorValue(value: unknown): FormulaValue | null {
  */
 @Injectable()
 export class CellFormulaValueConverterRegistry {
-  readonly #platform: Platform;
+  readonly #platform: Platform | undefined;
 
   /** DI token for resolving CellFormulaValueConverterRegistry. */
   public static readonly symbol = Symbol.for('CellFormulaValueConverterRegistry');
+  /** Read-only converter definitions contributed by a parent workbook assembly. */
+  public static readonly inheritedSymbol = Symbol.for('InheritedCellFormulaValueConverters');
 
   readonly #converters = new Map<string, CellFormulaValueConverter>();
 
@@ -93,7 +96,7 @@ export class CellFormulaValueConverterRegistry {
    * Creates a registry with the built-in cell-to-formula semantics.
    * @param platform - Platform adapter used for diagnostics when unknown cell types fall back to text.
    */
-  constructor(@Inject(Platform.symbol) platform: Platform) {
+  constructor(@Inject(Platform.symbol) platform?: Platform) {
     this.#platform = platform;
     this.register({
       cellType: CellType.Empty,
@@ -151,19 +154,24 @@ export class CellFormulaValueConverterRegistry {
     };
   }
 
+  /** Copies registered immutable definitions into another editor's local registry. */
+  public getAll(): readonly CellFormulaValueConverter[] {
+    return [...this.#converters.values()];
+  }
+
   /**
    * Converts a persisted sheet cell into the formula value contract.
    * @param cell - Matrix cell to convert; the method never writes back to the sheet matrix.
    * @returns Formula value, including canonical propagated formula errors or `#VALUE!` for malformed error payloads.
    */
   toFormulaValue(cell: CellMatrixElement): FormulaValue {
-    const formulaErrorValue = getFormulaErrorValue(cell.value);
+    const formulaErrorValue = readStoredFormulaError(cell.value);
     if (formulaErrorValue !== null) return formulaErrorValue;
 
     const converter = this.#converters.get(cell.type);
     if (converter) return converter.toFormulaValue(cell);
 
-    this.#platform.warn(
+    this.#platform?.warn(
       `[Formula] No value converter registered for cell type "${cell.type}". Falling back to coercible text.`,
     );
     return textValue(cell.value, 'allow');

@@ -2,6 +2,7 @@ import {
   type CellClipboardCodecDefinition,
   type CellFormatTransferCodec,
   type CellCommitStrategyDefinition,
+  type SheetHorizontalAlignment,
 } from '@searsuite/sear-domain-cell-types';
 import { type CellDisplayTextProvider } from './CellDisplayTextRegistry';
 
@@ -9,6 +10,9 @@ import { type CellDisplayTextProvider } from './CellDisplayTextRegistry';
 export abstract class CellTypeDefinition {
   /** Persisted cell type identifier stored on sheet cell data. */
   abstract readonly type: string;
+
+  /** Optional default horizontal alignment for this persisted type. */
+  readonly defaultHorizontalAlignment?: SheetHorizontalAlignment;
 
   /** Creates commit strategies associated with this cell type. */
   createCommitStrategies(): readonly CellCommitStrategyDefinition[] {

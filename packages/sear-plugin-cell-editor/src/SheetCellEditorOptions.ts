@@ -10,14 +10,16 @@ import type {
   ICellFormatLocaleProvider,
   SheetCellInputValidationRegistry,
   CellClipboardCodecRegistry,
+  CellFormatTransferRegistry,
 } from '@searsuite/sear-domain-cell-types';
 import type {
   IFormulaSourceProvider,
   IFormulaParser,
   IFormulaDateSystemProvider,
 } from '@searsuite/sear-domain-formula-engine';
-import type { RichDocNode } from '@searsuite/sear-domain-doc';
+import type { RichDocNode, RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 export interface CellDocumentFormatting {
+  readTypography(attrs: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>>;
   capture(document: readonly Schema[]): Readonly<Record<string, unknown>>;
   apply(document: readonly RichDocNode[], format: Readonly<Record<string, unknown>>): Schema[];
 }
@@ -35,5 +37,7 @@ export interface SheetCellEditorOptions {
   readonly inputValidation: SheetCellInputValidationRegistry;
   readonly dateSystemProvider: IFormulaDateSystemProvider;
   readonly cellCodecs: CellClipboardCodecRegistry;
+  readonly formatCodecs: CellFormatTransferRegistry;
   readonly formatting: CellDocumentFormatting;
+  readonly inlineStyles: RichTextInlineStyleRegistry;
 }

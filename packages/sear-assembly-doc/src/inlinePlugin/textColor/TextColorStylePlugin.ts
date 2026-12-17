@@ -66,7 +66,7 @@ export function createTextColorContribution(): RichTextInlineStyleContribution {
   return {
     key: `text.${TextColorStyleKey.Color}`,
     read: readTextColor,
-    mutations: [{ styleKey: TextColorStyleKey.Color, apply: applyTextColorMutation }],
+    mutations: [{ styleKey: TextColorStyleKey.Color, apply: applyTextColorMutation, acceptsTypographyValue: (value) => typeof value === 'string' && value !== '' }],
   };
 }
 

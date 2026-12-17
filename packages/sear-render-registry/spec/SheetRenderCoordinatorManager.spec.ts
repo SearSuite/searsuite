@@ -80,6 +80,26 @@ describe('SheetRenderCoordinatorManager', () => {
     manager = new SheetRenderCoordinatorManager(nodeFactory, rendererRegistry, formulaResultProvider, platform);
   });
 
+  it('delegates overflow and intrinsic measurement to a newly registered cell renderer', () => {
+    class CustomCell extends MockCell {
+      static canOverflowText(data: CellProperties): boolean {
+        return data.value === 'long';
+      }
+      static measureContent() {
+        return { width: 500, height: 10 };
+      }
+    }
+    const data = { type: 'custom', value: 'long' };
+    const plain = { width: 50, height: 10 };
+    const context = { measureRichText: () => undefined };
+    const dispose = manager.registerCell(data.type, CustomCell);
+    expect(manager.canOverflowText(data, data)).toBe(true);
+    expect(manager.measureCellContent(data, plain, context)).toEqual({ width: 500, height: 10 });
+    dispose();
+    expect(manager.canOverflowText(data, data)).toBe(false);
+    expect(manager.measureCellContent(data, plain, context)).toBe(plain);
+  });
+
   it('registers and unregisters a stored value validator', () => {
     const validator1 = () => true;
     const validator2 = () => false;
