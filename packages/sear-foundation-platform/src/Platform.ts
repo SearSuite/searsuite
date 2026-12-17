@@ -11,8 +11,10 @@ export type PlatformFrameRequestCallback = (time: number) => void;
 /** Canonical event names understood by platform event adapters. */
 export const PlatformEventName = {
   Click: 'click',
+  DoubleClick: 'dblclick',
   MouseDown: 'mousedown',
   MouseMove: 'mousemove',
+  MouseLeave: 'mouseleave',
   MouseUp: 'mouseup',
 } as const;
 

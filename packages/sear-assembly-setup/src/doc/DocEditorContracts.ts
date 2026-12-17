@@ -6,6 +6,7 @@ import { type DocVerticalAlign } from '@searsuite/sear-domain-editor';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { RenderContext } from '@searsuite/sear-render-context';
+import { type CursorEngine } from '@searsuite/sear-render-cursor';
 import { type EventRegistrar } from '@searsuite/sear-render-event-engine';
 import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
 import { type TextShaper } from '@searsuite/sear-render-metrics';
@@ -43,6 +44,8 @@ export interface DocEditorAdapters {
   createTextShaper?(renderContext: RenderContext): TextShaper;
   /** Optional host scroller adapter for wheel/touch viewport scrolling. */
   scroller?: InjectableImplementation<Scroller & { getPublisher(): ScrollPublisher }>;
+  /** Optional host cursor adapter for embedded Sheet views. */
+  cursorEngine?: InjectableImplementation<CursorEngine>;
   /** Host event registrar selected explicitly by the visual host. */
   eventRegistrar: InjectableImplementation<EventRegistrar>;
   /** Text input adapter for printable text, paste/cut, and IME composition. */

@@ -1,11 +1,13 @@
+import { registerSheetPluginCommands, registerSheetPluginQueries } from '@searsuite/sear-assembly-commands';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
-import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
 import { createEmbeddedSheetKernel, type EmbeddedSheetState, type EmbeddedSheetCellChange } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
 import { RichTextCellCommitStrategy } from '@searsuite/sear-domain-cell-types';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
-import { Container } from '@searsuite/sear-foundation-di';
+import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { PositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { DataStorage, MapDataStorageFactory } from '@searsuite/sear-foundation-storage';
@@ -25,7 +27,11 @@ import {
   SheetGridRender,
   type SheetGridRenderContext,
 } from '@searsuite/sear-render';
-import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
+import { CoordinateTransformer, RenderContext, type CoordinatePoint, type EventWithOffset } from '@searsuite/sear-render-context';
+import { CoordinateEngine } from '@searsuite/sear-render-coord';
+import { CursorEngine, CursorRegistry } from '@searsuite/sear-render-cursor';
+import { ViewExtensionRegistry, type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
+import { PointerCapture } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
   HitColorRegistry,
@@ -44,7 +50,11 @@ import {
 } from '@searsuite/sear-render-registry';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
-import { paintDocSheetTableHeaders } from './DocSheetTableHeaders';
+import { createDocSheetTableHeaderNodes } from './DocSheetTableHeaders';
+import { EmbeddedSheetPointerCapture } from './EmbeddedSheetPointerCapture';
+import { EmbeddedSheetCursorEngine } from './EmbeddedSheetCursorEngine';
+import { DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation } from './EmbeddedSheetViewExtensions';
+import { sealSheetViewWrites } from '../sealSheetViewWrites';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 
 export interface EmbeddedSheetHost {
@@ -52,6 +62,9 @@ export interface EmbeddedSheetHost {
   readonly textShaper: TextShaper;
   readonly platform: Platform;
   readonly requestInteractionRender: () => void;
+  readonly cursorEngine?: CursorEngine | undefined;
+  readonly pointerCapture?: PointerCapture | undefined;
+  readonly viewExtensions?: readonly EmbeddedSheetViewImplementation[] | undefined;
 }
 
 /** Mounts the Sheet body and the Doc table headers on the host's paint surface. */
@@ -152,18 +165,45 @@ function assembleEmbeddedSheetView(
   // is independently culled against Doc's viewport while this editor remains stationary.
   const editorViewport = new ScrollManager(size.width, size.height);
   lifecycle.add(() => editorViewport.destroy());
-  const editorRuntime: SheetCellEditorViewRuntime = {
+  const coordinates = new CoordinateTransformer(editorViewport, host.renderContext, host.renderContext);
+  const editorRuntime: SheetCellEditorViewRuntime & SheetPresentationContext = {
     configEngine,
+    dataEngine,
     getDataEngine: () => dataEngine,
+    getStage: () => scene,
     renderEngine: { renderContext: host.renderContext, scrollManager: editorViewport, renderCoordinatorManager: coordinator },
     requestRender: () => host.requestInteractionRender(),
   };
+  const cursors = new CursorRegistry(host.platform);
+  container.registerInstance(CursorRegistry.symbol, cursors);
+  const capture = new EmbeddedSheetPointerCapture(host.pointerCapture);
+  container.registerInstance(PointerCapture.symbol, capture);
+  lifecycle.add(() => capture.stop());
+  const cursor = new EmbeddedSheetCursorEngine(host.cursorEngine);
+  container.registerInstance(CursorEngine.symbol, cursor);
+  lifecycle.add(() => cursor.unmount());
+  container.registerInstance(CoordinateTransformer.symbol, coordinates);
+  container.registerInstance(ScrollManager.symbol, editorViewport);
+  container.register(CoordinateEngine.symbol, CoordinateEngine, Scope.Singleton);
+  const views = new ViewExtensionRegistry<SheetPresentationContext, CellProperties>();
+  container.registerInstance(ViewExtensionRegistry.symbol, views);
+  lifecycle.add(() => views.destroy());
+  views.register(container.resolve<CoordinateEngine>(CoordinateEngine.symbol));
+  const implementations = host.viewExtensions ?? DefaultEmbeddedSheetViews;
+  for (const implementation of implementations) {
+    container.register(implementation.symbol, implementation, Scope.Singleton);
+    implementation.registerServices?.({ container });
+  }
+  for (const implementation of implementations) views.register(container.resolve(implementation.symbol));
+  registerSheetPluginCommands(views.getAll(), commands);
+  registerSheetPluginQueries(views.getAll(), queries);
   const owner = container.resolve<SheetCellEditorPlugin>(SheetCellEditorPlugin.symbol);
   const editingView = new SheetCellEditorView(owner, {
     platform: host.platform,
-    coordinates: new CoordinateTransformer(editorViewport, host.renderContext, host.renderContext),
+    coordinates,
     embeddedEditor: container.resolve<SheetEmbeddedEditor>(SheetEmbeddedEditor.symbol),
     textShaper: host.textShaper,
+    cursors,
     commands,
   });
   container.registerInstance(SheetCellEditorView.symbol, editingView);
@@ -178,6 +218,7 @@ function assembleEmbeddedSheetView(
       contentDirty = true;
     }
     editingView.onCommit();
+    views.forEach((view) => view.onCommit?.(editorRuntime));
     if (!owner.isEditing()) scene.markRemovePluginNode(editingView.key.key, { markDirty: false });
   });
   lifecycle.add(stopPublications);
@@ -221,11 +262,111 @@ function assembleEmbeddedSheetView(
   for (const { key, config } of [...grid.registerConfig(), ...merges.registerConfig(), ...editingView.registerConfig()]) {
     configEngine.registerConfig(key, config);
   }
-  business.seal();
+  views.forEach((view) => {
+    for (const { key, config } of view.registerConfig?.() ?? []) configEngine.registerConfig(key, config);
+  });
+  views.forEach((view) => view.initializeView?.(editorRuntime));
+  const assertWrite = business.seal();
+  sealSheetContributionWrites(views, assertWrite);
+  sealSheetContributionWrites(cursors, assertWrite);
+  sealSheetViewWrites(views, assertWrite);
+
+  const headersKey = 'DocSheetTableHeaders';
+  function prepareContent(rect: PositionRectProps): void {
+    if (!contentDirty && previous && previous.x === rect.x && previous.y === rect.y &&
+      previous.width === rect.width && previous.height === rect.height) return;
+    scrollManager.resize(rect.width, rect.height);
+    scrollManager.setPosition(rect.x, rect.y);
+    if (contentDirty) {
+      scene.markRemovePluginNode(grid.key.key, { markDirty: false });
+      scene.markRemovePluginNode(merges.key.key, { markDirty: false });
+    }
+    scene.updateViewportNodes(grid.key.key, grid.render(runtime, headerOffset, scene.getPluginNodes(grid.key.key)));
+    if (!previous || contentDirty) {
+      scene.addPluginNode(merges.key.key, merges.render(runtime, headerOffset), { markDirty: false });
+    }
+    scene.addPluginNode(headersKey, createDocSheetTableHeaderNodes(geometry, rect, scrollManager), { markDirty: false });
+    contentDirty = false;
+    previous = rect;
+  }
+
+  function contains(rect: PositionRectProps, point: CoordinatePoint): boolean {
+    return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
+  }
+
+  function hit(point: CoordinatePoint): Node<CellProperties> | null {
+    if (!contains(surface, point)) return null;
+    if (!previous || contentDirty || !contains(previous, point)) prepareContent({ ...point, width: 1, height: 1 });
+    return scene.query(new PositionRect(point.x, point.y, 1, 1)).reverse().find(
+      (node) => node.properties.type !== undefined && !node.properties.skipHit && contains(node.positionRect, point),
+    ) ?? null;
+  }
+
+  let lastPointer: EventWithOffsetAndTarget<CellProperties> | undefined;
+  function leavePointer(): void {
+    if (!lastPointer) return;
+    const event = { ...lastPointer, target: null };
+    lastPointer = undefined;
+    try {
+      views.dispatchInput('mouseLeave', editorRuntime, event);
+    } finally {
+      cursor.deactivate();
+    }
+  }
+  lifecycle.add(leavePointer);
+  lifecycle.add(() => business.beginTeardown());
+  function renderingViews() {
+    return views.getAll().filter((view) => typeof view.render === 'function');
+  }
+  const unsubscribeViews = views.subscribeRemovals((view) => scene.markRemovePluginNode(view.key.key, { markDirty: false }));
+  lifecycle.add(unsubscribeViews);
+  function isViewNode(node: Node<CellProperties>, keys: ReadonlySet<RenderNodeKey>): boolean {
+    let origin: Node<CellProperties> | null = node;
+    while (origin) {
+      if (keys.has(origin.nodeKey)) return true;
+      origin = origin.parentKey === null ? null : scene.getNodeByNodeKey(origin.parentKey);
+    }
+    return false;
+  }
+
 
   return {
     selection,
     editing,
+    /** Translates a host pointer event and dispatches it to registered Sheet views. */
+    dispatchPointer(
+      name: string,
+      point: CoordinatePoint,
+      origin: Omit<EventWithOffset, 'offsetX' | 'offsetY'>,
+      mapHostViewToWorld: (view: CoordinatePoint) => CoordinatePoint | undefined,
+    ): boolean {
+      capture.bindCoordinates((hostView) => {
+        const localWorld = mapHostViewToWorld(hostView);
+        return localWorld && coordinates.worldToView(localWorld);
+      });
+      const view = coordinates.worldToView(point);
+      const event = { origin: { ...origin, offsetX: view.x, offsetY: view.y }, target: hit(point) };
+      const entered = !lastPointer;
+      lastPointer = event;
+      if (entered) {
+        cursor.activate();
+        if (!views.dispatchInput('mouseEnter', editorRuntime, event)) return false;
+      }
+      return views.dispatchInput(name, editorRuntime, event);
+    },
+    leavePointer,
+    get hasViewRendering() { return renderingViews().length > 0; },
+    /** Paints additional view contributions over the content scene. */
+    paintViews(context: RenderContext): void {
+      const contributions = renderingViews();
+      if (!contributions.length) return;
+      const keys = new Set<RenderNodeKey>();
+      for (const view of contributions) {
+        scene.addPluginNode(view.key.key, view.render?.(editorRuntime, headerOffset) ?? [], { markDirty: false });
+        for (const node of scene.getPluginNodes(view.key.key)) keys.add(node.nodeKey);
+      }
+      for (const node of scene.query(surface)) if (isViewNode(node, keys)) node.drawScene(context);
+    },
     runCommand: commands.run.bind(commands) as typeof commands.run,
     captureCellChanges(run: () => void): EmbeddedSheetCellChange[] {
       const changes: EmbeddedSheetCellChange[] = [];
@@ -239,29 +380,11 @@ function assembleEmbeddedSheetView(
     },
     paint(context: RenderContext, visible: PositionRectProps): void {
       const rect = new PositionRect(visible.x, visible.y, visible.width, visible.height);
-      if (
-        contentDirty ||
-        !previous ||
-        previous.x !== rect.x ||
-        previous.y !== rect.y ||
-        previous.width !== rect.width ||
-        previous.height !== rect.height
-      ) {
-        scrollManager.resize(rect.width, rect.height);
-        scrollManager.setPosition(rect.x, rect.y);
-        if (contentDirty) {
-          scene.markRemovePluginNode(grid.key.key, { markDirty: false });
-          scene.markRemovePluginNode(merges.key.key, { markDirty: false });
-        }
-        scene.updateViewportNodes(grid.key.key, grid.render(runtime, headerOffset, scene.getPluginNodes(grid.key.key)));
-        if (!previous || contentDirty) {
-          scene.addPluginNode(merges.key.key, merges.render(runtime, headerOffset), { markDirty: false });
-        }
-        contentDirty = false;
-        previous = rect;
+      prepareContent(rect);
+      const overlayKeys = new Set(renderingViews().flatMap((view) => scene.getPluginNodes(view.key.key).map((node) => node.nodeKey)));
+      for (const node of scene.query(rect)) {
+        if (node.properties.isEdit !== true && (!overlayKeys.size || !isViewNode(node, overlayKeys))) node.drawScene(context);
       }
-      for (const node of scene.query(rect)) if (node.properties.isEdit !== true) node.drawScene(context);
-      paintDocSheetTableHeaders(context, geometry, rect, scrollManager);
     },
     dispose: () => lifecycle.dispose(),
   };

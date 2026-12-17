@@ -5,15 +5,17 @@ import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocCursorDirection, DocNavigationGranularity, TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { Platform } from '@searsuite/sear-foundation-platform';
+import { Platform, PlatformEventName } from '@searsuite/sear-foundation-platform';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
-import { CoordinateTransformer, RenderContext, type CoordinatePoint } from '@searsuite/sear-render-context';
+import { CoordinateTransformer, RenderContext, type CoordinatePoint, type EventWithOffset } from '@searsuite/sear-render-context';
+import { CursorEngine } from '@searsuite/sear-render-cursor';
+import { PointerCapture } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { FrameDirtyTracker, SceneGraph, ViewportOverlayNode, type NodeProperties } from '@searsuite/sear-render-node';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
-import { addDocPointerStartCapture } from '../../DocRootEventListeners';
+import { addDocEmbeddedPointerListeners, addDocPointerStartCapture } from '../../DocRootEventListeners';
 import {
   DocView,
   type DocViewRuntime,
@@ -21,6 +23,7 @@ import {
   type DocViewSetupContext,
 } from '../../DocViewContracts';
 import { DocCaretViewKey, DocSelectionViewKey } from '../../DocViewKeys';
+import { EmbeddedSheetViewExtensionsSymbol, type EmbeddedSheetViewImplementation } from '../../../sheet/embedded/EmbeddedSheetViewExtensions';
 import { DocSheetTableBlockNode } from './DocSheetTableBlockNode';
 import { DocTableBlockRenderer } from './DocTableBlockRenderer';
 import { SheetTableBlockRenderer } from './SheetTableBlockRenderer';
@@ -45,6 +48,10 @@ export class DocSheetTableView extends DocView {
   #dirty: FrameDirtyTracker | undefined;
   #active: DocSheetTableBlockNode | undefined;
   #stopPointerStart: (() => void) | undefined;
+  #stopPointerEvents: (() => void) | undefined;
+  #hovered: DocSheetTableBlockNode | undefined;
+  #lastPointer: DocPointerInput | undefined;
+  #hoverPoint: CoordinatePoint | undefined;
   #stopPointerDrag: (() => void) | undefined;
   #releaseInputOwner: (() => void) | undefined;
 
@@ -63,6 +70,10 @@ export class DocSheetTableView extends DocView {
           renderContext: container.resolve(RenderContext.symbol),
           platform: container.resolve(Platform.symbol),
           textShaper: container.resolve(TextShaper.symbol),
+          cursorEngine: container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
+          pointerCapture: container.resolve(PointerCapture.symbol),
+          viewExtensions: container.hasBinding(EmbeddedSheetViewExtensionsSymbol)
+            ? container.resolve<readonly EmbeddedSheetViewImplementation[]>(EmbeddedSheetViewExtensionsSymbol) : undefined,
           requestInteractionRender: () => {
             const commands = container.resolve<DocCommandBus>(DocCommandBus.symbol);
             if (!commands.isExecuting()) commands.run(refreshSheetTableSelection, undefined);
@@ -157,32 +168,53 @@ export class DocSheetTableView extends DocView {
     this.#stopPointerStart = addDocPointerStartCapture(runtime.platform, runtime.render.context.getRoot(), (pointer) =>
       this.#handlePointerStart(runtime, pointer),
     );
+    this.#stopPointerEvents = addDocEmbeddedPointerListeners(
+      runtime.platform,
+      runtime.render.context.getRoot(),
+      (name, pointer) => {
+        if (!this.#forwardPointer(name, this.#readViewPoint(runtime, pointer), pointer)) {
+          pointer.preventDefault();
+          pointer.stopImmediatePropagation?.();
+        }
+      },
+      () => this.#leavePointer(),
+    );
   }
 
   public render(): ViewportOverlayNode[] {
-    const table = this.#getActiveTable();
+    // Content scene reconciliation precedes this overlay. Refresh pointer-derived
+    // presentation after layout, distinct from a native pointer gesture.
+    this.#refreshPointer();
+    const active = this.#getActiveTable();
     const runtime = this.#runtime;
-    if (!runtime || !table) return [];
-    return [
-      new ViewportOverlayNode({
-        nodeKey: `${this.key.key}:selection`,
-        rect: table.positionRect,
-        drawOverlay: (context) => {
-          const scroll = runtime.scroll.manager.getState();
-          context.translate(table.x - scroll.x, table.y - scroll.y);
-          table.paintInteraction(context);
-        },
-      }),
-    ];
+    if (!runtime || !this.#coordinates || !this.#scene) return [];
+    const visible = this.#coordinates.getVisibleWorldRect();
+    const tables = this.#scene.query(new PositionRect(visible.x, visible.y, visible.width, visible.height)).filter(
+      (node): node is DocSheetTableBlockNode => node instanceof DocSheetTableBlockNode &&
+        (node === active || node.hasViewRendering()),
+    );
+    if (active && !tables.includes(active)) tables.push(active);
+    return tables.map((table) => new ViewportOverlayNode({
+      nodeKey: `${this.key.key}:interaction:${table.nodeKey}`,
+      rect: table.positionRect,
+      drawOverlay: (context) => {
+        const scroll = runtime.scroll.manager.getState();
+        context.translate(table.x - scroll.x, table.y - scroll.y);
+        table.paintInteraction(context, table === active);
+      },
+    }));
   }
 
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
     this.#stopPointerDrag?.();
     this.#stopPointerStart?.();
+    this.#stopPointerEvents?.();
+    this.#leavePointer();
     this.#releaseInputOwner?.();
     this.#stopPointerDrag = undefined;
     this.#stopPointerStart = undefined;
+    this.#stopPointerEvents = undefined;
     this.#releaseInputOwner = undefined;
     this.#dirty = undefined;
     this.#active = undefined;
@@ -214,6 +246,7 @@ export class DocSheetTableView extends DocView {
 
   #runEdit(action: SheetTableEditAction): void {
     this.#runtime?.commands.run(editSheetTable, action);
+    this.#refreshPointer();
   }
 
   #sendInput(input: SheetDocumentInputCommandInput): void {
@@ -258,50 +291,47 @@ export class DocSheetTableView extends DocView {
         this.#dirty?.mark(new PositionRect(next.x, next.y, next.width, next.height));
       }
       runtime.commands.run(refreshSheetTableSelection, undefined);
+      this.#refreshPointer();
     }
   }
 
   #handlePointerStart(runtime: DocViewRuntime, pointer: DocPointerInput): void {
-    if ((pointer.button ?? 0) !== 0 || !this.#coordinates || !this.#scene) return;
-    this.#stopPointerDrag?.();
-    this.#stopPointerDrag = undefined;
-    const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
-    const point = this.#coordinates.viewToWorld({ x: pointer.viewX - offset.x, y: pointer.viewY - offset.y });
-    const findTable = () => this.#scene!
-      .query(new PositionRect(point.x, point.y, 1, 1))
-      .find(
-        (node): node is DocSheetTableBlockNode =>
-          node instanceof DocSheetTableBlockNode &&
-          point.x >= node.x &&
-          point.x < node.x + node.width &&
-          point.y >= node.y &&
-          point.y < node.y + node.height,
-      );
-    let table = findTable();
-    const active = this.#getActiveTable();
-    if (active?.isEditing()) {
-      if (active === table && active.containsEditPoint(point)) {
+    if (!this.#coordinates || !this.#scene) return;
+    const view = this.#readViewPoint(runtime, pointer);
+    if ((pointer.button ?? 0) !== 0) {
+      if (!this.#forwardPointer(PlatformEventName.MouseDown, view, pointer)) {
         pointer.preventDefault();
         pointer.stopImmediatePropagation?.();
-        this.#runEdit({
-          type: 'pointer',
-          input: {
-            type: 'pointerDown',
-            point,
-            clickCount: pointer.clickCount ?? 1,
-          },
-        });
-        runtime.input.text.refocus();
-        this.#captureDrag(runtime, active, true);
-        return;
       }
+      return;
+    }
+    this.#stopPointerDrag?.();
+    this.#stopPointerDrag = undefined;
+    const point = this.#coordinates.viewToWorld(view);
+    let table = this.#findTable(point);
+    const active = this.#getActiveTable();
+    const editingHere = active?.isEditing() && active === table && active.containsEditPoint(point);
+    if (active?.isEditing() && !editingHere) {
       if (!this.#finishEdit(true)) {
         pointer.preventDefault();
         pointer.stopImmediatePropagation?.();
         runtime.input.text.refocus();
         return;
       }
-      table = findTable();
+      table = this.#findTable(point);
+    }
+    if (!this.#forwardPointer(PlatformEventName.MouseDown, view, pointer)) {
+      pointer.preventDefault();
+      pointer.stopImmediatePropagation?.();
+      return;
+    }
+    if (editingHere && active) {
+      pointer.preventDefault();
+      pointer.stopImmediatePropagation?.();
+      this.#runEdit({ type: 'pointer', input: { type: 'pointerDown', point, clickCount: pointer.clickCount ?? 1 } });
+      runtime.input.text.refocus();
+      this.#captureDrag(runtime, active, true);
+      return;
     }
     if (!table?.startSelection(point)) {
       if (this.#active) {
@@ -317,6 +347,67 @@ export class DocSheetTableView extends DocView {
     else runtime.commands.run(refreshSheetTableSelection, undefined);
     runtime.input.text.refocus();
     this.#captureDrag(runtime, table, table.isEditing());
+  }
+
+  #findTable(point: CoordinatePoint): DocSheetTableBlockNode | undefined {
+    return this.#scene?.query(new PositionRect(point.x, point.y, 1, 1)).find(
+      (node): node is DocSheetTableBlockNode =>
+        node instanceof DocSheetTableBlockNode &&
+        point.x >= node.x && point.x < node.x + node.width &&
+        point.y >= node.y && point.y < node.y + node.height,
+    );
+  }
+
+  #readViewPoint(runtime: DocViewRuntime, pointer: DocPointerInput): CoordinatePoint {
+    const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
+    return { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y };
+  }
+
+  #forwardPointer(name: string, view: CoordinatePoint, pointer: DocPointerInput): boolean {
+    this.#hoverPoint = view;
+    this.#lastPointer = pointer;
+    return this.#dispatchPointer(name, view, pointer);
+  }
+
+  #dispatchPointer(name: string, view: CoordinatePoint, pointer: DocPointerInput): boolean {
+    if (!this.#coordinates) return true;
+    const point = this.#coordinates.viewToWorld(view);
+    const table = this.#findTable(point);
+    if (table?.adapter !== this.#hovered?.adapter) this.#hovered?.leavePointer();
+    this.#hovered = table;
+    if (!table) return true;
+    return table.dispatchPointer(name, point, this.#pointerOrigin(pointer), (hostView) => {
+      const current = this.#scene?.getNodeByNodeKey(table.nodeKey);
+      if (!this.#coordinates || !(current instanceof DocSheetTableBlockNode) || current.adapter !== table.adapter) return undefined;
+      return current.toSheetPoint(this.#coordinates.viewToWorld(hostView));
+    });
+  }
+
+  #pointerOrigin(pointer: DocPointerInput): Omit<EventWithOffset, 'offsetX' | 'offsetY'> {
+    return {
+      clientX: pointer.viewX,
+      clientY: pointer.viewY,
+      button: pointer.button ?? 0,
+      clickCount: pointer.clickCount ?? 1,
+      shiftKey: pointer.shiftKey ?? false,
+      altKey: pointer.altKey ?? false,
+      ctrlKey: pointer.ctrlKey ?? false,
+      metaKey: pointer.metaKey ?? false,
+      preventDefault: () => pointer.preventDefault(),
+      stopPropagation: () => pointer.stopImmediatePropagation?.(),
+    };
+  }
+
+  #refreshPointer(): void {
+    if (!this.#hoverPoint || !this.#lastPointer) return;
+    this.#dispatchPointer('pointerRefresh', this.#hoverPoint, this.#lastPointer);
+  }
+
+  #leavePointer(): void {
+    this.#hovered?.leavePointer();
+    this.#hovered = undefined;
+    this.#hoverPoint = undefined;
+    this.#lastPointer = undefined;
   }
 
   #captureDrag(runtime: DocViewRuntime, table: DocSheetTableBlockNode, editing: boolean): void {

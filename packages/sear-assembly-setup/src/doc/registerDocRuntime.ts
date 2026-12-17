@@ -2,6 +2,7 @@ import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { PluginManager } from '@searsuite/sear-assembly-plugin';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
 import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
+import { CursorEngine } from '@searsuite/sear-render-cursor';
 import { DocRenderEngine, RenderEngine } from '@searsuite/sear-render-engine';
 import { EventEngine, EventRegistrar } from '@searsuite/sear-render-event-engine';
 import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
@@ -90,6 +91,9 @@ export function registerDocRuntime(
   container.register(TextInput.symbol, adapters.textInput, Scope.Singleton);
   container.register(KeyboardRouter.symbol, adapters.keyboardRouter, Scope.Singleton);
   container.register(PointerCapture.symbol, adapters.pointerCapture, Scope.Singleton);
+  if (adapters.cursorEngine && !container.hasBinding(CursorEngine.symbol)) {
+    container.register(CursorEngine.symbol, adapters.cursorEngine, Scope.Singleton);
+  }
   container.register(RenderStrategyManager.symbol, RenderStrategyManager, Scope.Singleton);
   container.register(RasterCopyExecutor.symbol, RasterCopyExecutor, Scope.Singleton);
   container.register(IncrementalRenderPolicy.symbol, IncrementalRenderPolicy, Scope.Singleton);

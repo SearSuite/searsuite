@@ -126,10 +126,14 @@ export function createEmbeddedSheetKernel(
         })),
       );
     },
-    seal(): void {
+    seal(): () => void {
       queries.enforceWriteBoundary(assertWrite);
       ConfigEngine.prototype.enforceCommandBoundary.call(configEngine, commands.isExecuting);
       commands.enforceRegistrationBoundary(assertWrite);
+      return assertWrite;
+    },
+    beginTeardown(): void {
+      tearingDown = true;
     },
     dispose(): void {
       if (disposed) return;

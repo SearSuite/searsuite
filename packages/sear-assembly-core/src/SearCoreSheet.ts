@@ -9,7 +9,6 @@ import { Platform } from '@searsuite/sear-foundation-platform';
 import { RenderEngine, SheetRenderEngine } from '@searsuite/sear-render-engine';
 import {
   EventEngine,
-  getViewHandlerName,
   ViewExtensionRegistry,
   type EventWithOffsetAndTarget,
   type ViewExtension,
@@ -19,10 +18,11 @@ import { type CellProperties } from '@searsuite/sear-render-registry';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetLifecycleCoordinator } from './SheetLifecycleCoordinator';
 import { SheetViewRuntime } from './SheetViewRuntime';
+import { type SheetPresentationContext } from './SheetPresentationContext';
 
 /** Owns the visual Sheet session attached to an independent transactional kernel. */
 @Injectable()
-export class SearCoreSheet {
+export class SearCoreSheet implements SheetPresentationContext {
   public static readonly symbol = Symbol.for('SearCoreSheet');
   public readonly dataEngine: SheetDataEngine;
   public readonly pluginManager: PluginManager;
@@ -125,7 +125,7 @@ export class SearCoreSheet {
     this.#views.forEach((view) => {
       this.#view.initializeExtension(view);
     });
-    this.#views.forEachInput((view) => this.#registerViewEvents(view));
+    this.#registerViewEvents();
     this.refreshContentBoundary();
   }
   /** Starts native adapters and presentation controllers. */
@@ -184,30 +184,11 @@ export class SearCoreSheet {
     return this.#kernel.previewTransactionStates(transactions);
   }
 
-  #registerViewEvents(plugin: ViewExtension<SearCoreSheet, CellProperties>) {
-    const {
-      eventEngine: {
-        eventRegistrar: { registeredEvents },
-      },
-    } = this;
-    registeredEvents.forEach((eventName) => {
-      const handlerName = getViewHandlerName(eventName);
-      const candidate = Reflect.get(plugin, handlerName);
-      if (typeof candidate === 'function') {
-        const handler = candidate as (
-          core: SearCoreSheet,
-          event: EventWithOffsetAndTarget<CellProperties>,
-        ) => boolean | void;
-        const core = this;
-        this.eventEngine.registerEvent(
-          eventName,
-          function forwardSheetViewEvent(event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
-            // Forward the plugin return value directly.
-            // When a plugin returns `false`, EventListener.emit stops propagation to later plugins.
-            return handler.call(plugin, core, event);
-          },
-        );
-      }
-    });
+  #registerViewEvents(): void {
+    for (const eventName of this.eventEngine.eventRegistrar.registeredEvents) {
+      this.eventEngine.registerEvent<EventWithOffsetAndTarget<CellProperties>>(eventName, (event) =>
+        this.#views.dispatchInput(eventName, this, event),
+      );
+    }
   }
 }

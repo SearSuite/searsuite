@@ -2,7 +2,7 @@ import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell
 import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
-import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render-context';
+import { type CoordinatePoint, type EventWithOffset, type RenderContext } from '@searsuite/sear-render-context';
 import { applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
 import { type DocSheetTableCommandAdapter } from './DocSheetTableCommandAdapter';
 
@@ -47,6 +47,28 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     } finally {
       context.restore();
     }
+  }
+
+  /** Forwards a host event to the registered Sheet view extensions. */
+  public dispatchPointer(
+    name: string,
+    point: CoordinatePoint,
+    origin: Omit<EventWithOffset, 'offsetX' | 'offsetY'>,
+    mapHostViewToWorld: (view: CoordinatePoint) => CoordinatePoint | undefined,
+  ): boolean {
+    return this.adapter.getView().dispatchPointer(name, this.toSheetPoint(point), origin, mapHostViewToWorld);
+  }
+
+  public toSheetPoint(point: CoordinatePoint): CoordinatePoint {
+    return { x: point.x - this.x, y: point.y - this.y };
+  }
+
+  public leavePointer(): void {
+    this.#view?.leavePointer();
+  }
+
+  public hasViewRendering(): boolean {
+    return this.adapter.getView().hasViewRendering;
   }
 
   /** Starts selection at a document-world point inside this table. */
@@ -107,14 +129,17 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
   }
 
   /** Paints transient Sheet interaction in the table's own coordinate space. */
-  public paintInteraction(context: RenderContext): void {
+  public paintInteraction(context: RenderContext, active: boolean): void {
     context.save();
     try {
       context.beginPath();
       context.rect(0, 0, this.width, this.height);
       context.clip();
-      if (this.isEditing()) this.#view?.editing.paint(context);
-      else this.#view?.selection.paint(context);
+      this.#view?.paintViews(context);
+      if (active) {
+        if (this.isEditing()) this.#view?.editing.paint(context);
+        else this.#view?.selection.paint(context);
+      }
     } finally {
       context.restore();
     }

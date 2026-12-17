@@ -25,6 +25,8 @@ export interface DocPointerInput {
   readonly shiftKey?: boolean;
   /** Host alternate modifier used by text-copy drag gestures. */
   readonly altKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly metaKey?: boolean;
   /** Consecutive activation count supplied by the host. */
   readonly clickCount?: number;
   preventDefault(): void;
