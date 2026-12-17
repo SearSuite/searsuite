@@ -4,15 +4,19 @@ import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render-context';
 import { applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
-import { type DocEmbeddedSearCoreEditor } from '../../../sheet/embedded/createDocEmbeddedSearCoreEditor';
-
-type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
+import { type DocSheetTableCommandAdapter } from './DocSheetTableCommandAdapter';
 
 /** Places the complete Sheet scene in the document at the measured block origin. */
 export class DocSheetTableBlockNode extends RichTextVisualNode {
-  #view: MountedSheet | undefined;
+  get #view() {
+    return this.adapter.readView();
+  }
 
-  public constructor(block: DocBlockLayout, rect: PositionRectProps, private readonly mount: () => MountedSheet) {
+  public constructor(
+    block: DocBlockLayout,
+    rect: PositionRectProps,
+    public readonly adapter: DocSheetTableCommandAdapter,
+  ) {
     super({
       rect,
       nodeKey: block.id,
@@ -39,8 +43,7 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
       context.beginPath();
       context.rect(0, 0, this.width, this.height);
       context.clip();
-      this.#view ??= this.mount();
-      this.#view.paint(context, { x, y, width, height });
+      this.adapter.getView().paint(context, { x, y, width, height });
     } finally {
       context.restore();
     }
@@ -48,8 +51,7 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
 
   /** Starts selection at a document-world point inside this table. */
   public startSelection(point: CoordinatePoint): boolean {
-    this.#view ??= this.mount();
-    return this.#view.selection.start({ x: point.x - this.x, y: point.y - this.y });
+    return this.adapter.getView().selection.start({ x: point.x - this.x, y: point.y - this.y });
   }
 
   /** Extends selection from the pointer-down cell even when the pointer leaves the table. */
@@ -88,9 +90,11 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     this.#view?.editing.pointer({ ...input, point: { x: input.point.x - this.x, y: input.point.y - this.y } });
   }
 
-  public finishEdit(commit: boolean): PositionRectProps | undefined {
-    const rect = this.#view?.finishEdit(commit);
-    return rect && { ...rect, x: rect.x + this.x, y: rect.y + this.y };
+  /** Forwards the input intent to the table's command adapter. */
+  public finishEdit(commit: boolean): boolean {
+    if (commit) return this.adapter.commitCellEdit();
+    this.adapter.cancelCellEdit();
+    return true;
   }
 
   public getEditCaret(): CoordinatePoint | undefined {
@@ -114,10 +118,5 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     } finally {
       context.restore();
     }
-  }
-
-  protected override onDisposed(): void {
-    this.#view?.dispose();
-    this.#view = undefined;
   }
 }

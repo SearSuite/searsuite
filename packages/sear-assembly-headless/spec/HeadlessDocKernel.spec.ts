@@ -1,6 +1,8 @@
 import {
   ClearDocCompositionCommand,
   ConvertDocTableToSheetCommand,
+  convertDocTableToSheet,
+  ReplaceDocTableCellContentCommand,
   DocCompositionObservation,
   DocTableSheetAdapterPlugin,
   ReadDocCompositionQuery,
@@ -90,6 +92,8 @@ test('optionally projects a whole Doc table to detached Sheet data through the D
   const defaultEditor = createHeadlessDocEditor({ documentState: { document: [] } });
   try {
     expect(defaultEditor.commands.has(ConvertDocTableToSheetCommand)).toBe(false);
+    expect(defaultEditor.commands.has(ReplaceDocTableCellContentCommand)).toBe(false);
+    expect(editor.commands.has(ReplaceDocTableCellContentCommand)).toBe(true);
     const before = editor.queries.run(ReadDocDocumentQuery, undefined);
     const { sheetMatrix, cellMergeMatrix, success } = editor.commands.run(ConvertDocTableToSheetCommand, { table });
     expect(success).toBe(true);
@@ -102,6 +106,10 @@ test('optionally projects a whole Doc table to detached Sheet data through the D
     expect(cellMergeMatrix.getItem(0, 0)).toEqual({ endRow: 2, endColumn: 1 });
     expect(cellMergeMatrix.findRange(2, 1)?.getPoint(0)).toEqual([0, 0]);
     expect(cellMergeMatrix.findRange(2, 2)).toBeNull();
+    const { cellAddresses } = convertDocTableToSheet(table);
+    expect(cellAddresses.get(0)?.get(0)).toEqual({ row: 0, column: 0 });
+    expect(cellAddresses.get(2)?.get(1)).toBeUndefined();
+    expect(cellAddresses.get(2)?.get(2)).toEqual({ row: 2, column: 0 });
 
     const projectedAnchor = sheetMatrix.getItem(0, 0)?.value as typeof richText;
     projectedAnchor[0].content[0].text = '矩阵副本';
@@ -111,6 +119,54 @@ test('optionally projects a whole Doc table to detached Sheet data through the D
   } finally {
     editor.destroy();
     defaultEditor.destroy();
+  }
+});
+
+test('replaces a source table cell through Doc history and rejects stale snapshots', () => {
+  const table = DocNodeRegistry.create({
+    type: DocTableNodeType.Table,
+    content: [{
+      type: DocTableNodeType.Row,
+      content: [{
+        type: DocTableNodeType.Cell,
+        id: 'cell-1',
+        attrs: { [DocTableCellAttribute.ColumnSpan]: 2 },
+        content: documentOf('original'),
+      }],
+    }],
+  });
+  const editor = createHeadlessDocEditor({
+    plugins: [DocTableSheetAdapterPlugin],
+    documentState: { document: [...documentOf('before'), table] },
+  });
+  try {
+    const before = editor.queries.run(ReadDocDocumentQuery, undefined);
+    const source = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[1];
+    const input = { table: source, tableIndex: 1, row: 0, column: 0, content: documentOf('replacement') };
+    expect(editor.commands.run(ReplaceDocTableCellContentCommand, input).applied).toBe(true);
+    const committed = editor.queries.run(ReadDocDocumentQuery, undefined);
+    expect(committed.document[1].content[0].content[0]).toMatchObject({
+      id: 'cell-1',
+      attrs: { [DocTableCellAttribute.ColumnSpan]: 2 },
+      content: [{ content: [{ text: 'replacement' }] }],
+    });
+    expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
+      ...input, content: documentOf('stale'),
+    }).applied).toBe(false);
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(committed);
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+    editor.commands.run(RedoDocCommand, undefined);
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(committed);
+
+    const current = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[1];
+    expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
+      ...input, table: current, content: [],
+    }).applied).toBe(true);
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[1].content[0].content[0])
+      .toMatchObject({ content: [{ content: [{ text: '' }] }] });
+  } finally {
+    editor.destroy();
   }
 });
 

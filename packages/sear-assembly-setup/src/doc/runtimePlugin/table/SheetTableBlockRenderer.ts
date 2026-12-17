@@ -1,37 +1,81 @@
-import { convertDocTableToSheet } from '@searsuite/sear-assembly-doc';
+import { type RichDocOTOperation } from '@searsuite/sear-domain-ot';
+import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
-import {
-  createDocEmbeddedSearCoreEditor,
-  type DocEmbeddedSearCoreEditor,
-} from '../../../sheet/embedded/createDocEmbeddedSearCoreEditor';
 import { type EmbeddedSheetHost } from '../../../sheet/embedded/mountEmbeddedSheetView';
 import { DocSheetTableBlockNode } from './DocSheetTableBlockNode';
+import { DocSheetTableCommandAdapter } from './DocSheetTableCommandAdapter';
 import { DocTableBlockRenderer } from './DocTableBlockRenderer';
-import { type DocTableViewNode } from './DocTableViewProtocol';
+import { type DocTableViewHost, type DocTableViewNode, type DocTableViewSnapshot } from './DocTableViewProtocol';
 
-/** Projects committed Doc tables once per source node for Sheet measurement and painting. */
+/** Owns visible Sheet table sessions independently of disposable Doc render nodes. */
 export class SheetTableBlockRenderer extends DocTableBlockRenderer {
-  readonly #editors = new WeakMap<DocTableViewNode, DocEmbeddedSearCoreEditor>();
+  readonly #projections = new WeakMap<DocTableViewNode, DocSheetTableCommandAdapter>();
+  readonly #mounted = new Map<DocTableViewNode, DocSheetTableCommandAdapter>();
 
   public constructor(private readonly host: EmbeddedSheetHost) {
     super();
   }
 
   public measure(table: DocTableViewNode) {
-    return this.#getEditor(table).getSize();
+    return this.#getAdapter(table).getSize();
   }
 
-  public createBlock(table: DocTableViewNode, block: DocBlockLayout, rect: PositionRectProps): DocSheetTableBlockNode {
-    const editor = this.#getEditor(table);
-    return new DocSheetTableBlockNode(block, rect, () => editor.mount(this.host));
+  public createBlock(
+    snapshot: DocTableViewSnapshot,
+    block: DocBlockLayout,
+    rect: PositionRectProps,
+    tableHost: DocTableViewHost,
+  ): DocSheetTableBlockNode {
+    const adapter = this.#getAdapter(snapshot.table);
+    adapter.bind(snapshot, tableHost);
+    this.#mounted.set(snapshot.table, adapter);
+    return new DocSheetTableBlockNode(block, rect, adapter);
   }
 
-  #getEditor(table: DocTableViewNode): DocEmbeddedSearCoreEditor {
-    const cached = this.#editors.get(table);
+  public updateDocument(previous: readonly RichDocNode[], document: readonly RichDocNode[], operations: readonly RichDocOTOperation[]): void {
+    if (!operations.length || !this.#mounted.size) return;
+    // Root structure changes have their own node lifecycle. Cell commands retain the root rank.
+    if (operations.some((operation) => operation.p.length <= 1)) return;
+    const affected = new Map<number, RichDocOTOperation[]>();
+    for (const operation of operations) {
+      const index = operation.p[0];
+      if (typeof index !== 'number' || !this.#mounted.has(previous[index])) continue;
+      const group = affected.get(index) ?? [];
+      group.push(operation);
+      affected.set(index, group);
+    }
+    for (const [index, group] of affected) {
+      const before = previous[index];
+      const next = document[index];
+      const adapter = this.#mounted.get(before);
+      if (!adapter || !next || before === next || !adapter.translateDocCellCommands(before, next, group)) continue;
+      this.#mounted.delete(before);
+      this.#projections.delete(before);
+      this.#mounted.set(next, adapter);
+      this.#projections.set(next, adapter);
+    }
+  }
+
+  public retainVisibleTables(tables: readonly DocTableViewNode[]): void {
+    const visible = new Set(tables);
+    for (const [table, adapter] of this.#mounted) {
+      if (visible.has(table)) continue;
+      adapter.dispose();
+      this.#mounted.delete(table);
+      this.#projections.delete(table);
+    }
+  }
+
+  public dispose(): void {
+    this.retainVisibleTables([]);
+  }
+
+  #getAdapter(table: DocTableViewNode): DocSheetTableCommandAdapter {
+    const cached = this.#projections.get(table);
     if (cached) return cached;
-    const editor = createDocEmbeddedSearCoreEditor(convertDocTableToSheet(table));
-    this.#editors.set(table, editor);
-    return editor;
+    const adapter = new DocSheetTableCommandAdapter(table, this.host);
+    this.#projections.set(table, adapter);
+    return adapter;
   }
 }

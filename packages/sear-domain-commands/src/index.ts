@@ -5,6 +5,7 @@
  */
 
 export { DocTransaction } from './DocTransaction';
+export { findDocTextPath } from './editing/findDocTextPath';
 export { type DocStep } from './DocStep';
 export {
   type DocCommand,

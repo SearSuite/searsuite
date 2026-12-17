@@ -1,3 +1,6 @@
+import { type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { DocEditingStatePlugin } from '@searsuite/sear-assembly-doc';
+import { ReadDocCommittedStateQuery, type DocKernel } from '@searsuite/sear-assembly-doc-kernel';
 import {
   type LayoutLine,
   type RichDocNode,
@@ -5,6 +8,7 @@ import {
   type RichTextChar,
   type RichTextParagraphLayoutDefaults,
 } from '@searsuite/sear-domain-doc';
+import { type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type Node, type NodeProperties } from '@searsuite/sear-render-node';
@@ -55,6 +59,10 @@ export interface DocBlockLayoutContribution {
   layout(input: DocBlockLayoutInput): DocBlockContentLayout;
   /** Optionally renders a complete root block using its measured geometry. */
   createBlock?(node: RichDocNode, block: DocBlockLayout, rect: PositionRectProps): Node<NodeProperties>;
+  /** Applies committed document operations before measuring or painting the new snapshot. */
+  updateDocument?(previous: readonly RichDocNode[], document: readonly RichDocNode[], operations: readonly RichDocOTOperation[]): void;
+  /** Releases view sessions for blocks that have left the rendered viewport. */
+  retainVisibleBlocks?(blocks: readonly RichDocNode[]): void;
 }
 
 /** Editor-local recursive layout dispatch; visual assembly owns its registrations. */
@@ -66,6 +74,7 @@ export class DocBlockLayoutRegistry {
     ['text', { nodeType: 'text', layout: layoutDocText }],
   ]);
   #assertWrite: (() => void) | undefined;
+  #previousDocument: readonly RichDocNode[] | undefined;
 
   public enforceWriteBoundary(assertWrite: () => void): void {
     if (this.#assertWrite) throw new SearError('Block layout write boundary is already installed.');
@@ -81,6 +90,8 @@ export class DocBlockLayoutRegistry {
       nodeType: contribution.nodeType,
       layout: contribution.layout.bind(contribution),
       ...(contribution.createBlock ? { createBlock: contribution.createBlock.bind(contribution) } : {}),
+      ...(contribution.updateDocument ? { updateDocument: contribution.updateDocument.bind(contribution) } : {}),
+      ...(contribution.retainVisibleBlocks ? { retainVisibleBlocks: contribution.retainVisibleBlocks.bind(contribution) } : {}),
     });
     this.#contributions.set(registration.nodeType, registration);
     return () => {
@@ -99,6 +110,45 @@ export class DocBlockLayoutRegistry {
   public hasBlockRenderers(): boolean {
     for (const contribution of this.#contributions.values()) if (contribution.createBlock) return true;
     return false;
+  }
+
+  /** Reports whether any custom block view consumes committed document operations. */
+  public hasDocumentUpdates(): boolean {
+    for (const contribution of this.#contributions.values()) if (contribution.updateDocument) return true;
+    return false;
+  }
+
+  /** Subscribes the block projections before Core renders committed document publications. */
+  public subscribeDocumentChanges(kernel: DocKernel, queries: DocQueryRegistry): () => void {
+    return kernel.subscribePublications((publication) => {
+      if (!this.hasDocumentUpdates()) return;
+      const document = queries.run(ReadDocCommittedStateQuery, undefined).document;
+      if (document === this.#previousDocument) return;
+      const operations = (publication.effect?.transactions ?? [])
+        .filter((transaction) => transaction.pluginKey?.key === DocEditingStatePlugin.pluginKey.key)
+        .flatMap((transaction) => transaction.operations as RichDocOTOperation[]);
+      this.#updateDocument(document, operations);
+    });
+  }
+
+  /** Delivers each committed source transition once, before the new layout is prepared. */
+  #updateDocument(document: readonly RichDocNode[], operations: readonly RichDocOTOperation[]): void {
+    const previous = this.#previousDocument;
+    if (previous === document) return;
+    for (const contribution of this.#contributions.values()) {
+      if (!contribution.updateDocument) continue;
+      this.#previousDocument = document;
+      if (previous) contribution.updateDocument(previous, document, operations);
+    }
+  }
+
+  /** Keeps mounted custom views only for currently visible root blocks. */
+  public retainVisibleBlocks(blocks: readonly RichDocNode[]): void {
+    for (const contribution of this.#contributions.values()) {
+      if (contribution.retainVisibleBlocks) {
+        contribution.retainVisibleBlocks(blocks.filter((block) => block.type === contribution.nodeType));
+      }
+    }
   }
 
   /** Dispatches custom root block rendering through its node type registration. */

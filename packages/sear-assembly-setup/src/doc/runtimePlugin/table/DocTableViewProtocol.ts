@@ -5,7 +5,7 @@ export type DocTableViewNode = ReadonlyDocNodeSchema;
 
 /** The complete committed table supplied by Doc to a mounted view. */
 export interface DocTableViewSnapshot {
-  /** Increases when Doc replaces the snapshot for this session, including on undo and redo. */
+  /** Identifies the source snapshot used by the adapter when requesting a cell edit. */
   readonly revision: number;
   /** Original Doc tree in document order. Merged cells occur once and carry their spans on the anchor. */
   readonly table: DocTableViewNode & { readonly type: typeof TableNode.nodeType };
@@ -27,18 +27,4 @@ export interface DocTableViewCellEdit {
 export interface DocTableViewHost {
   /** Requests a Doc command. Returns false for an edit that cannot be applied, including a stale revision. */
   requestCellEdit(edit: DocTableViewCellEdit): boolean;
-}
-
-/** Per-table presentation session owned by an adapter. */
-export interface DocTableViewSession {
-  /** Receives the new committed source after an edit or another document change. */
-  update(snapshot: DocTableViewSnapshot): void;
-  /** Releases view-owned resources when the table leaves the host. */
-  dispose(): void;
-}
-
-/** Connects one complete Doc table to a view that owns its presentation representation. */
-export interface DocTableViewAdapter {
-  /** Mounts a session with its initial snapshot and table-scoped edit endpoint. */
-  mount(snapshot: DocTableViewSnapshot, host: DocTableViewHost): DocTableViewSession;
 }

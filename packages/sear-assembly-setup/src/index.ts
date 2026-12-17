@@ -262,11 +262,9 @@ export * from './doc/DocBlockLayoutRegistry';
 
 export * from './doc/DefaultDocViews';
 export type {
-  DocTableViewAdapter,
   DocTableViewCellEdit,
   DocTableViewHost,
   DocTableViewNode,
-  DocTableViewSession,
   DocTableViewSnapshot,
 } from './doc/runtimePlugin/table/DocTableViewProtocol';
 

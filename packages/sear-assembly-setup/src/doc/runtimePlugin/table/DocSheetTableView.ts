@@ -1,8 +1,10 @@
 import { defineDocCommand, DocCommandBus } from '@searsuite/sear-assembly-commands';
+import { RedoDocCommand, ReplaceDocTableCellContentCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
 import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocCursorDirection, DocNavigationGranularity, TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
+import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
@@ -28,8 +30,7 @@ const refreshSheetTableSelection = defineDocCommand<void>('doc.sheetTable.refres
 type SheetTableEditAction =
   | { readonly type: 'open'; readonly point?: CoordinatePoint }
   | { readonly type: 'input'; readonly input: SheetDocumentInputCommandInput }
-  | { readonly type: 'pointer'; readonly input: SheetCellEditorPointerInput }
-  | { readonly type: 'finish'; readonly commit: boolean };
+  | { readonly type: 'pointer'; readonly input: SheetCellEditorPointerInput };
 
 const editSheetTable = defineDocCommand<SheetTableEditAction>('doc.sheetTable.edit');
 
@@ -52,6 +53,9 @@ export class DocSheetTableView extends DocView {
   }
 
   public static registerServices({ container }: DocViewServiceContext): void {
+    if (!container.resolve<DocCommandBus>(DocCommandBus.symbol).has(ReplaceDocTableCellContentCommand)) {
+      throw new SearError('DocSheetTableView requires DocTableSheetAdapterPlugin.');
+    }
     container.registerFactory(
       DocTableBlockRenderer.symbol,
       () =>
@@ -82,10 +86,10 @@ export class DocSheetTableView extends DocView {
       },
       keyboard: {
         onEdit: () => this.#runEdit({ type: 'open' }),
-        onEnter: () => this.#runEdit({ type: 'finish', commit: true }),
+        onEnter: () => this.#finishEdit(true),
         onEscape: () => {
           if (!this.#getActiveTable()?.isEditing()) return false;
-          this.#runEdit({ type: 'finish', commit: false });
+          this.#finishEdit(false);
           return true;
         },
         onTextLineBreak: () => this.#sendInput({ kind: 'softEnter' }),
@@ -100,8 +104,14 @@ export class DocSheetTableView extends DocView {
         },
         onTextDelete: (intent) => this.#sendInput({ kind: 'delete', direction: intent.direction, byWord: intent.granularity === DocNavigationGranularity.Word }),
         onSelectAll: () => this.#sendInput({ kind: 'selectAll' }),
-        onUndo: () => this.#sendKey('z', true),
-        onRedo: () => this.#sendKey('z', true, true),
+        onUndo: () => {
+          if (this.#getActiveTable()?.isEditing()) this.#sendKey('z', true);
+          else if (runtime.commands.has(UndoDocCommand)) runtime.commands.run(UndoDocCommand, undefined);
+        },
+        onRedo: () => {
+          if (this.#getActiveTable()?.isEditing()) this.#sendKey('z', true, true);
+          else if (runtime.commands.has(RedoDocCommand)) runtime.commands.run(RedoDocCommand, undefined);
+        },
         onToggleBold: () => this.#sendKey('b', true),
         onToggleItalic: () => this.#sendKey('i', true),
         onToggleUnderline: () => this.#sendKey('u', true),
@@ -192,7 +202,9 @@ export class DocSheetTableView extends DocView {
 
   #getActiveTable(): DocSheetTableBlockNode | undefined {
     const table = this.#active;
-    return table && this.#scene?.getNodeByNodeKey(table.nodeKey) === table ? table : undefined;
+    if (!table) return undefined;
+    const current = this.#scene?.getNodeByNodeKey(table.nodeKey);
+    return current instanceof DocSheetTableBlockNode && current.adapter === table.adapter ? current : undefined;
   }
 
   #captureClipboardText() {
@@ -229,11 +241,23 @@ export class DocSheetTableView extends DocView {
       case 'pointer':
         table.editPointer(action.input);
         break;
-      case 'finish': {
-        const rect = table.finishEdit(action.commit);
-        if (rect) this.#dirty?.mark(new PositionRect(rect.x, rect.y, rect.width, rect.height));
-        break;
+    }
+  }
+
+  #finishEdit(commit: boolean): boolean {
+    const table = this.#getActiveTable();
+    const runtime = this.#runtime;
+    if (!table || !runtime) return true;
+    try {
+      return table.finishEdit(commit);
+    } finally {
+      // The render node may change, while the mounted adapter retains the selection.
+      const next = this.#getActiveTable();
+      if (next) {
+        this.#active = next;
+        this.#dirty?.mark(new PositionRect(next.x, next.y, next.width, next.height));
       }
+      runtime.commands.run(refreshSheetTableSelection, undefined);
     }
   }
 
@@ -243,7 +267,7 @@ export class DocSheetTableView extends DocView {
     this.#stopPointerDrag = undefined;
     const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
     const point = this.#coordinates.viewToWorld({ x: pointer.viewX - offset.x, y: pointer.viewY - offset.y });
-    const table = this.#scene
+    const findTable = () => this.#scene!
       .query(new PositionRect(point.x, point.y, 1, 1))
       .find(
         (node): node is DocSheetTableBlockNode =>
@@ -253,6 +277,7 @@ export class DocSheetTableView extends DocView {
           point.y >= node.y &&
           point.y < node.y + node.height,
       );
+    let table = findTable();
     const active = this.#getActiveTable();
     if (active?.isEditing()) {
       if (active === table && active.containsEditPoint(point)) {
@@ -270,13 +295,13 @@ export class DocSheetTableView extends DocView {
         this.#captureDrag(runtime, active, true);
         return;
       }
-      this.#runEdit({ type: 'finish', commit: true });
-      if (active.isEditing()) {
+      if (!this.#finishEdit(true)) {
         pointer.preventDefault();
         pointer.stopImmediatePropagation?.();
         runtime.input.text.refocus();
         return;
       }
+      table = findTable();
     }
     if (!table?.startSelection(point)) {
       if (this.#active) {

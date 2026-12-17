@@ -15,10 +15,17 @@ interface SpanningCell {
   readonly endRow: number;
 }
 
+/** Source child indexes for a projected Sheet anchor. */
+export interface DocTableCellAddress {
+  readonly row: number;
+  readonly column: number;
+}
+
 /** Places source anchors in logical grid coordinates and builds independent sparse matrices. */
 export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
   readonly sheetMatrix: SheetMatrix;
   readonly cellMergeMatrix: CellMergeMatrix;
+  readonly cellAddresses: ReadonlyMap<number, ReadonlyMap<number, DocTableCellAddress>>;
 } {
   if (table.type !== DocTableNodeType.Table) {
     throw new SearError('Expected a Doc table for Sheet conversion.', { type: table.type });
@@ -27,6 +34,7 @@ export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
   const rows = table.content ?? [];
   const values: [number, number, CellMatrixElement][] = [];
   const merges: [number, number, SheetCellMerge][] = [];
+  const cellAddresses = new Map<number, Map<number, DocTableCellAddress>>();
   let occupied: SpanningCell[] = [];
   let columns = 0;
 
@@ -39,7 +47,9 @@ export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
     occupied = [...carried];
     let next = 0;
     let column = 0;
-    for (const cell of row.content ?? []) {
+    const addresses = new Map<number, DocTableCellAddress>();
+    cellAddresses.set(rowIndex, addresses);
+    for (const [sourceColumn, cell] of (row.content ?? []).entries()) {
       if (cell.type !== DocTableNodeType.Cell) {
         throw new SearError('Expected a Doc table cell.', { row: rowIndex, type: cell.type });
       }
@@ -62,6 +72,7 @@ export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
       if (endRow > rowIndex || endColumn > column) {
         merges.push([rowIndex, column, { endRow, endColumn }]);
       }
+      addresses.set(column, { row: rowIndex, column: sourceColumn });
       if (cell.content?.length) {
         values.push([rowIndex, column, { type: CellType.RichText, value: cloneCellMatrixElement(cell.content) }]);
       }
@@ -77,5 +88,6 @@ export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
   return {
     sheetMatrix: SheetMatrix.fromRowEntries(shape, values),
     cellMergeMatrix,
+    cellAddresses,
   };
 }
