@@ -1,3 +1,4 @@
+import { type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import {
   type CellKey,
   type EvalContext,
@@ -36,7 +37,7 @@ import { CellType, SheetHorizontalAlignment, cellFormatToExcelCode } from '@sear
 import { isFormulaText } from '@searsuite/sear-foundation-utils';
 import { readSheetCellFormats } from '@searsuite/sear-plugin-cell-format';
 import { readSheetCellAlignments } from '@searsuite/sear-plugin-alignment';
-import { readSheetCellMerges, SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
+import { PluginManager } from '@searsuite/sear-assembly-plugin';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { resolveSheetFormulaTextReference } from './resolveSheetFormulaTextReference';
 import { findNestedAggregateFormulaName } from './findNestedAggregateFormulaName';
@@ -80,6 +81,7 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
     @Inject(IFormulaDateSystemProvider.symbol) dateSystemProvider?: IFormulaDateSystemProvider,
     @Inject(IFormulaParser.symbol) formulaParser?: IFormulaParser,
     @Inject(IFormulaWorkbookMetadataProvider.symbol) workbookMetadata?: IFormulaWorkbookMetadataProvider,
+    @Inject(PluginManager.symbol) private readonly plugins?: PluginManager,
   ) {
     this.#dataEngine = dataEngine;
     this.#priority = priority;
@@ -96,7 +98,9 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
   }
 
   public isSpillObstacleTransaction(transaction: Transaction): boolean {
-    return transaction.pluginKey === SheetCellMergePlugin.pluginKey;
+    return this.plugins?.getAllPlugins().some(
+      (plugin: SheetPlugin<unknown>) => plugin.key.key === transaction.pluginKey.key && Boolean(plugin.createFormulaSpillObstacleReader),
+    ) ?? false;
   }
 
   /** @inheritdoc */
@@ -116,7 +120,8 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
     );
     const cellFormats = readSheetCellFormats(this.#dataEngine);
     const cellAlignments = readSheetCellAlignments(this.#dataEngine);
-    const cellMerges = readSheetCellMerges(this.#dataEngine);
+    const spillObstacles = this.plugins?.getAllPlugins()
+      .flatMap((plugin: SheetPlugin<unknown>) => plugin.createFormulaSpillObstacleReader ? [plugin.createFormulaSpillObstacleReader()] : []) ?? [];
     const columnSizes = readSheetColumnSizes(this.#dataEngine);
     const aggregateFormulaNames = new Map<string, string | undefined>();
     const formulaParser = this.#formulaParser;
@@ -247,7 +252,7 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
           },
         };
       },
-      isCellOccupied: (row, col) => sheetData.getItem(row, col) != null || cellMerges?.findRange(row, col) != null,
+      isCellOccupied: (row, col) => sheetData.getItem(row, col) != null || spillObstacles.some((isOccupied) => isOccupied(row, col)),
     };
     context.forFormulaCell = (currentCell) => ({
       ...context,

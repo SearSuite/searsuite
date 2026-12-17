@@ -573,6 +573,9 @@ importers:
       '@searsuite/sear-domain-cell-types':
         specifier: workspace:*
         version: link:../sear-domain-cell-types
+      '@searsuite/sear-domain-doc':
+        specifier: workspace:*
+        version: link:../sear-domain-doc
       '@searsuite/sear-domain-doc-schema':
         specifier: workspace:*
         version: link:../sear-domain-doc-schema
@@ -876,6 +879,9 @@ importers:
       '@searsuite/sear-foundation-platform':
         specifier: workspace:*
         version: link:../sear-foundation-platform
+      '@searsuite/sear-foundation-utils':
+        specifier: workspace:*
+        version: link:../sear-foundation-utils
 
   packages/sear-domain-cell-types:
     dependencies:

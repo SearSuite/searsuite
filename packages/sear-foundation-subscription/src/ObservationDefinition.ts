@@ -17,6 +17,8 @@ export interface ObservationDefinition<Value> {
   readonly kind: ObservationKind;
   /** Compile-time value carrier; never populated at runtime. */
   readonly valueType?: Value;
+  /** Optional projection that prepares a value for observation subscribers. */
+  detachValue?(value: Value): Value;
 }
 
 /** Definition for an event-only observation stream. */
@@ -32,13 +34,19 @@ export interface StateObservationDefinition<Value> extends ObservationDefinition
 }
 
 /** Creates a typed identity for an event-only observation stream. */
-export function defineEventObservation<Value>(id: string): EventObservationDefinition<Value> {
-  return Object.freeze({ id, kind: ObservationKind.Event });
+export function defineEventObservation<Value>(
+  id: string,
+  detachValue?: (value: Value) => Value,
+): EventObservationDefinition<Value> {
+  return Object.freeze({ id, kind: ObservationKind.Event, ...(detachValue ? { detachValue } : {}) });
 }
 
 /** Creates a typed identity for a snapshot-backed state observation stream. */
-export function defineStateObservation<Value>(id: string): StateObservationDefinition<Value> {
-  return Object.freeze({ id, kind: ObservationKind.State });
+export function defineStateObservation<Value>(
+  id: string,
+  detachValue?: (value: Value) => Value,
+): StateObservationDefinition<Value> {
+  return Object.freeze({ id, kind: ObservationKind.State, ...(detachValue ? { detachValue } : {}) });
 }
 
 /** Produces future values for an event or state observation. */

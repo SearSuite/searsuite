@@ -1,6 +1,8 @@
 import { Container, Inject, Injectable, Scope } from '@searsuite/sear-foundation-di';
 import {
   CellClipboardCodecRegistry,
+  CellDefaultAlignmentRegistry,
+  createDefaultCellAlignmentRegistry,
   CellFormatTransferRegistry,
   CellCommitStrategyRegistry,
   assertCellExtensionWrite,
@@ -46,6 +48,8 @@ export class CellTypeCatalog {
   /** Registers implementation registries without exposing them from the package entry point. */
   static install(container: Container): void {
     container.register(CellCommitStrategyRegistry.symbol, CellCommitStrategyRegistry, Scope.Singleton);
+    if (!container.hasBinding(CellDefaultAlignmentRegistry.symbol))
+      container.registerFactory(CellDefaultAlignmentRegistry.symbol, () => createDefaultCellAlignmentRegistry(), Scope.Singleton);
     container.register(CellFormatTransferRegistry.symbol, CellFormatTransferRegistry, Scope.Singleton);
     container.register(CellClipboardCodecRegistry.symbol, CellClipboardCodecRegistry, Scope.Singleton);
     container.register(CellDisplayTextRegistry.symbol, CellDisplayTextRegistry, Scope.Singleton);
@@ -61,6 +65,7 @@ export class CellTypeCatalog {
     @Inject(CellClipboardCodecRegistry.symbol)
     clipboardCodecs: CellClipboardCodecRegistry,
     @Inject(CellFormatTransferRegistry.symbol) formatCodecs?: CellFormatTransferRegistry,
+    @Inject(CellDefaultAlignmentRegistry.symbol) private readonly alignments?: CellDefaultAlignmentRegistry,
   ) {
     this.#commitStrategies = commitStrategies;
     this.#displayTexts = displayTexts;
@@ -87,6 +92,7 @@ export class CellTypeCatalog {
       ...(definition instanceof CellTypeDefinition
         ? capabilities.commitStrategies.map((strategy) => this.#commitStrategies.register(strategy))
         : []),
+      definition.defaultHorizontalAlignment && this.alignments?.register(definition.type, definition.defaultHorizontalAlignment),
       capabilities.formatCodec && this.#formatCodecs?.register(capabilities.formatCodec),
       capabilities.clipboardCodec && this.#clipboardCodecs.register(capabilities.clipboardCodec),
       capabilities.displayTextProvider && this.#displayTexts.register(capabilities.displayTextProvider),

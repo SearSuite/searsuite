@@ -83,7 +83,7 @@ export function createStrikethroughContribution(): RichTextInlineStyleContributi
     key: `text.${StrikethroughTextStyleKey.Strikethrough}`,
     read: (input) =>
       isStrikethrough(readTextStyleAttrs(input.attrs)) ? { [StrikethroughTextStyleKey.Strikethrough]: true } : void 0,
-    mutations: [{ styleKey: StrikethroughTextStyleKey.Strikethrough, apply: applyStrikethroughMutation }],
+    mutations: [{ styleKey: StrikethroughTextStyleKey.Strikethrough, apply: applyStrikethroughMutation, toggleShortcut: { key: 'x', shift: true }, acceptsTypographyValue: (value) => typeof value === 'boolean' }],
   };
 }
 

@@ -32,6 +32,25 @@ describe('ObservationRegistry', () => {
     expect(state.nested.value).toBe(1);
   });
 
+  it('uses a declared snapshot policy for state snapshots and subsequent publications', () => {
+    const registry = new ObservationRegistry();
+    const state = { editor: { id: 'editor' } };
+    const observation = defineStateObservation('test.reference', (value: typeof state) => ({ ...value }));
+    let publish: ((value: typeof state) => void) | undefined;
+    registry.register(observation, {
+      getSnapshot: () => state,
+      subscribe(listener) { publish = listener; return () => {}; },
+    });
+    registry.enforceWriteBoundary(() => {}, (callback) => callback(), () => { throw new Error('unexpected default'); });
+    const received: typeof state[] = [];
+    registry.subscribe(observation, (snapshot) => received.push(snapshot));
+    publish?.(state);
+    expect(registry.getSnapshot(observation)).not.toBe(state);
+    expect(received).toHaveLength(2);
+    expect(received[0]?.editor).toBe(state.editor);
+    expect(received[1]?.editor).toBe(state.editor);
+  });
+
   it('delivers the current state snapshot followed by future state changes', () => {
     const registry = new ObservationRegistry();
     const observation = defineStateObservation<number>('test.count');

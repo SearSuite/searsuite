@@ -68,6 +68,23 @@ export interface CellContext {
   cellFormatLocale?: CellFormatLocale;
 }
 
+/** Intrinsic content measurements used by automatic Sheet dimension fitting. */
+export interface CellContentMetrics {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Presentation services available to a registered cell measurement policy. */
+export interface CellMeasurementContext {
+  measureRichText(document: readonly import('@searsuite/sear-sheet-editor-contract').SheetDocumentNode[]): CellContentMetrics | undefined;
+}
+
+/** Type-owned rendering policies consulted before constructing visible nodes. */
+export interface CellPresentationPolicy {
+  canOverflowText?(data: CellProperties, properties: CellProperties): boolean;
+  measureContent?(data: CellProperties, plain: CellContentMetrics, context: CellMeasurementContext): CellContentMetrics;
+}
+
 /** Base render node for a projected Sheet cell. */
 export abstract class Cell<T extends NodeProperties> {
   /** Creates a Cell instance. */

@@ -8,11 +8,9 @@ import {
   FormulaErrorCode,
   FormulaNodeKind,
   FormulaRangeSourceKind,
-  isFormulaErrorCode,
   type Dependency,
   type EvalContext,
   type FormulaAST,
-  type FormulaText,
   type FormulaValue,
   type IFormulaEvaluator,
   type IFormulaParser,
@@ -43,8 +41,8 @@ import {
   type WorkbookSheetDescriptor,
   type WorkbookDocumentState,
 } from '@searsuite/sear-domain-workbook';
-import { resolveSheetFormulaTextReference } from '@searsuite/sear-assembly-sheet-kernel';
-import { extractRichText } from '@searsuite/sear-domain-cell-types';
+import { createDefaultSheetFormulaValueConverters, resolveSheetFormulaTextReference } from '@searsuite/sear-assembly-sheet-kernel';
+import { CellFormulaValueConverterRegistry, readStoredFormulaError } from '@searsuite/sear-plugin-formula';
 import {
   WorkbookFormulaBrokenReferenceReason,
   WorkbookFormulaGraphReferenceKind,
@@ -94,6 +92,7 @@ export interface WorkbookFormulaCompiledReferenceShiftResult {
 /** Runtime adapter that evaluates workbook formulas through the shared formula engine. */
 export class WorkbookFormulaEvaluationRuntime {
   readonly #parser: IFormulaParser;
+  readonly #valueConverters: CellFormulaValueConverterRegistry;
   readonly #evaluator: IFormulaEvaluator;
   readonly #formatter: FormulaFormatter;
   readonly #workbookReferenceShifter: WorkbookFormulaReferenceShifter;
@@ -102,6 +101,7 @@ export class WorkbookFormulaEvaluationRuntime {
   public constructor(
     input: {
       parser?: IFormulaParser;
+      valueConverters?: CellFormulaValueConverterRegistry;
       evaluator?: IFormulaEvaluator;
       contextServices?: () => {
         readonly xmlXPath?: NonNullable<EvalContext['xmlXPath']>;
@@ -114,6 +114,7 @@ export class WorkbookFormulaEvaluationRuntime {
     } = {},
   ) {
     this.#parser = input.parser ?? new FormulaParser();
+    this.#valueConverters = input.valueConverters ?? createDefaultSheetFormulaValueConverters();
     this.#evaluator = input.evaluator ?? new FormulaEvaluator(new FunctionRegistry(), new AggregationCache());
     this.#formatter = new FormulaFormatter();
     this.#workbookReferenceShifter = new WorkbookFormulaReferenceShifter();
@@ -540,30 +541,7 @@ export class WorkbookFormulaEvaluationRuntime {
     graph: WorkbookFormulaDependencyGraph,
   ): FormulaValue {
     if (!cell || cell.type === CellType.Empty) return null;
-    const error = readFormulaErrorValue(cell.value);
-    if (error) return error;
-    if (cell.type === CellType.Formula) return graph.getFormulaResult(reference) ?? 0;
-    if (cell.type === CellType.Number || cell.type === 'currency' || cell.type === 'percent') {
-      const value = Number(cell.value);
-      return Number.isNaN(value) ? createFormulaError(FormulaErrorCode.Value) : value;
-    }
-    if (typeof cell.value === 'boolean') return cell.value;
-    if (cell.type === CellType.RichText) return textValue(extractRichText(cell.value), 'allow');
-    if (cell.type === 'phone') return textValue(cell.value, 'deny');
-    return textValue(cell.value, 'allow');
+    if (cell.type === CellType.Formula) return readStoredFormulaError(cell.value) ?? graph.getFormulaResult(reference) ?? 0;
+    return this.#valueConverters.toFormulaValue(cell);
   }
-}
-
-function textValue(value: unknown, numericCoercion: FormulaText['numericCoercion']): FormulaText {
-  return {
-    kind: 'text',
-    value: typeof value === 'string' ? value : String(value ?? ''),
-    numericCoercion,
-  };
-}
-
-function readFormulaErrorValue(value: unknown): FormulaValue | null {
-  if (!value || typeof value !== 'object' || (value as { kind?: unknown }).kind !== 'error') return null;
-  const code = (value as { code?: unknown }).code;
-  return createFormulaError(isFormulaErrorCode(code) ? code : FormulaErrorCode.Value);
 }

@@ -1,3 +1,7 @@
+import { RichTextCell, type CellProperties, type CellContentMetrics, type CellMeasurementContext } from '@searsuite/sear-render-registry';
+import { CellType } from '@searsuite/sear-domain-cell-types';
+
+
 import * as geometry from '../src/sheet/resize/SheetResizeGeometry';
 import { SheetResizeView } from '../src/sheet/resize/SheetResizeView';
 import {
@@ -152,6 +156,10 @@ class TestPointerCapture extends PointerCapture {
 }
 
 let currentCore: { executePipeline: (pipeline: Pipeline) => void } | null = null;
+
+function measureCellContent(data: CellProperties, plain: CellContentMetrics, context: CellMeasurementContext): CellContentMetrics {
+  return data.type === CellType.RichText ? RichTextCell.measureContent(data, plain, context) : plain;
+}
 
 function createHiddenOriginalSizeMatrix(values: Array<[number, number]> = []) {
   const map = new Map(values);
@@ -1896,7 +1904,7 @@ describe('SheetResizePlugin', () => {
       getDataEngine: () => createResizeDataEngine(dataState),
       renderEngine: {
         renderContext: {},
-        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})) },
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
       },
     };
     const dataState = {
@@ -1943,7 +1951,7 @@ describe('SheetResizePlugin', () => {
       getDataEngine: () => createResizeDataEngine(dataState),
       renderEngine: {
         renderContext: {},
-        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})) },
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
       },
     };
 
@@ -1984,7 +1992,7 @@ describe('SheetResizePlugin', () => {
       getDataEngine: () => createResizeDataEngine(dataState),
       renderEngine: {
         renderContext: {},
-        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})) },
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
       },
     };
 
@@ -2460,7 +2468,7 @@ describe('SheetResizePlugin', () => {
         }),
       renderEngine: {
         renderContext: {},
-        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})) },
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
       },
     };
 
@@ -2506,7 +2514,7 @@ describe('SheetResizePlugin', () => {
         }),
       renderEngine: {
         renderContext: {},
-        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})) },
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
       },
     };
     currentCore = core;
@@ -2541,7 +2549,7 @@ describe('SheetResizePlugin', () => {
         }),
       renderEngine: {
         renderContext: {},
-        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})) },
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
       },
     };
     currentCore = core;
@@ -2601,7 +2609,7 @@ describe('SheetResizePlugin', () => {
         }),
       renderEngine: {
         renderContext: {},
-        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})) },
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
       },
     };
     currentCore = core;

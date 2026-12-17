@@ -1,3 +1,6 @@
+import { createDefaultSheetFormulaValueConverters } from '@searsuite/sear-assembly-sheet-kernel';
+import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
+import { Platform } from '@searsuite/sear-foundation-platform';
 import { type SheetRangeMoveContext, type SheetStructureMoveContext } from '@searsuite/sear-assembly-plugin';
 import {
   moveFormulaReferences,
@@ -126,6 +129,10 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
 
   /** Registers one workbook-owned formula runtime shared by mounted Sheet editors. */
   public static registerServices({ container }: WorkbookPluginServiceContext): void {
+    if (!container.hasBinding(CellFormulaValueConverterRegistry.symbol))
+      container.registerFactory(CellFormulaValueConverterRegistry.symbol, () =>
+        createDefaultSheetFormulaValueConverters(container.resolve(Platform.symbol)), Scope.Singleton);
+
     if (!container.hasBinding(IFunctionRegistry.symbol)) {
       container.register(IFunctionRegistry.symbol, FunctionRegistry, Scope.Singleton);
     }
@@ -151,6 +158,10 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     this.#functions ??= context.container.resolve<IFunctionRegistry>(IFunctionRegistry.symbol);
     return [
       { token: IFunctionRegistry.symbol, value: this.#functions },
+      {
+        token: CellFormulaValueConverterRegistry.inheritedSymbol,
+        value: context.container.resolve<CellFormulaValueConverterRegistry>(CellFormulaValueConverterRegistry.symbol).getAll(),
+      },
       {
         token: IFormulaWorkbookMetadataProvider.symbol,
         value: {
@@ -234,6 +245,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     );
     this.#formulaRuntime = new WorkbookFormulaEvaluationRuntime({
       parser: context.container.resolve<IFormulaParser>(IFormulaParser.symbol),
+      valueConverters: context.container.resolve<CellFormulaValueConverterRegistry>(CellFormulaValueConverterRegistry.symbol),
       evaluator: context.container.resolve<IFormulaEvaluator>(IFormulaEvaluator.symbol),
       contextServices: () => {
         const dateTimeLocale = localeProvider.getDateTimeLocale();

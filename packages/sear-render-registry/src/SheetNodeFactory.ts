@@ -4,15 +4,15 @@ import { assertCellExtensionWrite } from '@searsuite/sear-domain-cell-types';
 import { PositionRectProps } from '@searsuite/sear-foundation-rect';
 
 import { NodeFactory } from './NodeFactory';
-import { CellProperties, Cell, CellContext } from './Cell';
+import { CellProperties, Cell, CellContext, type CellPresentationPolicy } from './Cell';
 
 /** Constructor shape accepted by the sheet node factory registry. */
-type RegisteredCell = new (
+type RegisteredCell = CellPresentationPolicy & (new (
   data: CellProperties<unknown>,
   positionRect: PositionRectProps,
   properties: unknown,
   context?: CellContext,
-) => Cell<CellProperties<unknown>>;
+) => Cell<CellProperties<unknown>>);
 
 /** Default NodeFactory implementation for sheet cells. */
 @Injectable()
@@ -44,6 +44,11 @@ export class SheetNodeFactory implements NodeFactory<Cell<CellProperties<unknown
       if (previous) factory.#registry.set(key, previous);
       else factory.#registry.delete(key);
     };
+  }
+
+  /** Reads presentation behavior declared by the registered cell implementation. */
+  public getPresentationPolicy(type: string | symbol): CellPresentationPolicy | undefined {
+    return this.#registry.get(typeof type === 'string' ? Symbol.for(type) : type);
   }
 
   /**

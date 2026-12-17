@@ -37,7 +37,6 @@ import { type DocEditorContentRect, type DocEditorViewport } from './createDocEd
 import { DocRenderLayoutService, type DocRenderLayout } from './DocRenderLayoutService';
 import { type DocBlockRenderDebugSnapshot } from './DocVirtualLayoutStore';
 import { DocViewportEnvironment } from './DocViewportEnvironment';
-import { DocContentViewKey } from './DocViewKeys';
 import { RenderDocViewportCommand } from './DocViewportCommands';
 import { createDocFontDescriptor } from './createDocFontDescriptor';
 
@@ -218,7 +217,9 @@ export class DocRenderCoordinator {
     }
     this.#renderLayouts.recordRenderPrepareTiming(prepareMode, this.#platform.now() - prepareStart);
     const frameLayout = { ...layout, blockLayoutDiff: layout.blockLayoutDiff.forBlocks(layout.visibleBlocks) };
-    const blockRasterCopy = options.reuseLayout
+    const contentViews = this.#searCoreDoc.getViewExtensions().getAll().filter((view) => view.requiresDocumentLayout);
+    const canReuseBlocks = contentViews.length > 0 && contentViews.every((view) => view.retainsDocumentBlocks);
+    const blockRasterCopy = options.reuseLayout || !canReuseBlocks
       ? NO_INCREMENTAL_RENDER_PLAN
       : this.#resolveBlockRasterCopyPlan(frameLayout, currentViewport);
     this.#renderEngine.setBlockRasterCopyPlan(blockRasterCopy.plan);
@@ -275,7 +276,7 @@ export class DocRenderCoordinator {
     useBlockRasterCopy: boolean = false,
   ): void {
     const shapes = plugin.render?.(this.#searCoreDoc) || [];
-    if (plugin.key.key === DocContentViewKey.key && (!markDirty || useBlockRasterCopy)) {
+    if (plugin.retainsDocumentBlocks && (!markDirty || useBlockRasterCopy)) {
       const layout = this.#searCoreDoc.getDocRenderLayoutState();
       const changedBlockKeys = useBlockRasterCopy
         ? new Set(
@@ -313,11 +314,12 @@ export class DocRenderCoordinator {
       const pluginKey = request.projectionKey;
       if (!pluginKey && request.renderOperations?.length === 0) {
         for (const view of this.#searCoreDoc.getViewExtensions().getAll()) {
-          if (view.key.key !== DocContentViewKey.key) requestedPluginKeys.add(view.key.key);
+          if (!view.requiresDocumentLayout) requestedPluginKeys.add(view.key.key);
         }
         continue;
       }
-      if (!pluginKey || pluginKey.key === DocContentViewKey.key) return null;
+      const view = pluginKey && this.#searCoreDoc.getViewExtensions().get(pluginKey);
+      if (!view || view.requiresDocumentLayout) return null;
       requestedPluginKeys.add(pluginKey.key);
     }
     return requestedPluginKeys;

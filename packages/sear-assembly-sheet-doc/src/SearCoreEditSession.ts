@@ -57,7 +57,7 @@ export class SearCoreEditSession implements SheetEditSession {
     this.#onHistoryChange = onHistoryChange;
     this.#ownerToken = ownerToken;
     this.#ownsModel = !model;
-    this.#model = model ?? new DocEditModel(document as RichDocNode[], () => this.#assertCommand());
+    this.#model = model ?? new DocEditModel(document as RichDocNode[], () => this.#assertCommand(), undefined, runtime.inlineStyles);
     try {
       runtime.sheetPlugins.notifyDocumentChanged(runtime.pluginContext(this.#model.getDocument()));
     } catch (error) {

@@ -14,4 +14,6 @@ export interface SheetCommitNotification extends SheetProjectionInvalidation {
   readonly revision: number;
   /** Stable identities of owners whose state was published in this commit. */
   readonly changedOwners: readonly StateOwnerKey[];
+  /** All changed state owners declare that their changes affect only interaction. */
+  readonly interactionOnly: boolean;
 }

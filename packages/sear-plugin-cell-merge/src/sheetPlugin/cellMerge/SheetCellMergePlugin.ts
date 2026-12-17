@@ -115,6 +115,11 @@ export class SheetCellMergePlugin extends Plugin<SheetCellMergePluginState> {
     });
   }
 
+  public createFormulaSpillObstacleReader(): (row: number, column: number) => boolean {
+    const merges = this.getState().cellMerges;
+    return (row, column) => merges.findRange(row, column) != null;
+  }
+
   public isMergedCell(row: number, column: number): Rect | null {
     return this.getState().cellMerges.findRange(row, column);
   }

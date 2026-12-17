@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { paraText, stringToRichDoc } from '@searsuite/sear-domain-doc';
-import { DocEditModel } from '../src';
+import { DocEditModel, createDocEditStyleRegistry } from '../src';
 import { DocEditingStatePlugin } from '../src/input/DocEditingStatePlugin';
 
 describe('DocEditModel without presentation', () => {
@@ -33,6 +33,28 @@ describe('DocEditModel without presentation', () => {
     expect(model.getDocument().map(paraText).join('\n')).toBe('seed');
     model.handleInput({ type: 'keyDown', key: 'z', ctrlKey: true, shiftKey: true });
     expect(model.getDocument().map(paraText).join('\n')).toBe('seed\n中文😀');
+    model.dispose();
+  });
+
+  it('toggles an extension style and projects its typography through the registered contribution', () => {
+    const styles = createDocEditStyleRegistry();
+    styles.register({
+      key: 'text.custom',
+      read: ({ attrs }) => attrs['custom'] === true ? { custom: true } : undefined,
+      mutations: [{
+        styleKey: 'custom',
+        toggleShortcut: { key: 'k' },
+        acceptsTypographyValue: (value) => typeof value === 'boolean',
+        apply: ({ attrs, value }) => ({ ...attrs, custom: value === true }),
+      }],
+    });
+    const model = new DocEditModel(stringToRichDoc('test'), undefined, undefined, styles);
+    model.setSelection({ anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 4 } });
+    model.handleInput({ type: 'keyDown', key: 'k', ctrlKey: true });
+    expect(model.getDocument()[0].content[0].attrs?.['custom']).toBe(true);
+    model.handleInput({ type: 'keyDown', key: 'k', ctrlKey: true });
+    expect(model.getDocument()[0].content[0].attrs?.['custom']).toBe(false);
+    expect(styles.readTypography({ custom: true, unsupported: true })).toEqual({ custom: true });
     model.dispose();
   });
 

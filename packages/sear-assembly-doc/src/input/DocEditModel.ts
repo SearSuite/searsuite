@@ -3,6 +3,7 @@ import { DocCursorDirection, splitParagraphCommand } from '@searsuite/sear-domai
 import {
   DocNodeRegistry,
   RichTextInlineStyleRegistry,
+  type RichTextInlineStyleContribution,
   applyRichTextFormat,
   buildInlineTextRangePatchPlan,
   captureRichTextFormat,
@@ -19,16 +20,15 @@ import {
 } from '@searsuite/sear-domain-doc';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { BoldTextStyleKey, createBoldContribution } from '../inlinePlugin/bold/BoldTextStylePlugin';
+import { createBoldContribution } from '../inlinePlugin/bold/BoldTextStylePlugin';
 import { createFontFamilyContribution } from '../inlinePlugin/fontFamily/FontFamilyTextStylePlugin';
 import { createFontSizeContribution } from '../inlinePlugin/fontSize/FontSizeTextStylePlugin';
-import { ItalicTextStyleKey, createItalicContribution } from '../inlinePlugin/italic/ItalicTextStylePlugin';
+import { createItalicContribution } from '../inlinePlugin/italic/ItalicTextStylePlugin';
 import {
-  StrikethroughTextStyleKey,
   createStrikethroughContribution,
 } from '../inlinePlugin/strikethrough/StrikethroughTextStylePlugin';
 import { createTextColorContribution } from '../inlinePlugin/textColor/TextColorStylePlugin';
-import { UnderlineTextStyleKey, createUnderlineContribution } from '../inlinePlugin/underline/UnderlineTextStylePlugin';
+import { createUnderlineContribution } from '../inlinePlugin/underline/UnderlineTextStylePlugin';
 import { DocEditHistory } from './DocEditHistory';
 import { type SheetEditInput, type SheetInlineStyleUpdate, type SheetTextSelection } from './DocEditInput';
 import { DocEditingStatePlugin } from './DocEditingStatePlugin';
@@ -45,7 +45,7 @@ export interface DocEditModelUpdate {
 /** Owns one editable document, selection, composition, inline style and OT history without a view. */
 export class DocEditModel {
   readonly #input: DocEditingStatePlugin;
-  readonly #inlineStyles = createDocEditStyleRegistry();
+  readonly #inlineStyles: RichTextInlineStyleRegistry;
   readonly #history: DocEditHistory;
   readonly #typingStyle: Record<string, unknown> = {};
   readonly #originalDocument: RichDocNode[];
@@ -64,7 +64,9 @@ export class DocEditModel {
     document: readonly RichDocNode[],
     assertWrite: () => void = () => {},
     onListenerError: (error: unknown) => void = () => {},
+    inlineStyles: RichTextInlineStyleRegistry = createDocEditStyleRegistry(),
   ) {
+    this.#inlineStyles = inlineStyles;
     this.#assertWrite = assertWrite;
     this.#onListenerError = onListenerError;
     const nodes = new DocNodeRegistry();
@@ -176,14 +178,9 @@ export class DocEditModel {
       this.#history.redo();
       return this.#update('content');
     }
-    if ((input.ctrlKey || input.metaKey) && !input.shiftKey) {
-      const key = input.key.toLowerCase();
-      if (key === 'b') return this.#toggleInlineStyle(BoldTextStyleKey.Bold);
-      if (key === 'i') return this.#toggleInlineStyle(ItalicTextStyleKey.Italic);
-      if (key === 'u') return this.#toggleInlineStyle(UnderlineTextStyleKey.Underline);
-    }
-    if ((input.ctrlKey || input.metaKey) && input.shiftKey && input.key.toLowerCase() === 'x') {
-      return this.#toggleInlineStyle(StrikethroughTextStyleKey.Strikethrough);
+    if (input.ctrlKey || input.metaKey) {
+      const styleKey = this.#inlineStyles.findToggleShortcut(input.key.toLowerCase(), Boolean(input.shiftKey));
+      if (styleKey) return this.#toggleInlineStyle(styleKey);
     }
     if ((input.metaKey || input.ctrlKey) && input.key.toLowerCase() === 'a') {
       this.#executeTransaction('sheet.embedded.selectAll', () => this.#input.createSelectAllTransaction());
@@ -368,9 +365,9 @@ function createDocumentEndSelection(document: readonly RichDocNode[]): DocSelect
   return { anchor: position, head: position };
 }
 
-export function createDocEditStyleRegistry(): RichTextInlineStyleRegistry {
-  const registry = new RichTextInlineStyleRegistry();
-  [
+/** Built-in style contributions selected by the default embedded editing assembly. */
+export function createBuiltinDocInlineStyleContributions(): readonly RichTextInlineStyleContribution[] {
+  return [
     createBoldContribution,
     createItalicContribution,
     createUnderlineContribution,
@@ -378,12 +375,22 @@ export function createDocEditStyleRegistry(): RichTextInlineStyleRegistry {
     createFontFamilyContribution,
     createFontSizeContribution,
     createTextColorContribution,
-  ].forEach((create) => registry.register(create()));
+  ].map((create) => create());
+}
+
+/** Composes an independent style registry from the supplied definitions. */
+export function createDocEditStyleRegistry(
+  contributions = createBuiltinDocInlineStyleContributions(),
+): RichTextInlineStyleRegistry {
+  const registry = new RichTextInlineStyleRegistry();
+  contributions.forEach((contribution) => registry.register(contribution));
   return registry;
 }
-export function createDocDocumentFormatting() {
-  const registry = createDocEditStyleRegistry();
+
+/** Shares the editing registry with detached formatting operations. */
+export function createDocDocumentFormatting(registry = createDocEditStyleRegistry()) {
   return {
+    readTypography: (attrs: Readonly<Record<string, unknown>>) => registry.readTypography(attrs),
     capture: (document: readonly RichDocNode[]) => captureRichTextFormat(document, registry),
     apply: (document: readonly RichDocNode[], format: Readonly<Record<string, unknown>>) =>
       applyRichTextFormat(document, format, registry),

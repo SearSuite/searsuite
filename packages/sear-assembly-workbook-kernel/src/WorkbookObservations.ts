@@ -13,4 +13,4 @@ export interface WorkbookActiveSheetEditorSnapshot {
 
 /** Current live active SheetEditor, updated only when the mounted editor changes. */
 export const WorkbookActiveSheetEditorObservation =
-  defineStateObservation<WorkbookActiveSheetEditorSnapshot>('workbook.activeSheetEditor');
+  defineStateObservation<WorkbookActiveSheetEditorSnapshot>('workbook.activeSheetEditor', (value) => ({ ...value }));

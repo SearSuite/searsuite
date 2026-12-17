@@ -1,6 +1,7 @@
 import {
   CellFormats,
   CellType,
+  SheetHorizontalAlignment,
   NumberCellCommitStrategy,
   formatCellNumber,
   interpretNumberInput,
@@ -14,6 +15,7 @@ import { CellTypeDefinition } from './CellTypeDefinition';
 export class NumberCellTypeDefinition extends CellTypeDefinition {
   /** Stable persisted type identifier for number cells. */
   readonly type = CellType.Number;
+  override readonly defaultHorizontalAlignment = SheetHorizontalAlignment.Right;
   /** Creates the commit strategy for numeric input. */
   override createCommitStrategies() {
     return [new NumberCellCommitStrategy()];

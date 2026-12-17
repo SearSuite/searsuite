@@ -10,7 +10,7 @@ Each Doc plugin declares `repaint` and `reflow` as booleans for its content muta
 
 `DocEditingStatePlugin` owns `DocEditingState`: document content, selection, preferred navigation position and transient typing attributes. It applies transactions created by semantic feature plugins. `TextInputPlugin` contributes text insertion and deletion commands; clipboard, paragraph and style plugins create their own transactions against the same editing-state owner.
 
-Logical IME composition and navigation commands work in Headless. Measured navigation snapshots are neutral data from the optional presentation. `DocEditModel` provides the Sheet-owned embedded edit draft and history without constructing a standalone Doc kernel or a layout engine.
+Logical IME composition and navigation commands work in Headless. Measured navigation snapshots are neutral data from the optional presentation. `DocEditModel` provides the Sheet-owned embedded edit draft and history without constructing a standalone Doc kernel or a layout engine. Embedded editing and range formatting consume the same editor-local inline style definitions. Each style mutation can declare a normalized toggle shortcut and a typography value predicate; the registered definitions drive shortcut dispatch and whole-cell typography validation.
 
 MoveDocCursorCommand and DeleteDocContentCommand accept semantic editing intents. TextInputPlugin and DocNavigationPlugin own the behavior; native key mapping and viewport measurements stay in presentation adapters.
 

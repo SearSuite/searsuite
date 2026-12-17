@@ -6,6 +6,8 @@ Owns workbook feature contracts, commands, transactions, formulas and sessions w
 
 Use `WorkbookSheetListObservation` for tab navigation. Its detached snapshot contains the ordered sheet IDs, names, visibility and colors.
 
+Workbook formula evaluation uses an editor-local `CellFormulaValueConverterRegistry` for persisted values. Workbook plugins may register converters during composition; each mounted Sheet receives its own registry with the workbook's contributed definitions. An observation definition may supply a value-detachment policy when its snapshot contains retained read-only references.
+
 ## Observe workbook changes
 
 Subscribe once to receive future document commits across sheet switches. Each atomic commit that touches persisted state produces one event. Editing drafts, changing the selection and switching the active tab are session actions. Confirming an edit publishes the committed value.

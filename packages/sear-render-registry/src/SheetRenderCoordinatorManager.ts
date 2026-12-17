@@ -6,7 +6,7 @@ import { SheetNodeFactory } from './SheetNodeFactory';
 
 import { RendererRegistry } from './RendererRegistry';
 import { SheetRendererRegistry } from './SheetRendererRegistry';
-import { CellProperties, Cell, CellContext, IFormulaResultProvider } from './Cell';
+import { CellProperties, Cell, CellContext, IFormulaResultProvider, type CellContentMetrics, type CellMeasurementContext } from './Cell';
 import { IFormulaRichResultProvider } from '@searsuite/sear-domain-formula-engine';
 import { FixBoxNode, Node } from '@searsuite/sear-render-node';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -92,6 +92,16 @@ export class SheetRenderCoordinatorManager {
       unregisterRenderer();
       unregisterType();
     };
+  }
+
+  /** Whether this registered cell renderer can paint through adjacent empty cells. */
+  canOverflowText(data: CellProperties, properties: CellProperties): boolean {
+    return this.nodeFactory.getPresentationPolicy(data.type)?.canOverflowText?.(data, properties) ?? false;
+  }
+
+  /** Applies type-owned intrinsic measurement after measuring the display text. */
+  measureCellContent(data: CellProperties, plain: CellContentMetrics, context: CellMeasurementContext): CellContentMetrics {
+    return this.nodeFactory.getPresentationPolicy(data.type)?.measureContent?.(data, plain, context) ?? plain;
   }
 
   // Create cell instance

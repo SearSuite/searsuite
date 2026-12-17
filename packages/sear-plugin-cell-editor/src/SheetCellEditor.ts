@@ -182,6 +182,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
 
   readonly #data: DataEngine;
   readonly #formatting: CellDocumentFormatting;
+  readonly #formatCodecs: SheetCellEditorOptions['formatCodecs'];
+  readonly #inlineStyles: SheetCellEditorOptions['inlineStyles'];
   public constructor(options: SheetCellEditorOptions) {
     super({ key, state: [createEmptyRect(), createEmptyRect(), createEmptyRect()] });
     this.#data = options.data;
@@ -197,6 +199,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     this.#dateSystemProvider = options.dateSystemProvider;
     this.#cellCodecs = options.cellCodecs;
     this.#formatting = options.formatting;
+    this.#formatCodecs = options.formatCodecs;
+    this.#inlineStyles = options.inlineStyles;
     registerSheetCellEditorInteractionReducers(options.interactionReducers);
   }
   public isEditing(): boolean {
@@ -804,7 +808,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       throw new SearError('Sheet cell editor commands are already bound to an editor.');
     }
     this.#commands = commands;
-    if (this.#queries) registerSheetRangeTextStyleCommand(commands, this.#queries, this.#formatting);
+    if (this.#queries) registerSheetRangeTextStyleCommand(commands, this.#queries, this.#formatting, this.#formatCodecs);
     commands.register(
       PublishCellEditDraftCommand,
       () =>
@@ -1257,7 +1261,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const pipeline = this.#createBeginCellEditPipeline({ anchor, focus, editor: SheetCellEditorKind.Cell });
     let prepared: DocEditModel | null = null;
     pipeline.addPreparedAction('prepare-cell-edit-model', () => {
-      prepared = new DocEditModel(initial, () => this.assertRuntimeWriteAllowed());
+      prepared = new DocEditModel(initial, () => this.assertRuntimeWriteAllowed(), undefined, this.#inlineStyles);
       return () => {
         prepared?.dispose();
         prepared = null;

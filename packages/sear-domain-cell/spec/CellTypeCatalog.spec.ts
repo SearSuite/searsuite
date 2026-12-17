@@ -1,6 +1,8 @@
 import {
   CellClipboardCodecRegistry,
   CellCommitStrategyRegistry,
+  CellDefaultAlignmentRegistry,
+  SheetHorizontalAlignment,
   type CellCommitStrategyDefinition,
   CellType,
 } from '@searsuite/sear-domain-cell-types';
@@ -83,6 +85,19 @@ function createHarness(): CatalogHarness {
 }
 
 describe('CellTypeCatalog', () => {
+  it('registers and disposes a custom type alignment along with the type definition', () => {
+    const alignments = new CellDefaultAlignmentRegistry();
+    const harness = createHarness();
+    const catalog = new CellTypeCatalog(harness.commits, harness.displays, harness.clipboardCodecs, undefined, alignments);
+    class RightAlignedCell extends ContractCellTypeDefinition {
+      override readonly defaultHorizontalAlignment = SheetHorizontalAlignment.Right;
+    }
+    const dispose = catalog.register(new RightAlignedCell());
+    expect(alignments.read(contractType)).toBe(SheetHorizontalAlignment.Right);
+    dispose();
+    expect(alignments.read(contractType)).toBeNull();
+  });
+
   it('locks a registered definition retained by its owner', () => {
     const { catalog } = createHarness();
     const definition = new ContractCellTypeDefinition();

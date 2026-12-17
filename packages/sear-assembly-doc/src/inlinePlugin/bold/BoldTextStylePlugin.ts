@@ -91,7 +91,7 @@ export function createBoldContribution(): RichTextInlineStyleContribution {
   return {
     key: `text.${BoldTextStyleKey.Bold}`,
     read: readBold,
-    mutations: [{ styleKey: BoldTextStyleKey.Bold, apply: applyBoldMutation }],
+    mutations: [{ styleKey: BoldTextStyleKey.Bold, apply: applyBoldMutation, toggleShortcut: { key: 'b' }, acceptsTypographyValue: (value) => typeof value === 'boolean' }],
   };
 }
 

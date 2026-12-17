@@ -63,7 +63,11 @@ export class ObservationRegistry {
     this.#assertLive();
     this.#assertWrite?.();
     this.#assertDefinition(definition);
-    const registeredDefinition = Object.freeze({ id: definition.id, kind: definition.kind });
+    const registeredDefinition = Object.freeze({
+      id: definition.id,
+      kind: definition.kind,
+      ...(definition.detachValue ? { detachValue: definition.detachValue } : {}),
+    });
     if (registeredDefinition.kind === ObservationKind.State && !hasSnapshot(source)) {
       throw new ObservationError(
         ObservationErrorCode.SnapshotUnavailable,
@@ -96,6 +100,10 @@ export class ObservationRegistry {
     };
   }
 
+  #prepareValue(value: unknown, definition: ObservationDefinition<unknown>): unknown {
+    return definition.detachValue ? definition.detachValue(value) : this.#detachValue(value, definition);
+  }
+
   /** Subscribes to a typed observation and returns an idempotent disposer. */
   public subscribe<Value>(definition: ObservationDefinition<Value>, listener: (value: Value) => void): () => void {
     const registration = this.#resolveRegistration(definition);
@@ -103,7 +111,7 @@ export class ObservationRegistry {
     const safeListener = (value: Value): void => {
       this.#runListener(() => {
         try {
-          listener(this.#detachValue(value, registeredDefinition) as Value);
+          listener(this.#prepareValue(value, registeredDefinition) as Value);
         } catch (error) {
           this.#platform?.warn?.(`Observation "${registeredDefinition.id}" listener failed.`, error);
         }
@@ -151,7 +159,7 @@ export class ObservationRegistry {
         { observationId: definition.id },
       );
     }
-    return this.#detachValue(registration.source.getSnapshot(), registration.definition) as Value;
+    return this.#prepareValue(registration.source.getSnapshot(), registration.definition) as Value;
   }
 
   /** Returns whether an observation id is registered in this editor instance. */

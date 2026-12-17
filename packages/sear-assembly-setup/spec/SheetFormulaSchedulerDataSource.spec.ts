@@ -1,3 +1,5 @@
+import { Plugin, PluginKey, PluginManager } from '@searsuite/sear-assembly-plugin';
+import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { Container } from '@searsuite/sear-foundation-di';
 import { DataEngine } from '@searsuite/sear-domain-state';
 import { SheetFormulaPriority } from '@searsuite/sear-assembly-sheet-kernel';
@@ -115,6 +117,31 @@ function createDimensionMatrices(): {
 }
 
 describe('SheetFormulaSchedulerDataSource', () => {
+  it('honors a spill obstacle declared by an independent state owner', () => {
+    class ObstaclePlugin extends Plugin<null> {
+      constructor() { super({ key: new PluginKey('obstacle'), state: null }); }
+      registerState() { return { key: this.key, state: null }; }
+      apply(): null { return null; }
+      createFormulaSpillObstacleReader() {
+        return (row: number, column: number) => row === 1 && column === 1;
+      }
+    }
+    const plugin = new ObstaclePlugin();
+    const manager = new PluginManager();
+    manager.registerPlugin(plugin);
+    const dataEngine = new SheetDataEngine();
+    registerSheetData(dataEngine, new SheetMatrix(void 0, [2, 2]));
+    const platform = createPlatform();
+    const dataSource = new SheetFormulaSchedulerDataSource(
+      dataEngine, formulaPriority(dataEngine, new ScrollManager(20, 20)), platform,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, manager,
+    );
+    const results = new FormulaResultStore(new CellFormulaValueConverterRegistry(platform));
+    expect(dataSource.isSpillObstacleTransaction(createTransaction(plugin.key))).toBe(true);
+    expect(dataSource.createEvalContext(results).isCellOccupied?.(1, 1)).toBe(true);
+    expect(dataSource.createEvalContext(results).isCellOccupied?.(0, 0)).toBe(false);
+  });
+
   it('projects the first visible cell into formula metadata', () => {
     const dataEngine = new SheetDataEngine();
     const platform = createPlatform();

@@ -148,6 +148,7 @@ function expandSelection(range: RectRange, merges: readonly RectRange[]): RectRa
 
 @Injectable()
 export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
+  public readonly interactionOnly = true;
   readonly #data: DataEngine;
   readonly #options: SheetSelectionOptions;
   public constructor(options: SheetSelectionOptions) {

@@ -1,5 +1,4 @@
 import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel';
-import { DocTableNodeType } from '@searsuite/sear-domain-doc';
 import { DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { RenderDocCommand } from '../../DocViewCommands';
@@ -10,7 +9,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { RichTextBlockNode, RichTextLineRenderer, type Node, type NodeProperties } from '@searsuite/sear-render-node';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
 import { DocContentViewKey } from '../../DocViewKeys';
-import { DocTableBlockRenderer } from '../table/DocTableBlockRenderer';
+import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 
 /** Default content renderer for text nodes laid out by the document layout engine. */
 @Injectable()
@@ -20,7 +19,9 @@ export class DocContentView extends DocView {
 
   #runtime: DocViewRuntime | null = null;
   #lineRenderer: RichTextLineRenderer | null = null;
-  #tableRenderer: DocTableBlockRenderer | undefined;
+  public readonly requiresDocumentLayout = true;
+  public readonly retainsDocumentBlocks = true;
+  #blockLayouts: DocBlockLayoutRegistry | undefined;
 
   /** Creates a DocContentView instance. */
   public constructor() {
@@ -37,20 +38,19 @@ export class DocContentView extends DocView {
     const layout = searCore.getDocRenderLayoutState();
     if (!layout) return null;
     const nodes: Node<NodeProperties>[] = [];
-    const tables = this.#tableRenderer;
-    const document = tables ? this.#runtime?.queries.run(ReadDocCommittedStateQuery, undefined).document : undefined;
+    const layouts = this.#blockLayouts;
+    const document = layouts?.hasBlockRenderers()
+      ? this.#runtime?.queries.run(ReadDocCommittedStateQuery, undefined).document
+      : undefined;
     for (const block of layout.visibleBlocks) {
       const source = document?.[block.index];
-      if (tables && source?.type === DocTableNodeType.Table) {
-        nodes.push(
-          tables.createBlock(source, block, {
-            x: layout.documentRect.x,
-            y: layout.documentRect.y + block.rect.y,
-            width: block.rect.width,
-            height: block.rect.height,
-          }),
-        );
-      } else nodes.push(this.#createRichTextBlockNode(layout, block));
+      const custom = source && layouts?.createBlock(source, block, {
+        x: layout.documentRect.x,
+        y: layout.documentRect.y + block.rect.y,
+        width: block.rect.width,
+        height: block.rect.height,
+      });
+      nodes.push(custom ?? this.#createRichTextBlockNode(layout, block));
     }
     return nodes;
   }
@@ -58,15 +58,14 @@ export class DocContentView extends DocView {
   public configure(context: DocViewSetupContext): void {
     this.#runtime = context.runtime;
     this.#lineRenderer = context.container.resolve(RichTextLineRenderer.symbol);
-    if (context.container.hasBinding(DocTableBlockRenderer.symbol))
-      this.#tableRenderer = context.container.resolve(DocTableBlockRenderer.symbol);
+    this.#blockLayouts = context.container.resolve(DocBlockLayoutRegistry.symbol);
   }
 
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
     this.#runtime = null;
     this.#lineRenderer = null;
-    this.#tableRenderer = undefined;
+    this.#blockLayouts = undefined;
   }
 
   #createRichTextBlockNode(layout: DocRenderLayoutState, block: DocBlockLayout): RichTextBlockNode {

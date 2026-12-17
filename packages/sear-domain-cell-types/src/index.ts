@@ -16,6 +16,7 @@ export {
   isSheetVerticalAlignment,
 } from './SheetVerticalAlignment';
 export { CellCommitStrategyRegistry } from './CellCommitStrategyRegistry';
+export { CellDefaultAlignmentRegistry, createDefaultCellAlignmentRegistry } from './CellDefaultAlignmentRegistry';
 export { sealCellExtensionWrites, assertCellExtensionWrite } from './CellExtensionWriteBoundary';
 export { type CellMatrixElement } from './CellMatrixElement';
 export {

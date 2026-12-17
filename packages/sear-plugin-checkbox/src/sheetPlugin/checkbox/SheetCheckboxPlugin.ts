@@ -4,9 +4,9 @@ import { type SheetCommandBus, type SheetQueryRegistry, type SheetRangeInput } f
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 
-import { createFormulaError, FormulaErrorCode } from '@searsuite/sear-domain-formula-engine';
+import { createCheckboxFormulaValueConverter } from '../../CheckboxFormulaValueConverter';
 import { CheckboxCellTypeDefinition } from '../../CheckboxCellTypeDefinition';
-import { CheckboxCellType, CheckboxRemovalMode, isCheckboxCell, parseCheckboxText } from '../../CheckboxCellValue';
+import { CheckboxRemovalMode, isCheckboxCell, parseCheckboxText } from '../../CheckboxCellValue';
 import {
   InsertCheckboxesCommand,
   SetCheckboxesCommand,
@@ -34,10 +34,7 @@ export class SheetCheckboxPlugin extends Plugin<null> {
       this.#disposers.push(options.catalog.register(new CheckboxCellTypeDefinition(options.hasCheckboxRule)));
       if (options.formulas)
         this.#disposers.push(
-          options.formulas.register({
-            cellType: CheckboxCellType,
-            toFormulaValue: (cell) => (isCheckboxCell(cell) ? cell.value : createFormulaError(FormulaErrorCode.Value)),
-          }),
+          options.formulas.register(createCheckboxFormulaValueConverter()),
         );
       if (options.inputValidation)
         this.#disposers.push(

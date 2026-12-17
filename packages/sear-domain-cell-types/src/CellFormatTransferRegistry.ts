@@ -18,6 +18,7 @@ export class CellFormatTransferRegistry {
       cellType: codec.cellType,
       capture: codec.capture.bind(codec),
       apply: codec.apply.bind(codec),
+      ...(codec.applyTextStyle ? { applyTextStyle: codec.applyTextStyle.bind(codec) } : {}),
     });
     this.#codecs.set(registered.cellType, registered);
     return () => {
@@ -31,6 +32,11 @@ export class CellFormatTransferRegistry {
   public apply(cell: CellMatrixElement | null, format: Readonly<Record<string, unknown>>): CellMatrixElement | null {
     return cell ? this.#codecs.get(cell.type)?.apply(cell, format) ?? cell : null;
   }
+  /** Lets a cell type handle a text-style command through its registered codec. */
+  public applyTextStyle(cell: CellMatrixElement, attrs: Readonly<Record<string, unknown>>) {
+    return this.#codecs.get(cell.type)?.applyTextStyle?.(cell, attrs);
+  }
+
   public destroy(): void {
     assertCellExtensionWrite(this);
     this.#codecs.clear();

@@ -166,7 +166,7 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
           startRowIndex: j,
           endRowIndex: j,
         };
-        if (!property.textStyle?.wrap && data?.type === 'string' && typeof data.value === 'string' && !data.value.includes('\n')) {
+        if (data && renderCoordinatorManager.canOverflowText(data, property)) {
           let overflowWidth = width;
           for (let next = i + 1; next <= endCol && next < columnSizes.shape[1]; next += 1) {
             if (sheetData.getItem(j, next) || mergedCells?.findRange(j, next)) break;

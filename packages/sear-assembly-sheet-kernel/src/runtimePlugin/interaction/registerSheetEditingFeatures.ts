@@ -1,6 +1,7 @@
-import { createDocDocumentFormatting } from '@searsuite/sear-assembly-doc';
+import { createDocDocumentFormatting, createDocEditStyleRegistry } from '@searsuite/sear-assembly-doc';
+import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 
-import { CellCommitStrategyRegistry, ICellFormatLocaleProvider } from '@searsuite/sear-domain-cell-types';
+import { CellCommitStrategyRegistry, CellFormatTransferRegistry, ICellFormatLocaleProvider } from '@searsuite/sear-domain-cell-types';
 
 import { IFormulaDateSystemProvider } from '@searsuite/sear-domain-formula-engine';
 
@@ -62,6 +63,8 @@ export function registerSheetEditingFeatures(container: Container, manager: Plug
   container.registerInstance(IFormulaSourceProvider.symbol, formulaSources);
 
   CellTypeCatalog.install(container);
+  if (!container.hasBinding(RichTextInlineStyleRegistry.symbol))
+    container.registerFactory(RichTextInlineStyleRegistry.symbol, () => createDocEditStyleRegistry(), Scope.Singleton);
   container.registerFactory(
     SheetCellEditorPlugin.symbol,
     () =>
@@ -79,7 +82,9 @@ export function registerSheetEditingFeatures(container: Container, manager: Plug
         inputValidation: container.resolve<SheetCellInputValidationRegistry>(SheetCellInputValidationRegistry.symbol),
         dateSystemProvider: container.resolve<IFormulaDateSystemProvider>(IFormulaDateSystemProvider.symbol),
         cellCodecs: container.resolve<CellClipboardCodecRegistry>(CellClipboardCodecRegistry.symbol),
-        formatting: createDocDocumentFormatting(),
+        formatCodecs: container.resolve<CellFormatTransferRegistry>(CellFormatTransferRegistry.symbol),
+        formatting: createDocDocumentFormatting(container.resolve(RichTextInlineStyleRegistry.symbol)),
+        inlineStyles: container.resolve(RichTextInlineStyleRegistry.symbol),
       }),
     Scope.Singleton,
   );

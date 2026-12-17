@@ -7,6 +7,11 @@ export class StringCell extends Cell<CellProperties<string>> {
   /** Built-in string cell type symbol. */
   public static readonly symbol: symbol = Symbol.for(CellType.String);
 
+  /** Unwrapped single-line string content can flow across adjacent empty cells. */
+  public static canOverflowText(data: CellProperties, properties: CellProperties): boolean {
+    return !properties.textStyle?.wrap && typeof data.value === 'string' && !data.value.includes('\n');
+  }
+
   /** Renders text content inside a standard cell box. */
   render(): Node<CellProperties<string>> | Node<CellProperties<string>>[] {
     const { positionRect, properties, data } = this;

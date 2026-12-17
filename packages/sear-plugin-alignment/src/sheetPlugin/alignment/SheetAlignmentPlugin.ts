@@ -1,4 +1,4 @@
-import { type SheetCellStyleRegistry, type SheetCellStyleDefaults } from '@searsuite/sear-domain-cell-types';
+import { type CellDefaultAlignmentRegistry, createDefaultCellAlignmentRegistry, type SheetCellStyleRegistry, type SheetCellStyleDefaults } from '@searsuite/sear-domain-cell-types';
 import {
   createMatrixFormatTransfer,
   type SheetFormatRange,
@@ -59,14 +59,6 @@ export interface SheetAlignmentPluginState {
   /** Sparse matrix containing non-left or cell-type-derived horizontal alignment overrides. */
   cellAlignments: AlignmentMatrix;
 }
-
-/** Built-in cell types whose display alignment is derived from type semantics. */
-const CELL_TYPE_ALIGNMENTS: Record<string, SheetHorizontalAlignment> = {
-  number: SheetHorizontalAlignment.Right,
-  date: SheetHorizontalAlignment.Right,
-  currency: SheetHorizontalAlignment.Right,
-  percent: SheetHorizontalAlignment.Right,
-};
 
 const pluginKey = new PluginKey('SheetAlignmentPlugin');
 
@@ -139,7 +131,11 @@ export class SheetAlignmentPlugin extends Plugin<SheetAlignmentPluginState> {
    * Constructs the alignment plugin.
    * @param state - Shared alignment state.
    */
-  constructor(state: SheetAlignmentPluginState, readCellData?: () => SheetMatrix) {
+  constructor(
+    state: SheetAlignmentPluginState,
+    readCellData?: () => SheetMatrix,
+    private readonly defaultAlignments: CellDefaultAlignmentRegistry = createDefaultCellAlignmentRegistry(),
+  ) {
     super({ key: pluginKey, state });
     this.#readCellData = readCellData;
   }
@@ -188,14 +184,14 @@ export class SheetAlignmentPlugin extends Plugin<SheetAlignmentPluginState> {
     const operations = new Map<string, MatrixOTOperation<string>>();
     const append = (row: number, column: number): void => {
       const current = matrix.getItem(row, column) as SheetHorizontalAlignment;
-      const desired = getCellAlignment(cellData?.getItem(row, column) ?? null);
+      const desired = this.#getCellAlignment(cellData?.getItem(row, column) ?? null);
       if (current === (desired ?? SheetHorizontalAlignment.Left)) return;
       const previous = current === SheetHorizontalAlignment.Left ? null : current;
       operations.set(`${row}:${column}`, createUpdateCellOTOperation([row, column], desired, previous));
     };
     matrix.forEachStoredInRange(...range.start, ...range.end, (_alignment, row, column) => append(row, column));
     cellData?.forEachStoredInRange(...range.start, ...range.end, (cell, row, column) => {
-      if (getCellAlignment(cell)) append(row, column);
+      if (this.#getCellAlignment(cell)) append(row, column);
     });
     return operations.size ? [{ target: this.key, operations: [...operations.values()] }] : [];
   }
@@ -243,23 +239,16 @@ export class SheetAlignmentPlugin extends Plugin<SheetAlignmentPluginState> {
     const createOperation =
       transaction.pluginKey === SheetAlignmentPlugin.pluginKey
         ? createInvertibleDirectAlignmentOperation
-        : createInvertibleCellAlignmentOperation;
+        : (matrix: AlignmentMatrix, operation: Operation) => createInvertibleCellAlignmentOperation(matrix, operation, (cell) => this.#getCellAlignment(cell));
     const operations =
       transaction.pluginKey === SheetAlignmentPlugin.pluginKey || transaction.pluginKey === SheetDataPlugin.pluginKey
         ? (transaction.operations as Operation[])
         : (transaction.operations as Operation[]).filter(isMatrixStructureOperation);
     return createInvertibleProjectedOperations(matrix, operations, createOperation);
   }
-}
-
-/**
- * Resolves the default alignment derived from a cell's persisted type.
- * @param cell - Sheet cell value.
- * @returns Alignment string, or null when no built-in alignment is implied.
- */
-function getCellAlignment(cell: CellMatrixElement | null): SheetHorizontalAlignment | null {
-  const cellType = cell?.type;
-  return cellType ? CELL_TYPE_ALIGNMENTS[cellType] ?? null : null;
+  #getCellAlignment(cell: CellMatrixElement | null): SheetHorizontalAlignment | null {
+    return cell ? this.defaultAlignments.read(cell.type) : null;
+  }
 }
 
 /**
@@ -271,6 +260,7 @@ function getCellAlignment(cell: CellMatrixElement | null): SheetHorizontalAlignm
 function createInvertibleCellAlignmentOperation(
   matrix: AlignmentMatrix,
   operation: Operation,
+  getCellAlignment: (cell: CellMatrixElement | null) => SheetHorizontalAlignment | null,
 ): MatrixOTOperation<string> | null {
   if (isUpdateCellOperation<CellMatrixElement>(operation)) {
     if (operation.uc.intent === MatrixCellUpdateIntent.Relocation) return null;

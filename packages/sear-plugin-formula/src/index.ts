@@ -96,7 +96,7 @@ export {
   FormulaCrossSheetHighlightSource,
   type FormulaCrossSheetReference,
 } from './formulaReferenceHighlight/FormulaCrossSheetHighlightSource';
-export { CellFormulaValueConverterRegistry, type CellFormulaValueConverter } from './CellFormulaValueConverterRegistry';
+export { CellFormulaValueConverterRegistry, type CellFormulaValueConverter, readStoredFormulaError } from './CellFormulaValueConverterRegistry';
 export { sheetFormulaPluginKey } from './SheetFormulaPluginKey';
 
 export { ActivateFormulaHyperlinkCommand } from './ActivateFormulaHyperlinkCommand';

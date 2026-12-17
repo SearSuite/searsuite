@@ -5,6 +5,9 @@ import {
   type RichTextChar,
   type RichTextParagraphLayoutDefaults,
 } from '@searsuite/sear-domain-doc';
+import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
+import { type Node, type NodeProperties } from '@searsuite/sear-render-node';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { layoutDocParagraph, layoutDocText } from './runtimePlugin/paragraph/layoutDocParagraph';
@@ -50,6 +53,8 @@ export interface DocBlockLayoutInput {
 export interface DocBlockLayoutContribution {
   readonly nodeType: string;
   layout(input: DocBlockLayoutInput): DocBlockContentLayout;
+  /** Optionally renders a complete root block using its measured geometry. */
+  createBlock?(node: RichDocNode, block: DocBlockLayout, rect: PositionRectProps): Node<NodeProperties>;
 }
 
 /** Editor-local recursive layout dispatch; visual assembly owns its registrations. */
@@ -72,17 +77,33 @@ export class DocBlockLayoutRegistry {
     this.#assertWrite?.();
     if (this.#contributions.has(contribution.nodeType))
       throw new SearError(`Duplicate block layout: ${contribution.nodeType}`);
-    this.#contributions.set(contribution.nodeType, contribution);
+    const registration = Object.freeze({
+      nodeType: contribution.nodeType,
+      layout: contribution.layout.bind(contribution),
+      ...(contribution.createBlock ? { createBlock: contribution.createBlock.bind(contribution) } : {}),
+    });
+    this.#contributions.set(registration.nodeType, registration);
     return () => {
       this.#assertWrite?.();
-      if (this.#contributions.get(contribution.nodeType) === contribution)
-        this.#contributions.delete(contribution.nodeType);
+      if (this.#contributions.get(registration.nodeType) === registration)
+        this.#contributions.delete(registration.nodeType);
     };
   }
 
   /** Reports whether a node type has an explicit layout policy. */
   public has(nodeType: string): boolean {
     return this.#contributions.has(nodeType);
+  }
+
+  /** Reports whether any registered layout owns a complete block renderer. */
+  public hasBlockRenderers(): boolean {
+    for (const contribution of this.#contributions.values()) if (contribution.createBlock) return true;
+    return false;
+  }
+
+  /** Dispatches custom root block rendering through its node type registration. */
+  public createBlock(node: RichDocNode, block: DocBlockLayout, rect: PositionRectProps): Node<NodeProperties> | undefined {
+    return this.#contributions.get(node.type)?.createBlock?.(node, block, rect);
   }
 
   /** Selects a registered strategy or the paragraph-compatible default, then recurses via layoutChild. */
