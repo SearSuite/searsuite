@@ -40,6 +40,16 @@ import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 
 /** Registers selection and document editing without native input or drawing services. */
 export function registerSheetEditingFeatures(container: Container, manager: PluginManager): void {
+  container.register(IFormulaParser.symbol, FormulaParser, Scope.Singleton);
+  container.register(FormulaSourceProviderRegistry.symbol, FormulaSourceProviderRegistry, Scope.Singleton);
+  const formulaSources = container.resolve<FormulaSourceProviderRegistry>(FormulaSourceProviderRegistry.symbol);
+  container.registerInstance(IFormulaSourceProvider.symbol, formulaSources);
+
+  registerSheetCellEditingFeatures(container, manager);
+}
+
+/** Registers the shared cell editor and selection, with formula services supplied by composition. */
+export function registerSheetCellEditingFeatures(container: Container, manager: PluginManager): void {
   container.registerFactory(
     SheetSelectionPlugin.symbol,
     () =>
@@ -57,10 +67,6 @@ export function registerSheetEditingFeatures(container: Container, manager: Plug
       }),
     Scope.Singleton,
   );
-  container.register(IFormulaParser.symbol, FormulaParser, Scope.Singleton);
-  container.register(FormulaSourceProviderRegistry.symbol, FormulaSourceProviderRegistry, Scope.Singleton);
-  const formulaSources = container.resolve<FormulaSourceProviderRegistry>(FormulaSourceProviderRegistry.symbol);
-  container.registerInstance(IFormulaSourceProvider.symbol, formulaSources);
 
   CellTypeCatalog.install(container);
   if (!container.hasBinding(RichTextInlineStyleRegistry.symbol))
@@ -76,11 +82,17 @@ export function registerSheetEditingFeatures(container: Container, manager: Plug
         commitStrategies: container.resolve<CellCommitStrategyRegistry>(CellCommitStrategyRegistry.symbol),
         interactionReducers: container.resolve<SheetInteractionReducerRegistry>(SheetInteractionReducerRegistry.symbol),
         queries: container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol),
-        formulaSourceProvider: container.resolve<IFormulaSourceProvider>(IFormulaSourceProvider.symbol),
-        formulaParser: container.resolve<IFormulaParser>(IFormulaParser.symbol),
+        ...(container.hasBinding(IFormulaSourceProvider.symbol)
+          ? { formulaSourceProvider: container.resolve<IFormulaSourceProvider>(IFormulaSourceProvider.symbol) }
+          : {}),
+        ...(container.hasBinding(IFormulaParser.symbol)
+          ? { formulaParser: container.resolve<IFormulaParser>(IFormulaParser.symbol) }
+          : {}),
         cellFormatLocaleProvider: container.resolve<ICellFormatLocaleProvider>(ICellFormatLocaleProvider.symbol),
         inputValidation: container.resolve<SheetCellInputValidationRegistry>(SheetCellInputValidationRegistry.symbol),
-        dateSystemProvider: container.resolve<IFormulaDateSystemProvider>(IFormulaDateSystemProvider.symbol),
+        ...(container.hasBinding(IFormulaDateSystemProvider.symbol)
+          ? { dateSystemProvider: container.resolve<IFormulaDateSystemProvider>(IFormulaDateSystemProvider.symbol) }
+          : {}),
         cellCodecs: container.resolve<CellClipboardCodecRegistry>(CellClipboardCodecRegistry.symbol),
         formatCodecs: container.resolve<CellFormatTransferRegistry>(CellFormatTransferRegistry.symbol),
         formatting: createDocDocumentFormatting(container.resolve(RichTextInlineStyleRegistry.symbol)),

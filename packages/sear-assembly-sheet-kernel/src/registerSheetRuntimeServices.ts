@@ -24,7 +24,7 @@ import {
 import { type SheetRuntimeAdapters } from './SheetKernelContracts';
 
 /** Registers command, query, clipboard and state-owner runtime services. */
-export function registerSheetRuntimeServices(container: Container, adapters: SheetRuntimeAdapters) {
+export function registerSheetRuntimeServices(container: Container, adapters: Pick<SheetRuntimeAdapters, 'fileDownload' | 'userInteraction' | 'clipboard'>) {
   if (!container.hasBinding(ICellFormatLocaleProvider.symbol)) {
     container.registerInstance(ICellFormatLocaleProvider.symbol, createDefaultCellFormatLocaleProvider());
   }

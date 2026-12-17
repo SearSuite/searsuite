@@ -13,7 +13,7 @@ export function createDocEmbeddedSearCoreEditor({
   readonly sheetMatrix: SheetMatrix;
   readonly cellMergeMatrix: CellMergeMatrix;
 }) {
-  const localSheetMatrix = sheetMatrix.cloneForStaging(cloneCellMatrixElement);
+  let localSheetMatrix = sheetMatrix.cloneForStaging(cloneCellMatrixElement);
   const [rows, columns] = localSheetMatrix.shape;
   const rowSizes = new DimensionsCSRMatrix(undefined, [1, rows]);
   rowSizes.setDefaultValue(defaultSheetConfig.defaultRowSize);
@@ -30,8 +30,9 @@ export function createDocEmbeddedSearCoreEditor({
       mountEmbeddedSheetView(
         host,
         size,
-        { sheetMatrix: localSheetMatrix, cellMergeMatrix, rowSizes, columnSizes },
+        { sheetMatrix: localSheetMatrix.cloneForStaging(cloneCellMatrixElement), cellMergeMatrix, rowSizes, columnSizes },
         docSheetTableHeaderOffset,
+        (cells) => { localSheetMatrix = cells; },
       ),
   };
 }

@@ -1,10 +1,12 @@
 import type { SheetEmbeddedEditorPlugin, SheetEmbeddedEditorPluginContext } from '@searsuite/sear-assembly-doc';
 import {
   BoldTextStyleKey,
+  DocEditModel,
   ItalicTextStyleKey,
   StrikethroughTextStyleKey,
   UnderlineTextStyleKey,
 } from '@searsuite/sear-assembly-doc';
+import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import {
@@ -322,6 +324,36 @@ describe('SearCoreEditorAdapter', () => {
     expect(() => editor.bindTeardownToken({})).toThrow('already bound');
     editor.dispose(teardownToken);
     expect(() => editor.createRenderSession(context)).toThrow('disposed');
+  });
+
+  it('renders externally owned editing drafts and IME outside the Sheet command without mutating composition', () => {
+    let executing = true;
+    const renderContext = new RecordingRenderContext();
+    const context = { ...createContext(renderContext, document), isCommandExecuting: () => executing };
+    const editor = createSheetEmbeddedSearCoreEditor();
+    editor.initialize(context);
+    const model = new DocEditModel(document as readonly RichDocNode[]);
+    const session = editor.createEditSession(context, model);
+    try {
+      model.handleInput({ type: 'compositionUpdate', text: 'zhong' });
+      executing = false;
+      expect(() => session.render(renderContext)).not.toThrow();
+      expect(renderContext.text).toContain('zhong');
+      expect(session.getCursor()?.visible).toBe(true);
+      session.render(renderContext, { cursorVisible: false });
+      expect(session.getCursor()?.visible).toBe(false);
+      executing = true;
+      model.handleInput({ type: 'compositionEnd' });
+      executing = false;
+      renderContext.text.length = 0;
+      session.render(renderContext);
+      expect(renderContext.text).not.toContain('zhong');
+    } finally {
+      executing = true;
+      session.dispose();
+      model.dispose();
+      editor.dispose();
+    }
   });
 
   it('keeps a late-bound command guard across session contexts and reinitialization', () => {

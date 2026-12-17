@@ -44,11 +44,15 @@ export class DocCompositionManager implements DocCompositionProvider {
 
   /** Connects a logical business source without retaining a second authoritative composition. */
   public bindSource(queries: DocQueryRegistry): void {
+    this.bindReader(() => queries.has(ReadDocCompositionQuery)
+      ? queries.run(ReadDocCompositionQuery, undefined)
+      : { text: '', caretOffset: 0 });
+  }
+
+  /** Reads composition from its semantic owner during layout, without mirroring its state. */
+  public bindReader(read: () => { readonly text: string; readonly caretOffset: number }): void {
     this.#assertCommandWrite();
-    this.#readComposition = () =>
-      queries.has(ReadDocCompositionQuery)
-        ? queries.run(ReadDocCompositionQuery, undefined)
-        : { text: '', caretOffset: 0 };
+    this.#readComposition = read;
   }
 
   /** Closes direct composition writes after editor assembly. */

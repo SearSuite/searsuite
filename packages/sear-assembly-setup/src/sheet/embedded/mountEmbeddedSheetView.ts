@@ -1,29 +1,33 @@
-import { ConfigEngine, defaultSheetConfig } from '@searsuite/sear-assembly-config';
-import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { createEmbeddedSheetSelection } from '@searsuite/sear-assembly-sheet-kernel';
+import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
+import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { createEmbeddedSheetKernel, type EmbeddedSheetState } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
-import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
-import {
-  SheetColumnSizesFieldKey,
-  SheetDataEngine,
-  SheetDataFieldNamespace,
-  SheetDataMatrixFieldKey,
-  SheetRowSizesFieldKey,
-  type SheetMatrix,
-} from '@searsuite/sear-domain-sheet';
+import { RichTextCellCommitStrategy } from '@searsuite/sear-domain-cell-types';
+import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
+import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { Container } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { PositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { DataStorage, MapDataStorageFactory } from '@searsuite/sear-foundation-storage';
-import { SheetCellMergeFieldKey, type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
+import {
+  CancelCellEditCommand,
+  CommitCellEditCommand,
+  OpenCellEditorCommand,
+  SheetCellEditorPlugin,
+  type SheetDocumentInputCommandInput,
+} from '@searsuite/sear-plugin-cell-editor';
 import {
   createBuiltinSheetCellView,
+  HandleCellEditorPointerCommand,
+  SheetCellEditorView,
+  type SheetCellEditorPointerInput,
+  type SheetCellEditorViewRuntime,
   SheetCellMergeRender,
   SheetGridRender,
   type SheetGridRenderContext,
 } from '@searsuite/sear-render';
-import { RenderContext } from '@searsuite/sear-render-context';
+import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
   HitColorRegistry,
@@ -43,43 +47,58 @@ import {
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 import { paintDocSheetTableHeaders } from './DocSheetTableHeaders';
-import { mountEmbeddedSheetCellEditor } from './mountEmbeddedSheetCellEditor';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 
 export interface EmbeddedSheetHost {
   readonly renderContext: RenderContext;
   readonly textShaper: TextShaper;
   readonly platform: Platform;
-  readonly isCommandExecuting?: () => boolean;
+  readonly requestInteractionRender: () => void;
 }
-
-interface EmbeddedSheetData {
-  readonly sheetMatrix: SheetMatrix;
-  readonly cellMergeMatrix: CellMergeMatrix;
-  readonly rowSizes: DimensionsCSRMatrix;
-  readonly columnSizes: DimensionsCSRMatrix;
-}
-
-const projectionKey = new PluginKey('EmbeddedSheetProjection');
 
 /** Mounts the Sheet body and the Doc table headers on the host's paint surface. */
 export function mountEmbeddedSheetView(
   host: EmbeddedSheetHost,
   size: { readonly width: number; readonly height: number },
-  projection: EmbeddedSheetData,
+  projection: EmbeddedSheetState,
   headerOffset: Readonly<{ x: number; y: number }>,
+  onCellsCommitted: (cells: SheetMatrix) => void,
 ) {
   const container = new Container();
-  const configEngine = new ConfigEngine({
-    ...defaultSheetConfig,
-    sheetOffsetX: headerOffset.x,
-    sheetOffsetY: headerOffset.y,
-  });
+  const lifecycle = new EditorLifecycleStack();
+  lifecycle.add(() => container.reset());
+  try {
+    return assembleEmbeddedSheetView(container, lifecycle, host, size, projection, headerOffset, onCellsCommitted);
+  } catch (error) {
+    lifecycle.dispose();
+    throw error;
+  }
+}
+
+function assembleEmbeddedSheetView(
+  container: Container,
+  lifecycle: EditorLifecycleStack,
+  host: EmbeddedSheetHost,
+  size: { readonly width: number; readonly height: number },
+  projection: EmbeddedSheetState,
+  headerOffset: Readonly<{ x: number; y: number }>,
+  onCellsCommitted: (cells: SheetMatrix) => void,
+) {
   const surface = new PositionRect(0, 0, size.width, size.height);
-  container.registerInstance(ConfigEngine.symbol, configEngine);
   container.registerBorrowedInstance(RenderContext.symbol, host.renderContext);
   container.registerBorrowedInstance(TextShaper.symbol, host.textShaper);
   container.registerBorrowedInstance(Platform.symbol, host.platform);
+  const business = createEmbeddedSheetKernel(container, projection, {
+    sheetOffsetX: headerOffset.x,
+    sheetOffsetY: headerOffset.y,
+  }, (catalog, strategies) => {
+    // Doc table cells are rich-text documents, even when their text resembles a number or formula.
+    registerBuiltinCellDefinitions(catalog);
+    const richText = new RichTextCellCommitStrategy();
+    strategies.register({ key: richText.key, priority: richText.priority, matches: () => true, commit: richText.commit.bind(richText) });
+  });
+  lifecycle.add(() => business.dispose());
+  const { configEngine, dataEngine, commands, queries } = business;
   container.registerInstance(
     DataStorage.symbol,
     new MapDataStorageFactory<RenderNodeKey, Node<CellProperties>>().create(),
@@ -89,6 +108,7 @@ export function mountEmbeddedSheetView(
   const cellEditor = createSheetEmbeddedSearCoreEditor({
     plugins: [],
     viewExtensions: [],
+    inlineStyleContributions: () => container.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).getContributions(),
     createTextShaper: () => host.textShaper,
     embeddedDocConfig: {
       fontSize: defaultSheetConfig.sheetCellFontSize,
@@ -97,18 +117,18 @@ export function mountEmbeddedSheetView(
   });
   container.registerInstance(SheetEmbeddedEditor.symbol, cellEditor);
   const scene = new SceneGraph<CellProperties>(container);
+  lifecycle.add(() => scene.dispose());
   const coordinator = new SheetRenderCoordinatorManager(
     new SheetNodeFactory(),
     new SheetRendererRegistry<CellProperties>(),
     { getFormulaResult: () => undefined },
     host.platform,
   );
-  CellTypeCatalog.install(container);
   const types = container.resolve<CellTypeCatalog>(CellTypeCatalog.symbol);
-  registerBuiltinCellDefinitions(types);
   const cellView = createBuiltinSheetCellView(coordinator, types);
+  lifecycle.add(() => cellView.destroyView?.());
   const scrollManager = new ScrollManager(0, 0);
-  const dataEngine = createEmbeddedSheetDataEngine(projection);
+  lifecycle.add(() => scrollManager.destroy());
   const geometry = {
     rowSizes: projection.rowSizes,
     columnSizes: projection.columnSizes,
@@ -118,7 +138,8 @@ export function mountEmbeddedSheetView(
   const selection = mountEmbeddedSheetSelection(
     geometry,
     projection.cellMergeMatrix,
-    () => createEmbeddedSheetSelection(dataEngine, configEngine, projection.cellMergeMatrix, host.platform),
+    commands,
+    queries,
   );
   const runtime: SheetGridRenderContext = {
     configEngine,
@@ -130,56 +151,93 @@ export function mountEmbeddedSheetView(
   const grid = new SheetGridRender(visuals);
   const merges = new SheetCellMergeRender(visuals);
   let previous: PositionRectProps | undefined;
-  let disposed = false;
   let contentDirty = false;
   let editDamage: PositionRectProps | undefined;
-  const editing = mountEmbeddedSheetCellEditor(
-    container.resolve<SheetEmbeddedEditor>(SheetEmbeddedEditor.symbol),
-    host.renderContext,
-    geometry,
-    projection.sheetMatrix,
-    projection.cellMergeMatrix,
-    (rect) => {
+  // The editing view sees the Sheet's intrinsic viewport. The grid's visible slice
+  // is independently culled against Doc's viewport while this editor remains stationary.
+  const editorViewport = new ScrollManager(size.width, size.height);
+  lifecycle.add(() => editorViewport.destroy());
+  const editorRuntime: SheetCellEditorViewRuntime = {
+    configEngine,
+    getDataEngine: () => dataEngine,
+    renderEngine: { renderContext: host.renderContext, scrollManager: editorViewport, renderCoordinatorManager: coordinator },
+    requestRender: () => host.requestInteractionRender(),
+  };
+  const owner = container.resolve<SheetCellEditorPlugin>(SheetCellEditorPlugin.symbol);
+  const editingView = new SheetCellEditorView(owner, {
+    platform: host.platform,
+    coordinates: new CoordinateTransformer(editorViewport, host.renderContext, host.renderContext),
+    embeddedEditor: container.resolve<SheetEmbeddedEditor>(SheetEmbeddedEditor.symbol),
+    textShaper: host.textShaper,
+    commands,
+  });
+  container.registerInstance(SheetCellEditorView.symbol, editingView);
+  lifecycle.add(() => editingView.destroyView());
+  editingView.bindCore(editorRuntime);
+  editingView.registerCommands(commands);
+  let cells = business.readCells();
+  const stopPublications = business.kernel.subscribePublications(() => {
+    editingView.onCommit();
+    const next = business.readCells();
+    if (next !== cells) {
+      cells = next;
       contentDirty = true;
-      editDamage = rect;
+      editDamage = surface;
+      onCellsCommitted(next);
+    }
+    if (!owner.isEditing()) scene.markRemovePluginNode(editingView.key.key, { markDirty: false });
+  });
+  lifecycle.add(stopPublications);
+  lifecycle.add(() => {
+    if (owner.isEditing()) commands.run(CancelCellEditCommand, undefined);
+  });
+
+  const editing = {
+    isEditing: () => owner.isEditing(),
+    contains(point: { x: number; y: number }): boolean {
+      const rect = editingView.getEditRect();
+      return !!rect && point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
     },
-    host.isCommandExecuting,
-  );
+    open(cell: readonly [number, number], pointer?: SheetCellEditorPointerInput): boolean {
+      if (!owner.isEditing()) commands.run(OpenCellEditorCommand, { row: cell[0], column: cell[1] });
+      if (pointer && owner.isEditing()) commands.run(HandleCellEditorPointerCommand, pointer);
+      return owner.isEditing();
+    },
+    input(input: SheetDocumentInputCommandInput): void {
+      editingView.handleDocumentInput(input);
+    },
+    pointer(input: SheetCellEditorPointerInput): void {
+      commands.run(HandleCellEditorPointerCommand, input);
+    },
+    getCaret: () => editingView.getEditCaret(),
+    readSelectedText: () => owner.readSelectedCellEditText(),
+    paint(context: RenderContext): void {
+      scene.addPluginNode(editingView.key.key, editingView.render(editorRuntime), { markDirty: false });
+      for (const node of scene.query(surface)) if (node.properties.isEdit === true) node.drawScene(context);
+    },
+  };
 
-  function dispose(): void {
-    if (disposed) return;
-    disposed = true;
-    try {
-      scene.dispose();
-    } finally {
-      selection.dispose();
-      cellView.destroyView?.();
-      container.reset();
-    }
+  cellEditor.initialize({
+    renderContext: host.renderContext,
+    isCommandExecuting: commands.isExecuting,
+    geometry: { cellRect: surface, toLocalPoint: (point) => point, toSheetPoint: (point) => point },
+    documentAccessor: { read: () => [], commit: () => {} },
+  });
+  cellView.initializeView?.(runtime);
+  for (const { key, config } of [...grid.registerConfig(), ...merges.registerConfig(), ...editingView.registerConfig()]) {
+    configEngine.registerConfig(key, config);
   }
-
-  try {
-    cellEditor.initialize({
-      renderContext: host.renderContext,
-      ...(host.isCommandExecuting ? { isCommandExecuting: host.isCommandExecuting } : {}),
-      geometry: { cellRect: surface, toLocalPoint: (point) => point, toSheetPoint: (point) => point },
-      documentAccessor: { read: () => [], commit: () => {} },
-    });
-    cellView.initializeView?.(runtime);
-    for (const { key, config } of [...grid.registerConfig(), ...merges.registerConfig()]) {
-      configEngine.registerConfig(key, config);
-    }
-  } catch (error) {
-    dispose();
-    throw error;
-  }
+  business.seal();
 
   return {
     selection,
     editing,
     finishEdit(commit: boolean): PositionRectProps | undefined {
       editDamage = undefined;
-      editing.finish(commit);
+      if (owner.isEditing()) {
+        if (commit) commands.run(CommitCellEditCommand, undefined);
+        else commands.run(CancelCellEditCommand, undefined);
+      }
       return editDamage;
     },
     paint(context: RenderContext, visible: PositionRectProps): void {
@@ -205,22 +263,9 @@ export function mountEmbeddedSheetView(
         contentDirty = false;
         previous = rect;
       }
-      for (const node of scene.query(rect)) node.drawScene(context);
+      for (const node of scene.query(rect)) if (node.properties.isEdit !== true) node.drawScene(context);
       paintDocSheetTableHeaders(context, geometry, rect, scrollManager);
     },
-    dispose,
+    dispose: () => lifecycle.dispose(),
   };
-}
-
-function createEmbeddedSheetDataEngine(data: EmbeddedSheetData): SheetDataEngine {
-  const dataEngine = new SheetDataEngine();
-  dataEngine.registerDataType<EmbeddedSheetData>(projectionKey, data, {
-    dataView: [
-      { viewKey: SheetDataFieldNamespace, fieldKey: SheetDataMatrixFieldKey, select: (state) => state.sheetMatrix },
-      { viewKey: SheetDataFieldNamespace, fieldKey: SheetCellMergeFieldKey, select: (state) => state.cellMergeMatrix },
-      { viewKey: SheetDataFieldNamespace, fieldKey: SheetRowSizesFieldKey, select: (state) => state.rowSizes },
-      { viewKey: SheetDataFieldNamespace, fieldKey: SheetColumnSizesFieldKey, select: (state) => state.columnSizes },
-    ],
-  });
-  return dataEngine;
 }

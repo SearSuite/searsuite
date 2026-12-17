@@ -2,6 +2,8 @@ import {
   DocCompositionManager,
   DocCursorManager,
   DocEditorLayout,
+  NoopDocCompositionProvider,
+  type DocCompositionProvider,
   type DocPreparedEditorRenderLayout,
 } from '@searsuite/sear-assembly-core';
 import {
@@ -70,6 +72,8 @@ export class SearCoreEditorRuntime {
   #isCommandExecuting: (() => boolean) | null = null;
   readonly #teardownToken = {};
   #ownerToken: object | null = null;
+  #readEditComposition: (() => { readonly text: string; readonly caretOffset: number }) | undefined;
+  readonly #noComposition = new NoopDocCompositionProvider();
 
   public constructor(context: SheetEmbeddedEditorContext, options: SearCoreEditorAdapterOptions) {
     lockSheetEmbeddedEditorContext(context);
@@ -118,6 +122,7 @@ export class SearCoreEditorRuntime {
     );
     this.cursor = new DocCursorManager();
     this.composition = new DocCompositionManager(textShaper);
+    this.composition.bindReader(() => this.#readEditComposition?.() ?? { text: '', caretOffset: 0 });
     const layout = new DocLayoutEngine(new RichTextBlockFlowRegistry());
     this.layout = new DocEditorLayout(blockManager, this.cursor, this.composition, layout, nodes);
     this.layout.enforceTeardownBoundary(this.#teardownToken);
@@ -155,6 +160,17 @@ export class SearCoreEditorRuntime {
     RichTextLineBoxRegistry.prototype.enforceWriteBoundary.call(this.lineBoxes, assertWrite);
   }
 
+  /** Binds the active semantic edit model's composition reader for its lifetime. */
+  public bindEditComposition(read: () => { readonly text: string; readonly caretOffset: number }): () => void {
+    this.#assertLive();
+    if (this.#isCommandExecuting && !this.#isCommandExecuting())
+      throw new SearError('Sheet edit composition must be bound through editor.commands.run(...).');
+    this.#readEditComposition = read;
+    return () => {
+      if (this.#readEditComposition === read) this.#readEditComposition = undefined;
+    };
+  }
+
   public bindTeardownToken(token: object): void {
     if (this.#ownerToken) throw new SearError('Sheet embedded runtime teardown is already bound.');
     this.#ownerToken = token;
@@ -176,6 +192,7 @@ export class SearCoreEditorRuntime {
     renderContext = context.renderContext,
     font = this.fontDescriptor,
     typingStyle?: RichTextInlineStyle,
+    compositionProvider: DocCompositionProvider = this.#noComposition,
   ): DocPreparedEditorRenderLayout {
     this.#assertLive();
     const content = this.layout.materializeSnapshot(document);
@@ -201,7 +218,7 @@ export class SearCoreEditorRuntime {
           font,
           compositionFont,
           cursorVisible,
-          compositionProvider: this.composition,
+          compositionProvider,
         }),
       ),
     );
@@ -216,10 +233,11 @@ export class SearCoreEditorRuntime {
     cursorVisible = false,
     fontOverride?: string,
     typingStyle?: RichTextInlineStyle,
+    compositionProvider: DocCompositionProvider = this.#noComposition,
   ): DocPreparedEditorRenderLayout {
     const font = fontOverride ?? this.#resolveContextFont(context);
     const prepared = this.#withFont(renderContext, font, () =>
-      this.prepare(context, document, selection, cursorVisible, renderContext, font, typingStyle),
+      this.prepare(context, document, selection, cursorVisible, renderContext, font, typingStyle, compositionProvider),
     );
     const node = new RichTextContentNode({
       nodeKey: 'sheet-embedded-doc:content',
@@ -257,15 +275,19 @@ export class SearCoreEditorRuntime {
       cursorVisible,
       this.fontDescriptor,
       typingStyle,
+      this.composition,
     );
     const rect = prepared.positionRect;
     new RichTextSelectionNode({
       nodeKey: 'sheet-embedded-doc:selection',
       rect,
-      rects: this.cursor.getSelectionRects(),
+      rects: prepared.selectionRects,
     }).drawScene(renderContext);
-    const cursor = this.cursor.getCursor();
-    if (!cursor) return prepared;
+    const cursor = {
+      x: rect.x + prepared.cursorRelative.x,
+      y: rect.y + prepared.cursorRelative.y,
+      height: prepared.cursorRelative.height,
+    };
     new RichTextCompositionNode({
       nodeKey: 'sheet-embedded-doc:composition',
       rect,
@@ -282,8 +304,8 @@ export class SearCoreEditorRuntime {
         x: cursor.x,
         y: cursor.y,
         height: cursor.height || 10,
-        visible: cursor.visible,
-        pixelOffset: this.composition.getCaretPixelOffset(),
+        visible: cursorVisible,
+        pixelOffset: prepared.composingCaretPixelOffset,
       },
       scroll: { x: 0, y: 0 },
       viewportOverlay: false,
@@ -301,6 +323,7 @@ export class SearCoreEditorRuntime {
     this.sheetPlugins.dispose(this.#teardownToken);
     this.layout.destroy(this.#teardownToken);
     this.cursor.clearCursor(this.#teardownToken);
+    this.#readEditComposition = undefined;
     this.composition.clear(this.#teardownToken);
   }
 

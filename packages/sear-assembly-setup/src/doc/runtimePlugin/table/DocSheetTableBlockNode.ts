@@ -1,9 +1,9 @@
-import { type SheetEditInput } from '@searsuite/sear-assembly-doc';
+import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
+import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render-context';
 import { applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
-import { type SheetPointerInput } from '@searsuite/sear-sheet-editor-contract';
 import { type DocEmbeddedSearCoreEditor } from '../../../sheet/embedded/createDocEmbeddedSearCoreEditor';
 
 type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
@@ -58,7 +58,7 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
   }
 
   /** Enters the selected cell's lightweight document editor. */
-  public openEdit(point?: CoordinatePoint, replace = false): boolean {
+  public openEdit(point?: CoordinatePoint): boolean {
     const cell = this.#view?.selection.readActiveCell();
     if (!this.#view || !cell) return false;
     return this.#view.editing.open(
@@ -69,7 +69,6 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
             point: { x: point.x - this.x, y: point.y - this.y },
           }
         : undefined,
-      replace,
     );
   }
 
@@ -81,11 +80,11 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     return this.#view?.editing.contains({ x: point.x - this.x, y: point.y - this.y }) ?? false;
   }
 
-  public editInput(input: SheetEditInput): void {
-    this.#view?.editing.input(input);
+  public editInput(input: SheetDocumentInputCommandInput): void {
+    if (this.#view?.editing.isEditing() || this.#view?.selection.readActiveCell()) this.#view?.editing.input(input);
   }
 
-  public editPointer(input: SheetPointerInput): void {
+  public editPointer(input: SheetCellEditorPointerInput): void {
     this.#view?.editing.pointer({ ...input, point: { x: input.point.x - this.x, y: input.point.y - this.y } });
   }
 
@@ -104,9 +103,17 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
   }
 
   /** Paints transient Sheet interaction in the table's own coordinate space. */
-  public paintInteraction(context: RenderContext, cursorVisible: boolean): void {
-    if (this.isEditing()) this.#view?.editing.paint(context, cursorVisible);
-    else this.#view?.selection.paint(context);
+  public paintInteraction(context: RenderContext): void {
+    context.save();
+    try {
+      context.beginPath();
+      context.rect(0, 0, this.width, this.height);
+      context.clip();
+      if (this.isEditing()) this.#view?.editing.paint(context);
+      else this.#view?.selection.paint(context);
+    } finally {
+      context.restore();
+    }
   }
 
   protected override onDisposed(): void {

@@ -12,7 +12,7 @@ import { type DocVerticalAlign } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { BlockManager } from '@searsuite/sear-render-node';
 import { DocCompositionManager, type DocCompositionLayout, type DocCompositionProvider } from './DocCompositionManager';
-import { DocCursorManager } from './DocCursorManager';
+import { DocCursorManager, type SelectionRect } from './DocCursorManager';
 
 interface ResolvedDocEditorLayoutInput {
   readonly input: DocEditorRenderLayoutInput;
@@ -65,6 +65,8 @@ export interface DocPreparedEditorRenderLayout {
   readonly snapshot: LayoutSnapshot;
   /** Cursor point relative to the editor frame. */
   readonly cursorRelative: { x: number; y: number; height: number; ascent?: number; descent?: number };
+  /** Selection rectangles in the editor frame’s world coordinates. */
+  readonly selectionRects: SelectionRect[];
   /** Pixel offset from composing-text start to the IME caret. */
   readonly composingCaretPixelOffset: number;
   /** Width available to document content after padding. */
@@ -243,6 +245,9 @@ export class DocEditorLayout {
       },
       snapshot: frame.snapshot,
       cursorRelative: frame.cursorRelative,
+      selectionRects: this.#docLayoutEngine.getSelectionRects(
+        resolved.input.selection, frame.snapshot, resolved.input.origin.x, resolved.input.origin.y,
+      ),
       composingCaretPixelOffset: composition.caretPixelOffset,
       contentWidth: Math.max(0, frame.editorWidth - resolved.padding * 2),
     };
@@ -262,14 +267,7 @@ export class DocEditorLayout {
       descent: prepared.cursorRelative.descent,
       visible: resolved.input.cursorVisible ?? true,
     });
-    this.#docCursorManager.setSelectionRects(
-      this.#docLayoutEngine.getSelectionRects(
-        resolved.input.selection,
-        prepared.snapshot,
-        prepared.positionRect.x,
-        prepared.positionRect.y,
-      ),
-    );
+    this.#docCursorManager.setSelectionRects(prepared.selectionRects);
   }
 
   /**

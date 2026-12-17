@@ -90,6 +90,8 @@ import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import { DocRenderEngine, RenderEngine } from '@searsuite/sear-render-engine';
+import { SheetCellEditorView } from '@searsuite/sear-render';
+import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 import {
   EventEngine,
   EventRegistrar,
@@ -616,7 +618,7 @@ describe('createDocEditor', () => {
     }
   });
 
-  it('uses compact embedded headers for layout, painting and Sheet selection without changing the Doc', () => {
+  it('uses the shared Sheet editing plugin and view for embedded tables without changing the Doc', () => {
     const input = new EventTarget();
     @Injectable()
     class TablePointerPlatform extends HeadlessPlatform {
@@ -710,8 +712,17 @@ describe('createDocEditor', () => {
 
       select(175, 10, [11, 11, 198, 22]); // Covered position of the merged anchor.
       let paintStart = renderContext.calls.length;
-      typeText('LOCAL');
-      assertPainted('LOCAL', paintStart);
+      const readEditModel = jest.spyOn(SheetCellEditorPlugin.prototype, 'readEditModel');
+      const renderEditor = jest.spyOn(SheetCellEditorView.prototype, 'render');
+      try {
+        typeText('LOCAL');
+        expect(readEditModel.mock.results.some((result) => result.type === 'return' && result.value)).toBe(true);
+        expect(renderEditor).toHaveBeenCalled();
+        assertPainted('LOCAL', paintStart);
+      } finally {
+        readEditModel.mockRestore();
+        renderEditor.mockRestore();
+      }
       keyboard.onEnter?.(false);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       paintStart = renderContext.calls.length;

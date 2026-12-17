@@ -1,15 +1,14 @@
 import { defineDocCommand, DocCommandBus } from '@searsuite/sear-assembly-commands';
-import { type SheetEditInput } from '@searsuite/sear-assembly-doc';
+import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocCursorDirection, TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
+import { DocCursorDirection, DocNavigationGranularity, TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
-import { EditorCursorBlinker } from '@searsuite/sear-render';
+import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
 import { CoordinateTransformer, RenderContext, type CoordinatePoint } from '@searsuite/sear-render-context';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { FrameDirtyTracker, SceneGraph, ViewportOverlayNode, type NodeProperties } from '@searsuite/sear-render-node';
-import { type SheetPointerInput } from '@searsuite/sear-sheet-editor-contract';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
 import { addDocPointerStartCapture } from '../../DocRootEventListeners';
@@ -28,18 +27,11 @@ const refreshSheetTableSelection = defineDocCommand<void>('doc.sheetTable.refres
 
 type SheetTableEditAction =
   | { readonly type: 'open'; readonly point?: CoordinatePoint }
-  | { readonly type: 'input'; readonly input: SheetEditInput; readonly replace?: boolean }
-  | { readonly type: 'pointer'; readonly input: SheetPointerInput }
+  | { readonly type: 'input'; readonly input: SheetDocumentInputCommandInput }
+  | { readonly type: 'pointer'; readonly input: SheetCellEditorPointerInput }
   | { readonly type: 'finish'; readonly commit: boolean };
 
 const editSheetTable = defineDocCommand<SheetTableEditAction>('doc.sheetTable.edit');
-
-const arrowKeys = {
-  [DocCursorDirection.Left]: 'ArrowLeft',
-  [DocCursorDirection.Right]: 'ArrowRight',
-  [DocCursorDirection.Up]: 'ArrowUp',
-  [DocCursorDirection.Down]: 'ArrowDown',
-};
 
 /** Selects the Sheet table renderer for this Doc editor through DI. */
 @Injectable()
@@ -50,7 +42,6 @@ export class DocSheetTableView extends DocView {
   #coordinates: CoordinateTransformer | undefined;
   #scene: SceneGraph<NodeProperties> | undefined;
   #dirty: FrameDirtyTracker | undefined;
-  #blinker: EditorCursorBlinker | undefined;
   #active: DocSheetTableBlockNode | undefined;
   #stopPointerStart: (() => void) | undefined;
   #stopPointerDrag: (() => void) | undefined;
@@ -68,7 +59,10 @@ export class DocSheetTableView extends DocView {
           renderContext: container.resolve(RenderContext.symbol),
           platform: container.resolve(Platform.symbol),
           textShaper: container.resolve(TextShaper.symbol),
-          isCommandExecuting: container.resolve<DocCommandBus>(DocCommandBus.symbol).isExecuting,
+          requestInteractionRender: () => {
+            const commands = container.resolve<DocCommandBus>(DocCommandBus.symbol);
+            if (!commands.isExecuting()) commands.run(refreshSheetTableSelection, undefined);
+          },
         }),
     );
   }
@@ -78,17 +72,13 @@ export class DocSheetTableView extends DocView {
     this.#coordinates = container.resolve(CoordinateTransformer.symbol);
     this.#scene = container.resolve(SceneGraph.symbol);
     this.#dirty = container.resolve(FrameDirtyTracker.symbol);
-    this.#blinker = new EditorCursorBlinker(runtime.platform, () => {
-      if (this.#getActiveTable()?.isEditing()) runtime.commands.run(refreshSheetTableSelection, undefined);
-      else this.#blinker?.stop();
-    });
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     this.#releaseInputOwner = input.registerEmbeddedInputOwner({
       isActive: () => this.#getActiveTable() !== undefined,
       getCaret: () => this.#getActiveTable()?.getEditCaret(),
       text: {
         onTextInput: (event) => this.#handleTextInput(event),
-        onDelete: () => this.#sendInput({ type: 'deleteContent', direction: 'backward' }),
+        onDelete: () => this.#sendInput({ kind: 'delete', direction: 'backward' }),
       },
       keyboard: {
         onEdit: () => this.#runEdit({ type: 'open' }),
@@ -98,16 +88,18 @@ export class DocSheetTableView extends DocView {
           this.#runEdit({ type: 'finish', commit: false });
           return true;
         },
-        onTextLineBreak: () => this.#sendKey('Enter'),
-        onSoftEnter: () => this.#sendKey('Enter'),
-        onTextNavigation: (intent) =>
-          this.#sendInput({
-            type: 'keyDown',
-            key: arrowKeys[intent.direction],
-            shiftKey: intent.shiftKey,
-          }),
-        onTextDelete: (intent) => this.#sendInput({ type: 'deleteContent', direction: intent.direction }),
-        onSelectAll: () => this.#sendKey('a', true),
+        onTextLineBreak: () => this.#sendInput({ kind: 'softEnter' }),
+        onSoftEnter: () => this.#sendInput({ kind: 'softEnter' }),
+        onTextNavigation: (intent) => {
+          const shiftKey = intent.shiftKey ?? false;
+          if (intent.granularity === DocNavigationGranularity.Word) {
+            this.#sendInput({ kind: 'wordBoundary', boundary: intent.direction === DocCursorDirection.Left ? 'previous' : 'next', shiftKey });
+          } else if (intent.granularity === DocNavigationGranularity.Line) {
+            this.#sendInput({ kind: 'lineBoundary', boundary: intent.direction === DocCursorDirection.Left ? 'start' : 'end', shiftKey });
+          } else this.#sendInput({ kind: 'arrow', direction: intent.direction, shiftKey });
+        },
+        onTextDelete: (intent) => this.#sendInput({ kind: 'delete', direction: intent.direction, byWord: intent.granularity === DocNavigationGranularity.Word }),
+        onSelectAll: () => this.#sendInput({ kind: 'selectAll' }),
         onUndo: () => this.#sendKey('z', true),
         onRedo: () => this.#sendKey('z', true, true),
         onToggleBold: () => this.#sendKey('b', true),
@@ -122,7 +114,7 @@ export class DocSheetTableView extends DocView {
           return data
             ? {
                 data,
-                commit: () => this.#sendInput({ type: 'deleteContent', direction: 'backward' }),
+                commit: () => this.#sendInput({ kind: 'delete', direction: 'backward' }),
               }
             : null;
         },
@@ -168,7 +160,7 @@ export class DocSheetTableView extends DocView {
         drawOverlay: (context) => {
           const scroll = runtime.scroll.manager.getState();
           context.translate(table.x - scroll.x, table.y - scroll.y);
-          table.paintInteraction(context, this.#blinker?.visible ?? true);
+          table.paintInteraction(context);
         },
       }),
     ];
@@ -176,14 +168,12 @@ export class DocSheetTableView extends DocView {
 
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
-    this.#blinker?.stop();
     this.#stopPointerDrag?.();
     this.#stopPointerStart?.();
     this.#releaseInputOwner?.();
     this.#stopPointerDrag = undefined;
     this.#stopPointerStart = undefined;
     this.#releaseInputOwner = undefined;
-    this.#blinker = undefined;
     this.#dirty = undefined;
     this.#active = undefined;
     this.#runtime = undefined;
@@ -214,22 +204,16 @@ export class DocSheetTableView extends DocView {
     this.#runtime?.commands.run(editSheetTable, action);
   }
 
-  #sendInput(input: SheetEditInput, replace = false): void {
-    this.#runEdit({ type: 'input', input, replace });
+  #sendInput(input: SheetDocumentInputCommandInput): void {
+    this.#runEdit({ type: 'input', input });
   }
 
   #sendKey(key: string, ctrlKey = false, shiftKey = false): void {
-    this.#sendInput({ type: 'keyDown', key, ctrlKey, shiftKey });
+    this.#sendInput({ kind: 'keyDown', key, ctrlKey, shiftKey });
   }
 
   #handleTextInput(event: TextInputEvent): void {
-    if (event.kind === TextInputKind.Text) {
-      this.#sendInput({ type: 'insertText', text: event.text }, true);
-    } else if (event.text) {
-      this.#sendInput({ type: 'compositionUpdate', text: event.text }, true);
-    } else {
-      this.#sendInput({ type: 'compositionEnd' });
-    }
+    this.#sendInput(event);
   }
 
   #applyEditAction(action: SheetTableEditAction): void {
@@ -240,9 +224,7 @@ export class DocSheetTableView extends DocView {
         table.openEdit(action.point);
         break;
       case 'input':
-        if (table.isEditing() || (action.replace && table.openEdit(undefined, true))) {
-          table.editInput(action.input);
-        }
+        table.editInput(action.input);
         break;
       case 'pointer':
         table.editPointer(action.input);
@@ -253,8 +235,6 @@ export class DocSheetTableView extends DocView {
         break;
       }
     }
-    if (table.isEditing()) this.#blinker?.reset();
-    else this.#blinker?.stop();
   }
 
   #handlePointerStart(runtime: DocViewRuntime, pointer: DocPointerInput): void {
@@ -283,8 +263,7 @@ export class DocSheetTableView extends DocView {
           input: {
             type: 'pointerDown',
             point,
-            clickCount: pointer.clickCount,
-            shiftKey: pointer.shiftKey,
+            clickCount: pointer.clickCount ?? 1,
           },
         });
         runtime.input.text.refocus();
@@ -292,6 +271,12 @@ export class DocSheetTableView extends DocView {
         return;
       }
       this.#runEdit({ type: 'finish', commit: true });
+      if (active.isEditing()) {
+        pointer.preventDefault();
+        pointer.stopImmediatePropagation?.();
+        runtime.input.text.refocus();
+        return;
+      }
     }
     if (!table?.startSelection(point)) {
       if (this.#active) {
