@@ -4,6 +4,8 @@ import { type StateOwnerKey } from '@searsuite/sear-domain-state';
 import { type NodeProperties } from '@searsuite/sear-render-node';
 import { type ViewExtension } from './ViewExtension';
 import { ViewExtensionRole } from './ViewExtension';
+import { type EventWithOffsetAndTarget } from './EventEngine';
+import { getViewHandlerName } from './EventNameUtils';
 import { assertSheetContributionWrite } from '@searsuite/sear-assembly-plugin';
 
 /** Editor-local presentation registrations, independent of state-owner registration. */
@@ -67,6 +69,16 @@ export class ViewExtensionRegistry<Context, Properties extends NodeProperties> {
   /** Dispatch order follows registration so input controllers can consume events before selection. */
   public forEachInput(visit: (extension: ViewExtension<Context, Properties>) => void): void {
     this.#extensions.forEach(visit);
+  }
+
+  /** Dispatches an input event in registration order, stopping at its consuming view. */
+  public dispatchInput(eventName: string, context: Context, event: EventWithOffsetAndTarget<Properties>): boolean {
+    const handlerName = getViewHandlerName(eventName);
+    for (const extension of this.#extensions.values()) {
+      const handler = Reflect.get(extension, handlerName);
+      if (typeof handler === 'function' && handler.call(extension, context, event) === false) return false;
+    }
+    return true;
   }
 
   /** Releases every presentation, including listeners and renderer registrations. */

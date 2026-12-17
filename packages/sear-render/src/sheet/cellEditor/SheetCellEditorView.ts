@@ -54,7 +54,7 @@ import { TextInput, KeyboardRouter, PointerCapture } from '@searsuite/sear-rende
 import { TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { HexColor } from '@searsuite/sear-foundation-utils';
 
-import { CursorRegistry, CursorEngine, CursorToken } from '@searsuite/sear-render-cursor';
+import { CursorRegistry, CursorEngine, CursorToken, CursorRuleKind, CursorRulePriority } from '@searsuite/sear-render-cursor';
 import { RichDocNode, paraText, getDocumentOffset, cloneRichDocument } from '@searsuite/sear-domain-doc';
 import {
   SheetEmbeddedEditor,
@@ -178,15 +178,17 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     this.#commands = options.commands;
     this.#referencePickService = options.references;
     this.#blinker = new EditorCursorBlinker(this.#platform, () => this.#requestRerender());
+    if (options.cursors) {
+      this.#disposers.push(
+        options.cursors.register({
+          kind: CursorRuleKind.Predicate,
+          priority: CursorRulePriority.High,
+          test: this.#isCellEditorCursorTarget.bind(this),
+          cursor: CursorToken.Text,
+        }),
+      );
+    }
     if (!this.#native) return;
-    this.#disposers.push(
-      this.#native.cursors.register({
-        kind: 'predicate',
-        priority: 'high',
-        test: this.#isCellEditorCursorTarget.bind(this),
-        cursor: 'text',
-      }),
-    );
     this.#native.textInput.subscribe({
       onTextInput: this.#handleEditorTextInput.bind(this),
       onDelete: this.#handleEditorTextDelete.bind(this),
@@ -1082,6 +1084,8 @@ export interface SheetCellEditorViewServices {
   readonly textShaper: TextShaper;
   readonly commands: SheetCommandBus;
   readonly references?: FormulaReferencePickService | undefined;
+  /** Cursor rules contributed by the cell editing presentation. */
+  readonly cursors?: CursorRegistry;
 }
 
 /** Native standalone Sheet input and event services. */

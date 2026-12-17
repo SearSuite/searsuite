@@ -28,6 +28,24 @@ export function addDocPointerStartCapture(
   );
 }
 
+/** Forwards native pointer events to an embedded viewport before other Doc handlers. */
+export function addDocEmbeddedPointerListeners(
+  platform: Platform,
+  root: unknown,
+  onPointer: (name: string, pointer: DocPointerInput) => void,
+  onLeave: () => void,
+): () => void {
+  const names = [PlatformEventName.MouseMove, PlatformEventName.MouseUp, PlatformEventName.Click, PlatformEventName.DoubleClick];
+  const disposers = names.map((name) => platform.addEventListener(root, name, (event) => {
+    const pointer = readDocPointerInput(event);
+    if (pointer) onPointer(name, pointer);
+  }, { capture: true }));
+  disposers.push(addRootListener(platform, root, PlatformEventName.MouseLeave, onLeave));
+  return () => {
+    for (const dispose of disposers.reverse()) dispose();
+  };
+}
+
 /** Binds platform pointer-drag events for document interaction runtimes. */
 export function addDocPointerDragListeners(
   platform: Platform,
@@ -60,6 +78,8 @@ function readDocPointerInput(event: unknown): DocPointerInput | null {
     button?: unknown;
     shiftKey?: unknown;
     altKey?: unknown;
+    ctrlKey?: unknown;
+    metaKey?: unknown;
     detail?: unknown;
     preventDefault?: unknown;
     stopImmediatePropagation?: unknown;
@@ -71,6 +91,8 @@ function readDocPointerInput(event: unknown): DocPointerInput | null {
     button: typeof value.button === 'number' ? value.button : 0,
     shiftKey: value.shiftKey === true,
     altKey: value.altKey === true,
+    ctrlKey: value.ctrlKey === true,
+    metaKey: value.metaKey === true,
     clickCount: typeof value.detail === 'number' ? Math.max(1, value.detail) : 1,
     preventDefault: typeof value.preventDefault === 'function' ? value.preventDefault.bind(event) : noopPreventDefault,
     ...(typeof value.stopImmediatePropagation === 'function'

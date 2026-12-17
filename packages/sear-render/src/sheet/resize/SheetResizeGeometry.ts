@@ -1,4 +1,4 @@
-import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SearCoreSheet, type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { type Rect as RectRange } from '@searsuite/sear-foundation-rect';
 import { type CoordinateEngine } from '@searsuite/sear-render-coord';
@@ -60,14 +60,11 @@ export const MIN_ROW_HEIGHT = 0;
 export const MIN_COL_WIDTH = 0;
 
 export function readResizeSheetFields(
-  searCore: SearCoreSheet,
+  searCore: Pick<SheetPresentationContext, 'getDataEngine' | 'dataEngine'>,
   dimensions: SheetResizeDimensions | null = null,
   rawRows = false,
 ): ResizeSheetFields | null {
-  const coreWithDataEngine = searCore as SearCoreSheet & {
-    dataEngine?: DataEngine;
-  };
-  const dataEngine = searCore.getDataEngine?.() ?? coreWithDataEngine.dataEngine;
+  const dataEngine: DataEngine | undefined = searCore.getDataEngine?.() ?? searCore.dataEngine;
   if (dataEngine) {
     const sheetData = readSheetDataMatrix(dataEngine);
     const rowSizes = rawRows ? readSheetRawRowSizes(dataEngine) : readSheetRowSizes(dataEngine);
@@ -137,7 +134,7 @@ export function getSelectedIndices(
 }
 
 export function detectResizeHandle(
-  searCore: SearCoreSheet,
+  searCore: SheetPresentationContext,
   pointer: ResizePointer,
   dimensions: SheetResizeDimensions | null = null,
 ): DragTarget | null {
@@ -213,7 +210,7 @@ export function detectResizeHandle(
 }
 
 export function detectHiddenMarkerClick(
-  searCore: SearCoreSheet,
+  searCore: SheetPresentationContext,
   pointer: ResizePointer,
   dimensions: SheetResizeDimensions | null = null,
 ): { type: ResizeAxis; index: number } | null {

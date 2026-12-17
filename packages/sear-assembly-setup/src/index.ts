@@ -290,3 +290,10 @@ export {
   type DocEmbeddedSearCoreEditor,
 } from './sheet/embedded/createDocEmbeddedSearCoreEditor';
 export type { EmbeddedSheetHost } from './sheet/embedded/mountEmbeddedSheetView';
+
+export {
+  DefaultEmbeddedSheetViews,
+  EmbeddedSheetViewExtensionsSymbol,
+  type EmbeddedSheetView,
+  type EmbeddedSheetViewImplementation,
+} from './sheet/embedded/EmbeddedSheetViewExtensions';

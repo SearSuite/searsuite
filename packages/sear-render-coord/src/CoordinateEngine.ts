@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { CellProperties } from '@searsuite/sear-render-registry';
 import type { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
@@ -52,7 +52,7 @@ export function createDefaultCoordinateState(): CoordinateState {
  * exposes conversions between view and world coordinates.
  */
 @Injectable()
-export class CoordinateEngine extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class CoordinateEngine extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   readonly #scrollManager: ScrollManager;
   readonly #coordinates: CoordinateTransformer;
 
@@ -97,9 +97,14 @@ export class CoordinateEngine extends ViewExtensionBase<SearCoreSheet, CellPrope
    * Tracks the latest pointer position from sheet mouse-move events.
    * @param event - Pointer event carrying host-view offsets.
    */
-  public onMouseMove(_searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): void {
+  public onMouseMove(_searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {
     this.#mouseScreenX = event.origin.offsetX;
     this.#mouseScreenY = event.origin.offsetY;
+  }
+
+  /** Tracks a stationary pointer when the host moves the embedded viewport. */
+  public onPointerRefresh(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {
+    this.onMouseMove(core, event);
   }
 
   /**

@@ -6,7 +6,7 @@ Attaches Sheet and Doc presentation to independent business kernels.
 
 `SheetCommitSnapshot` and `DocCommitSnapshot` expose a publication revision and changed owner identities without exposing mutable plugin instances or state. Read-only empty pipelines do not publish another commit. Document data and local session state remain separate.
 
-Business plugins use neutral state, command, query and observation contracts. They have no Core or rendering dependency. Separate view extensions bind scene generation and native input to the assembled editor. Core coordinates those views but does not add view hooks to the business plugin contract.
+Business plugins use neutral state, command, query and observation contracts. They have no Core or rendering dependency. Separate view extensions bind scene generation and native input to the assembled editor. Views that use `SheetPresentationContext` can run in standalone and embedded Sheet assemblies, with input dispatched by their local `ViewExtensionRegistry`. Core coordinates those views but does not add view hooks to the business plugin contract.
 
 [API reference](https://searsuite.com/docs/ref/#sear-assembly-core)
 

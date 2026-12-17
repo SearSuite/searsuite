@@ -58,6 +58,12 @@ export interface ViewExtension<Context, Properties extends NodeProperties> {
   onMouseDown?(context: Context, event: EventWithOffsetAndTarget<Properties>): boolean | void;
   /** Updates a view-owned pointer gesture; false consumes the event. */
   onMouseMove?(context: Context, event: EventWithOffsetAndTarget<Properties>): boolean | void;
+  /** Updates pointer-dependent presentation after host layout changes, without replaying a gesture. */
+  onPointerRefresh?(context: Context, event: EventWithOffsetAndTarget<Properties>): void;
+  /** Receives entry into the presentation viewport. */
+  onMouseEnter?(context: Context, event: EventWithOffsetAndTarget<Properties>): boolean | void;
+  /** Receives exit from the presentation viewport. */
+  onMouseLeave?(context: Context, event: EventWithOffsetAndTarget<Properties>): boolean | void;
   /** Ends a view-owned pointer gesture and releases capture; false consumes the event. */
   onMouseUp?(context: Context, event: EventWithOffsetAndTarget<Properties>): boolean | void;
 }

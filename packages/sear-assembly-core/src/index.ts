@@ -51,6 +51,7 @@ export {
   type SearCoreDocRuntimeLayers,
 } from './SearCoreDoc';
 export { SearCoreSheet } from './SearCoreSheet';
+export type { SheetPresentationContext } from './SheetPresentationContext';
 
 export { ConsolePipelineLogger } from './ConsolePipelineLogger';
 

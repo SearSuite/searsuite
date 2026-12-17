@@ -1,6 +1,6 @@
 import { CellRegion } from '@searsuite/sear-render-registry';
 import { CellProperties } from '@searsuite/sear-render-registry';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { EventWithOffset } from '@searsuite/sear-render-event-engine';
 import { CursorToken } from './CursorToken';
 
@@ -13,8 +13,8 @@ export const CursorRuleKind = {
 
 /** Pointer coordinates supplied to a position cursor rule for one pointer event. */
 export interface CursorPosition {
-  /** Sheet core whose current data and interaction state may inform the cursor decision. */
-  core: SearCoreSheet;
+  /** Sheet presentation whose committed data and geometry may inform the cursor decision. */
+  core: SheetPresentationContext;
   /** Original host pointer event. */
   origin: EventWithOffset;
   /** Pointer location relative to the rendered viewport. */
