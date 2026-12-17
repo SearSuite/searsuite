@@ -37,9 +37,11 @@ export class SearCoreEditSession implements SheetEditSession {
   readonly #onHistoryChange: () => void;
   readonly #ownerToken: object;
   #pointerAnchor: DocSelection | null = null;
+  #cursor: SheetCursorState | null = null;
   #disposed = false;
   #finished = false;
   #stopModel: (() => void) | undefined;
+  readonly #releaseComposition: () => void;
   public constructor(
     runtime: SearCoreEditorRuntime,
     context: SheetEmbeddedEditorContext,
@@ -60,6 +62,10 @@ export class SearCoreEditSession implements SheetEditSession {
     this.#model = model ?? new DocEditModel(document as RichDocNode[], () => this.#assertCommand(), undefined, runtime.inlineStyles);
     try {
       runtime.sheetPlugins.notifyDocumentChanged(runtime.pluginContext(this.#model.getDocument()));
+      this.#releaseComposition = runtime.bindEditComposition(() => {
+        const text = this.#model.getComposition()?.text ?? '';
+        return { text, caretOffset: text.length };
+      });
     } catch (error) {
       if (this.#ownsModel) this.#model.dispose();
       throw error;
@@ -87,13 +93,7 @@ export class SearCoreEditSession implements SheetEditSession {
   }
   public getCursor(): SheetCursorState | null {
     this.#assertLive();
-    const info = this.#runtime.cursor.getCursor();
-    if (!info) return null;
-    const cell = this.#context.geometry.cellRect;
-    return {
-      rect: { x: info.x - cell.x, y: info.y - cell.y - info.height, width: 1, height: info.height },
-      visible: info.visible,
-    };
+    return this.#cursor ? { ...this.#cursor, rect: { ...this.#cursor.rect } } : null;
   }
   public getComposition(): SheetCompositionState | null {
     return this.#model.getComposition();
@@ -186,6 +186,7 @@ export class SearCoreEditSession implements SheetEditSession {
       reason: 'sheet-embedded-doc:commit',
     });
     this.#finished = true;
+    this.#releaseComposition();
     this.#onFinish();
     return committed;
   }
@@ -194,7 +195,6 @@ export class SearCoreEditSession implements SheetEditSession {
     this.#assertCommand();
     if (this.#finished) return;
     this.#model.cancel();
-    this.#runtime.composition.clear();
     this.#runtime.sheetPlugins.notifyCancel(this.#runtime.pluginContext(this.getDocument()));
     this.#runtime.sheetViews.notifyCancel(this.#runtime.viewContext(this.#context, this.getDocument()));
     this.#context.invalidate?.({
@@ -203,6 +203,7 @@ export class SearCoreEditSession implements SheetEditSession {
       reason: 'sheet-embedded-doc:cancel',
     });
     this.#finished = true;
+    this.#releaseComposition();
     this.#onFinish();
   }
   public dispose(ownerToken?: object): void {
@@ -210,13 +211,11 @@ export class SearCoreEditSession implements SheetEditSession {
     if (ownerToken !== this.#ownerToken) this.#assertCommand();
     this.#disposed = true;
     this.#stopModel?.();
+    this.#releaseComposition();
     if (this.#ownsModel && ownerToken !== this.#ownerToken) this.#model.dispose();
     this.#onFinish();
   }
   #prepare(cursorVisible = true) {
-    const composition = this.#model.getComposition();
-    if (this.#runtime.composition.getText() !== (composition?.text ?? ''))
-      this.#runtime.composition.setText(composition?.text ?? '');
     const prepared = this.#runtime.prepare(
       this.#context,
       this.getDocument(),
@@ -225,7 +224,10 @@ export class SearCoreEditSession implements SheetEditSession {
       undefined,
       undefined,
       this.getTypingStyle(),
+      this.#runtime.composition,
     );
+    const { x, y, height } = prepared.cursorRelative;
+    this.#cursor = { rect: { x, y: y - height, width: 1, height }, visible: cursorVisible };
     this.#model.setNavigationSnapshot(prepared.snapshot);
     return prepared;
   }

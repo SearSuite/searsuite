@@ -31,11 +31,11 @@ export interface SheetCellEditorOptions {
   readonly commitStrategies: CellCommitStrategyRegistry;
   readonly interactionReducers: SheetInteractionReducerRegistry;
   readonly queries: SheetQueryRegistry;
-  readonly formulaSourceProvider: IFormulaSourceProvider;
-  readonly formulaParser: IFormulaParser;
+  readonly formulaSourceProvider?: IFormulaSourceProvider;
+  readonly formulaParser?: IFormulaParser;
   readonly cellFormatLocaleProvider: ICellFormatLocaleProvider;
   readonly inputValidation: SheetCellInputValidationRegistry;
-  readonly dateSystemProvider: IFormulaDateSystemProvider;
+  readonly dateSystemProvider?: IFormulaDateSystemProvider;
   readonly cellCodecs: CellClipboardCodecRegistry;
   readonly formatCodecs: CellFormatTransferRegistry;
   readonly formatting: CellDocumentFormatting;

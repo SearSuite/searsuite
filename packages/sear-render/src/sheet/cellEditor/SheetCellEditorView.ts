@@ -30,11 +30,12 @@ import { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { PositionRect, Rect as RectRange, Point } from '@searsuite/sear-foundation-rect';
 import { Injectable } from '@searsuite/sear-foundation-di';
 
-import { ConfigUnit, type SheetConfig } from '@searsuite/sear-assembly-config';
+import { ConfigUnit, type ConfigEngine, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { LocalActionCommand, SheetCommandBus, type SheetCommandDefinition } from '@searsuite/sear-assembly-commands';
 import { Node } from '@searsuite/sear-render-node';
 import { readSheetCellAlignments } from '@searsuite/sear-plugin-alignment';
-import { CoordinateTransformer } from '@searsuite/sear-render-context';
+import { CoordinateTransformer, type RenderContext } from '@searsuite/sear-render-context';
+import { type ScrollManager } from '@searsuite/sear-render-scroll';
 import { createFontDescriptor, TextShaper } from '@searsuite/sear-render-metrics';
 import { activeFixedRowOffsets } from '../SheetFreezeLayout';
 import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
@@ -48,7 +49,7 @@ import { readSheetDataMatrix } from '@searsuite/sear-domain-sheet';
 import { type DataEngine } from '@searsuite/sear-domain-state';
 
 import { type CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
-import { CellProperties, CellRegion, EmptyCell, EmbeddedEditorRenderNode } from '@searsuite/sear-render-registry';
+import { CellProperties, CellRegion, EmptyCell, EmbeddedEditorRenderNode, type SheetRenderCoordinatorManager } from '@searsuite/sear-render-registry';
 import { TextInput, KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
 import { TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { HexColor } from '@searsuite/sear-foundation-utils';
@@ -123,16 +124,9 @@ function readCellEditorSheetFields(dataEngine: DataEngine): CellEditorSheetField
 export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
   public static readonly symbol = Symbol.for('SheetCellEditorView');
   public readonly depth = 0;
-  readonly #mergePlugin: SheetCellMergePlugin;
-  readonly #selectionPlugin: SheetSelectionPlugin;
-  readonly #onFillHandleDoubleClick: SheetCellEditorViewOptions['onFillHandleDoubleClick'];
-  readonly #textInput: TextInput;
-  readonly #keyboardRouter: KeyboardRouter;
-  readonly #pointerCapture: PointerCapture;
-  readonly #cursorRegistry: CursorRegistry;
-  readonly #cursorEngine: CursorEngine;
+  readonly #native: SheetCellEditorViewOptions | undefined;
   readonly #platform: Platform;
-  readonly #highlighter: Highlighter;
+  readonly #highlighter: Highlighter | undefined;
   readonly #coordinates: CoordinateTransformer;
   /** Default visual configuration for the inline cell editor. */
   public static readonly defaultConfig: SheetCellEditorConfig = {
@@ -158,8 +152,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
 
   /** Leftmost X of center/right-aligned overflow text from the cell being edited. Used to mark a separate dirty rect for the overflow area so the grid cell is not redrawn there. */
   #lastOverflowLeftX: number | null = null;
-  #commandCore: SearCoreSheet | null = null;
-  #core: SearCoreSheet | null = null;
+  #core: SheetCellEditorViewRuntime | null = null;
   #textShaper: TextShaper | undefined;
   #referencePickService: FormulaReferencePickService | undefined;
   #crossSheetReferencePick: { readonly start: Point; end: Point } | null = null;
@@ -173,17 +166,10 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   readonly #owner: SheetCellEditorPlugin;
   #activeModel: DocEditModel | null = null;
   readonly #disposers: (() => void)[] = [];
-  public constructor(owner: SheetCellEditorPlugin, options: SheetCellEditorViewOptions) {
+  public constructor(owner: SheetCellEditorPlugin, options: SheetCellEditorViewOptions | SheetCellEditorViewServices) {
     super(new PluginKey('SheetCellEditorView'));
     this.#owner = owner;
-    this.#mergePlugin = options.merges;
-    this.#selectionPlugin = options.selection;
-    this.#onFillHandleDoubleClick = options.onFillHandleDoubleClick;
-    this.#textInput = options.textInput;
-    this.#keyboardRouter = options.keyboard;
-    this.#pointerCapture = options.pointer;
-    this.#cursorRegistry = options.cursors;
-    this.#cursorEngine = options.cursor;
+    this.#native = 'textInput' in options ? options : undefined;
     this.#platform = options.platform;
     this.#highlighter = options.highlighter;
     this.#coordinates = options.coordinates;
@@ -192,24 +178,25 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     this.#commands = options.commands;
     this.#referencePickService = options.references;
     this.#blinker = new EditorCursorBlinker(this.#platform, () => this.#requestRerender());
+    if (!this.#native) return;
     this.#disposers.push(
-      this.#cursorRegistry.register({
+      this.#native.cursors.register({
         kind: 'predicate',
         priority: 'high',
         test: this.#isCellEditorCursorTarget.bind(this),
         cursor: 'text',
       }),
     );
-    this.#textInput.subscribe({
+    this.#native.textInput.subscribe({
       onTextInput: this.#handleEditorTextInput.bind(this),
       onDelete: this.#handleEditorTextDelete.bind(this),
       onCut: () => this.#owner.readSelectedCellEditText(),
     });
-    const dispose = this.#keyboardRouter.subscribe({
+    const dispose = this.#native.keyboard.subscribe({
       onUnhandledEscape: () => this.#cancelPendingReferencePick(),
       onEscape: () => !this.#isEditing && this.#cancelPendingReferencePick(),
       onEdit: () =>
-        this.#openCellEditor(this.#resolveCore(), ...this.#selectionPlugin.getState()[0].getPoint(0), false),
+        this.#openCellEditor(this.#resolveCore(), ...this.#native!.selection.getState()[0].getPoint(0), false),
       onInsertCurrentDate: () => this.#insertCurrentDateTime('date'),
       onInsertCurrentTime: () => this.#insertCurrentDateTime('time'),
     });
@@ -241,19 +228,20 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   public onCommit(): void {
     this.#synchronizeEditView();
   }
-  #resolveCore(): SearCoreSheet {
+  #resolveCore(): SheetCellEditorViewRuntime {
     if (!this.#core) throw new SearError('Cell editor view is not initialized.');
     return this.#core;
   }
-  #getCommandBus(_core?: SearCoreSheet): SheetCommandBus {
+  #getCommandBus(_core?: SheetCellEditorViewRuntime): SheetCommandBus {
     return this.#commands!;
   }
-  #runCellEditorCommand<Input>(_core: SearCoreSheet, definition: SheetCommandDefinition<Input>, input: Input): void {
+  #runCellEditorCommand<Input>(_core: SheetCellEditorViewRuntime, definition: SheetCommandDefinition<Input>, input: Input): void {
     this.#commands!.run(definition, input);
   }
-  #executeEditorInput(input: SheetDocumentInputCommandInput): void {
+  /** Forwards a host text intent through the shared Sheet editing command. */
+  public handleDocumentInput(input: SheetDocumentInputCommandInput): void {
     this.#commands!.run(HandleDocumentInputCommand, input);
-    this.#blinker.reset();
+    if (this.#isEditing) this.#blinker.reset();
   }
   #readFormulaDraft(): FormulaEditDraft | null {
     return this.#commands ? this.#owner.readFormulaDraft() : null;
@@ -265,7 +253,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     this.#commands!.run(InsertCurrentDateTimeCommand, kind);
     return true;
   }
-  #openCellEditor(_core: SearCoreSheet, row: number, col: number, replaceContent: boolean): void {
+  #openCellEditor(_core: SheetCellEditorViewRuntime, row: number, col: number, replaceContent: boolean): void {
     this.#commands!.run(EnsureSelectionVisibleCommand, { anchor: [row, col], focus: [row, col] });
     this.#commands!.run(OpenCellEditorCommand, { row, column: col, replaceContent });
   }
@@ -313,11 +301,11 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     );
   }
   #handleEditorArrowUp(shiftKey: boolean): void {
-    if (shiftKey) this.#executeEditorInput({ kind: 'arrow', direction: DocCursorDirection.Up, shiftKey });
+    if (shiftKey) this.handleDocumentInput({ kind: 'arrow', direction: DocCursorDirection.Up, shiftKey });
     else this.#commands!.run(HandleFormulaBarKeyCommand, { action: 'suggestionUp' });
   }
   #handleEditorArrowDown(shiftKey: boolean): void {
-    if (shiftKey) this.#executeEditorInput({ kind: 'arrow', direction: DocCursorDirection.Down, shiftKey });
+    if (shiftKey) this.handleDocumentInput({ kind: 'arrow', direction: DocCursorDirection.Down, shiftKey });
     else this.#commands!.run(HandleFormulaBarKeyCommand, { action: 'suggestionDown' });
   }
   #moveEditorToLineBoundary(boundary: 'start' | 'end', shiftKey: boolean): void {
@@ -371,12 +359,13 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
       this.#disposeEditKeyboardHandlers?.();
       this.#disposeEditKeyboardHandlers = null;
       this.#endDragSelection(true);
-      this.#cursorEngine.override(null);
-      this.#highlighter.clear();
+      this.#native?.cursor.override(null);
+      this.#highlighter?.clear();
       this.#lastEditorRect = null;
       this.#lastOverflowLeftX = null;
-      this.#commands?.run(RestartSheetSelectionNavigationCommand, undefined);
-      this.#textInput.refocus();
+      if (this.#commands?.has(RestartSheetSelectionNavigationCommand))
+        this.#commands.run(RestartSheetSelectionNavigationCommand, undefined);
+      this.#native?.textInput.refocus();
       return;
     }
     const [anchor, focus] = this.#owner.getState();
@@ -385,11 +374,11 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     ]);
     this.#embeddedContext = context;
     this.#editSession = this.#embeddedEditor!.createEditSession(context, model);
-    this.#textInput.startListener();
+    this.#native?.textInput.startListener();
     this.#subscribeEditHandlers();
-    this.#keyboardRouter.startListener();
+    this.#native?.keyboard.startListener();
     this.#blinker.start();
-    this.#cursorEngine.override('text');
+    this.#native?.cursor.override('text');
   }
   public destroyView(): void {
     this.#editSession?.dispose();
@@ -398,10 +387,10 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     this.#disposeEditKeyboardHandlers?.();
     this.#endDragSelection(true);
     for (const dispose of this.#disposers.splice(0).reverse()) dispose();
-    this.#cursorEngine.override(null);
+    this.#native?.cursor.override(null);
     this.#core = null;
   }
-  public bindCore(core: SearCoreSheet): void {
+  public bindCore(core: SheetCellEditorViewRuntime): void {
     if (this.#core && this.#core !== core) {
       throw new SearError('Sheet cell editor core is already bound to an editor.');
     }
@@ -409,16 +398,16 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   }
 
   #handleEditorTextInput(event: TextInputEvent): void {
-    this.#executeEditorInput(event);
+    this.handleDocumentInput(event);
   }
 
   #handleEditorTextDelete(): void {
-    this.#executeEditorInput({ kind: 'delete' });
+    this.handleDocumentInput({ kind: 'delete' });
   }
 
   #subscribeEditHandlers(): void {
     this.#disposeEditKeyboardHandlers?.();
-    const dispose = this.#keyboardRouter.subscribe({
+    const dispose = this.#native?.keyboard.subscribe({
       onDelete: this.#handleEditorDeleteKey.bind(this),
       onEnter: this.#handleEditorEnterKey.bind(this),
       onEscape: this.#handleEditorEscapeKey.bind(this),
@@ -431,20 +420,20 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
       onEnd: (shiftKey) => this.#moveEditorToLineBoundary('end', shiftKey),
       onLineEnd: (shiftKey) => this.#handleEditorSuggestionBoundary('end', shiftKey),
       onPage: (direction, shiftKey) => this.#handleEditorSuggestionPage(direction, shiftKey),
-      onSelectRow: () => this.#executeEditorInput({ kind: TextInputKind.Text, text: ' ' }),
+      onSelectRow: () => this.handleDocumentInput({ kind: TextInputKind.Text, text: ' ' }),
       onFillDown: () => {},
       onFillRight: () => {},
       onCopyFormulaAbove: () => {},
       onTab: this.#handleEditorTabKey.bind(this),
       onSelectAll: this.#handleEditorSelectAllKey.bind(this),
       onSoftEnter: this.#handleEditorSoftEnterKey.bind(this),
-      onToggleBold: () => this.#executeEditorInput({ kind: 'keyDown', key: 'b', ctrlKey: true }),
-      onToggleItalic: () => this.#executeEditorInput({ kind: 'keyDown', key: 'i', ctrlKey: true }),
-      onToggleUnderline: () => this.#executeEditorInput({ kind: 'keyDown', key: 'u', ctrlKey: true }),
+      onToggleBold: () => this.handleDocumentInput({ kind: 'keyDown', key: 'b', ctrlKey: true }),
+      onToggleItalic: () => this.handleDocumentInput({ kind: 'keyDown', key: 'i', ctrlKey: true }),
+      onToggleUnderline: () => this.handleDocumentInput({ kind: 'keyDown', key: 'u', ctrlKey: true }),
       onToggleStrikethrough: () =>
-        this.#executeEditorInput({ kind: 'keyDown', key: 'x', ctrlKey: true, shiftKey: true }),
-      onUndo: () => this.#executeEditorInput({ kind: 'keyDown', key: 'z', ctrlKey: true }),
-      onRedo: () => this.#executeEditorInput({ kind: 'keyDown', key: 'z', ctrlKey: true, shiftKey: true }),
+        this.handleDocumentInput({ kind: 'keyDown', key: 'x', ctrlKey: true, shiftKey: true }),
+      onUndo: () => this.handleDocumentInput({ kind: 'keyDown', key: 'z', ctrlKey: true }),
+      onRedo: () => this.handleDocumentInput({ kind: 'keyDown', key: 'z', ctrlKey: true, shiftKey: true }),
     });
     this.#disposeEditKeyboardHandlers = typeof dispose === 'function' ? dispose : null;
   }
@@ -473,7 +462,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
    * position the renderer used for the committed cell value.
    */
   #computeOverflowLeftX(
-    searCore: SearCoreSheet,
+    searCore: SheetCellEditorViewRuntime,
     defaultState: CellEditorSheetFields,
     anchor: [number, number],
     cellLeftX: number,
@@ -495,7 +484,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
 
   /** @inheritdoc */
   public onDblClick(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean {
-    if (this.#onFillHandleDoubleClick(event)) return false;
+    if (this.#native?.onFillHandleDoubleClick(event)) return false;
     if (this.#isEditing) return false;
     const offsetX = event.origin?.offsetX;
     const offsetY = event.origin?.offsetY;
@@ -523,7 +512,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   }
 
   #createEmbeddedEditorContext(
-    searCore: SearCoreSheet,
+    searCore: SheetCellEditorViewRuntime,
     anchor: Point,
     focus: Point,
     initialDocument: RichDocNode[],
@@ -576,7 +565,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
       invalidate: (invalidation) => {
         const rects = invalidation.rects ?? [resolveRect()];
         rects.forEach((rect) =>
-          searCore.renderEngine.markDirty(new PositionRect<HexColor>(rect.x, rect.y, rect.width, rect.height)),
+          searCore.renderEngine.markDirty?.(new PositionRect<HexColor>(rect.x, rect.y, rect.width, rect.height)),
         );
       },
     };
@@ -641,7 +630,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
           pickStart,
           pickKind,
         });
-        this.#textInput.refocus();
+        this.#native?.textInput.refocus();
         return false;
       }
     }
@@ -664,7 +653,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
           this.#runCellEditorCommand(searCore, BeginCellEditorDragSelectionCommand, void 0);
           // Refocus hidden input in case preventDefault was insufficient
           // (some browsers may still blur on certain pointer events).
-          this.#textInput.refocus();
+          this.#native?.textInput.refocus();
           return false;
         }
       }
@@ -674,7 +663,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
       const target: CellProperties | null =
         properties?.type === undefined ? null : { ...properties, type: properties.type };
       const point = { x: offsetX, y: offsetY };
-      const cursor = this.#cursorRegistry.resolve(target, {
+      const cursor = this.#native!.cursors.resolve(target, {
         core: searCore,
         origin: event.origin,
         view: this.#coordinates.viewToWorld(point, { x: 0, y: 0 }),
@@ -698,7 +687,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
       if (!this.#isEditing) this.#commands!.run(RestartSheetSelectionNavigationCommand, undefined);
       else {
         event.origin.preventDefault();
-        this.#textInput.refocus();
+        this.#native?.textInput.refocus();
       }
       return isResizeHandle && !this.#isEditing ? void 0 : false;
     }
@@ -770,7 +759,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     const update = this.#editSession.handlePointer({
       type: input.type,
       point: input.point,
-      ...(input.type === 'pointerDown' ? { clickCount: input.clickCount ?? 1 } : { buttons: 1 }),
+      ...(input.type === 'pointerDown' ? { clickCount: input.clickCount ?? 1 } : { buttons: input.type === 'pointerUp' ? 0 : 1 }),
     });
     if (update.selection) this.#commands!.run(SynchronizeCellEditModelCommand, undefined);
     this.#requestRerender();
@@ -781,7 +770,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     const core = this.#resolveCore();
     this.#isDragSelecting = true;
     this.#disposePointerCapture?.();
-    this.#disposePointerCapture = this.#pointerCapture.start({
+    this.#disposePointerCapture = this.#native!.pointer.start({
       onRelease: () => this.#runCellEditorCommand(core, EndCellEditorDragSelectionCommand, { disposeCapture: false }),
     });
   }
@@ -806,12 +795,24 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
       return false;
     }
     if (!this.#isEditing && event.target) {
-      this.#textInput.startListener();
-      this.#textInput.refocus();
+      this.#native?.textInput.startListener();
+      this.#native?.textInput.refocus();
     }
     if (!this.#isEditing || !this.#isDragSelecting) return;
     this.#runCellEditorCommand(_searCore, EndCellEditorDragSelectionCommand, { disposeCapture: true });
     return false;
+  }
+
+  /** Sheet-world bounds of the currently rendered editor surface. */
+  public getEditRect(): Readonly<{ x: number; y: number; width: number; height: number }> | undefined {
+    return this.#lastEditorRect ?? undefined;
+  }
+
+  /** Sheet-world caret position for a parent host's native IME placement. */
+  public getEditCaret(): { x: number; y: number } | undefined {
+    const rect = this.#lastEditorRect;
+    const cursor = this.#editSession?.getCursor()?.rect;
+    return rect && cursor ? { x: rect.x + cursor.x, y: rect.y + cursor.y + cursor.height } : undefined;
   }
 
   /** Registers visual defaults for the inline cell editor. */
@@ -826,7 +827,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
 
   /** Renders SheetCellEditorView scene output. */
   public render(
-    searCore: SearCoreSheet,
+    searCore: SheetCellEditorViewRuntime,
     offset: { x: number; y: number } = {
       x: readSheetConfig(searCore).sheetOffsetX ?? 50,
       y: readSheetConfig(searCore).sheetOffsetY ?? 24,
@@ -865,9 +866,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
 
     const editorText = this.#session.pendingDoc.map(paraText).join('\n');
     const cursorOffset = getDocumentOffset(this.#session.pendingDoc, this.#session.docSelection.head);
-    const highlighting = this.#highlighter.highlight(editorText, {
-      cursorOffset,
-    });
+    const highlighting = this.#highlighter?.highlight(editorText, { cursorOffset }) ?? { cellRanges: [], textAttributes: [] };
     const lineCount = editorText.split('\n').length;
     const sheetConfig = readSheetConfig(searCore);
     const fontSize = sheetConfig.sheetCellFontSize ?? 10;
@@ -923,7 +922,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     // Position hidden input at cursor screen coords so the OS IME candidate
     // window is anchored near the cell being edited.
     if (cursor) {
-      this.#textInput.setPosition(
+      this.#native?.textInput.setPosition(
         positionRect.x + cursor.rect.x - scrollState.x,
         positionRect.y + cursor.rect.y - (fixedY === undefined ? scrollState.y : 0),
       );
@@ -954,14 +953,14 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
       (prev
         ? Math.max(prev.y + prev.height, positionRect.y + positionRect.height)
         : positionRect.y + positionRect.height) + STROKE;
-    searCore.renderEngine.markDirty(new PositionRect<HexColor>(left, top, right - left, bottom - top));
+    searCore.renderEngine.markDirty?.(new PositionRect<HexColor>(left, top, right - left, bottom - top));
 
     // Mark overflow area as a separate dirty rect (1 px inset so it does not
     // touch the grid cell's left edge and trigger a redraw there).
     if (this.#lastOverflowLeftX !== null) {
       const overflowWidth = cellLeftX - this.#lastOverflowLeftX - 1;
       if (overflowWidth > 0) {
-        searCore.renderEngine.markDirty(
+        searCore.renderEngine.markDirty?.(
           new PositionRect<HexColor>(this.#lastOverflowLeftX, top, overflowWidth, bottom - top),
         );
       }
@@ -1057,11 +1056,36 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   }
 }
 
-function readSheetConfig(searCore: SearCoreSheet): Partial<SheetConfig> {
+function readSheetConfig(searCore: SheetCellEditorViewRuntime): Partial<SheetConfig> {
   return searCore.configEngine.getDefaultConfig() as Partial<SheetConfig>;
 }
 
-export interface SheetCellEditorViewOptions {
+/** The presentation services required by the cell editor, independent of the outer editor's stage. */
+export interface SheetCellEditorViewRuntime {
+  readonly configEngine: ConfigEngine;
+  readonly renderEngine: {
+    readonly renderContext: RenderContext;
+    readonly scrollManager: ScrollManager;
+    readonly renderCoordinatorManager: SheetRenderCoordinatorManager;
+    markDirty?(rect: PositionRect<HexColor>): void;
+  };
+  getDataEngine(): DataEngine;
+  requestRender(view: Pick<SheetCellEditorView, 'key'>): void;
+}
+
+/** Shared Sheet editor view services; the embedding host routes native input through typed commands. */
+export interface SheetCellEditorViewServices {
+  readonly platform: Platform;
+  readonly highlighter?: Highlighter;
+  readonly coordinates: CoordinateTransformer;
+  readonly embeddedEditor: SheetEmbeddedEditor;
+  readonly textShaper: TextShaper;
+  readonly commands: SheetCommandBus;
+  readonly references?: FormulaReferencePickService | undefined;
+}
+
+/** Native standalone Sheet input and event services. */
+export interface SheetCellEditorViewOptions extends SheetCellEditorViewServices {
   readonly merges: SheetCellMergePlugin;
   readonly selection: SheetSelectionPlugin;
   /** Lets the selection presentation consume a fill gesture before cell editing. */
@@ -1071,11 +1095,4 @@ export interface SheetCellEditorViewOptions {
   readonly pointer: PointerCapture;
   readonly cursors: CursorRegistry;
   readonly cursor: CursorEngine;
-  readonly platform: Platform;
-  readonly highlighter: Highlighter;
-  readonly coordinates: CoordinateTransformer;
-  readonly embeddedEditor: SheetEmbeddedEditor;
-  readonly textShaper: TextShaper;
-  readonly commands: SheetCommandBus;
-  readonly references?: FormulaReferencePickService | undefined;
 }

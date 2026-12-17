@@ -1,4 +1,5 @@
-import { type createEmbeddedSheetSelection } from '@searsuite/sear-assembly-sheet-kernel';
+import { type SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { GetActiveCell, GetSelection, SelectRangeCommand, SheetSelectionSource } from '@searsuite/sear-plugin-selection';
 import { type Point } from '@searsuite/sear-foundation-rect';
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 import {
@@ -13,12 +14,12 @@ import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render
 export function mountEmbeddedSheetSelection(
   geometry: SheetRangePositionContext,
   merges: CellMergeMatrix,
-  createSelection: () => ReturnType<typeof createEmbeddedSheetSelection>,
+  commands: SheetCommandBus,
+  queries: SheetQueryRegistry,
 ) {
   const { rowSizes, columnSizes, offsetX, offsetY } = geometry;
   const lastRow = rowSizes.shape[1] - 1;
   const lastColumn = columnSizes.shape[1] - 1;
-  let selection: ReturnType<typeof createEmbeddedSheetSelection> | undefined;
   let anchor: Point | undefined;
   let focus: Point | undefined;
   let selectingRows = false;
@@ -31,16 +32,16 @@ export function mountEmbeddedSheetSelection(
   }
 
   function updateSelection(start: Point, end: Point): void {
-    selection ??= createSelection();
-    selection.select(
-      [selectingColumns ? 0 : start[0], selectingRows ? 0 : start[1]],
-      [selectingColumns ? lastRow : end[0], selectingRows ? lastColumn : end[1]],
-    );
+    commands.run(SelectRangeCommand, {
+      anchor: [selectingColumns ? 0 : start[0], selectingRows ? 0 : start[1]],
+      focus: [selectingColumns ? lastRow : end[0], selectingRows ? lastColumn : end[1]],
+      source: SheetSelectionSource.Pointer,
+    });
   }
 
   return {
     readActiveCell(): Readonly<Point> | undefined {
-      return selectingRows || selectingColumns ? undefined : selection?.readActiveCell() ?? undefined;
+      return !anchor || selectingRows || selectingColumns ? undefined : queries.run(GetActiveCell, undefined) ?? undefined;
     },
     start(point: CoordinatePoint): boolean {
       if (lastRow < 0 || lastColumn < 0) return false;
@@ -59,12 +60,12 @@ export function mountEmbeddedSheetSelection(
       return true;
     },
     paint(context: RenderContext): void {
-      if (!selection) return;
-      const range = selection.readRange();
+      if (!anchor) return;
+      const range = queries.run(GetSelection, undefined);
       if (!range) return;
       const rect = getSheetRangePositionRect(range.start, range.end, geometry);
       if (!rect || rect.width < 2 || rect.height < 2) return;
-      const cell = selection.readActiveCell();
+      const cell = queries.run(GetActiveCell, undefined);
       const merge = cell && merges.findRange(...cell);
       const active =
         cell && getSheetRangePositionRect(merge?.getPoint(0) ?? cell, merge?.getPoint(1) ?? cell, geometry);
@@ -77,9 +78,6 @@ export function mountEmbeddedSheetSelection(
       context.setStrokeStyle(sheetSelectionColors.defaultBorderColor);
       context.setLineWidth(2);
       context.strokeRect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2);
-    },
-    dispose(): void {
-      selection?.dispose();
     },
   };
 }

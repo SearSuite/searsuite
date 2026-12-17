@@ -15,6 +15,7 @@ import {
   SheetInteractionStore,
 } from '@searsuite/sear-assembly-plugin';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
+import { SearError } from '@searsuite/sear-foundation-error';
 import {
   UnavailableWebServiceClient,
   UnavailableXmlDocumentParser,
@@ -37,13 +38,16 @@ import { SheetFormulaPriority } from './SheetFormulaPriority';
 /** Registers platform and business state services without allocating presentation resources. */
 export function registerSheetBaseServices(
   container: Container,
-  adapters: Pick<
+  adapters: Partial<Pick<
     SheetRuntimeAdapters,
     'platform' | 'xmlDocumentParser' | 'xmlXPathEngine' | 'xmlXPathEvaluator' | 'webServiceClient'
-  >,
+  >>,
   defaultConfigOverrides: EditorDefaultConfigOverrides<SheetConfig> = {},
 ) {
-  container.register(Platform.symbol, adapters.platform, Scope.Singleton);
+  if (!container.hasBinding(Platform.symbol)) {
+    if (!adapters.platform) throw new SearError('Sheet requires a platform adapter.');
+    container.register(Platform.symbol, adapters.platform, Scope.Singleton);
+  }
   container.registerFactory(
     SheetDisplayedValueChanges.symbol,
     () =>

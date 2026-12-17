@@ -2,7 +2,7 @@ import { defineSheetCommand } from '@searsuite/sear-assembly-commands';
 
 /** Pointer selection update inside an active embedded editor. */
 export interface SheetCellEditorPointerInput {
-  readonly type: 'pointerDown' | 'pointerMove';
+  readonly type: 'pointerDown' | 'pointerMove' | 'pointerUp';
   readonly point: { readonly x: number; readonly y: number };
   readonly clickCount?: number;
 }
