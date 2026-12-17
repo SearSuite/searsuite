@@ -39,6 +39,9 @@ export function mountEmbeddedSheetSelection(
   }
 
   return {
+    readActiveCell(): Readonly<Point> | undefined {
+      return selectingRows || selectingColumns ? undefined : selection?.readActiveCell() ?? undefined;
+    },
     start(point: CoordinatePoint): boolean {
       if (lastRow < 0 || lastColumn < 0) return false;
       selectingRows = point.x < offsetX;

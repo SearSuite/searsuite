@@ -94,6 +94,42 @@ describe('Doc keyboard extension composition', () => {
     expect(onEnter).toHaveBeenCalledWith(true, true);
     expect(bindings.onTab).toBeUndefined();
   });
+  it('routes text and action keys exclusively to the active embedded input owner', () => {
+    const registry = new DocInputBindingRegistry();
+    const docText = jest.fn();
+    const embeddedText = jest.fn();
+    const docEnter = jest.fn();
+    const embeddedEnter = jest.fn();
+    const onEdit = jest.fn();
+    let active = false;
+    registry.registerTextHandlers({ onTextInput: docText });
+    registry.registerKeyboardHandlers({ onEnter: docEnter });
+    const dispose = registry.registerEmbeddedInputOwner({
+      isActive: () => active,
+      text: { onTextInput: embeddedText },
+      keyboard: { onEnter: embeddedEnter, onEdit },
+    });
+    const text = registry.createTextHandlers();
+    const keyboard = registry.createKeyboardHandlers();
+    const event = { kind: TextInputKind.Text, text: 'input' } as const;
+    text.onTextInput?.(event);
+    keyboard.onEnter?.(false);
+    active = true;
+    text.onTextInput?.(event);
+    keyboard.onEnter?.(false);
+    keyboard.onEdit?.();
+    expect(docText).toHaveBeenCalledTimes(1);
+    expect(embeddedText).toHaveBeenCalledWith(event);
+    expect(docEnter).toHaveBeenCalledTimes(1);
+    expect(embeddedEnter).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    dispose();
+    expect(registry.hasEmbeddedInputOwner()).toBe(false);
+    expect(registry.createKeyboardHandlers().onEdit).toBeUndefined();
+    text.onTextInput?.(event);
+    expect(docText).toHaveBeenCalledTimes(2);
+  });
+
   it('publishes capability changes and disposes independent registrations', () => {
     const registry = new DocInputBindingRegistry();
     const changed = jest.fn();

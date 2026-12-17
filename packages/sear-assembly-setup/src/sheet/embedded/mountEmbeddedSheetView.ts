@@ -43,12 +43,14 @@ import {
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 import { paintDocSheetTableHeaders } from './DocSheetTableHeaders';
+import { mountEmbeddedSheetCellEditor } from './mountEmbeddedSheetCellEditor';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 
 export interface EmbeddedSheetHost {
   readonly renderContext: RenderContext;
   readonly textShaper: TextShaper;
   readonly platform: Platform;
+  readonly isCommandExecuting?: () => boolean;
 }
 
 interface EmbeddedSheetData {
@@ -88,6 +90,10 @@ export function mountEmbeddedSheetView(
     plugins: [],
     viewExtensions: [],
     createTextShaper: () => host.textShaper,
+    embeddedDocConfig: {
+      fontSize: defaultSheetConfig.sheetCellFontSize,
+      fontFamily: defaultSheetConfig.sheetCellFontFamily,
+    },
   });
   container.registerInstance(SheetEmbeddedEditor.symbol, cellEditor);
   const scene = new SceneGraph<CellProperties>(container);
@@ -125,6 +131,20 @@ export function mountEmbeddedSheetView(
   const merges = new SheetCellMergeRender(visuals);
   let previous: PositionRectProps | undefined;
   let disposed = false;
+  let contentDirty = false;
+  let editDamage: PositionRectProps | undefined;
+  const editing = mountEmbeddedSheetCellEditor(
+    container.resolve<SheetEmbeddedEditor>(SheetEmbeddedEditor.symbol),
+    host.renderContext,
+    geometry,
+    projection.sheetMatrix,
+    projection.cellMergeMatrix,
+    (rect) => {
+      contentDirty = true;
+      editDamage = rect;
+    },
+    host.isCommandExecuting,
+  );
 
   function dispose(): void {
     if (disposed) return;
@@ -141,6 +161,7 @@ export function mountEmbeddedSheetView(
   try {
     cellEditor.initialize({
       renderContext: host.renderContext,
+      ...(host.isCommandExecuting ? { isCommandExecuting: host.isCommandExecuting } : {}),
       geometry: { cellRect: surface, toLocalPoint: (point) => point, toSheetPoint: (point) => point },
       documentAccessor: { read: () => [], commit: () => {} },
     });
@@ -155,9 +176,16 @@ export function mountEmbeddedSheetView(
 
   return {
     selection,
+    editing,
+    finishEdit(commit: boolean): PositionRectProps | undefined {
+      editDamage = undefined;
+      editing.finish(commit);
+      return editDamage;
+    },
     paint(context: RenderContext, visible: PositionRectProps): void {
       const rect = new PositionRect(visible.x, visible.y, visible.width, visible.height);
       if (
+        contentDirty ||
         !previous ||
         previous.x !== rect.x ||
         previous.y !== rect.y ||
@@ -166,8 +194,15 @@ export function mountEmbeddedSheetView(
       ) {
         scrollManager.resize(rect.width, rect.height);
         scrollManager.setPosition(rect.x, rect.y);
+        if (contentDirty) {
+          scene.markRemovePluginNode(grid.key.key, { markDirty: false });
+          scene.markRemovePluginNode(merges.key.key, { markDirty: false });
+        }
         scene.updateViewportNodes(grid.key.key, grid.render(runtime, headerOffset, scene.getPluginNodes(grid.key.key)));
-        if (!previous) scene.addPluginNode(merges.key.key, merges.render(runtime, headerOffset), { markDirty: false });
+        if (!previous || contentDirty) {
+          scene.addPluginNode(merges.key.key, merges.render(runtime, headerOffset), { markDirty: false });
+        }
+        contentDirty = false;
         previous = rect;
       }
       for (const node of scene.query(rect)) node.drawScene(context);

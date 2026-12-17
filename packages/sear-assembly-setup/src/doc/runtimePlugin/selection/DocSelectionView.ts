@@ -8,6 +8,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { SelectAllDocCommand, SelectDocTextUnitCommand, SetDocSelectionCommand } from '@searsuite/sear-assembly-doc';
 import { RichTextSelectionNode, type Node, type NodeProperties } from '@searsuite/sear-render-node';
 import { type DocInteractionRuntime, type DocPointerInput } from '../../DocInteractionRuntime';
+import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import {
   DocView,
@@ -29,6 +30,7 @@ export class DocSelectionView extends DocView {
   public static readonly symbol = Symbol.for('DocSelectionView');
 
   #runtime: DocViewRuntime | null = null;
+  #inputBindings: DocInputBindingRegistry | undefined;
   #interaction: DocInteractionRuntime | null = null;
   #pointerSelecting = false;
   #disposePointerCapture: (() => void) | null = null;
@@ -40,6 +42,7 @@ export class DocSelectionView extends DocView {
     super(DocSelectionViewKey);
   }
   public render(): Node<NodeProperties>[] | null {
+    if (this.#inputBindings?.hasEmbeddedInputOwner()) return null;
     const layout = this.#runtime?.layout.core.getDocRenderLayoutState();
     if (!layout) return null;
     const scroll = this.#runtime?.scroll.manager.getState() ?? { x: 0, y: 0 };
@@ -57,6 +60,7 @@ export class DocSelectionView extends DocView {
 
   public configure(context: DocViewSetupContext): void {
     this.#runtime = context.runtime;
+    this.#inputBindings = context.container.resolve(DocInputBindingRegistry.symbol);
     this.#interaction = context.runtime.extensions.get(DocViewRuntimeCapability.Interaction) ?? null;
   }
 
@@ -85,6 +89,7 @@ export class DocSelectionView extends DocView {
     this.#disposePointerCapture = null;
     for (const dispose of this.#disposers.splice(0).reverse()) dispose();
     this.#runtime = null;
+    this.#inputBindings = undefined;
     this.#interaction = null;
   }
 

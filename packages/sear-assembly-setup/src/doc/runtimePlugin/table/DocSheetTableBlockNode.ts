@@ -1,7 +1,9 @@
+import { type SheetEditInput } from '@searsuite/sear-assembly-doc';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render-context';
 import { applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
+import { type SheetPointerInput } from '@searsuite/sear-sheet-editor-contract';
 import { type DocEmbeddedSearCoreEditor } from '../../../sheet/embedded/createDocEmbeddedSearCoreEditor';
 
 type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
@@ -55,9 +57,56 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     return this.#view?.selection.extend({ x: point.x - this.x, y: point.y - this.y }) ?? false;
   }
 
-  /** Paints the Sheet selection in the table's own coordinate space. */
-  public paintSelection(context: RenderContext): void {
-    this.#view?.selection.paint(context);
+  /** Enters the selected cell's lightweight document editor. */
+  public openEdit(point?: CoordinatePoint, replace = false): boolean {
+    const cell = this.#view?.selection.readActiveCell();
+    if (!this.#view || !cell) return false;
+    return this.#view.editing.open(
+      cell,
+      point
+        ? {
+            type: 'pointerDown',
+            point: { x: point.x - this.x, y: point.y - this.y },
+          }
+        : undefined,
+      replace,
+    );
+  }
+
+  public isEditing(): boolean {
+    return this.#view?.editing.isEditing() ?? false;
+  }
+
+  public containsEditPoint(point: CoordinatePoint): boolean {
+    return this.#view?.editing.contains({ x: point.x - this.x, y: point.y - this.y }) ?? false;
+  }
+
+  public editInput(input: SheetEditInput): void {
+    this.#view?.editing.input(input);
+  }
+
+  public editPointer(input: SheetPointerInput): void {
+    this.#view?.editing.pointer({ ...input, point: { x: input.point.x - this.x, y: input.point.y - this.y } });
+  }
+
+  public finishEdit(commit: boolean): PositionRectProps | undefined {
+    const rect = this.#view?.finishEdit(commit);
+    return rect && { ...rect, x: rect.x + this.x, y: rect.y + this.y };
+  }
+
+  public getEditCaret(): CoordinatePoint | undefined {
+    const point = this.#view?.editing.getCaret();
+    return point && { x: point.x + this.x, y: point.y + this.y };
+  }
+
+  public readSelectedEditText(): string | null {
+    return this.#view?.editing.readSelectedText() ?? null;
+  }
+
+  /** Paints transient Sheet interaction in the table's own coordinate space. */
+  public paintInteraction(context: RenderContext, cursorVisible: boolean): void {
+    if (this.isEditing()) this.#view?.editing.paint(context, cursorVisible);
+    else this.#view?.selection.paint(context);
   }
 
   protected override onDisposed(): void {
