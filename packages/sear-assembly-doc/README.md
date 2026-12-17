@@ -6,6 +6,8 @@ Embedded Sheet editing policies use `SheetEmbeddedEditorPlugin` and receive immu
 
 `DocPlugin` owns business state and semantic contributions. Setup contexts contain no Core, renderer, native input or bound command dispatcher. Runtime contexts add commands after assembly. Committed document nodes are immutable plain data; editing materializes nodes through the editor-local schema registry.
 
+Each Doc plugin declares `repaint` and `reflow` as booleans for its content mutations. Command registration attaches these declarations to the resulting transactions. Paint-only attribute updates reuse measured layout when possible; reflow and structural operations refresh the affected layout. Plugins whose commands affect only local interaction declare both flags false.
+
 `DocEditingStatePlugin` owns `DocEditingState`: document content, selection, preferred navigation position and transient typing attributes. It applies transactions created by semantic feature plugins. `TextInputPlugin` contributes text insertion and deletion commands; clipboard, paragraph and style plugins create their own transactions against the same editing-state owner.
 
 Logical IME composition and navigation commands work in Headless. Measured navigation snapshots are neutral data from the optional presentation. `DocEditModel` provides the Sheet-owned embedded edit draft and history without constructing a standalone Doc kernel or a layout engine.

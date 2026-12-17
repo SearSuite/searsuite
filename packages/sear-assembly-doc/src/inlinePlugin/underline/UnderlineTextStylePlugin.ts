@@ -28,6 +28,8 @@ export const ToggleDocUnderlineCommand = defineDocCommand<void>('doc.toggleUnder
 /** Contributes underline rendering, mutation, and keyboard commands. */
 @Injectable()
 export class UnderlineTextStylePlugin extends InlineTextStylePluginBase {
+  public readonly repaint = true;
+  public readonly reflow = false;
   public static readonly symbol = Symbol.for('UnderlineTextStylePlugin');
   public constructor() {
     super(new PluginKey('DocUnderlineTextStyle'), createUnderlineContribution());

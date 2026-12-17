@@ -35,6 +35,8 @@ export const InsertDocTableCommand = defineDocCommand<InsertDocTableInput>('doc.
 /** Contributes table model and insertion command without adding table knowledge to Core. */
 @Injectable()
 export class TablePlugin extends DocPlugin<null> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   /** DI token for resolving TablePlugin. */
   public static readonly symbol = Symbol.for('TablePlugin');
 

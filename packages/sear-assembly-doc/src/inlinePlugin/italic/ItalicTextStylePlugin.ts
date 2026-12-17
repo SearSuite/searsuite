@@ -28,6 +28,8 @@ export const ToggleDocItalicCommand = defineDocCommand<void>('doc.toggleItalic')
 /** Contributes italic rendering, mutation, and keyboard commands. */
 @Injectable()
 export class ItalicTextStylePlugin extends InlineTextStylePluginBase {
+  public readonly repaint = true;
+  public readonly reflow = true;
   public static readonly symbol = Symbol.for('ItalicTextStylePlugin');
   public constructor() {
     super(new PluginKey('DocItalicTextStyle'), createItalicContribution());

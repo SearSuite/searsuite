@@ -30,6 +30,8 @@ export const SetDocFontFamilyCommand = defineDocCommand<SetDocFontFamilyInput>('
 /** Contributes font-family rendering and the set-font-family document command. */
 @Injectable()
 export class FontFamilyTextStylePlugin extends InlineTextStylePluginBase {
+  public readonly repaint = true;
+  public readonly reflow = true;
   /** DI token for resolving FontFamilyTextStylePlugin. */
   public static readonly symbol = Symbol.for('FontFamilyTextStylePlugin');
 

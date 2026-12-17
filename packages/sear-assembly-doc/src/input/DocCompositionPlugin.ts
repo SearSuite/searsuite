@@ -24,6 +24,8 @@ const compositionKey = new PluginKey('DocComposition');
 /** Owns logical composition for both Headless and visual document hosts. */
 @Injectable()
 export class DocCompositionPlugin extends DocPlugin<DocCompositionState> {
+  public readonly repaint = false;
+  public readonly reflow = false;
   public static readonly symbol = Symbol.for('DocCompositionPlugin');
   readonly #listeners = new Set<(state: DocCompositionState) => void>();
 

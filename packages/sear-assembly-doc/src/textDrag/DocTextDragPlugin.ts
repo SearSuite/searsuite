@@ -29,6 +29,8 @@ const dragMeta = 'doc.textDrag.state';
 /** Optional owner for captured text transfers and command-staged drag sessions. */
 @Injectable()
 export class DocTextDragPlugin extends DocPlugin<DragState> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   public static readonly symbol = Symbol.for('DocTextDragPlugin');
   #runtime: DocPluginSetupRuntime | null = null;
   readonly #listeners = new Set<(state: DocTextDragProjection) => void>();

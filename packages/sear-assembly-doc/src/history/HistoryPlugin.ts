@@ -81,6 +81,8 @@ const MaxHistoryEntries = 100;
 /** Tracks committed document snapshots and contributes transaction-safe undo/redo commands. */
 @Injectable()
 export class HistoryPlugin extends DocPlugin<null> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   readonly #input: DocEditingStatePlugin;
   readonly #platform: Platform | undefined;
 

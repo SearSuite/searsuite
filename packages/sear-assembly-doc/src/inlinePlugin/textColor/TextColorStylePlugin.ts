@@ -2,7 +2,6 @@ import { SearError } from '@searsuite/sear-foundation-error';
 
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocTransaction } from '@searsuite/sear-domain-commands';
 import {
   applyInlineTextStylePropertyMutation,
   readTextStyleAttrs,
@@ -30,6 +29,8 @@ export const SetDocTextColorCommand = defineDocCommand<SetDocTextColorInput>('do
 /** Contributes text-color rendering and mutation for text nodes. */
 @Injectable()
 export class TextColorStylePlugin extends InlineTextStylePluginBase {
+  public readonly repaint = true;
+  public readonly reflow = false;
   /** DI token for resolving TextColorStylePlugin. */
   public static readonly symbol = Symbol.for('TextColorStylePlugin');
 
@@ -47,16 +48,14 @@ export class TextColorStylePlugin extends InlineTextStylePluginBase {
     return createDocCommand(SetDocTextColorCommand.id, () => {
       const runtime = this.requireRuntime();
       const mutation = runtime.document.inlineStyles.requireMutation(TextColorStyleKey.Color);
-      return runtime.document.input.createTransaction(
-        (transaction, currentState) =>
-          transaction.setInlineTextStyle(
-            currentState.pendingDoc,
-            currentState.docSelection,
-            TextColorStyleKey.Color,
-            color,
-            (attrs) => mutation.apply({ attrs, value: color }),
-          ),
-        new DocTransaction().setMeta('doc.changedInlineStyles', ['color']),
+      return runtime.document.input.createTransaction((transaction, currentState) =>
+        transaction.setInlineTextStyle(
+          currentState.pendingDoc,
+          currentState.docSelection,
+          TextColorStyleKey.Color,
+          color,
+          (attrs) => mutation.apply({ attrs, value: color }),
+        ),
       );
     });
   }

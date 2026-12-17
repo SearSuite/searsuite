@@ -2,7 +2,7 @@ import { isNonArrayObject } from '@searsuite/sear-foundation-utils';
 import { type DocNodeId, resolveDocNodeId, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
-import { DocEditingTransactionMeta } from '@searsuite/sear-assembly-doc';
+import { DocEditingTransactionMeta, type DocPluginRenderImpact } from '@searsuite/sear-assembly-doc';
 
 /** Layout work selected by the presentation consumer after a document commit. */
 export enum DocRenderOperationType {
@@ -26,13 +26,17 @@ export type DocRenderDirtyBlockIds = ReadonlySet<DocNodeId> | null;
 export function collectDocRenderOperations(transactions: readonly Transaction[]): DocRenderOperations {
   const renderOperations: DocRenderOperation[] = [];
   for (const transaction of transactions) {
-    const changedStyles = transaction.getMeta<readonly string[]>(DocEditingTransactionMeta.ChangedInlineStyles);
+    const impact = transaction.getMeta<DocPluginRenderImpact>(DocEditingTransactionMeta.RenderImpact);
+    if (impact && !impact.repaint && !impact.reflow) continue;
+    // Structural changes invalidate cached node paths even when the feature only alters paint.
     const type =
-      changedStyles?.length && changedStyles.every((key) => key === 'color')
+      impact?.repaint &&
+      !impact.reflow &&
+      transaction.operations.every((operation) => RichDocOTActionName.UpdateAttrs in operation)
         ? DocRenderOperationType.Repaint
         : DocRenderOperationType.Reflow;
     for (const operation of transaction.operations) {
-      const renderOperation = createDocRenderOperation(operation, type ?? DocRenderOperationType.Reflow);
+      const renderOperation = createDocRenderOperation(operation, type);
       if (!renderOperation) return null;
       renderOperations.push(renderOperation);
     }

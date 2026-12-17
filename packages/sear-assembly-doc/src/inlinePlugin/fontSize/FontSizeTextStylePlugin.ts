@@ -30,6 +30,8 @@ export const SetDocFontSizeCommand = defineDocCommand<SetDocFontSizeInput>('doc.
 /** Contributes font-size rendering and the set-font-size document command. */
 @Injectable()
 export class FontSizeTextStylePlugin extends InlineTextStylePluginBase {
+  public readonly repaint = true;
+  public readonly reflow = true;
   /** DI token for resolving FontSizeTextStylePlugin. */
   public static readonly symbol = Symbol.for('FontSizeTextStylePlugin');
 

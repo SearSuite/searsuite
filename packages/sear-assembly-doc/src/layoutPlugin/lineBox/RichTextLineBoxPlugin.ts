@@ -6,6 +6,8 @@ import { DocPlugin } from '../../plugin/DocPluginContracts';
 /** Registers rich-text line box resolution for document layout. */
 @Injectable()
 export class RichTextLineBoxPlugin extends DocPlugin<null> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   /** DI token for resolving RichTextLineBoxPlugin. */
   public static readonly symbol = Symbol.for('RichTextLineBoxPlugin');
 
