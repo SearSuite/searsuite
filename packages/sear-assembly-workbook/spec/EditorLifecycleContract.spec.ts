@@ -524,6 +524,8 @@ class SecondFailingSheetPlugin extends LifecycleSheetPlugin {
 }
 
 abstract class LifecycleDocPlugin extends DocPlugin<null> {
+  public readonly repaint = false;
+  public readonly reflow = false;
   public constructor(key: string) {
     super({ key: new PluginKey(key), state: null });
   }

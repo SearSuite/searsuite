@@ -49,8 +49,8 @@ export const DocEditingTransactionMeta = {
   SelectionOnly: 'docInput.selectionOnly',
   /** Replacement selection payload for whole-session document commands. */
   ReplaceSelection: 'docInput.replaceSelection',
-  /** Inline style keys changed by a semantic document command. */
-  ChangedInlineStyles: 'docInput.changedInlineStyles',
+  /** Content render impact declared by the command's feature plugin. */
+  RenderImpact: 'docInput.renderImpact',
   /** Transient insertion attrs staged by inline-style commands. */
   TypingAttrs: 'docInput.typingAttrs',
   PreserveTypingAttrs: 'docInput.preserveTypingAttrs',
@@ -73,6 +73,8 @@ export interface DocEditingState {
 /** Owns document editing state and applies transactions from semantic feature plugins. */
 @Injectable()
 export class DocEditingStatePlugin extends Plugin<DocEditingState> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   readonly #nodes: DocNodeRegistry;
   readonly #platform: Platform | undefined;
 
@@ -327,11 +329,6 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     transaction.setMeta(DocEditingTransactionMeta.SelectionOnly, tr.getMeta<boolean>('selectionOnly') === true);
     transaction.setMeta(DocEditingTransactionMeta.TypingAttrs, tr.getMeta<Record<string, unknown>>('doc.typingAttrs'));
     transaction.setMeta(DocEditingTransactionMeta.PreserveTypingAttrs, tr.getMeta<boolean>('doc.preserveTypingAttrs'));
-    transaction.setMeta(
-      DocEditingTransactionMeta.ChangedInlineStyles,
-      tr.getMeta<readonly string[]>('doc.changedInlineStyles'),
-    );
-
     return transaction;
   }
 

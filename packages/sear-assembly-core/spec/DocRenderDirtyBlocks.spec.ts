@@ -24,8 +24,10 @@ function createDocRenderTransaction(
 ): Transaction {
   const transaction = createTransaction(pluginKey);
   transaction.addOperation([operation]);
-  if (renderOperation === DocRenderOperationType.Repaint)
-    transaction.setMeta(DocEditingTransactionMeta.ChangedInlineStyles, ['color']);
+  transaction.setMeta(DocEditingTransactionMeta.RenderImpact, {
+    repaint: true,
+    reflow: renderOperation === DocRenderOperationType.Reflow,
+  });
   return transaction;
 }
 
@@ -84,6 +86,39 @@ describe('Doc render operations', () => {
 
     expect(renderOperations).toEqual([{ type: DocRenderOperationType.Reflow, ot: transaction.operations[0] }]);
     expect(collectDocReflowBlockIds(renderOperations, document)).toEqual(new Set([resolveDocNodeId(document[0], [0])]));
+  });
+
+  it('reflows structural changes even when the feature declares paint-only impact', () => {
+    const transaction = createDocRenderTransaction(
+      {
+        p: [0, 0],
+        [RichDocOTActionName.NodeInsert]: createParagraph('inserted').content[0],
+      },
+      DocRenderOperationType.Repaint,
+    );
+    expect(collectDocRenderOperations([transaction])).toEqual([
+      { type: DocRenderOperationType.Reflow, ot: transaction.operations[0] },
+    ]);
+  });
+
+  it('does not invalidate content for commands declaring no render impact', () => {
+    const transaction = createTransaction(pluginKey);
+    transaction.addOperation([
+      { p: [0, 0, 'textStyle'], [RichDocOTActionName.UpdateAttrs]: { prev: {}, value: { highlight: '#f00' } } },
+    ]);
+    transaction.setMeta(DocEditingTransactionMeta.RenderImpact, { repaint: false, reflow: false });
+    expect(collectDocRenderOperations([transaction])).toEqual([]);
+  });
+
+  it('reflows when the feature requests layout without a separate repaint', () => {
+    const transaction = createDocRenderTransaction({
+      p: [0, 0, 'textStyle'],
+      [RichDocOTActionName.UpdateAttrs]: { prev: {}, value: { fontSize: 24 } },
+    });
+    transaction.setMeta(DocEditingTransactionMeta.RenderImpact, { repaint: false, reflow: true });
+    expect(collectDocRenderOperations([transaction])).toEqual([
+      { type: DocRenderOperationType.Reflow, ot: transaction.operations[0] },
+    ]);
   });
 
   it('falls back to whole-document reflow for top-level replacement operations', () => {

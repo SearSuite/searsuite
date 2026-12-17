@@ -32,6 +32,8 @@ import { readDocClipboardSelection } from './readDocClipboardSelection';
 /** Owns portable selection transfer and atomic cut/paste independently from native clipboard APIs. */
 @Injectable()
 export class DocClipboardPlugin extends DocPlugin<null> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   public static readonly symbol = Symbol.for('DocClipboardPlugin');
   readonly #codecs: DocClipboardCodecRegistry;
   #runtime: DocPluginSetupRuntime | null = null;

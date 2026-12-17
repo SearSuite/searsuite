@@ -34,6 +34,8 @@ export const ToggleDocBoldCommand = defineDocCommand<void>('doc.toggleBold');
 /** Contributes bold rendering and bold document commands. */
 @Injectable()
 export class BoldTextStylePlugin extends InlineTextStylePluginBase {
+  public readonly repaint = true;
+  public readonly reflow = true;
   /** DI token for resolving BoldTextStylePlugin. */
   public static readonly symbol = Symbol.for('BoldTextStylePlugin');
 

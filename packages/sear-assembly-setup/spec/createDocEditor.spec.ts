@@ -710,6 +710,8 @@ describe('createDocEditor', () => {
     let selection: SelectionPlugin | undefined;
     @Injectable()
     class RetainSelectionPlugin extends DocPlugin<null> {
+      public readonly repaint = false;
+      public readonly reflow = false;
       public static readonly symbol = Symbol('RetainSelectionPlugin');
       public constructor() {
         super({ key: new PluginKey('RetainSelectionPlugin'), state: null });
@@ -1766,6 +1768,8 @@ describe('createDocEditor', () => {
 
     @Injectable()
     class HighlightTextStylePlugin extends DocPlugin<null> {
+      public readonly repaint = true;
+      public readonly reflow = false;
       public static readonly symbol = Symbol.for('HighlightTextStylePlugin');
       #runtime: DocPluginSetupRuntime | null = null;
 
@@ -1826,7 +1830,6 @@ describe('createDocEditor', () => {
                     input.color,
                     (attrs) => mutation.apply({ attrs, value: input.color }),
                   ),
-                new DocTransaction().setMeta('doc.changedInlineStyles', ['highlight']),
               ),
             );
             return { pipeline };
@@ -1870,10 +1873,8 @@ describe('createDocEditor', () => {
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({
       textStyle: { highlight: '#fde047' },
     });
-    expect(latestRequest?.renderOperations?.map((operation) => operation.type)).toEqual([
-      DocRenderOperationType.Reflow,
-    ]);
-    expect(latestSummary?.cacheMisses).toBeGreaterThan(0);
+    expect(latestRequest?.renderOperations?.map((operation) => operation.type)).toEqual([DocRenderOperationType.Repaint]);
+    expect(latestSummary?.cacheMisses).toBe(0);
     expect(blockRender?.changedBlocks).toHaveLength(1);
     editor.destroy();
   });
@@ -2535,6 +2536,8 @@ describe('createDocEditor', () => {
   it('rolls back document command registrations when a plugin registers a duplicate command id', () => {
     @Injectable()
     class FirstCommandPlugin extends DocPlugin<null> {
+      public readonly repaint = false;
+      public readonly reflow = false;
       public static readonly symbol = Symbol.for('FirstCommandPlugin');
 
       public constructor() {
@@ -2556,6 +2559,8 @@ describe('createDocEditor', () => {
 
     @Injectable()
     class DuplicateCommandPlugin extends DocPlugin<null> {
+      public readonly repaint = false;
+      public readonly reflow = false;
       public static readonly symbol = Symbol.for('DuplicateCommandPlugin');
 
       public constructor() {
@@ -2637,6 +2642,8 @@ describe('createDocEditor', () => {
 
     @Injectable()
     class RemovablePlugin extends DocPlugin<{ readonly value: number }> {
+      public readonly repaint = false;
+      public readonly reflow = false;
       public static readonly symbol = Symbol.for('RemovablePlugin');
 
       public constructor() {
@@ -2970,6 +2977,8 @@ describe('createDocEditor', () => {
 
     @Injectable()
     class SessionContributorPlugin extends DocPlugin<null> {
+      public readonly repaint = false;
+      public readonly reflow = false;
       public static readonly symbol = Symbol.for('SessionContributorPlugin');
       #early = { value: 'default-early' };
       #late = { value: 'default-late' };
@@ -3030,6 +3039,8 @@ describe('createDocEditor', () => {
   it('records committed third-party document transactions and ignores failed pipelines', () => {
     @Injectable()
     class ThirdPartyMutationPlugin extends DocPlugin<null> {
+      public readonly repaint = true;
+      public readonly reflow = true;
       public static readonly symbol = Symbol.for('ThirdPartyMutationPlugin');
       #runtime: DocPluginSetupRuntime | null = null;
 
@@ -3339,6 +3350,8 @@ describe('createDocEditor', () => {
     let extensions: DocPluginSetupContext['runtime']['extensions'] | null = null;
     @Injectable()
     class RetainedRegistriesPlugin extends DocPlugin<null> {
+      public readonly repaint = false;
+      public readonly reflow = false;
       public static readonly symbol = Symbol('RetainedRegistriesPlugin');
       public constructor() {
         super({ key: new PluginKey('RetainedRegistriesPlugin'), state: null });

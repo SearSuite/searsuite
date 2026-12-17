@@ -45,6 +45,8 @@ import {
 /** Registers paragraph and text node model support plus block-level commands. */
 @Injectable()
 export class ParagraphPlugin extends DocPlugin<null> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   /** DI token for resolving ParagraphPlugin. */
   public static readonly symbol = Symbol.for('ParagraphPlugin');
 

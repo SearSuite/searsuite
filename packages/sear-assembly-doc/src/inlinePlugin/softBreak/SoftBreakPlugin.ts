@@ -19,6 +19,8 @@ export const InsertDocSoftBreakCommand = defineDocCommand<void>('doc.insertSoftB
 /** Owns inline break schema and reversible semantic insertion; native keys belong to its View. */
 @Injectable()
 export class SoftBreakPlugin extends DocPlugin<null> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   public static readonly symbol = Symbol.for('SoftBreakPlugin');
   #runtime: DocPluginSetupRuntime | null = null;
   public constructor() {

@@ -30,6 +30,8 @@ export const ConvertDocTableToSheetCommand = defineDocCommand<
 /** Optional Doc plugin that registers the Sheet data projection command. */
 @Injectable()
 export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
+  public readonly repaint = false;
+  public readonly reflow = false;
   /** DI token for resolving the adapter plugin. */
   public static readonly symbol = Symbol.for('DocTableSheetAdapterPlugin');
 

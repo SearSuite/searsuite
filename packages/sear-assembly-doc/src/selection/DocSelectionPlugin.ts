@@ -29,6 +29,8 @@ export const DocSelectionObservation = defineStateObservation<DocSelection>('doc
 /** Owns document selection commands, select-all shortcut, and pointer drag selection. */
 @Injectable()
 export class SelectionPlugin extends DocPlugin<null> {
+  public readonly repaint = false;
+  public readonly reflow = false;
   readonly #input: DocEditingStatePlugin;
 
   /** DI token for resolving SelectionPlugin. */

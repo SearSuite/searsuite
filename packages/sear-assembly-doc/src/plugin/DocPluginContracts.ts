@@ -1,6 +1,6 @@
 import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
-import { DocEditingStatePlugin } from '../input/DocEditingStatePlugin';
+import { DocEditingStatePlugin, DocEditingTransactionMeta } from '../input/DocEditingStatePlugin';
 
 import {
   hasPluginCommandRegistrar,
@@ -81,6 +81,12 @@ export interface DocPluginRuntimeContext extends DocPluginSetupContext {
   readonly runtime: DocPluginRuntime;
 }
 
+/** Declares the effect of a feature's document mutations on the content view. */
+export interface DocPluginRenderImpact {
+  readonly repaint: boolean;
+  readonly reflow: boolean;
+}
+
 /** Convenience base class for a Plugin targeting createDocEditor(). */
 export abstract class DocPlugin<StateType>
   extends Plugin<StateType>
@@ -91,8 +97,14 @@ export abstract class DocPlugin<StateType>
       SessionStateRegistry,
       DocRuntimeExtensionRegistry,
       DocQueryRegistry
-    >
+    >,
+    DocPluginRenderImpact
 {
+  /** Whether the feature changes the painted content. */
+  public abstract readonly repaint: boolean;
+  /** Whether the feature changes document layout or text metrics. */
+  public abstract readonly reflow: boolean;
+
   /** Registers bindings required before this Doc plugin is instantiated. */
   public static registerServices?(context: DocPluginServiceContext): void;
 
@@ -143,10 +155,13 @@ export interface DocPluginImplementation<TPlugin extends DocPlugin<unknown>> {
 /** Runs the register document plugin commands helper. */
 export function registerDocPluginCommands(plugins: readonly unknown[], commands: DocCommandBus): () => void {
   const unregisterCommands: Array<() => void> = [];
-  const registrarCommands = createDocCommandRegistrationRecorder(commands, unregisterCommands);
   try {
     plugins.forEach(function registerDocPluginCommand(plugin) {
-      if (hasPluginCommandRegistrar<DocCommandBus>(plugin)) plugin.registerCommands(registrarCommands);
+      if (hasPluginCommandRegistrar<DocCommandBus>(plugin)) {
+        const impact =
+          plugin instanceof DocPlugin ? Object.freeze({ repaint: plugin.repaint, reflow: plugin.reflow }) : undefined;
+        plugin.registerCommands(createDocCommandRegistrationRecorder(commands, unregisterCommands, impact));
+      }
     });
   } catch (error) {
     unregisterRecordedDocCommands(unregisterCommands);
@@ -322,9 +337,27 @@ function unregisterRecordedDocBlockFlows(unregisters: readonly (() => void)[]): 
 function createDocCommandRegistrationRecorder(
   commands: DocCommandBus,
   unregisterCommands: Array<() => void>,
+  impact: DocPluginRenderImpact | undefined,
 ): DocCommandBus {
   const register: DocCommandBus['register'] = function registerDocCommandAndRecord(definition, factory) {
-    const unregister = commands.register(definition, factory);
+    const unregister = commands.register(
+      definition,
+      impact
+        ? (input) => {
+            const command = factory(input);
+            return {
+              id: command.id,
+              execute(context) {
+                const result = command.execute(context);
+                for (const step of result?.pipeline?.steps ?? []) {
+                  step.transaction?.setMeta(DocEditingTransactionMeta.RenderImpact, impact);
+                }
+                return result;
+              },
+            };
+          }
+        : factory,
+    );
     unregisterCommands.push(unregister);
     return unregister;
   } as DocCommandBus['register'];

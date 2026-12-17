@@ -22,6 +22,8 @@ import {
 /** Owns printable text input and delete bindings. */
 @Injectable()
 export class TextInputPlugin extends DocPlugin<null> {
+  public readonly repaint = true;
+  public readonly reflow = true;
   /** DI token for resolving TextInputPlugin. */
   public static readonly symbol = Symbol.for('TextInputPlugin');
 

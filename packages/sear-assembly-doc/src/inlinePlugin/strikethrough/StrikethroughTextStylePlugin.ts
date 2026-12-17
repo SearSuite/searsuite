@@ -28,6 +28,8 @@ export const ToggleDocStrikethroughCommand = defineDocCommand<void>('doc.toggleS
 /** Contributes strikethrough rendering, mutation, and keyboard commands. */
 @Injectable()
 export class StrikethroughTextStylePlugin extends InlineTextStylePluginBase {
+  public readonly repaint = true;
+  public readonly reflow = false;
   public static readonly symbol = Symbol.for('StrikethroughTextStylePlugin');
   public constructor() {
     super(new PluginKey('DocStrikethroughTextStyle'), createStrikethroughContribution());

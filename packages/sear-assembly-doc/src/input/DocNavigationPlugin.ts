@@ -11,6 +11,8 @@ import { ReadDocNavigationSnapshotQuery, UpdateDocNavigationSnapshotCommand } fr
 /** Owns semantic document navigation and focus commands. */
 @Injectable()
 export class DocNavigationPlugin extends DocPlugin<null> {
+  public readonly repaint = false;
+  public readonly reflow = false;
   /** DI token for resolving DocNavigationPlugin. */
   public static readonly symbol = Symbol.for('DocNavigationPlugin');
 

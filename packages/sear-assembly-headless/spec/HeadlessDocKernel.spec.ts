@@ -121,6 +121,8 @@ let retainedCounter: CounterPlugin | undefined;
 
 @Injectable()
 class CounterPlugin extends DocPlugin<{ count: number }> {
+  public readonly repaint = false;
+  public readonly reflow = false;
   public static readonly symbol = Symbol.for('test.DocCounter');
   public static readonly pluginKey = new PluginKey('test.DocCounter');
   public constructor() {
@@ -359,6 +361,8 @@ it('releases custom plugin resources when configuration fails before startup', (
   let disposed = 0;
   @Injectable()
   class FailingPlugin extends DocPlugin<null> {
+    public readonly repaint = false;
+    public readonly reflow = false;
     public static readonly symbol = Symbol('FailingDocPlugin');
     public constructor() {
       super({ key: new PluginKey('FailingDocPlugin'), state: null });
