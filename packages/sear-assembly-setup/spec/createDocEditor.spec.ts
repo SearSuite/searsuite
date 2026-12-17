@@ -67,7 +67,7 @@ import {
   type DocInputBindingRegistryCapability,
 } from '@searsuite/sear-assembly-setup';
 import { WebKeyboardRouter } from '@searsuite/sear-browser-adapters';
-import { DocTransaction } from '@searsuite/sear-domain-commands';
+import { DocTransaction, TextInputKind } from '@searsuite/sear-domain-commands';
 import {
   DocNodeRegistry,
   DocTableCellAttribute,
@@ -115,6 +115,7 @@ import { HitRenderStrategy, IncrementalRenderDecisionReason } from '@searsuite/s
 import { createDocEditor } from '../src/doc/createDocEditor';
 import { DocContentView, DocDebugOverlayView } from '../src/doc/DefaultDocViews';
 import { DocCaretState } from '../src/doc/DocCaretState';
+import { DocInputBindingRegistry } from '../src/doc/DocInputBindingRegistry';
 import { DocInputAdapterLifecycle } from '../src/doc/DocInputAdapterLifecycle';
 import { type DocInteractionRuntime } from '../src/doc/DocInteractionRuntime';
 import { DocRenderCoordinator } from '../src/doc/DocRenderCoordinator';
@@ -694,6 +695,37 @@ describe('createDocEditor', () => {
       select(9, 52, [11, 35, 298, 22]);
       select(9, 9, [11, 11, 298, 46]);
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+
+      const bindings = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
+      const keyboard = bindings.createKeyboardHandlers();
+      const nativeText = bindings.createTextHandlers();
+      const typeText = (text: string) => nativeText.onTextInput?.({ kind: TextInputKind.Text, text });
+      const assertPainted = (text: string, since: number) => {
+        expect(renderContext.calls.slice(since)).toContainEqual({
+          name: 'fillText',
+          args: [text, expect.any(Number), expect.any(Number)],
+        });
+      };
+
+      select(175, 10, [11, 11, 198, 22]); // Covered position of the merged anchor.
+      let paintStart = renderContext.calls.length;
+      typeText('LOCAL');
+      assertPainted('LOCAL', paintStart);
+      keyboard.onEnter?.(false);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      paintStart = renderContext.calls.length;
+      editor.commands.run(RenderDocCommand, undefined);
+      assertPainted('LOCAL', paintStart); // Local content survives a complete scene rebuild.
+
+      select(225, 20, [211, 11, 98, 22]);
+      keyboard.onEdit?.();
+      keyboard.onSelectAll?.();
+      typeText('DISCARDED');
+      expect(keyboard.onEscape?.()).toBe(true);
+      paintStart = renderContext.calls.length;
+      editor.commands.run(RenderDocCommand, undefined);
+      assertPainted('RIGHT', paintStart);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
 
       const next = editor.queries.run(ReadDocDocumentQuery, undefined).document;

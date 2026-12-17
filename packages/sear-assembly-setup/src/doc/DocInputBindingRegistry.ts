@@ -1,7 +1,21 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { type KeyboardRouterHandlers, type TextInputHandlers } from '@searsuite/sear-render-input';
+import {
+  type KeyboardRouterHandlers,
+  type TextInputHandlers,
+  type TextClipboardHandlers,
+} from '@searsuite/sear-render-input';
 import { type TextInputEvent } from '@searsuite/sear-domain-commands';
+import { type CoordinatePoint } from '@searsuite/sear-render-context';
+
+/** Native input contributions owned by an embedded presentation. */
+export interface DocEmbeddedInputOwner {
+  readonly isActive: () => boolean;
+  readonly text?: TextInputHandlers;
+  readonly keyboard?: KeyboardRouterHandlers;
+  readonly clipboard?: TextClipboardHandlers;
+  readonly getCaret?: () => CoordinatePoint | undefined;
+}
 
 /** Registry that lets multiple document plugins contribute handlers to single-subscription input adapters. */
 @Injectable()
@@ -12,7 +26,7 @@ export class DocInputBindingRegistry {
   readonly #textHandlers = new Set<TextInputHandlers>();
   readonly #keyboardHandlers = new Set<KeyboardRouterHandlers>();
   readonly #keyboardChanges = new Set<() => void>();
-  readonly #embeddedInputOwners = new Set<() => boolean>();
+  readonly #embeddedInputOwners = new Set<DocEmbeddedInputOwner>();
   #isCommandExecuting: (() => boolean) | null = null;
   #isTearingDown: (() => boolean) | null = null;
   #destroyed = false;
@@ -49,21 +63,34 @@ export class DocInputBindingRegistry {
     return this.#unregisterKeyboardHandlers.bind(this, registered);
   }
 
-  /** Lets an embedded view claim native input while it has a local selection. */
-  public registerEmbeddedInputOwner(isActive: () => boolean): () => void {
+  /** Lets an embedded view claim native input and contribute its own handlers. */
+  public registerEmbeddedInputOwner(owner: DocEmbeddedInputOwner): () => void {
     this.#assertWritable();
-    this.#embeddedInputOwners.add(isActive);
+    const registered = Object.freeze({
+      ...owner,
+      text: Object.freeze({ ...owner.text }),
+      keyboard: Object.freeze({ ...owner.keyboard }),
+      clipboard: Object.freeze({ ...owner.clipboard }),
+    });
+    this.#embeddedInputOwners.add(registered);
+    this.#publishKeyboardChanges();
     return () => {
-      if (!this.#embeddedInputOwners.has(isActive)) return;
+      if (!this.#embeddedInputOwners.has(registered)) return;
       this.#assertWritable(true);
-      this.#embeddedInputOwners.delete(isActive);
+      this.#embeddedInputOwners.delete(registered);
+      this.#publishKeyboardChanges();
     };
+  }
+
+  /** Returns the active embedded input contribution, if any. */
+  public getEmbeddedInputOwner(): DocEmbeddedInputOwner | undefined {
+    for (const owner of this.#embeddedInputOwners) if (owner.isActive()) return owner;
+    return undefined;
   }
 
   /** Reports whether native input belongs to an embedded view. */
   public hasEmbeddedInputOwner(): boolean {
-    for (const isActive of this.#embeddedInputOwners) if (isActive()) return true;
-    return false;
+    return this.getEmbeddedInputOwner() !== undefined;
   }
 
   /** Creates the composed text handlers passed to the host text adapter. */
@@ -77,18 +104,26 @@ export class DocInputBindingRegistry {
   /** Creates the composed keyboard handlers passed to the host keyboard adapter. */
   public createKeyboardHandlers(): KeyboardRouterHandlers {
     const handlers: KeyboardRouterHandlers = {};
-    for (const registered of this.#keyboardHandlers) {
+    const contributions = [
+      ...this.#keyboardHandlers,
+      ...[...this.#embeddedInputOwners].map((owner) => owner.keyboard ?? {}),
+    ];
+    for (const registered of contributions) {
       for (const key of Object.keys(registered)) {
         if (Reflect.get(handlers, key) || typeof Reflect.get(registered, key) !== 'function') continue;
         Reflect.set(handlers, key, (...args: unknown[]) => {
-          if (this.hasEmbeddedInputOwner()) return false;
+          const owner = this.getEmbeddedInputOwner();
+          if (owner) {
+            const callback: unknown = Reflect.get(owner.keyboard ?? {}, key);
+            return typeof callback === 'function' ? Reflect.apply(callback, owner.keyboard, args) : false;
+          }
           const results: unknown[] = [];
           for (const contribution of this.#keyboardHandlers) {
             const callback: unknown = Reflect.get(contribution, key);
             if (typeof callback === 'function') results.push(Reflect.apply(callback, contribution, args));
           }
           if (results.some((result) => result === true)) return true;
-          if (results.length && results.every((result) => result === false)) return false;
+          if (results.every((result) => result === false)) return false;
           return undefined;
         });
       }
@@ -133,12 +168,20 @@ export class DocInputBindingRegistry {
   }
 
   #dispatchTextInput(event: TextInputEvent): void {
-    if (this.hasEmbeddedInputOwner()) return;
+    const owner = this.getEmbeddedInputOwner();
+    if (owner) {
+      owner.text?.onTextInput?.(event);
+      return;
+    }
     for (const handler of this.#textHandlers) handler.onTextInput?.(event);
   }
 
   #dispatchTextDelete(): void {
-    if (this.hasEmbeddedInputOwner()) return;
+    const owner = this.getEmbeddedInputOwner();
+    if (owner) {
+      owner.text?.onDelete?.();
+      return;
+    }
     for (const handler of this.#textHandlers) handler.onDelete?.();
   }
 }

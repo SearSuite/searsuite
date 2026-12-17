@@ -11,6 +11,7 @@ import {
   type NodeProperties,
 } from '@searsuite/sear-render-node';
 import { DocCaretState } from '../../DocCaretState';
+import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import {
   DocView,
@@ -31,6 +32,7 @@ export class DocCaretView extends DocView {
   public static readonly symbol = Symbol.for('DocCaretView');
 
   #runtime: DocViewRuntime | null = null;
+  #inputBindings: DocInputBindingRegistry | undefined;
 
   /** Creates a DocCaretView instance. */
   public constructor(
@@ -47,6 +49,7 @@ export class DocCaretView extends DocView {
   }
 
   public render(): Node<NodeProperties>[] | null {
+    if (this.#inputBindings?.hasEmbeddedInputOwner()) return null;
     const layout = this.#runtime?.layout.core.getDocRenderLayoutState();
     if (!layout) return null;
     const runtime = this.#requireRuntime();
@@ -87,6 +90,7 @@ export class DocCaretView extends DocView {
 
   public configure(context: DocViewSetupContext): void {
     this.#runtime = context.runtime;
+    this.#inputBindings = context.container.resolve(DocInputBindingRegistry.symbol);
     context.runtime.extensions.register(DocViewRuntimeCapability.CaretState, this.#caretState);
   }
 
@@ -109,6 +113,7 @@ export class DocCaretView extends DocView {
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
     this.#runtime = null;
+    this.#inputBindings = undefined;
   }
 
   #requireRuntime(): DocViewRuntime {

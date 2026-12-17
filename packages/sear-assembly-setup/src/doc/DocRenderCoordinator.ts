@@ -28,6 +28,7 @@ import {
   type IncrementalRenderDecision,
 } from '@searsuite/sear-render-strategy';
 
+import { DocInputBindingRegistry } from './DocInputBindingRegistry';
 import { DocEditorLifecycleState } from './DocEditorLifecycleState';
 import {
   type DocEditorRuntimeConfiguration,
@@ -58,6 +59,7 @@ export class DocRenderCoordinator {
   readonly #commands: DocCommandBus;
   readonly #incrementalRenderPolicy: IncrementalRenderPolicy;
   readonly #coordinates: CoordinateTransformer;
+  readonly #inputBindings: DocInputBindingRegistry;
 
   /** DI token for resolving the render coordinator. */
   public static readonly symbol = Symbol.for('DocRenderCoordinator');
@@ -106,6 +108,8 @@ export class DocRenderCoordinator {
     incrementalRenderPolicy: IncrementalRenderPolicy,
     @Inject(CoordinateTransformer.symbol)
     coordinates: CoordinateTransformer,
+    @Inject(DocInputBindingRegistry.symbol)
+    inputBindings: DocInputBindingRegistry,
   ) {
     this.#searCoreDoc = searCoreDoc;
     this.#renderEngine = renderEngine;
@@ -122,6 +126,7 @@ export class DocRenderCoordinator {
     this.#commands = commands;
     this.#incrementalRenderPolicy = incrementalRenderPolicy;
     this.#coordinates = coordinates;
+    this.#inputBindings = inputBindings;
   }
 
   /** Binds Core render requests and scroll updates to document plugin-node refresh plus render(stage). */
@@ -409,7 +414,11 @@ export class DocRenderCoordinator {
   #updateTextInputPosition(cursorX: number, cursorY: number, composingCaretPixelOffset: number): void {
     const rootOffset = this.#viewportEnvironment.readRootViewOffset();
     const scroll = this.#scrollManager.getState();
-    const point = this.#coordinates.worldToView({ x: cursorX + composingCaretPixelOffset, y: cursorY }, scroll);
+    const caret = this.#inputBindings.getEmbeddedInputOwner()?.getCaret?.() ?? {
+      x: cursorX + composingCaretPixelOffset,
+      y: cursorY,
+    };
+    const point = this.#coordinates.worldToView(caret, scroll);
     this.#textInput.setPosition(rootOffset.x + point.x, rootOffset.y + point.y);
   }
 }

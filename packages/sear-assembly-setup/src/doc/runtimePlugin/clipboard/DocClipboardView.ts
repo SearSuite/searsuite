@@ -20,12 +20,15 @@ export class DocClipboardView extends DocView {
     if (!runtime.queries.has(ReadDocClipboardSelectionQuery) || !runtime.commands.has(PasteDocClipboardCommand)) return;
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     this.#dispose = runtime.input.text.subscribeClipboard({
-      onCopy: () =>
-        input.hasEmbeddedInputOwner()
-          ? null
-          : runtime.queries.run(ReadDocClipboardSelectionQuery, undefined)?.data ?? null,
+      onCopy: () => {
+        const owner = input.getEmbeddedInputOwner();
+        return owner
+          ? owner.clipboard?.onCopy?.() ?? null
+          : runtime.queries.run(ReadDocClipboardSelectionQuery, undefined)?.data ?? null;
+      },
       onCut: () => {
-        if (input.hasEmbeddedInputOwner()) return null;
+        const owner = input.getEmbeddedInputOwner();
+        if (owner) return owner.clipboard?.onCut?.() ?? null;
         const capture = runtime.queries.run(ReadDocClipboardSelectionQuery, undefined);
         return capture
           ? {
@@ -40,7 +43,9 @@ export class DocClipboardView extends DocView {
           : null;
       },
       onPaste: (data) => {
-        if (!input.hasEmbeddedInputOwner()) runtime.commands.run(PasteDocClipboardCommand, { data });
+        const owner = input.getEmbeddedInputOwner();
+        if (owner) owner.clipboard?.onPaste?.(data);
+        else runtime.commands.run(PasteDocClipboardCommand, { data });
       },
     });
   }
