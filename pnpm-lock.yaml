@@ -408,6 +408,9 @@ importers:
       '@searsuite/sear-domain-matrix':
         specifier: workspace:*
         version: link:../sear-domain-matrix
+      '@searsuite/sear-domain-ot':
+        specifier: workspace:*
+        version: link:../sear-domain-ot
       '@searsuite/sear-domain-sheet':
         specifier: workspace:*
         version: link:../sear-domain-sheet

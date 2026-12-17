@@ -85,4 +85,4 @@ export * from './clipboard/DocClipboardCommands';
 export { DocClipboardCodecRegistry } from './clipboard/DocClipboardCodecRegistry';
 export { DocClipboardPlugin } from './clipboard/DocClipboardPlugin';
 
-export { convertDocTableToSheet } from './blockPlugin/tableSheetAdapter/convertDocTableToSheet';
+export { convertDocTableToSheet, type DocTableCellAddress } from './blockPlugin/tableSheetAdapter/convertDocTableToSheet';

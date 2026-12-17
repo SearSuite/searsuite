@@ -1,18 +1,16 @@
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
-import { createEmbeddedSheetKernel, type EmbeddedSheetState } from '@searsuite/sear-assembly-sheet-kernel';
+import { createEmbeddedSheetKernel, type EmbeddedSheetState, type EmbeddedSheetCellChange } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
 import { RichTextCellCommitStrategy } from '@searsuite/sear-domain-cell-types';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
-import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { Container } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { PositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { DataStorage, MapDataStorageFactory } from '@searsuite/sear-foundation-storage';
 import {
   CancelCellEditCommand,
-  CommitCellEditCommand,
   OpenCellEditorCommand,
   SheetCellEditorPlugin,
   type SheetDocumentInputCommandInput,
@@ -62,13 +60,12 @@ export function mountEmbeddedSheetView(
   size: { readonly width: number; readonly height: number },
   projection: EmbeddedSheetState,
   headerOffset: Readonly<{ x: number; y: number }>,
-  onCellsCommitted: (cells: SheetMatrix) => void,
 ) {
   const container = new Container();
   const lifecycle = new EditorLifecycleStack();
   lifecycle.add(() => container.reset());
   try {
-    return assembleEmbeddedSheetView(container, lifecycle, host, size, projection, headerOffset, onCellsCommitted);
+    return assembleEmbeddedSheetView(container, lifecycle, host, size, projection, headerOffset);
   } catch (error) {
     lifecycle.dispose();
     throw error;
@@ -82,7 +79,6 @@ function assembleEmbeddedSheetView(
   size: { readonly width: number; readonly height: number },
   projection: EmbeddedSheetState,
   headerOffset: Readonly<{ x: number; y: number }>,
-  onCellsCommitted: (cells: SheetMatrix) => void,
 ) {
   const surface = new PositionRect(0, 0, size.width, size.height);
   container.registerBorrowedInstance(RenderContext.symbol, host.renderContext);
@@ -152,7 +148,6 @@ function assembleEmbeddedSheetView(
   const merges = new SheetCellMergeRender(visuals);
   let previous: PositionRectProps | undefined;
   let contentDirty = false;
-  let editDamage: PositionRectProps | undefined;
   // The editing view sees the Sheet's intrinsic viewport. The grid's visible slice
   // is independently culled against Doc's viewport while this editor remains stationary.
   const editorViewport = new ScrollManager(size.width, size.height);
@@ -175,16 +170,14 @@ function assembleEmbeddedSheetView(
   lifecycle.add(() => editingView.destroyView());
   editingView.bindCore(editorRuntime);
   editingView.registerCommands(commands);
-  let cells = business.readCells();
-  const stopPublications = business.kernel.subscribePublications(() => {
-    editingView.onCommit();
-    const next = business.readCells();
-    if (next !== cells) {
-      cells = next;
+  let committedCells: EmbeddedSheetCellChange[] | undefined;
+  const stopPublications = business.kernel.subscribePublications((publication) => {
+    const changes = business.readCellChanges(publication);
+    if (changes.length) {
+      committedCells?.push(...changes);
       contentDirty = true;
-      editDamage = surface;
-      onCellsCommitted(next);
     }
+    editingView.onCommit();
     if (!owner.isEditing()) scene.markRemovePluginNode(editingView.key.key, { markDirty: false });
   });
   lifecycle.add(stopPublications);
@@ -194,6 +187,7 @@ function assembleEmbeddedSheetView(
 
   const editing = {
     isEditing: () => owner.isEditing(),
+    readAnchor: () => owner.isEditing() ? owner.getState()[0].getPoint(0) : undefined,
     contains(point: { x: number; y: number }): boolean {
       const rect = editingView.getEditRect();
       return !!rect && point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
@@ -232,13 +226,16 @@ function assembleEmbeddedSheetView(
   return {
     selection,
     editing,
-    finishEdit(commit: boolean): PositionRectProps | undefined {
-      editDamage = undefined;
-      if (owner.isEditing()) {
-        if (commit) commands.run(CommitCellEditCommand, undefined);
-        else commands.run(CancelCellEditCommand, undefined);
+    runCommand: commands.run.bind(commands) as typeof commands.run,
+    captureCellChanges(run: () => void): EmbeddedSheetCellChange[] {
+      const changes: EmbeddedSheetCellChange[] = [];
+      committedCells = changes;
+      try {
+        run();
+        return changes;
+      } finally {
+        committedCells = undefined;
       }
-      return editDamage;
     },
     paint(context: RenderContext, visible: PositionRectProps): void {
       const rect = new PositionRect(visible.x, visible.y, visible.width, visible.height);

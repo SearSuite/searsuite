@@ -1,3 +1,4 @@
+import { DocSheetTableBlockNode } from '../src/doc/runtimePlugin/table/DocSheetTableBlockNode';
 import {
   CommandExecutionPhase,
   DocCommandBus,
@@ -25,6 +26,8 @@ import {
   LoadDocumentCommand,
   MoveDocCursorCommand,
   RedoDocCommand,
+  ReplaceDocTableCellContentCommand,
+  DocTableSheetAdapterPlugin,
   SelectAllDocCommand,
   SelectionPlugin,
   SetDocBoldCommand,
@@ -48,7 +51,7 @@ import {
   type DocPluginSetupContext,
   type DocPluginSetupRuntime,
 } from '@searsuite/sear-assembly-doc';
-import { DocKernel, ReadDocDocumentQuery, ReadDocSelectionQuery, ReadDocTextQuery } from '@searsuite/sear-assembly-doc-kernel';
+import { DocKernel, ReadDocCommittedStateQuery, ReadDocDocumentQuery, ReadDocSelectionQuery, ReadDocTextQuery } from '@searsuite/sear-assembly-doc-kernel';
 import {
   Pipeline,
   PluginKey,
@@ -400,6 +403,7 @@ function createRecordingDocEditor(input: {
   readonly document?: RichDocNode[];
   readonly renderContext?: RecordingDocRenderContext;
   readonly platform?: typeof HeadlessPlatform;
+  readonly plugins?: Parameters<typeof createDocEditor>[0]['plugins'];
   readonly viewExtensions?: Parameters<typeof createDocEditor>[0]['viewExtensions'];
   readonly incrementalRenderPolicyLimits?: Parameters<typeof createDocEditor>[0]['incrementalRenderPolicyLimits'];
 }) {
@@ -407,6 +411,7 @@ function createRecordingDocEditor(input: {
   const editor = createDocEditor({
     viewport: input.viewport,
     documentState: { document: input.document ?? createRichDocument(...input.paragraphs) },
+    ...(input.plugins ? { plugins: input.plugins } : {}),
     ...(input.viewExtensions ? { viewExtensions: input.viewExtensions } : {}),
     ...(input.incrementalRenderPolicyLimits
       ? { incrementalRenderPolicyLimits: input.incrementalRenderPolicyLimits }
@@ -482,6 +487,7 @@ describe('createDocEditor', () => {
       document: [createRichDocument('BEFORE')[0], table, createRichDocument('AFTER')[0]],
     });
     try {
+      expect(editor.commands.has(ReplaceDocTableCellContentCommand)).toBe(false);
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
       const read = () => core.getDocRenderLayoutState()!;
@@ -618,7 +624,7 @@ describe('createDocEditor', () => {
     }
   });
 
-  it('uses the shared Sheet editing plugin and view for embedded tables without changing the Doc', () => {
+  it('translates shared Sheet and Doc cell commands without rebuilding the mounted Sheet', () => {
     const input = new EventTarget();
     @Injectable()
     class TablePointerPlatform extends HeadlessPlatform {
@@ -641,17 +647,19 @@ describe('createDocEditor', () => {
           type: DocTableNodeType.Row,
           content: [cell('MERGED', { [DocTableCellAttribute.ColumnSpan]: 2 }), cell('RIGHT')],
         },
-        { type: DocTableNodeType.Row, content: [cell('A2'), cell('B2'), cell('C2')] },
+        { type: DocTableNodeType.Row, content: [cell('A2'), cell('B2')] },
       ],
     });
     const { editor, renderContext } = createRecordingDocEditor({
       viewport: { width: 200, height: 250 },
       paragraphs: [],
       document: [table, createRichDocument('AFTER')[0]],
+      plugins: [DocTableSheetAdapterPlugin],
       viewExtensions: [DocSheetTableView],
       platform: TablePointerPlatform,
     });
     try {
+      expect(editor.commands.has(ReplaceDocTableCellContentCommand)).toBe(true);
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
       const read = () => core.getDocRenderLayoutState()!;
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
@@ -683,6 +691,14 @@ describe('createDocEditor', () => {
       expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual(block.rect);
       expect(read().documentRect.width).toBe(600);
 
+      const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
+      const getTableNode = () => scene.getNodeByNodeKey(block.id) as DocSheetTableBlockNode;
+      const adapter = getTableNode().adapter;
+      const sheetView = adapter.getView();
+      const expectRetained = () => {
+        expect(getTableNode().adapter).toBe(adapter);
+        expect(adapter.readView()).toBe(sheetView);
+      };
       const docSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
       const origin = read().documentRect;
       const select = (x: number, y: number, rect: number[]): void => {
@@ -723,11 +739,29 @@ describe('createDocEditor', () => {
         readEditModel.mockRestore();
         renderEditor.mockRestore();
       }
-      keyboard.onEnter?.(false);
+      // Only the commit writes to the source, including the merged anchor.
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      keyboard.onEnter?.(false);
+      expectRetained();
+      const committed = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(committed.document[0].content[0].content[0]).toMatchObject({
+        attrs: { [DocTableCellAttribute.ColumnSpan]: 2 },
+        content: [{ content: [{ text: 'LOCAL' }] }],
+      });
+      expect(committed.document[0].content[0].content[1]).toEqual(before.document[0].content[0].content[1]);
       paintStart = renderContext.calls.length;
       editor.commands.run(RenderDocCommand, undefined);
-      assertPainted('LOCAL', paintStart); // Local content survives a complete scene rebuild.
+      assertPainted('LOCAL', paintStart);
+      paintStart = renderContext.calls.length;
+      keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      assertPainted('MERGED', paintStart);
+      expectRetained();
+      paintStart = renderContext.calls.length;
+      keyboard.onRedo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(committed);
+      assertPainted('LOCAL', paintStart);
+      expectRetained();
 
       select(225, 20, [211, 11, 98, 22]);
       keyboard.onEdit?.();
@@ -737,13 +771,79 @@ describe('createDocEditor', () => {
       paintStart = renderContext.calls.length;
       editor.commands.run(RenderDocCommand, undefined);
       assertPainted('RIGHT', paintStart);
-      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(committed);
 
+      // The third logical column is the second source child beside the merge.
+      select(225, 20, [211, 11, 98, 22]);
+      typeText('EDITED RIGHT');
+      select(25, 46, [11, 35, 98, 22]); // Click-away commits and selects the new cell.
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].content[1])
+        .toMatchObject({ content: [{ content: [{ text: 'EDITED RIGHT' }] }] });
+      typeText('123');
+      keyboard.onEnter?.(false);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[1].content[0])
+        .toMatchObject({ content: [{ content: [{ text: '123' }] }] });
+
+      expectRetained();
+      // A logical hole in a ragged imported row has no source cell. Reject and restore it in place.
+      const raggedBefore = editor.queries.run(ReadDocDocumentQuery, undefined);
+      select(225, 46, [211, 35, 98, 22]);
+      typeText('NO SOURCE CELL');
+      keyboard.onEnter?.(false);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(raggedBefore);
+      expectRetained();
+      keyboard.onEdit?.();
+      keyboard.onSelectAll?.();
+      expect(getTableNode().readSelectedEditText()).toBe('');
+      keyboard.onEscape?.();
+
+      const originalSource = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
+      select(225, 20, [211, 11, 98, 22]);
+      typeText('PENDING');
+      // A Doc command on another cell translates to one Sheet update and keeps the draft.
+      expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
+        table: originalSource, tableIndex: 0, row: 0, column: 0, content: createRichDocument('DOC UPDATE'),
+      }).applied).toBe(true);
+      expectRetained();
+      expect(getTableNode().isEditing()).toBe(true);
+      keyboard.onSelectAll?.();
+      expect(getTableNode().readSelectedEditText()).toBe('PENDING');
+      keyboard.onEscape?.();
+
+      // Updating the cell being edited cancels the stale draft but retains the Sheet runtime.
+      const source = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
+      select(175, 10, [11, 11, 198, 22]);
+      typeText('STALE DRAFT');
+      expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
+        table: source, tableIndex: 0, row: 0, column: 0, content: createRichDocument('NEW SOURCE'),
+      }).applied).toBe(true);
+      expectRetained();
+      expect(getTableNode().isEditing()).toBe(false);
+      keyboard.onEdit?.();
+      keyboard.onSelectAll?.();
+      expect(getTableNode().readSelectedEditText()).toBe('NEW SOURCE');
+      keyboard.onEscape?.();
+
+      const staleTable = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
+      select(175, 10, [11, 11, 198, 22]);
+      typeText('UNCOMMITTED');
       const next = editor.queries.run(ReadDocDocumentQuery, undefined).document;
       const text = next[0].content[0].content[0].content[0].content[0] as TextNode;
       text.text = 'UPDATED';
       editor.commands.run(LoadDocumentCommand, { document: next });
+      expect(getTableNode().adapter).not.toBe(adapter);
+      expect(adapter.readView()).toBeUndefined();
       expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'UPDATED')).toBe(true);
+      const updated = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
+        table: staleTable, tableIndex: 0, row: 0, column: 0, content: createRichDocument('STALE'),
+      }).applied).toBe(false);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(updated);
+      select(175, 10, [11, 11, 198, 22]);
+      keyboard.onEdit?.();
+      keyboard.onSelectAll?.();
+      expect(bindings.getEmbeddedInputOwner()?.clipboard?.onCopy?.()?.formats['text/plain']).toBe('UPDATED');
+      keyboard.onEscape?.();
     } finally {
       editor.destroy();
     }

@@ -4,6 +4,7 @@ import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { RenderDocCommand } from '../../DocViewCommands';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type DocRenderLayoutState, type SearCoreDoc } from '@searsuite/sear-assembly-core';
+import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { RichTextBlockNode, RichTextLineRenderer, type Node, type NodeProperties } from '@searsuite/sear-render-node';
@@ -42,8 +43,10 @@ export class DocContentView extends DocView {
     const document = layouts?.hasBlockRenderers()
       ? this.#runtime?.queries.run(ReadDocCommittedStateQuery, undefined).document
       : undefined;
+    const visibleSources: RichDocNode[] = [];
     for (const block of layout.visibleBlocks) {
       const source = document?.[block.index];
+      if (source) visibleSources.push(source);
       const custom = source && layouts?.createBlock(source, block, {
         x: layout.documentRect.x,
         y: layout.documentRect.y + block.rect.y,
@@ -52,6 +55,7 @@ export class DocContentView extends DocView {
       });
       nodes.push(custom ?? this.#createRichTextBlockNode(layout, block));
     }
+    if (document) layouts?.retainVisibleBlocks(visibleSources);
     return nodes;
   }
 

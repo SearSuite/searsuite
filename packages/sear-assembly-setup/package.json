@@ -38,6 +38,7 @@
     "@searsuite/sear-domain-editor": "workspace:*",
     "@searsuite/sear-domain-formula-engine": "workspace:*",
     "@searsuite/sear-domain-matrix": "workspace:*",
+    "@searsuite/sear-domain-ot": "workspace:*",
     "@searsuite/sear-domain-sheet": "workspace:*",
     "@searsuite/sear-domain-state": "workspace:*",
     "@searsuite/sear-foundation-di": "workspace:*",
