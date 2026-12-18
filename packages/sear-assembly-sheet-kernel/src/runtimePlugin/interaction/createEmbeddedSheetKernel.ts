@@ -1,22 +1,21 @@
-import { createSheetKernelLifecycle, createSheetKernelWriteAuthority, bindSheetKernelDispatch, registerSheetKernelCommandContributions } from '../../SheetKernelLifecycle';
-import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
-import { defineSheetCommand, TransactionPipelineCommand, PipelineExecutionCommand } from '@searsuite/sear-assembly-commands';
-import { ConfigEngine, type SheetConfig, type EditorDefaultConfigOverrides } from '@searsuite/sear-assembly-config';
-import { Pipeline, SheetInteractionStore } from '@searsuite/sear-assembly-plugin';
-import { CellTypeCatalog } from '@searsuite/sear-domain-cell';
-import { CellCommitStrategyRegistry, SheetCellInputValidationRegistry, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
-import { CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
-import { createUpdateCellOTOperation, isUpdateCellOperation } from '@searsuite/sear-domain-ot';
-import { createTransaction } from '@searsuite/sear-domain-transaction';
-import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { SearError } from '@searsuite/sear-foundation-error';
+import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
+import { registerSheetOwnerContributions } from '../../registerSheetOwnerContributions';
+import { registerSheetCommitObservations } from '../../SheetChangesObservation';
+import { createSheetKernelLifecycle, createSheetKernelWriteAuthority, bindSheetKernelDispatch } from '../../SheetKernelLifecycle';
+import { EditorLifecycleStack, cloneSessionStateValue, type Plugin } from '@searsuite/sear-assembly-plugin';
+import { ConfigEngine, type SheetConfig, type EditorDefaultConfigOverrides } from '@searsuite/sear-assembly-config';
+import { SheetInteractionStore } from '@searsuite/sear-assembly-plugin';
+import { CellTypeCatalog } from '@searsuite/sear-domain-cell';
+import { CellCommitStrategyRegistry, SheetCellInputValidationRegistry, SheetCellStyleRegistry, sealCellExtensionWrites } from '@searsuite/sear-domain-cell-types';
+import { CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
+import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { CancelCellEditCommand, SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 import { SheetCellMergePlugin, type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { registerSheetBaseServices } from '../../registerSheetBaseServices';
 import { registerSheetRuntimeServices } from '../../registerSheetRuntimeServices';
-import { type SheetKernelPublication } from '../../SheetKernel';
 import { registerSheetPostFormulaFeatures } from '../postFormulaInteraction/registerSheetPostFormulaFeatures';
 import { registerSheetCellEditingFeatures } from './registerSheetEditingFeatures';
 import { sealSheetPluginTeardownWrites } from '../../sealSheetPluginTeardownWrites';
@@ -29,15 +28,12 @@ export interface EmbeddedSheetState {
   readonly columnSizes: DimensionsCSRMatrix;
 }
 
-/** One committed update to an embedded Sheet cell. */
-export interface EmbeddedSheetCellChange {
-  readonly row: number;
-  readonly column: number;
-  readonly value: CellMatrixElement | null;
+/** A business owner selected by an embedded Sheet composition, with editor-local dependencies. */
+export interface EmbeddedSheetPluginContribution {
+  readonly symbol: symbol;
+  registerServices?(context: { readonly container: Container }): void;
+  create(container: Container): Plugin<unknown>;
 }
-
-/** Applies a projected cell value through the ordinary Sheet data transaction owner. */
-export const UpdateEmbeddedSheetCellCommand = defineSheetCommand<EmbeddedSheetCellChange>('embeddedSheet.updateCell');
 
 /** Composes the ordinary Sheet cell data, merge, dimension, selection and editing transaction owners. */
 export function createEmbeddedSheetKernel(
@@ -45,6 +41,7 @@ export function createEmbeddedSheetKernel(
   state: EmbeddedSheetState,
   config: EditorDefaultConfigOverrides<SheetConfig>,
   registerCellTypes: (catalog: CellTypeCatalog, strategies: CellCommitStrategyRegistry) => void,
+  contributions: readonly EmbeddedSheetPluginContribution[] = [],
 ) {
   const { dataEngine, configEngine } = registerSheetBaseServices(container, {}, config);
   const { pluginManager } = registerSheetRuntimeServices(container, {});
@@ -65,30 +62,31 @@ export function createEmbeddedSheetKernel(
     rowHiddenOriginalSizes: new CSRMatrix(undefined, [1, state.rowSizes.shape[1]]),
     columnHiddenOriginalSizes: new CSRMatrix(undefined, [1, state.columnSizes.shape[1]]),
   });
+  for (const contribution of contributions) {
+    if (container.hasBinding(contribution.symbol)) throw new SearError('Embedded Sheet owner is already bound.');
+    contribution.registerServices?.({ container });
+  }
+  for (const contribution of contributions) {
+    const plugin = contribution.create(container);
+    container.registerInstance(contribution.symbol, plugin);
+    pluginManager.registerPlugin(plugin);
+  }
   registerCellTypes(container.resolve(CellTypeCatalog.symbol), container.resolve(CellCommitStrategyRegistry.symbol));
   const lifecycle = new EditorLifecycleStack();
   const kernelLifecycle = createSheetKernelLifecycle(container, lifecycle);
   const { commands, queries, kernel } = kernelLifecycle;
+  const observations = container.resolve<ObservationRegistry>(ObservationRegistry.symbol);
+  const styles = container.resolve<SheetCellStyleRegistry>(SheetCellStyleRegistry.symbol);
+  lifecycle.add(() => observations.destroy());
+  lifecycle.add(() => styles.destroy());
   const interactions = container.resolve<SheetInteractionStore>(SheetInteractionStore.symbol);
   const cellEditor = container.resolve<SheetCellEditorPlugin>(SheetCellEditorPlugin.symbol);
   const plugins = pluginManager.getAllPlugins();
-  registerSheetKernelCommandContributions(plugins, commands, queries);
-  commands.register(UpdateEmbeddedSheetCellCommand, ({ row, column, value }) => {
-    const matrix = sheetData.getState().sheetData;
-    if (!Number.isSafeInteger(row) || !Number.isSafeInteger(column) ||
-      row < 0 || column < 0 || row >= matrix.shape[0] || column >= matrix.shape[1]) {
-      throw new SearError('Embedded Sheet cell address is outside the matrix.');
-    }
-    const previous = matrix.getItem(row, column);
-    if (JSON.stringify(previous) === JSON.stringify(value)) {
-      return new PipelineExecutionCommand(UpdateEmbeddedSheetCellCommand.id, new Pipeline(UpdateEmbeddedSheetCellCommand.id));
-    }
-    return new TransactionPipelineCommand(
-      UpdateEmbeddedSheetCellCommand.id,
-      createTransaction(SheetDataPlugin.pluginKey, [createUpdateCellOTOperation([row, column], value, previous)]),
-    );
+  registerSheetOwnerContributions(container, plugins);
+  kernelLifecycle.initialize(() => {
+    bindSheetKernelDispatch(container, kernel, interactions);
+    registerSheetCommitObservations(kernel, observations);
   });
-  kernelLifecycle.initialize(() => bindSheetKernelDispatch(container, kernel, interactions));
   kernelLifecycle.start();
   lifecycle.add(() => {
     if (cellEditor.isEditing()) commands.run(CancelCellEditCommand, undefined);
@@ -103,17 +101,11 @@ export function createEmbeddedSheetKernel(
     kernel,
     commands,
     queries,
-    readCellChanges(publication: SheetKernelPublication): EmbeddedSheetCellChange[] {
-      return (publication.changes.get(sheetData) ?? []).flatMap((transaction) =>
-        transaction.operations.filter(isUpdateCellOperation<CellMatrixElement>).map((operation) => ({
-          row: operation.p[0],
-          column: operation.p[1],
-          value: sheetData.getState().sheetData.getItem(operation.p[0], operation.p[1]),
-        })),
-      );
-    },
+    observations,
     seal(): () => void {
       queries.enforceWriteBoundary(assertWrite);
+      observations.enforceWriteBoundary(assertWrite, commands.runWithoutMutationAuthority.bind(commands), cloneSessionStateValue);
+      sealCellExtensionWrites(styles, assertWrite);
       ConfigEngine.prototype.enforceCommandBoundary.call(configEngine, commands.isExecuting);
       commands.enforceRegistrationBoundary(assertWrite);
       return assertWrite;

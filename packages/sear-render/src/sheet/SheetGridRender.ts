@@ -2,7 +2,7 @@ import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Injectable, Inject } from '@searsuite/sear-foundation-di';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ConfigUnit } from '@searsuite/sear-assembly-config';
@@ -36,7 +36,7 @@ const sheetGridRenderPluginRenderConfig = {
 
 /** Renders visible sheet body cells. */
 @Injectable()
-export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetGridRender extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   readonly #visibleCells = new WeakMap<Node<CellProperties>, VisibleCell>();
   readonly #cellVisualReaders: SheetCellVisualReaderRegistry;
 
@@ -55,7 +55,7 @@ export class SheetGridRender extends ViewExtensionBase<SearCoreSheet, CellProper
   }
 
   /** Handles double-click interactions on grid cells. */
-  public onDblClick(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): void {}
+  public onDblClick(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {}
 
   /** Registers default body grid configuration. */
   public override registerConfig() {

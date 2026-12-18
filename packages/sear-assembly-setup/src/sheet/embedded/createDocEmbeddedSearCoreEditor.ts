@@ -3,6 +3,7 @@ import { type TableAxisCSR } from '@searsuite/sear-domain-doc';
 import { cloneCellMatrixElement, type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 import { createTableAxisDimensions } from '../../createTableAxisDimensions';
+import { measureEmbeddedSheet } from './measureEmbeddedSheet';
 import { docSheetTableHeaderOffset } from './DocSheetTableHeaders';
 import { mountEmbeddedSheetView, type EmbeddedSheetHost } from './mountEmbeddedSheetView';
 
@@ -21,10 +22,7 @@ export function createDocEmbeddedSearCoreEditor({
   const [rows, columns] = sheetMatrix.shape;
   const rowSizes = createTableAxisDimensions(rowSizeData, rows, defaultSheetConfig.defaultRowSize);
   const columnSizes = createTableAxisDimensions(columnSizeData, columns, defaultSheetConfig.defaultColumnSize);
-  const size = Object.freeze({
-    width: docSheetTableHeaderOffset.x + (columns ? columnSizes.getDimensionRightBoundaryByIndex(columns - 1) : 0),
-    height: docSheetTableHeaderOffset.y + (rows ? rowSizes.getDimensionRightBoundaryByIndex(rows - 1) : 0),
-  });
+  const size = measureEmbeddedSheet(rowSizes, columnSizes, docSheetTableHeaderOffset);
 
   return {
     getSize: () => size,

@@ -35,7 +35,7 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
 
   public updateDocument(previous: readonly RichDocNode[], document: readonly RichDocNode[], operations: readonly RichDocOTOperation[]): void {
     if (!operations.length || !this.#mounted.size) return;
-    // Root structure changes have their own node lifecycle. Cell commands retain the root rank.
+    // Root structure changes have their own node lifecycle. Cell and dimension commands retain the root rank.
     if (operations.some((operation) => operation.p.length <= 1)) return;
     const affected = new Map<number, RichDocOTOperation[]>();
     for (const operation of operations) {
@@ -49,7 +49,7 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
       const before = previous[index];
       const next = document[index];
       const adapter = this.#mounted.get(before);
-      if (!adapter || !next || before === next || !adapter.translateDocCellCommands(before, next, group)) continue;
+      if (!adapter || !next || before === next || !adapter.translateDocCommands(before, next, group)) continue;
       this.#mounted.delete(before);
       this.#projections.delete(before);
       this.#mounted.set(next, adapter);

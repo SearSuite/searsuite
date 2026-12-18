@@ -1,4 +1,4 @@
-import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
 import { computeViewportRange } from '../../ViewportRange';
 import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
@@ -10,7 +10,7 @@ import { CellBorderLineNode, type BorderLineSegment } from './CellBorderLineNode
 
 /** Builds only visible edge nodes; merged interiors never receive custom strokes. */
 export function renderCellBorders(
-  core: SearCoreSheet, matrix: CellBorderMatrix, retained?: ReadonlyMap<string, CellBorderLineNode>,
+  core: SheetPresentationContext, matrix: CellBorderMatrix, retained?: ReadonlyMap<string, CellBorderLineNode>,
 ): CellBorderLineNode[] {
   const engine = core.getDataEngine();
   const rowSizes = readSheetRowSizes(engine);

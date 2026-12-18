@@ -1,7 +1,7 @@
 import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { Injectable, Inject } from '@searsuite/sear-foundation-di';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 
@@ -22,7 +22,7 @@ const key = new PluginKey('SheetGrid');
 
 /** Composite plugin that assembles sheet chrome, body grid, and merged-cell nodes. */
 @Injectable()
-export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetGridView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   /** The cell scene is independent of the selected range. */
   public readonly retainOnInteractionChange = true;
 
@@ -62,7 +62,7 @@ export class SheetGridView extends ViewExtensionBase<SearCoreSheet, CellProperti
   }
 
   /** Forwards double-click handling to the body grid renderer. */
-  public onDblClick(earCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): void {
+  public onDblClick(earCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {
     this.#sheetGridRender.onDblClick(earCore, event);
   }
 

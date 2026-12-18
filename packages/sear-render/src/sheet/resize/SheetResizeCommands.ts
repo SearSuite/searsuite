@@ -1,7 +1,6 @@
 import { defineSheetCommand } from '@searsuite/sear-assembly-commands';
 
-/** Supported resize interaction axis. */
-export type SheetResizeAxis = 'row' | 'col';
+import { type SheetResizeAxis } from '@searsuite/sear-plugin-resize';
 
 /** One captured size at the start of a resize drag. */
 export interface SheetResizeDragInitialSize {

@@ -1,3 +1,6 @@
+import { DocRenderEngine } from '@searsuite/sear-render-engine';
+import { RenderDocCommand } from '../../DocViewCommands';
+import { type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { defineDocCommand, DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { RedoDocCommand, ReplaceDocTableCellContentCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
 import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
@@ -23,7 +26,7 @@ import {
   type DocViewSetupContext,
 } from '../../DocViewContracts';
 import { DocCaretViewKey, DocSelectionViewKey } from '../../DocViewKeys';
-import { EmbeddedSheetViewExtensionsSymbol, type EmbeddedSheetViewImplementation } from '../../../sheet/embedded/EmbeddedSheetViewExtensions';
+import { EmbeddedSheetViewExtensionsSymbol, EmbeddedSheetPluginsSymbol, type EmbeddedSheetViewImplementation } from '../../../sheet/embedded/EmbeddedSheetViewExtensions';
 import { DocSheetTableBlockNode } from './DocSheetTableBlockNode';
 import { DocTableBlockRenderer } from './DocTableBlockRenderer';
 import { SheetTableBlockRenderer } from './SheetTableBlockRenderer';
@@ -72,8 +75,15 @@ export class DocSheetTableView extends DocView {
           textShaper: container.resolve(TextShaper.symbol),
           cursorEngine: container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
           pointerCapture: container.resolve(PointerCapture.symbol),
+          plugins: container.hasBinding(EmbeddedSheetPluginsSymbol)
+            ? container.resolve<readonly EmbeddedSheetPluginContribution[]>(EmbeddedSheetPluginsSymbol) : undefined,
           viewExtensions: container.hasBinding(EmbeddedSheetViewExtensionsSymbol)
             ? container.resolve<readonly EmbeddedSheetViewImplementation[]>(EmbeddedSheetViewExtensionsSymbol) : undefined,
+          requestContentRender: () => {
+            const commands = container.resolve<DocCommandBus>(DocCommandBus.symbol);
+            container.resolve<DocRenderEngine>(DocRenderEngine.symbol).invalidateScreenCache();
+            if (!commands.isExecuting()) commands.run(RenderDocCommand, undefined);
+          },
           requestInteractionRender: () => {
             const commands = container.resolve<DocCommandBus>(DocCommandBus.symbol);
             if (!commands.isExecuting()) commands.run(refreshSheetTableSelection, undefined);

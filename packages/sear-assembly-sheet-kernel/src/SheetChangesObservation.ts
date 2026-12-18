@@ -1,6 +1,8 @@
-import { defineEventObservation } from '@searsuite/sear-foundation-subscription';
+import { defineEventObservation, type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type OTEncodedValue } from '@searsuite/sear-domain-ot';
-import { type SheetKernelPublication } from './SheetKernel';
+import { type SheetKernel, type SheetKernelPublication } from './SheetKernel';
+
+import { SheetCommitObservation } from './SheetCommitObservation';
 
 /** Changes to one persisted owner within an atomic sheet publication. */
 export interface SheetOwnerChange {
@@ -46,4 +48,18 @@ export function describeSheetChanges(commit: SheetKernelPublication): SheetOwner
     changes.push({ modules: contributions.map((contribution) => contribution.key), detail });
   }
   return changes;
+}
+
+/** Registers the common committed-state observations for any mounted Sheet kernel. */
+export function registerSheetCommitObservations(kernel: SheetKernel, observations: ObservationRegistry): void {
+  observations.register(SheetCommitObservation, {
+    getSnapshot: () => kernel.getCommitSnapshot(),
+    subscribe: (listener) => kernel.subscribeCommits(listener),
+  });
+  observations.register(SheetChangesObservation, {
+    subscribe: (listener) => kernel.subscribePublications((commit) => {
+      const changes = describeSheetChanges(commit);
+      if (changes.length) listener({ revision: commit.revision, changes });
+    }),
+  });
 }

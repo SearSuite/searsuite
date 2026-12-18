@@ -1,11 +1,9 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { SheetResizePlugin } from '@searsuite/sear-plugin-resize';
+import { SheetResizePlugin, SheetResizeAxis as ResizeAxis } from '@searsuite/sear-plugin-resize';
 import {
   type ResizePointer,
   type DragTarget,
-  ResizeAxis,
-  HEADER_WIDTH,
-  HEADER_HEIGHT,
+  readResizeHeaderOffset,
   MIN_ROW_HEIGHT,
   MIN_COL_WIDTH,
   readResizeSheetFields,
@@ -17,7 +15,7 @@ import {
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 
 import { DataEngine } from '@searsuite/sear-domain-state';
@@ -109,7 +107,7 @@ interface ResizeDragState {
 
 /** Owns row and column resize state, interaction, and visual feedback. */
 @Injectable()
-export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   public static readonly symbol = Symbol.for('SheetResizeView');
   readonly #stateOwner: SheetResizePlugin;
   readonly #coordEngine: CoordinateEngine;
@@ -127,8 +125,9 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
 
   readonly #MARKER_STROKE = 'rgba(56, 110, 246, 0.9)';
   readonly #unregisterCursorPositionRules: (() => void)[];
+  #disposeKeyboard: (() => void) | undefined;
   #shouldConsumeNextDoubleClick = false;
-  #commandCore: SearCoreSheet | null = null;
+  #commandCore: SheetPresentationContext | null = null;
   #projectedCells: SheetResizeProjectedCells | null = null;
   #registeredCommandBus: SheetCommandBus | null = null;
   #disposePointerCapture: (() => void) | null = null;
@@ -187,10 +186,20 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     }
     this.#registeredCommandBus = commands;
     registerSheetResizeDragCommands(commands, this);
-    this.#keyboardRouter?.subscribe({
+    const dispose = this.#keyboardRouter?.subscribe({
       onHideRows: () => this.#hideSelectedAxis('row'),
       onHideColumns: () => this.#hideSelectedAxis('column'),
     });
+    this.#disposeKeyboard = typeof dispose === 'function' ? dispose : undefined;
+  }
+
+  /** Releases the view's cursor rules and any in-progress pointer capture. */
+  public destroyView(): void {
+    this.#disposePointerCapture?.();
+    this.#disposePointerCapture = null;
+    this.#disposeKeyboard?.();
+    for (const unregister of this.#unregisterCursorPositionRules.splice(0).reverse()) unregister();
+    if (this.#dragState.isDragging) this.#cursorEngine.override(null);
   }
 
   #hideSelectedAxis(axis: 'row' | 'column'): void {
@@ -265,7 +274,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
   }
 
   /** @inheritdoc */
-  public onMouseMove(searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseMove(searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     const pointer = getResizePointer(this.#coordEngine, _event);
     const { world } = pointer;
     const state = this.#dragState;
@@ -281,7 +290,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
   }
 
   /** @inheritdoc */
-  public onMouseDown(searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseDown(searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     const pointer = getResizePointer(this.#coordEngine, _event);
     const { world } = pointer;
 
@@ -335,12 +344,12 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
   }
 
   /** @inheritdoc */
-  public onMouseUp(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): void {
+  public onMouseUp(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {
     this.#finishResizeDrag(searCore, getResizePointer(this.#coordEngine, event).world);
   }
 
   /** @inheritdoc */
-  public onDblClick(searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onDblClick(searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (this.#shouldConsumeNextDoubleClick) {
       this.#shouldConsumeNextDoubleClick = false;
       return false;
@@ -354,15 +363,20 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     return false;
   }
 
+  #minimumSize(core: SheetPresentationContext, axis: ResizeAxis): number {
+    const config = core.configEngine?.getDefaultConfig?.() as Partial<SheetConfig> | undefined;
+    return axis === ResizeAxis.Row ? config?.minRowSize ?? MIN_ROW_HEIGHT : config?.minColumnSize ?? MIN_COL_WIDTH;
+  }
+
   #dispatchResize(
-    searCore: SearCoreSheet,
+    searCore: SheetPresentationContext,
     dragTarget: DragTarget,
     dragStartWorld: { x: number; y: number },
     currentWorld: { x: number; y: number },
   ): void {
     const { type, primaryIndex, initialSizes } = dragTarget;
     const delta = type === ResizeAxis.Row ? currentWorld.y - dragStartWorld.y : currentWorld.x - dragStartWorld.x;
-    const minSize = type === ResizeAxis.Row ? MIN_ROW_HEIGHT : MIN_COL_WIDTH;
+    const minSize = this.#minimumSize(searCore, type);
     const primarySize = initialSizes.get(primaryIndex);
     if (primarySize === undefined) return;
     const newSize = Math.max(minSize, primarySize + delta);
@@ -376,7 +390,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     this.#runCommand(searCore, type === ResizeAxis.Row ? ResizeSheetRowsCommand : ResizeSheetColumnsCommand, { sizes });
   }
 
-  #dispatchUnhide(searCore: SearCoreSheet, type: ResizeAxis, index: number): void {
+  #dispatchUnhide(searCore: SheetPresentationContext, type: ResizeAxis, index: number): void {
     const sheetFields = readResizeSheetFields(searCore, this.#stateOwner.getState().dimensions);
     const originalSize =
       type === ResizeAxis.Row
@@ -386,7 +400,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     this.#runCommand(searCore, type === ResizeAxis.Row ? UnhideSheetRowsCommand : UnhideSheetColumnsCommand, { index });
   }
 
-  #startResizePointerCapture(searCore: SearCoreSheet): void {
+  #startResizePointerCapture(searCore: SheetPresentationContext): void {
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = this.#pointerCapture.start({
       onMove: (capturedEvent) => this.#updateCapturedResizeDrag(searCore, capturedEvent),
@@ -394,7 +408,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     });
   }
 
-  #updateCapturedResizeDrag(searCore: SearCoreSheet, event: PointerCapturePoint): void {
+  #updateCapturedResizeDrag(searCore: SheetPresentationContext, event: PointerCapturePoint): void {
     const world = this.#getCapturedWorld(event);
     if (!world) return;
     const state = this.#dragState;
@@ -407,7 +421,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     return this.#coordEngine.screenToWorld(event.view.x, event.view.y);
   }
 
-  #finishResizeDrag(searCore: SearCoreSheet, currentWorld: { x: number; y: number } | null): void {
+  #finishResizeDrag(searCore: SheetPresentationContext, currentWorld: { x: number; y: number } | null): void {
     const state = this.#dragState;
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
@@ -491,7 +505,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     return detectResizeHandle(position.core, this.#toResizePointer(position), this.#stateOwner.getState().dimensions);
   }
 
-  #dispatchAutoFit(searCore: SearCoreSheet, handle: DragTarget): void {
+  #dispatchAutoFit(searCore: SheetPresentationContext, handle: DragTarget): void {
     if (!this.#textShaper) return;
     const sheetFields = readResizeSheetFields(searCore, this.#stateOwner.getState().dimensions);
     if (!sheetFields) return;
@@ -599,7 +613,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     return { width, height };
   }
 
-  #runCommand<Input>(_searCore: SearCoreSheet, definition: SheetCommandDefinition<Input>, input: Input): void {
+  #runCommand<Input>(_searCore: SheetPresentationContext, definition: SheetCommandDefinition<Input>, input: Input): void {
     const commands = this.#resolveCommandBus('runCommand');
     if (!commands) return;
     this.#commandCore = _searCore;
@@ -618,12 +632,13 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
   }
 
   /** Renders SheetResizePlugin scene output. */
-  public render(searCore: SearCoreSheet): Node<CellProperties>[] | null {
+  public render(searCore: SheetPresentationContext): Node<CellProperties>[] | null {
     const nodes: Node<CellProperties>[] = [];
     const markerNodes = this.#renderHiddenMarkers(searCore);
     if (markerNodes) nodes.push(...markerNodes);
 
     const state = this.#dragState;
+    const { x: headerWidth, y: headerHeight } = readResizeHeaderOffset(searCore);
     if (state.isDragging && state.dragTarget && state.dragStartWorld && state.currentWorld) {
       const { type, primaryIndex, initialSizes } = state.dragTarget;
       const initialSize = initialSizes.get(primaryIndex) ?? 0;
@@ -637,9 +652,9 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
 
       if (type === ResizeAxis.Row) {
         const deltaY = state.currentWorld.y - state.dragStartWorld.y;
-        const newSize = Math.max(MIN_ROW_HEIGHT, initialSize + deltaY);
+        const newSize = Math.max(this.#minimumSize(searCore, type), initialSize + deltaY);
 
-        const rowTop = sheetFields.rowSizes.getDimensionLeftBoundaryByIndex(primaryIndex) + HEADER_HEIGHT;
+        const rowTop = sheetFields.rowSizes.getDimensionLeftBoundaryByIndex(primaryIndex) + headerHeight;
         const lineY = rowTop + newSize;
 
         line = {
@@ -650,9 +665,9 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
         };
       } else {
         const deltaX = state.currentWorld.x - state.dragStartWorld.x;
-        const newSize = Math.max(MIN_COL_WIDTH, initialSize + deltaX);
+        const newSize = Math.max(this.#minimumSize(searCore, type), initialSize + deltaX);
 
-        const colLeft = sheetFields.columnSizes.getDimensionLeftBoundaryByIndex(primaryIndex) + HEADER_WIDTH;
+        const colLeft = sheetFields.columnSizes.getDimensionLeftBoundaryByIndex(primaryIndex) + headerWidth;
         const lineX = colLeft + newSize;
 
         line = {
@@ -674,18 +689,19 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
     return nodes.length > 0 ? nodes : null;
   }
 
-  #renderHiddenMarkers(searCore: SearCoreSheet): Node<CellProperties>[] | null {
+  #renderHiddenMarkers(searCore: SheetPresentationContext): Node<CellProperties>[] | null {
     const sheetFields = readResizeSheetFields(searCore, this.#stateOwner.getState().dimensions);
     if (!sheetFields) return null;
 
     const { rowSizes, columnSizes } = sheetFields;
+    const { x: headerWidth, y: headerHeight } = readResizeHeaderOffset(searCore);
     const nodes: Node<CellProperties>[] = [];
     const markerDepth = this.depth + 20;
 
     sheetFields.rowHiddenOriginalSizes.forEachStored((_value, _row, rowIndex) => {
       const rowBoundary = rowSizes.getDimensionRightBoundaryByIndex(rowIndex);
-      const cy = rowBoundary + HEADER_HEIGHT;
-      const cx = Math.round(HEADER_WIDTH / 2);
+      const cy = rowBoundary + headerHeight;
+      const cx = Math.round(headerWidth / 2);
 
       const triW = 8;
       const triH = 4;
@@ -732,8 +748,8 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
 
     sheetFields.columnHiddenOriginalSizes.forEachStored((_value, _row, colIndex) => {
       const colBoundary = columnSizes.getDimensionRightBoundaryByIndex(colIndex);
-      const cx = colBoundary + HEADER_WIDTH;
-      const cy = Math.round(HEADER_HEIGHT / 2);
+      const cx = colBoundary + headerWidth;
+      const cy = Math.round(headerHeight / 2);
 
       const triW = 4;
       const triH = 8;
@@ -787,7 +803,7 @@ export class SheetResizeView extends ViewExtensionBase<SearCoreSheet, CellProper
    * @param transaction - Transaction to inspect for resize operations.
    * @returns Viewport dirty rectangle when a resize occurred, otherwise null.
    */
-  public dirtyRect(searCore: SearCoreSheet, transaction: Transaction): PositionRect<unknown> | null {
+  public dirtyRect(searCore: SheetPresentationContext, transaction: Transaction): PositionRect<unknown> | null {
     const hasResize = transaction.operations.some(
       (operation) => isResizeRowOperation(operation) || isResizeColOperation(operation),
     );

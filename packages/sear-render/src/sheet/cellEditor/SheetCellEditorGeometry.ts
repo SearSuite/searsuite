@@ -1,4 +1,4 @@
-import type { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import type { SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import type { PluginKey } from '@searsuite/sear-assembly-plugin';
 import type { Point } from '@searsuite/sear-foundation-rect';
 import type { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
@@ -17,7 +17,7 @@ import type { EditorState } from '@searsuite/sear-plugin-cell-editor';
  * Returns null if the event has no valid cell target.
  */
 export function buildSelectionUpdate(
-  searCore: SearCoreSheet,
+  searCore: SheetPresentationContext,
   event: EventWithOffsetAndTarget<CellProperties>,
   extendFromEdit?: PluginKey,
 ): { anchor: Point; focus: Point; active?: Point } | null {

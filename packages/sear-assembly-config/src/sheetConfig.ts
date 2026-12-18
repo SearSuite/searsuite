@@ -8,6 +8,9 @@ export interface SheetConfig {
   readonly sheetOffsetY: number;
   readonly defaultCellAlign: SheetHorizontalAlignment;
   readonly defaultCellVerticalAlign: SheetVerticalAlignment;
+  /** Minimum size allowed by the resize gesture. */
+  readonly minRowSize?: number;
+  readonly minColumnSize?: number;
   readonly defaultRowSize: number;
   readonly defaultColumnSize: number;
   readonly sheetCellFontSize: number;

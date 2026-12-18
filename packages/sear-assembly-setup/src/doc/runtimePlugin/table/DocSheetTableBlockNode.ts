@@ -134,12 +134,12 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
 
   /** Paints transient Sheet interaction in the table's own coordinate space. */
   public paintInteraction(context: RenderContext, active: boolean): void {
+    this.#view?.paintViews(context);
     context.save();
     try {
       context.beginPath();
       context.rect(0, 0, this.width, this.height);
       context.clip();
-      this.#view?.paintViews(context);
       if (active) {
         if (this.isEditing()) this.#view?.editing.paint(context);
         else this.#view?.selection.paint(context);

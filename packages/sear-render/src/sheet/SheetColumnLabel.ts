@@ -1,12 +1,12 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ScrollManagerState } from '@searsuite/sear-render-scroll';
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { ConfigUnit, defaultSheetConfig } from '@searsuite/sear-assembly-config';
+import { ConfigUnit, defaultSheetConfig, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { AffixCell, CellProperties, CellRegion } from '@searsuite/sear-render-registry';
 import { Node } from '@searsuite/sear-render-node';
 import { SheetHorizontalAlignment } from '@searsuite/sear-plugin-alignment';
@@ -21,10 +21,12 @@ interface ISheetColumnLabel {}
 
 /** Renders sticky column header cells for the visible viewport range. */
 @Injectable()
-export class SheetColumnLabelView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetColumnLabelView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   /** Reads the column header render configuration from ConfigEngine. */
-  public getConfig(searCore: SheetGridRenderContext): typeof SheetColumnLabelView.defaultConfig {
-    return searCore.configEngine.getConfig(this.key) as typeof SheetColumnLabelView.defaultConfig;
+  public getConfig(searCore: SheetGridRenderContext): typeof SheetColumnLabelView.defaultConfig & { defaultHeight: number } {
+    const style = searCore.configEngine.getConfig(this.key) as typeof SheetColumnLabelView.defaultConfig;
+    const config = searCore.configEngine.getDefaultConfig() as Partial<SheetConfig>;
+    return { ...style, defaultHeight: config.sheetOffsetY ?? defaultSheetConfig.sheetOffsetY };
   }
 
   /** DI token for resolving the column header plugin. */
@@ -32,7 +34,6 @@ export class SheetColumnLabelView extends ViewExtensionBase<SearCoreSheet, CellP
 
   /** Default visual configuration for column headers. */
   public static readonly defaultConfig = {
-    defaultHeight: defaultSheetConfig.sheetOffsetY,
     defaultBackgroundColor: 'rgba(250, 251, 251, 1)',
     defaultBorderColor: 'rgba(220, 221, 229, 1)',
   };
@@ -79,7 +80,7 @@ export class SheetColumnLabelView extends ViewExtensionBase<SearCoreSheet, CellP
     }
     const freeze = readSheetFreeze(dataEngine);
 
-    const pluginConfig = searCore.configEngine.getConfig(this.key) as typeof SheetColumnLabelView.defaultConfig;
+    const pluginConfig = this.getConfig(searCore);
     const { defaultHeight } = pluginConfig;
     const { renderCoordinatorManager } = searCore.renderEngine;
 

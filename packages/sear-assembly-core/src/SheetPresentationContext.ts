@@ -17,5 +17,7 @@ export interface SheetPresentationContext {
     readonly renderCoordinatorManager: SheetRenderCoordinatorManager;
   };
   getStage(): SceneGraph<CellProperties>;
+  /** Rebuilds the viewport after a view changes the body cell presentation. */
+  refreshViewport(): void;
   requestRender(...views: Pick<ViewExtension<SheetPresentationContext, CellProperties>, 'key'>[]): void;
 }

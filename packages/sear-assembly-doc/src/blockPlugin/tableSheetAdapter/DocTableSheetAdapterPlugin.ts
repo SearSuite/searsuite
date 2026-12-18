@@ -3,6 +3,8 @@ import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { findDocTextPath } from '@searsuite/sear-domain-commands';
 import {
   DocTableNodeType,
+  DocTableAttribute,
+  type TableAttrs,
   docPathsEqual,
   normalizeDocForEdit,
   type DocCursorPos,
@@ -17,7 +19,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 import { DocPlugin, type DocPluginSetupContext, type DocPluginSetupRuntime } from '../../plugin/DocPluginContracts';
-import { convertDocTableToSheet } from './convertDocTableToSheet';
+import { convertDocTableToSheet, visitDocTableCells } from './convertDocTableToSheet';
 
 /** Input accepted by ConvertDocTableToSheetCommand. */
 export interface ConvertDocTableToSheetInput {
@@ -43,12 +45,16 @@ export const ConvertDocTableToSheetCommand = defineDocCommand<
   ConvertDocTableToSheetResult
 >('doc.convertTableToSheet');
 
-/** Replaces one source cell's rich-document content against an immutable table snapshot. */
-export interface ReplaceDocTableCellContentInput {
+/** Immutable table address shared by table mutation commands. */
+export interface DocTableCommandSource {
   /** Exact immutable source node supplied by the committed document query. */
   readonly table: ReadonlyDocNodeSchema;
   /** Last observed top-level table index. */
   readonly tableIndex: number;
+}
+
+/** Replaces one source cell's rich-document content against an immutable table snapshot. */
+export interface ReplaceDocTableCellContentInput extends DocTableCommandSource {
   /** Source row child index. */
   readonly row: number;
   /** Source cell child index, excluding positions covered by merges. */
@@ -69,7 +75,18 @@ export const ReplaceDocTableCellContentCommand = defineDocCommand<
   ReplaceDocTableCellContentResult
 >('doc.replaceTableCellContent');
 
-/** Optional Doc business adapter for projecting tables and applying Sheet cell edits. */
+/** Sets one sparse dimension attribute on an existing table. */
+export interface ResizeDocTableInput extends DocTableCommandSource {
+  readonly attribute: DocTableAttribute.RowHeights | DocTableAttribute.ColumnWidths;
+  readonly sizes: TableAxisCSR;
+}
+
+/** Persists the committed Sheet resize using Doc's attribute transaction. */
+export const ResizeDocTableCommand = defineDocCommand<ResizeDocTableInput, DocCommandResult & { readonly applied: boolean }>(
+  'doc.resizeTable',
+);
+
+/** Optional Doc business adapter for projecting tables and applying Sheet cell and dimension changes. */
 @Injectable()
 export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
   public readonly repaint = true;
@@ -109,10 +126,53 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
         return { pipeline: new Pipeline(id), sheetMatrix, cellMergeMatrix, rowSizes, columnSizes };
       },
     }));
+    commands.register(ResizeDocTableCommand, (input) => ({
+      id: ResizeDocTableCommand.id,
+      execute: () => this.#resizeTable(input),
+    }));
     commands.register(ReplaceDocTableCellContentCommand, (input) => ({
       id: ReplaceDocTableCellContentCommand.id,
       execute: () => this.#replaceCellContent(input),
     }));
+  }
+
+  #resizeTable(input: ResizeDocTableInput): DocCommandResult & { readonly applied: boolean } {
+    const pipeline = new Pipeline(ResizeDocTableCommand.id);
+    const runtime = this.#requireRuntime();
+    const document = runtime.document.input.session.pendingDoc;
+    const tableIndex = document[input.tableIndex] === input.table
+      ? input.tableIndex
+      : document.indexOf(input.table as RichDocNode);
+    const table = document[tableIndex];
+    if (table?.type !== DocTableNodeType.Table) return { pipeline, applied: false };
+    const { attribute, sizes } = input;
+    if (attribute !== DocTableAttribute.RowHeights && attribute !== DocTableAttribute.ColumnWidths) {
+      return { pipeline, applied: false };
+    }
+    const previous = (table.attrs as TableAttrs | undefined)?.[attribute];
+    const count = previous?.shape[1] ?? (attribute === DocTableAttribute.RowHeights
+      ? table.content.length : visitDocTableCells(table)[1]);
+    if (sizes.shape[0] !== 1 || sizes.shape[1] !== count ||
+      !Number.isFinite(sizes.defaultValue) || sizes.defaultValue < 0 ||
+      sizes.indices.length !== 2 || sizes.indices[0] !== 0 || sizes.indices[1] !== sizes.data.length ||
+      sizes.indptr.length !== sizes.data.length ||
+      sizes.data.some((size) => !Number.isFinite(size) || size < 0) ||
+      sizes.indptr.some((index, position) => !Number.isSafeInteger(index) || index < 0 || index >= count ||
+        (position > 0 && index <= sizes.indptr[position - 1]))) {
+      return { pipeline, applied: false };
+    }
+    if (JSON.stringify(previous) === JSON.stringify(sizes)) return { pipeline, applied: true };
+    const transaction = runtime.document.input.createTransaction((transaction) =>
+      transaction.addStep({
+        ops: [{
+          p: [tableIndex, attribute],
+          [RichDocOTActionName.UpdateAttrs]: { prev: previous, value: sizes },
+        }],
+        mapSelection: (selection) => selection,
+      }),
+    );
+    pipeline.addTransaction(ResizeDocTableCommand.id, transaction);
+    return { pipeline, applied: true };
   }
 
   #replaceCellContent(input: ReplaceDocTableCellContentInput): ReplaceDocTableCellContentResult {

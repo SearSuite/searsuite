@@ -1,4 +1,5 @@
-import { type SearCoreSheet, type SheetPresentationContext } from '@searsuite/sear-assembly-core';
+import { defaultSheetConfig, type SheetConfig } from '@searsuite/sear-assembly-config';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { type Rect as RectRange } from '@searsuite/sear-foundation-rect';
 import { type CoordinateEngine } from '@searsuite/sear-render-coord';
@@ -17,7 +18,7 @@ import { type DataEngine } from '@searsuite/sear-domain-state';
 import { readSheetCellAlignments } from '@searsuite/sear-plugin-alignment';
 import { type CellFormatMatrix, readSheetCellFormats } from '@searsuite/sear-plugin-cell-format';
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
-import type { SheetResizeDimensions } from '@searsuite/sear-plugin-resize';
+import { SheetResizeAxis as ResizeAxis, type SheetResizeDimensions } from '@searsuite/sear-plugin-resize';
 
 export interface ResizeSheetFields {
   sheetData: SheetMatrix;
@@ -42,16 +43,14 @@ export interface DragTarget {
   initialSizes: Map<number, number>;
 }
 
-export const ResizeAxis = {
-  Row: 'row',
-  Column: 'col',
-} as const;
-
-export type ResizeAxis = (typeof ResizeAxis)[keyof typeof ResizeAxis];
-
-export const HEADER_WIDTH = 50;
-
-export const HEADER_HEIGHT = 24;
+/** Reads the header geometry selected by the Sheet host. */
+export function readResizeHeaderOffset(core: SheetPresentationContext): { x: number; y: number } {
+  const config = core.configEngine?.getDefaultConfig?.() as Partial<SheetConfig> | undefined;
+  return {
+    x: config?.sheetOffsetX ?? defaultSheetConfig.sheetOffsetX,
+    y: config?.sheetOffsetY ?? defaultSheetConfig.sheetOffsetY,
+  };
+}
 
 const HANDLE_SIZE = 8;
 
@@ -100,12 +99,12 @@ export function readResizeSheetFields(
 }
 
 export function getSelectedIndices(
-  searCore: SearCoreSheet,
+  searCore: SheetPresentationContext,
   type: ResizeAxis,
   draggedIndex: number,
   dimensions: SheetResizeDimensions | null = null,
 ): number[] | null {
-  const selectionState = searCore.pluginManager.getPluginState<[RectRange, RectRange]>(SheetSelectionPlugin.pluginKey);
+  const selectionState = (searCore.getDataEngine?.() ?? searCore.dataEngine)?.getDataType<[RectRange, RectRange]>(SheetSelectionPlugin.pluginKey);
   if (!selectionState) return null;
 
   const bounds = selectionState[1];
@@ -143,20 +142,21 @@ export function detectResizeHandle(
 
   const { rowSizes, columnSizes } = sheetFields;
   const { world, view, region } = pointer;
+  const { x: headerWidth, y: headerHeight } = readResizeHeaderOffset(searCore);
 
   // Row and column headers are affixed on one axis.  Header membership
   // must be checked in viewport coordinates on that fixed axis, while
   // row/column boundaries remain sheet-world coordinates on the scroll
   // axis.  Using world coordinates for both made the header unreachable
   // after horizontal/vertical scrolling respectively.
-  const isRowHeader = region === CellRegion.RowHeader || (view.x < HEADER_WIDTH && view.y >= HEADER_HEIGHT);
-  const isColumnHeader = region === CellRegion.ColumnHeader || (view.y < HEADER_HEIGHT && view.x >= HEADER_WIDTH);
+  const isRowHeader = region === CellRegion.RowHeader || (view.x < headerWidth && view.y >= headerHeight);
+  const isColumnHeader = region === CellRegion.ColumnHeader || (view.y < headerHeight && view.x >= headerWidth);
 
   if (isRowHeader) {
-    const dataY = world.y - HEADER_HEIGHT;
+    const dataY = world.y - headerHeight;
     try {
       const rowIndex = rowSizes.getRightBoundaryColIndexByDimension(dataY);
-      const rowBottom = rowSizes.getDimensionRightBoundaryByIndex(rowIndex) + HEADER_HEIGHT;
+      const rowBottom = rowSizes.getDimensionRightBoundaryByIndex(rowIndex) + headerHeight;
       if (Math.abs(world.y - rowBottom) <= HANDLE_SIZE) {
         const currentHeight = rowSizes.getItem(0, rowIndex) || MIN_ROW_HEIGHT;
         return {
@@ -166,7 +166,7 @@ export function detectResizeHandle(
         };
       }
       if (rowIndex > 0) {
-        const prevRowBottom = rowSizes.getDimensionRightBoundaryByIndex(rowIndex - 1) + HEADER_HEIGHT;
+        const prevRowBottom = rowSizes.getDimensionRightBoundaryByIndex(rowIndex - 1) + headerHeight;
         if (Math.abs(world.y - prevRowBottom) <= HANDLE_SIZE) {
           const prevHeight = rowSizes.getItem(0, rowIndex - 1) || MIN_ROW_HEIGHT;
           return {
@@ -180,10 +180,10 @@ export function detectResizeHandle(
   }
 
   if (isColumnHeader) {
-    const dataX = world.x - HEADER_WIDTH;
+    const dataX = world.x - headerWidth;
     try {
       const colIndex = columnSizes.getRightBoundaryColIndexByDimension(dataX);
-      const colRight = columnSizes.getDimensionRightBoundaryByIndex(colIndex) + HEADER_WIDTH;
+      const colRight = columnSizes.getDimensionRightBoundaryByIndex(colIndex) + headerWidth;
       if (Math.abs(world.x - colRight) <= HANDLE_SIZE) {
         const currentWidth = columnSizes.getItem(0, colIndex) || MIN_COL_WIDTH;
         return {
@@ -193,7 +193,7 @@ export function detectResizeHandle(
         };
       }
       if (colIndex > 0) {
-        const prevColRight = columnSizes.getDimensionRightBoundaryByIndex(colIndex - 1) + HEADER_WIDTH;
+        const prevColRight = columnSizes.getDimensionRightBoundaryByIndex(colIndex - 1) + headerWidth;
         if (Math.abs(world.x - prevColRight) <= HANDLE_SIZE) {
           const prevWidth = columnSizes.getItem(0, colIndex - 1) || MIN_COL_WIDTH;
           return {
@@ -219,16 +219,17 @@ export function detectHiddenMarkerClick(
 
   const { rowSizes, columnSizes } = sheetFields;
   const { world, view, region } = pointer;
+  const { x: headerWidth, y: headerHeight } = readResizeHeaderOffset(searCore);
 
-  const isRowHeader = region === CellRegion.RowHeader || (view.x < HEADER_WIDTH && view.y >= HEADER_HEIGHT);
-  const isColumnHeader = region === CellRegion.ColumnHeader || (view.y < HEADER_HEIGHT && view.x >= HEADER_WIDTH);
+  const isRowHeader = region === CellRegion.RowHeader || (view.x < headerWidth && view.y >= headerHeight);
+  const isColumnHeader = region === CellRegion.ColumnHeader || (view.y < headerHeight && view.x >= headerWidth);
 
   if (isRowHeader) {
     const rowHidden = sheetFields.rowHiddenOriginalSizes;
     let hit: { type: ResizeAxis; index: number } | null = null;
     rowHidden.forEachStored((_value, _row, rowIndex) => {
       if (hit) return;
-      const rowBoundary = rowSizes.getDimensionRightBoundaryByIndex(rowIndex) + HEADER_HEIGHT;
+      const rowBoundary = rowSizes.getDimensionRightBoundaryByIndex(rowIndex) + headerHeight;
       if (Math.abs(world.y - rowBoundary) <= 6) {
         hit = { type: ResizeAxis.Row, index: rowIndex };
       }
@@ -241,7 +242,7 @@ export function detectHiddenMarkerClick(
     let hit: { type: ResizeAxis; index: number } | null = null;
     columnHidden.forEachStored((_value, _row, colIndex) => {
       if (hit) return;
-      const colBoundary = columnSizes.getDimensionRightBoundaryByIndex(colIndex) + HEADER_WIDTH;
+      const colBoundary = columnSizes.getDimensionRightBoundaryByIndex(colIndex) + headerWidth;
       if (Math.abs(world.x - colBoundary) <= 6) {
         hit = { type: ResizeAxis.Column, index: colIndex };
       }

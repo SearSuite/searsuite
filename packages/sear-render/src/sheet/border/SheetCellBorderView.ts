@@ -1,4 +1,4 @@
-import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { readSheetCellBorders } from '@searsuite/sear-plugin-cell-border';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
@@ -8,7 +8,8 @@ import { CellBorderLineNode } from './CellBorderLineNode';
 import { renderCellBorders } from './renderCellBorders';
 
 /** Independent scene projection of the border owner's committed field. */
-export class SheetCellBorderView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetCellBorderView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
+  public static readonly symbol = Symbol.for('SheetCellBorderView');
   /** The cell scene is independent of the selected range. */
   public readonly retainOnInteractionChange = true;
 
@@ -17,7 +18,7 @@ export class SheetCellBorderView extends ViewExtensionBase<SearCoreSheet, CellPr
   }
 
   /** Reuses resolved shared edges that remain visible at the new scroll position. */
-  public renderScrolled(context: SearCoreSheet, previous: readonly Node<CellProperties>[]) {
+  public renderScrolled(context: SheetPresentationContext, previous: readonly Node<CellProperties>[]) {
     const retained = new Map<string, CellBorderLineNode>();
     for (const node of previous) {
       if (node instanceof CellBorderLineNode && node.edgeKey) retained.set(node.edgeKey, node);
@@ -26,7 +27,7 @@ export class SheetCellBorderView extends ViewExtensionBase<SearCoreSheet, CellPr
     return borders ? renderCellBorders(context, borders, retained) : [];
   }
 
-  public render(context: SearCoreSheet) {
+  public render(context: SheetPresentationContext) {
     const borders = readSheetCellBorders(context.dataEngine);
     return borders ? renderCellBorders(context, borders) : [];
   }
