@@ -1,3 +1,6 @@
+import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
+import { SheetCommitObservation } from '@searsuite/sear-assembly-sheet-kernel';
+import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand } from '@searsuite/sear-plugin-resize';
 import type { InlineStyleState } from '@searsuite/sear-domain-doc';
 import { CursorEngine, CursorToken } from '@searsuite/sear-render-cursor';
 import { DocSheetTableBlockNode } from '../src/doc/runtimePlugin/table/DocSheetTableBlockNode';
@@ -5,6 +8,9 @@ import {
   CommandExecutionPhase,
   DocCommandBus,
   SheetCommandBus,
+  SheetQueryRegistry,
+  defineSheetQuery,
+  TransactionPipelineCommand,
   LocalActionCommand,
   defineSheetCommand,
   defineDocCommand,
@@ -60,6 +66,7 @@ import {
 import { DocKernel, ReadDocCommittedStateQuery, ReadDocDocumentQuery, ReadDocSelectionQuery, ReadDocTextQuery } from '@searsuite/sear-assembly-doc-kernel';
 import {
   Pipeline,
+  Plugin,
   PluginKey,
   PluginManager,
   SessionStateRegistry,
@@ -73,6 +80,7 @@ import {
   DocSheetTableView,
   DefaultEmbeddedSheetViews,
   EmbeddedSheetViewExtensionsSymbol,
+  EmbeddedSheetPluginsSymbol,
   FocusDocCommand,
   RenderDocCommand,
   type DocInputBindingRegistryCapability,
@@ -102,7 +110,7 @@ import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import { DocRenderEngine, RenderEngine } from '@searsuite/sear-render-engine';
-import { SheetCellEditorView, SheetSelectionRenderSemantics, SheetSelectionView } from '@searsuite/sear-render';
+import { SheetCellEditorView, SheetSelectionRenderSemantics, SheetSelectionView, SheetFocusCellView, SetSheetFocusHighlightCommand, ReadSheetFocusHighlightQuery } from '@searsuite/sear-render';
 import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 import {
   EventEngine,
@@ -702,7 +710,7 @@ describe('createDocEditor', () => {
     }
   });
 
-  it('mounts another Sheet view by DI and forwards its lifecycle, pointer events, commands, rendering and capture', () => {
+  it('mounts additional Sheet business and view contributions through DI and the shared client', () => {
     const input = new EventTarget();
     @Injectable()
     class TablePointerPlatform extends HeadlessPlatform {
@@ -726,20 +734,27 @@ describe('createDocEditor', () => {
     const capturedRelease = jest.fn();
     const destroyed = jest.fn();
     const command = defineSheetCommand<void>('test.embeddedView.press');
+    const readPressed = defineSheetQuery<void, boolean>('test.embeddedView.readPressed');
+    class ProbePlugin extends Plugin<boolean> {
+      public static readonly symbol = Symbol('ProbePlugin');
+      public constructor() { super({ key: new PluginKey('ProbePlugin'), state: false }); }
+      public registerState() { return { key: this.key, state: this.getState() }; }
+      public apply(): boolean { return true; }
+      public registerCommands(commands: SheetCommandBus): void {
+        commands.register(command, () => new TransactionPipelineCommand(command.id, createTransaction(this.key)));
+      }
+      public registerQueries(queries: SheetQueryRegistry): void {
+        queries.register(readPressed, () => this.getState());
+      }
+    }
     @Injectable()
     class ProbeView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
       public static readonly symbol = Symbol('ProbeView');
-      #show = false;
       public constructor(
         @Inject(SheetCommandBus.symbol) private readonly commands: SheetCommandBus,
+        @Inject(SheetQueryRegistry.symbol) private readonly queries: SheetQueryRegistry,
         @Inject(PointerCapture.symbol) private readonly capture: PointerCapture,
       ) { super(new PluginKey('ProbeView')); }
-      public registerCommands(commands: SheetCommandBus): void {
-        commands.register(command, () => new LocalActionCommand(command.id, () => {
-          this.#show = true;
-          pressed();
-        }));
-      }
       public initializeView(): void { events.push('initialize'); }
       public onMouseEnter(): void { events.push('enter'); }
       public onMouseMove(_core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {
@@ -748,6 +763,7 @@ describe('createDocEditor', () => {
       public onMouseDown(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean {
         expect(event.target?.properties).toMatchObject({ region: CellRegion.ColumnHeader, startColIndex: 0 });
         this.commands.run(command, undefined);
+        pressed();
         this.capture.start({ onMove: capturedMove, onRelease: capturedRelease });
         core.requestRender(this);
         return false;
@@ -757,13 +773,13 @@ describe('createDocEditor', () => {
       public onDblClick(): void { events.push('doubleClick'); }
       public onMouseLeave(): void { events.push('leave'); }
       public render(): Node<CellProperties>[] {
-        return this.#show ? [new FixBoxNode<CellProperties>({ x: 17, y: 18, width: 7, height: 8 }, { fill: '#ff0000', skipHit: true })] : [];
+        return this.queries.run(readPressed, undefined) ? [new FixBoxNode<CellProperties>({ x: 17, y: 18, width: 7, height: 8 }, { fill: '#ff0000', skipHit: true })] : [];
       }
       public destroyView(): void { this.capture.stop(); destroyed(); }
     }
     const table = DocNodeRegistry.create({
       type: DocTableNodeType.Table,
-      content: [{ type: DocTableNodeType.Row, content: [{ type: DocTableNodeType.Cell, content: [{ type: ParagraphNode.nodeType, content: [{ type: TextNode.nodeType, text: 'A' }] }] }] }],
+      content: [{ type: DocTableNodeType.Row, content: ['A', 'B'].map((text) => ({ type: DocTableNodeType.Cell, content: [{ type: ParagraphNode.nodeType, content: [{ type: TextNode.nodeType, text }] }] })) }],
     });
     const { editor, renderContext } = createRecordingDocEditor({
       viewport: { width: 300, height: 200 },
@@ -773,13 +789,27 @@ describe('createDocEditor', () => {
       viewExtensions: [DocSheetTableView],
       platform: TablePointerPlatform,
       pointerCapture: TablePointerCapture,
-      registerEnvironment: (di) => di.registerInstance(EmbeddedSheetViewExtensionsSymbol, [...DefaultEmbeddedSheetViews, ProbeView]),
+      registerEnvironment: (di) => {
+        di.registerInstance(EmbeddedSheetViewExtensionsSymbol, [...DefaultEmbeddedSheetViews, SheetFocusCellView, ProbeView]);
+        di.registerInstance(EmbeddedSheetPluginsSymbol, [{ symbol: ProbePlugin.symbol, create: () => new ProbePlugin() }]);
+      },
     });
     try {
       const layout = container.resolve<SearCoreDoc>(SearCoreDoc.symbol).getDocRenderLayoutState()!;
       const block = layout.layoutCache.getBlockByIndex(1)!;
       const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
       const node = scene.getNodeByNodeKey(block.id) as DocSheetTableBlockNode;
+      const sheet = node.adapter.getView();
+      const committed = jest.fn();
+      const disposeCommit = sheet.observations.subscribe(SheetCommitObservation, committed);
+      expect(sheet.queries.run(readPressed, undefined)).toBe(false);
+      expect(sheet.queries.run(ReadSheetFocusHighlightQuery, undefined)).toBe(false);
+      sheet.commands.run(SetSheetFocusHighlightCommand, true);
+      expect(sheet.queries.run(ReadSheetFocusHighlightQuery, undefined)).toBe(true);
+      sheet.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
+      const paintStart = renderContext.calls.length;
+      editor.commands.run(RenderDocCommand, undefined);
+      expect(renderContext.calls.slice(paintStart)).toContainEqual({ name: 'setFillStyle', args: ['#F1F3F5'] });
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const docSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
       const pointer = (name: string, x: number, y: number) => {
@@ -792,6 +822,9 @@ describe('createDocEditor', () => {
       const since = renderContext.calls.length;
       expect(pointer('mousedown', 35, 5).defaultPrevented).toBe(true);
       expect(pressed).toHaveBeenCalledTimes(1);
+      expect(sheet.queries.run(readPressed, undefined)).toBe(true);
+      expect(committed).toHaveBeenCalled();
+      disposeCommit();
       expect(renderContext.calls.slice(since)).toContainEqual({ name: 'rect', args: [17, 18, 7, 8] });
       expect(node.adapter.getView().selection.readActiveCell()).toBeUndefined();
       captured?.onMove?.({ view: { x: node.x + 45, y: node.y + 15 } });
@@ -932,7 +965,7 @@ describe('createDocEditor', () => {
       };
       select(175, 10, [11, 11, 198, 22]); // The first body pixel selects the merged cell.
       select(275, 9, [211, 11, 98, 46]);
-      select(9, 52, [11, 35, 298, 22]);
+      select(9, 46, [11, 35, 298, 22]);
       select(9, 9, [11, 11, 298, 46]);
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
@@ -1047,6 +1080,29 @@ describe('createDocEditor', () => {
       keyboard.onSelectAll?.();
       expect(getTableNode().readSelectedEditText()).toBe('NEW SOURCE');
       keyboard.onEscape?.();
+
+      const beforeResize = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(sheetView.commands.run(ResizeSheetRowsCommand, { index: 0, size: 40 }).success).toBe(true);
+      expect(sheetView.commands.run(ResizeSheetColumnsCommand, { sizes: [{ index: 0, size: 140 }, { index: 2, size: 80 }] }).success).toBe(true);
+      const resized = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(resized.document[0].attrs).toMatchObject({
+        rowHeights: { shape: [1, 2], defaultValue: 24, data: [40], indices: [0, 1], indptr: [0] },
+        columnWidths: { shape: [1, 3], defaultValue: 100, data: [140, 80], indices: [0, 2], indptr: [0, 2] },
+      });
+      expect(resized.document[0].content).toEqual(beforeResize.document[0].content);
+      expect(getTableNode().positionRect).toMatchObject({ width: 330, height: 74 });
+      expectRetained();
+      keyboard.onUndo?.();
+      keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(beforeResize);
+      expect(getTableNode().positionRect).toMatchObject({ width: 310, height: 58 });
+      expectRetained();
+      keyboard.onRedo?.();
+      keyboard.onRedo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(resized);
+      expectRetained();
+      keyboard.onUndo?.();
+      keyboard.onUndo?.();
 
       const staleTable = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
       select(175, 10, [11, 11, 198, 22]);

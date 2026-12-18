@@ -1,3 +1,5 @@
+import { ReadSheetAxisDimensionsQuery, type SheetAxisDimensions } from '../ReadSheetAxisDimensionsQuery';
+import { SheetResizeAxis } from '../SheetResizeAxis';
 import { registerSheetResizeDimensionCommands } from '../SheetResizeDimensionCommands';
 
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -12,7 +14,7 @@ import {
   SheetRowSizesFieldKey,
 } from '@searsuite/sear-domain-sheet';
 
-import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
+import { SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 
 import {
   MatrixOT,
@@ -223,6 +225,18 @@ export class SheetResizePlugin extends Plugin<ResizeState> {
   }
   public constructor(dimensions: SheetResizeDimensions) {
     super({ key, state: { dimensions } });
+  }
+
+  /** Publishes detached CSR data through the ordinary Sheet query protocol. */
+  public registerQueries(queries: SheetQueryRegistry): void {
+    queries.register(ReadSheetAxisDimensionsQuery, (axis): SheetAxisDimensions => {
+      const dimensions = this.getState().dimensions;
+      if (!dimensions) throw new SearError('Sheet dimensions are unavailable.');
+      const matrix = axis === SheetResizeAxis.Row ? dimensions.rowSizes : dimensions.columnSizes;
+      const defaultValue = matrix.getDefaultValue();
+      if (defaultValue === undefined) throw new SearError('Sheet dimension default is unavailable.');
+      return { shape: [1, matrix.shape[1]], defaultValue, ...matrix.toCSRData() };
+    });
   }
 
   public registerCommands(commands: SheetCommandBus): void {

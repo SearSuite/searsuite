@@ -244,7 +244,6 @@ export * from './doc/DocBlockLayoutRegistry';
 
 export * from './doc/DefaultDocViews';
 export type {
-  DocTableViewCellEdit,
   DocTableViewHost,
   DocTableViewNode,
   DocTableViewSnapshot,
@@ -276,6 +275,7 @@ export type { EmbeddedSheetHost } from './sheet/embedded/mountEmbeddedSheetView'
 export {
   DefaultEmbeddedSheetViews,
   EmbeddedSheetViewExtensionsSymbol,
+  EmbeddedSheetPluginsSymbol,
   type EmbeddedSheetView,
   type EmbeddedSheetViewImplementation,
 } from './sheet/embedded/EmbeddedSheetViewExtensions';

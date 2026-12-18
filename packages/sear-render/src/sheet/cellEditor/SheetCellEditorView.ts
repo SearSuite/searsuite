@@ -1,3 +1,4 @@
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { readSheetGeometry } from '@searsuite/sear-domain-sheet';
 import { readCellEditorSheetFields, type CellEditorSheetFields } from '@searsuite/sear-plugin-cell-editor';
 import {
@@ -22,7 +23,6 @@ import {
 
 import { SearError } from '@searsuite/sear-foundation-error';
 
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
 
 import { DocCursorDirection } from '@searsuite/sear-domain-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
@@ -100,7 +100,7 @@ interface SheetCellEditorConfig {
 
 /** Coordinates Sheet cell edit sessions, text input, and embedded editors. */
 @Injectable()
-export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   public static readonly symbol = Symbol.for('SheetCellEditorView');
   public readonly depth = 0;
   readonly #native: SheetCellEditorViewOptions | undefined;
@@ -203,7 +203,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   get #lastPickedReference() {
     return this.#owner.readLastPickedReference();
   }
-  public initializeView(core: SearCoreSheet): void {
+  public initializeView(core: SheetCellEditorViewRuntime): void {
     this.bindCore(core);
   }
   public onCommit(): void {
@@ -464,7 +464,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   // ─── Enter edit mode ───────────────────────────────────────────────────
 
   /** @inheritdoc */
-  public onDblClick(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean {
+  public onDblClick(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean {
     if (this.#native?.onFillHandleDoubleClick(event)) return false;
     if (this.#isEditing) return false;
     const offsetX = event.origin?.offsetX;
@@ -553,7 +553,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   }
 
   /** @inheritdoc */
-  public onMouseDown(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseDown(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (this.#isEditing && event.origin.button === 2) return false;
     // Retained SVG nodes may be replaced between presses, so the browser can
     // omit dblclick even though the second mouse down has detail >= 2.
@@ -674,7 +674,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     }
   }
 
-  #isPointerInsideEditor(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean {
+  #isPointerInsideEditor(searCore: SheetCellEditorViewRuntime, event: EventWithOffsetAndTarget<CellProperties>): boolean {
     const rect = this.#lastEditorRect;
     if (!this.#isEditing || !rect) return false;
     const scroll = searCore.renderEngine.scrollManager.getState();
@@ -690,7 +690,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   // ─── Drag-to-select ────────────────────────────────────────────────────
 
   /** @inheritdoc */
-  public onMouseMove(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseMove(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (this.#crossSheetReferencePick) {
       const selected = buildSelectionUpdate(searCore, event);
       if (selected) this.#crossSheetReferencePick.end = selected.focus;
@@ -763,7 +763,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
   }
 
   /** @inheritdoc */
-  public onMouseUp(_searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseUp(_searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (this.#crossSheetReferencePick) {
       const pick = this.#crossSheetReferencePick;
       this.#crossSheetReferencePick = null;

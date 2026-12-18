@@ -1,13 +1,15 @@
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
-import { registerSheetPluginCommands, registerSheetPluginQueries } from '@searsuite/sear-assembly-commands';
+import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
-import { createEmbeddedSheetKernel, type EmbeddedSheetState, type EmbeddedSheetCellChange } from '@searsuite/sear-assembly-sheet-kernel';
+import { createEmbeddedSheetKernel, type EmbeddedSheetState, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
+import { readSheetRowSizes, readSheetColumnSizes } from '@searsuite/sear-domain-sheet';
+import { measureEmbeddedSheet } from './measureEmbeddedSheet';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
-import { RichTextCellCommitStrategy } from '@searsuite/sear-domain-cell-types';
+import { RichTextCellCommitStrategy, SheetCellStyleRegistry, sealCellExtensionWrites } from '@searsuite/sear-domain-cell-types';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -21,6 +23,7 @@ import {
 } from '@searsuite/sear-plugin-cell-editor';
 import {
   createBuiltinSheetCellView,
+  registerSheetCellStyleView,
   HandleCellEditorPointerCommand,
   SheetCellEditorView,
   type SheetCellEditorPointerInput,
@@ -34,9 +37,10 @@ import { CoordinateTransformer, RenderContext, type CoordinatePoint, type EventW
 import { CoordinateEngine } from '@searsuite/sear-render-coord';
 import { CursorEngine, CursorRegistry } from '@searsuite/sear-render-cursor';
 import { ViewExtensionRegistry, type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
-import { PointerCapture } from '@searsuite/sear-render-input';
+import { KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
+  applyClip,
   HitColorRegistry,
   QuadTreeFactory,
   SceneGraph,
@@ -65,8 +69,10 @@ export interface EmbeddedSheetHost {
   readonly textShaper: TextShaper;
   readonly platform: Platform;
   readonly requestInteractionRender: () => void;
+  readonly requestContentRender: () => void;
   readonly cursorEngine?: CursorEngine | undefined;
   readonly pointerCapture?: PointerCapture | undefined;
+  readonly plugins?: readonly EmbeddedSheetPluginContribution[] | undefined;
   readonly viewExtensions?: readonly EmbeddedSheetViewImplementation[] | undefined;
 }
 
@@ -96,26 +102,30 @@ function assembleEmbeddedSheetView(
   projection: EmbeddedSheetState,
   headerOffset: Readonly<{ x: number; y: number }>,
 ) {
-  const surface = new PositionRect(0, 0, size.width, size.height);
+  let surface = new PositionRect(0, 0, size.width, size.height);
   container.registerBorrowedInstance(RenderContext.symbol, host.renderContext);
   container.registerBorrowedInstance(TextShaper.symbol, host.textShaper);
   container.registerBorrowedInstance(Platform.symbol, host.platform);
   const business = createEmbeddedSheetKernel(container, projection, {
     sheetOffsetX: headerOffset.x,
     sheetOffsetY: headerOffset.y,
+    minRowSize: 1,
+    minColumnSize: 1,
   }, (catalog, strategies) => {
     // Doc table cells are rich-text documents, even when their text resembles a number or formula.
     registerBuiltinCellDefinitions(catalog);
     const richText = new RichTextCellCommitStrategy();
     strategies.register({ key: richText.key, priority: richText.priority, matches: () => true, commit: richText.commit.bind(richText) });
-  });
+  }, host.plugins);
   lifecycle.add(() => business.dispose());
-  const { configEngine, dataEngine, commands, queries } = business;
+  const { configEngine, dataEngine, commands, queries, observations } = business;
+  const client: SheetCommandClient = { commands, queries, observations };
   container.registerInstance(
     DataStorage.symbol,
     new MapDataStorageFactory<RenderNodeKey, Node<CellProperties>>().create(),
   );
-  container.registerInstance(Tree.symbol, new QuadTreeFactory().create(surface, 16));
+  const tree = new QuadTreeFactory().create(surface, 16);
+  container.registerInstance(Tree.symbol, tree);
   container.registerInstance(HitColorRegistry.symbol, new HitColorRegistry());
   const cellEditor = createSheetEmbeddedSearCoreEditor({
     plugins: [],
@@ -142,8 +152,8 @@ function assembleEmbeddedSheetView(
   const scrollManager = new ScrollManager(0, 0);
   lifecycle.add(() => scrollManager.destroy());
   const geometry = {
-    rowSizes: projection.rowSizes,
-    columnSizes: projection.columnSizes,
+    get rowSizes() { return readSheetRowSizes(dataEngine)!; },
+    get columnSizes() { return readSheetColumnSizes(dataEngine)!; },
     offsetX: headerOffset.x,
     offsetY: headerOffset.y,
   };
@@ -154,10 +164,25 @@ function assembleEmbeddedSheetView(
     renderEngine: { renderCoordinatorManager: coordinator, scrollManager },
   };
   const visuals = new SheetCellVisualReaderRegistry();
+  container.registerInstance(SheetCellVisualReaderRegistry.symbol, visuals);
+  container.registerInstance(SheetRenderCoordinatorManager.symbol, coordinator);
+  lifecycle.add(registerSheetCellStyleView(visuals, container.resolve(SheetCellStyleRegistry.symbol)));
   const grid = new SheetGridRender(visuals);
   const merges = new SheetCellMergeRender(visuals);
   let previous: PositionRectProps | undefined;
   let contentDirty = false;
+  let contentFrame: number | undefined;
+  function invalidateContent(): void {
+    contentDirty = true;
+    if (contentFrame !== undefined) return;
+    contentFrame = host.platform.requestAnimationFrame(() => {
+      contentFrame = undefined;
+      if (contentDirty) host.requestContentRender();
+    });
+  }
+  lifecycle.add(() => {
+    if (contentFrame !== undefined) host.platform.cancelAnimationFrame(contentFrame);
+  });
   // The editing view sees the Sheet's intrinsic viewport. The grid's visible slice
   // is independently culled against Doc's viewport while this editor remains stationary.
   const editorViewport = new ScrollManager(size.width, size.height);
@@ -170,6 +195,7 @@ function assembleEmbeddedSheetView(
     getStage: () => scene,
     renderEngine: { renderContext: host.renderContext, scrollManager: editorViewport, renderCoordinatorManager: coordinator },
     requestRender: () => host.requestInteractionRender(),
+    refreshViewport: invalidateContent,
   };
   const selectionView = new SheetSelectionView(
     container.resolve(SheetSelectionPlugin.symbol), container.resolve(SheetCellMergePlugin.symbol),
@@ -190,6 +216,7 @@ function assembleEmbeddedSheetView(
   lifecycle.add(() => cursor.unmount());
   container.registerInstance(CoordinateTransformer.symbol, coordinates);
   container.registerInstance(ScrollManager.symbol, editorViewport);
+  container.registerInstance(KeyboardRouter.symbol, undefined);
   container.register(CoordinateEngine.symbol, CoordinateEngine, Scope.Singleton);
   const views = new ViewExtensionRegistry<SheetPresentationContext, CellProperties>();
   container.registerInstance(ViewExtensionRegistry.symbol, views);
@@ -203,6 +230,7 @@ function assembleEmbeddedSheetView(
   for (const implementation of implementations) views.register(container.resolve(implementation.symbol));
   registerSheetPluginCommands(views.getAll(), commands);
   registerSheetPluginQueries(views.getAll(), queries);
+  registerSheetPluginObservations(views.getAll(), observations);
   const owner = container.resolve<SheetCellEditorPlugin>(SheetCellEditorPlugin.symbol);
   const editingView = new SheetCellEditorView(owner, {
     platform: host.platform,
@@ -216,15 +244,29 @@ function assembleEmbeddedSheetView(
   lifecycle.add(() => editingView.destroyView());
   editingView.bindCore(editorRuntime);
   editingView.registerCommands(commands);
-  let committedCells: EmbeddedSheetCellChange[] | undefined;
+  let lastRows = geometry.rowSizes;
+  let lastColumns = geometry.columnSizes;
   const stopPublications = business.kernel.subscribePublications((publication) => {
-    const changes = business.readCellChanges(publication);
-    if (changes.length) {
-      committedCells?.push(...changes);
+    const rows = geometry.rowSizes;
+    const columns = geometry.columnSizes;
+    if (rows !== lastRows || columns !== lastColumns) {
+      contentDirty = true;
+      lastRows = rows;
+      lastColumns = columns;
+      const nextSize = measureEmbeddedSheet(rows, columns, headerOffset);
+      if (nextSize.width !== surface.width || nextSize.height !== surface.height) {
+        surface = new PositionRect(0, 0, nextSize.width, nextSize.height);
+        tree.updateBoundary(surface);
+        editorViewport.resize(surface.width, surface.height);
+      }
+    }
+    if ([...publication.changes.keys()].some((owner) => (owner as SheetPlugin<unknown>).interactionOnly !== true) ||
+      publication.effect?.projections.some((key) => key.key === grid.key.key || key.key === merges.key.key)) {
       contentDirty = true;
     }
     editingView.onCommit();
     views.forEach((view) => view.onCommit?.(editorRuntime));
+    if (views.getAll().some((view) => view.invalidatesRetainedViews)) invalidateContent();
     if (!owner.isEditing()) scene.markRemovePluginNode(editingView.key.key, { markDirty: false });
   });
   lifecycle.add(stopPublications);
@@ -275,6 +317,7 @@ function assembleEmbeddedSheetView(
   const assertWrite = business.seal();
   sealSheetContributionWrites(views, assertWrite);
   sealSheetContributionWrites(cursors, assertWrite);
+  sealCellExtensionWrites(visuals, assertWrite);
   sealSheetViewWrites(views, assertWrite);
   selectionView.enforceRuntimeWriteBoundary(assertWrite);
 
@@ -351,6 +394,8 @@ function assembleEmbeddedSheetView(
   return {
     selection,
     editing,
+    getSize: () => ({ width: surface.width, height: surface.height }),
+    ...client,
     /** Translates a host pointer event and dispatches it to registered Sheet views. */
     dispatchPointer(
       name: string,
@@ -380,20 +425,32 @@ function assembleEmbeddedSheetView(
       if (!contributions.length) return;
       const keys = new Set<RenderNodeKey>();
       for (const view of contributions) {
-        scene.addPluginNode(view.key.key, view.render?.(editorRuntime, headerOffset) ?? [], { markDirty: false });
+        scene.addPluginNode(view.key.key, view.render?.(editorRuntime) ?? [], { markDirty: false });
         for (const node of scene.getPluginNodes(view.key.key)) keys.add(node.nodeKey);
       }
-      for (const node of scene.query(surface)) if (isViewNode(node, keys)) node.drawScene(context);
-    },
-    runCommand: commands.run.bind(commands) as typeof commands.run,
-    captureCellChanges(run: () => void): EmbeddedSheetCellChange[] {
-      const changes: EmbeddedSheetCellChange[] = [];
-      committedCells = changes;
+      const nodes = scene.query(surface).filter((node) => isViewNode(node, keys));
+      const overlays = new Set(nodes.filter((node) => node.properties.isEdit === true));
+      // Interaction overlays can extend beyond the current Sheet geometry during a gesture.
+      for (const key of keys) {
+        const node = scene.getNodeByNodeKey(key);
+        if (node?.properties.isEdit === true) overlays.add(node);
+      }
+      context.save();
       try {
-        run();
-        return changes;
+        applyClip(context, surface);
+        for (const node of nodes) if (!overlays.has(node)) node.drawScene(context);
       } finally {
-        committedCells = undefined;
+        context.restore();
+      }
+      for (const node of [...overlays].sort((a, b) => a.depth - b.depth)) {
+        context.save();
+        try {
+          const clip = node.properties.overlayClipRect;
+          if (clip) applyClip(context, new PositionRect(clip.x, clip.y, clip.width, clip.height));
+          node.drawScene(context);
+        } finally {
+          context.restore();
+        }
       }
     },
     paint(context: RenderContext, visible: PositionRectProps): void {

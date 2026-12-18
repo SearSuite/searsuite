@@ -127,6 +127,16 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
     return matrix;
   }
 
+  /** Returns detached CSR storage without expanding the matrix to dense values. */
+  public toCSRData(): CSRMatrixData<T> {
+    const copies = new WeakMap<object, unknown>();
+    return {
+      data: this.data.map((value) => cloneMutableStoredValue(value, copies)),
+      indices: [...this.indices],
+      indptr: [...this.indptr],
+    };
+  }
+
   /** Creates an independent copy of this value and its mutable data. */
   public clone(): this {
     const MatrixConstructor = this.constructor as new () => this;

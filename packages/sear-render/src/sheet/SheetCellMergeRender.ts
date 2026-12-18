@@ -1,7 +1,7 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ConfigUnit, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 
@@ -21,7 +21,7 @@ const renderConfig = { defaultBorderColor: 'rgba(220, 221, 229, 1)' };
 
 /** Renders merged ranges owned by SheetCellMergePlugin. */
 @Injectable()
-export class SheetCellMergeRender extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetCellMergeRender extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   readonly #cellVisualReaders: SheetCellVisualReaderRegistry;
 
   public static readonly symbol = Symbol.for('SheetCellMergeRender');
@@ -44,9 +44,9 @@ export class SheetCellMergeRender extends ViewExtensionBase<SearCoreSheet, CellP
     return [{ key: this.key, config: new ConfigUnit(renderConfig) }];
   }
 
-  public onMouseDown(_searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): void {}
-  public onMouseMove(_searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): void {}
-  public onMouseUp(_searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): void {}
+  public onMouseDown(_searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): void {}
+  public onMouseMove(_searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): void {}
+  public onMouseUp(_searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): void {}
 
   public render(
     searCore: SheetGridRenderContext,

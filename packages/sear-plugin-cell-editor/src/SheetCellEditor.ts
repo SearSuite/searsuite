@@ -145,6 +145,7 @@ const key = new PluginKey('SheetCellEditor');
 /** Coordinates Sheet cell edit sessions, text input, and embedded editors. */
 @Injectable()
 export class SheetCellEditorPlugin extends Plugin<EditorState> {
+  public readonly interactionOnly = true;
   readonly #mergePlugin: SheetCellMergePlugin;
   readonly #selectionPlugin: SheetSelectionPlugin;
   readonly #platform: Platform;

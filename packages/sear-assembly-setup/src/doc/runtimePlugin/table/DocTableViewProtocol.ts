@@ -1,3 +1,5 @@
+import { type DocCommandDefinition, type DocCommandResult } from '@searsuite/sear-assembly-commands';
+import { type DocTableCommandSource } from '@searsuite/sear-assembly-doc';
 import { type ReadonlyDocNodeSchema, type TableNode } from '@searsuite/sear-domain-doc';
 
 /** Read-only schema shared across the view boundary, including nested rich text. */
@@ -11,20 +13,12 @@ export interface DocTableViewSnapshot {
   readonly table: DocTableViewNode & { readonly type: typeof TableNode.nodeType };
 }
 
-/** An edit to one existing cell of the table bound to the view session. */
-export interface DocTableViewCellEdit {
-  /** Revision of the snapshot used to address the cell. */
-  readonly revision: number;
-  /** Zero-based index of the anchor row among the source table's children. */
-  readonly row: number;
-  /** Zero-based index of the anchor cell among that row's children, regardless of visual placement. */
-  readonly column: number;
-  /** Replacement Doc blocks for the cell, in document order. */
-  readonly content: readonly DocTableViewNode[];
-}
-
-/** Doc-owned mutation endpoint bound to one mounted table. */
+/** Doc-owned, revision-bound mutation endpoint for any registered table command. */
 export interface DocTableViewHost {
-  /** Requests a Doc command. Returns false for an edit that cannot be applied, including a stale revision. */
-  requestCellEdit(edit: DocTableViewCellEdit): boolean;
+  /** Injects the immutable source and rejects requests using a stale revision. */
+  runCommand<Input extends DocTableCommandSource, Result extends DocCommandResult>(
+    revision: number,
+    definition: DocCommandDefinition<Input, Result>,
+    input: Omit<Input, keyof DocTableCommandSource>,
+  ): Result | undefined;
 }

@@ -1,9 +1,9 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { ConfigUnit } from '@searsuite/sear-assembly-config';
+import { ConfigUnit, defaultSheetConfig, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Rect as RectRange } from '@searsuite/sear-foundation-rect';
 
@@ -14,7 +14,6 @@ import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-plugin-
 import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { AffixCell, CellProperties } from '@searsuite/sear-render-registry';
 import { computeViewportRange, type ViewportRange } from '../../ViewportRange';
-import { SheetCornerView } from '../corner/SheetCornerView';
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 
 /**
@@ -72,8 +71,6 @@ export const sheetHeaderHighlightPluginConfig = {
   headerHighlightActiveBorderColor: 'rgba(56, 110, 246, 1)',
   /** Emphasis line thickness in px (the blue bar facing the grid). */
   headerHighlightActiveBarThickness: 2,
-  /** Logical header height used for column-header overlay rectangles. */
-  columnHeaderHeight: 24,
   /** Highlight behavior mode. */
   mode: 'selection-range' as SheetHeaderHighlightMode,
 };
@@ -93,11 +90,10 @@ interface ISheetHeaderHighlight {}
  * header text and the primary selection box.
  */
 @Injectable()
-export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetHeaderHighlightView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   public readonly rectangularOverlay = true;
 
   readonly #sheetSelectionPlugin: SheetSelectionPlugin;
-  readonly #sheetCornerPlugin: SheetCornerView;
 
   /** DI token for resolving SheetHeaderHighlightView. */
   public static readonly symbol: symbol = Symbol.for('SheetHeaderHighlightView');
@@ -116,12 +112,9 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
   constructor(
     @Inject(SheetSelectionPlugin.symbol)
     sheetSelectionPlugin: SheetSelectionPlugin,
-    @Inject(SheetCornerView.symbol)
-    sheetCornerPlugin: SheetCornerView,
   ) {
     super(key);
     this.#sheetSelectionPlugin = sheetSelectionPlugin;
-    this.#sheetCornerPlugin = sheetCornerPlugin;
   }
 
   /**
@@ -150,7 +143,7 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
    * @param offset World-space offset propagated by the render pipeline.
    * @returns Flat list of nodes to add into the stage for this frame.
    */
-  public render(searCore: SearCoreSheet, offset: { x: number; y: number } = { x: 0, y: 0 }): Node<CellProperties>[] {
+  public render(searCore: SheetPresentationContext, offset: { x: number; y: number } = { x: 0, y: 0 }): Node<CellProperties>[] {
     const dataEngine = searCore.getDataEngine();
 
     const selectionState = dataEngine.getDataType<[RectRange, RectRange]>(this.#sheetSelectionPlugin.pluginKey);
@@ -166,7 +159,11 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
     // Keep aligned with SheetGridView.render:
     // - shift column headers by corner.width on x
     // - shift row headers by corner.height on y
-    const cornerConfig = this.#sheetCornerPlugin.getConfig(searCore);
+    const config = searCore.configEngine.getDefaultConfig() as Partial<SheetConfig>;
+    const cornerConfig = {
+      width: config.sheetOffsetX ?? defaultSheetConfig.sheetOffsetX,
+      height: config.sheetOffsetY ?? defaultSheetConfig.sheetOffsetY,
+    };
     const composedOffset = {
       x: offset.x + cornerConfig.width,
       y: offset.y + cornerConfig.height,
@@ -215,7 +212,7 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
    * @returns Header background nodes and emphasis-bar nodes for the selected span.
    */
   #buildBySelectionRange(
-    searCore: SearCoreSheet,
+    searCore: SheetPresentationContext,
     selectionState: [RectRange, RectRange],
     dataState: HeaderHighlightGeometry,
     pluginConfig: typeof sheetHeaderHighlightPluginConfig,
@@ -278,7 +275,7 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
    * @returns Nodes for exactly one row-header strip and one column-header strip.
    */
   #buildByActiveCellCross(
-    searCore: SearCoreSheet,
+    searCore: SheetPresentationContext,
     selectionState: [RectRange, RectRange],
     dataState: HeaderHighlightGeometry,
     pluginConfig: typeof sheetHeaderHighlightPluginConfig,
@@ -334,7 +331,7 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
    * @param colEnd Inclusive end column index.
    */
   #buildColumnHeaderHighlight(
-    searCore: SearCoreSheet,
+    searCore: SheetPresentationContext,
     dataState: HeaderHighlightGeometry,
     pluginConfig: typeof sheetHeaderHighlightPluginConfig,
     offset: { x: number; y: number },
@@ -437,7 +434,7 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
    * @param rowEnd Inclusive end row index.
    */
   #buildRowHeaderHighlight(
-    searCore: SearCoreSheet,
+    searCore: SheetPresentationContext,
     dataState: HeaderHighlightGeometry,
     pluginConfig: typeof sheetHeaderHighlightPluginConfig,
     offset: { x: number; y: number },

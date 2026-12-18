@@ -46,12 +46,7 @@ describe('SheetHeaderHighlightView', () => {
       pluginKey: { key: 'SheetSelection' },
     } as unknown as ConstructorParameters<typeof SheetHeaderHighlightView>[0]);
 
-  const makeCornerPlugin = (width = 50, height = 24) =>
-    ({
-      getConfig: () => ({ width, height }),
-    } as unknown as ConstructorParameters<typeof SheetHeaderHighlightView>[1]);
-
-  const makeSearCore = (selection: [RectRange, RectRange] | null, rowCount = 100) => {
+  const makeSearCore = (selection: [RectRange, RectRange] | null, rowCount = 100, sheetOffsetX = 50, sheetOffsetY = 24) => {
     const dataState = {
       rowSizes: {
         shape: [1, rowCount],
@@ -98,6 +93,7 @@ describe('SheetHeaderHighlightView', () => {
       },
     };
     const configEngine = {
+      getDefaultConfig: () => ({ sheetOffsetX, sheetOffsetY }),
       getConfig: () => ({
         headerHighlightBackgroundColor: 'bg',
         headerHighlightActiveBorderColor: 'active',
@@ -123,7 +119,7 @@ describe('SheetHeaderHighlightView', () => {
 
   it('returns empty when selection is empty', () => {
     const empty: [RectRange, RectRange] = [createEmptyRect(), createEmptyRect()];
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
     const { searCore } = makeSearCore(empty);
     const nodes = plugin.render(searCore);
     expect(nodes).toEqual([]);
@@ -140,7 +136,7 @@ describe('SheetHeaderHighlightView', () => {
         [0, 0],
       ]),
     ];
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
 
     const core1 = makeSearCore(empty).searCore;
     // mock missing selection
@@ -174,10 +170,10 @@ describe('SheetHeaderHighlightView', () => {
         [5, 2],
       ]),
     ];
-    const cornerWidth = 50;
-    const cornerHeight = 24;
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin(cornerWidth, cornerHeight));
-    const { searCore, created } = makeSearCore(selection);
+    const cornerWidth = 10;
+    const cornerHeight = 10;
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
+    const { searCore, created } = makeSearCore(selection, 100, cornerWidth, cornerHeight);
     const nodes = plugin.render(searCore);
 
     // 2 columns highlighted (cols 1..2): 2 bg + 1 emphasis bar (across the whole range)
@@ -193,16 +189,16 @@ describe('SheetHeaderHighlightView', () => {
     for (const c of columnBgs) {
       expect(c.positionRect.y).toBe(0);
       expect(c.positionRect.height).toBe(cornerHeight);
-      // col 1 -> x = 80 + 50 = 130; col 2 -> 160 + 50 = 210
-      expect([130, 210]).toContain(c.positionRect.x);
+      // Columns begin after the configured header width.
+      expect([80 + cornerWidth, 160 + cornerWidth]).toContain(c.positionRect.x);
     }
 
     // Row highlight strip is at x=0, width=cornerWidth, y = rowBoundary + cornerHeight
     for (const c of rowBgs) {
       expect(c.positionRect.x).toBe(0);
       expect(c.positionRect.width).toBe(cornerWidth);
-      // row 3 -> y = 66 + 24 = 90; row 4 -> 88 + 24 = 112; row 5 -> 110 + 24 = 134
-      expect([90, 112, 134]).toContain(c.positionRect.y);
+      // Rows begin after the configured header height.
+      expect([66 + cornerHeight, 88 + cornerHeight, 110 + cornerHeight]).toContain(c.positionRect.y);
     }
 
     // depth contracts: header bg (0) < highlight bg (0.5) < header text (1) < emphasis (2).
@@ -217,16 +213,16 @@ describe('SheetHeaderHighlightView', () => {
     const colBar = activeBars.find((c) => c.properties.top === 0)!;
     expect(colBar.positionRect.y).toBe(cornerHeight);
     expect(colBar.positionRect.height).toBe(2);
-    // covers cols 1..2 -> x = 80 + 50 = 130, width = (240 - 80) = 160
-    expect(colBar.positionRect.x).toBe(130);
+    // Covers columns 1 through 2.
+    expect(colBar.positionRect.x).toBe(80 + cornerWidth);
     expect(colBar.positionRect.width).toBe(160);
     expect(colBar.properties.depth).toBe(baseDepth + 3);
 
     const rowBar = activeBars.find((c) => c.properties.left === 0)!;
     expect(rowBar.positionRect.x).toBe(cornerWidth);
     expect(rowBar.positionRect.width).toBe(2);
-    // covers rows 3..5 -> y = 66 + 24 = 90, height = (132 - 66) = 66
-    expect(rowBar.positionRect.y).toBe(90);
+    // Covers rows 3 through 5.
+    expect(rowBar.positionRect.y).toBe(66 + cornerHeight);
     expect(rowBar.positionRect.height).toBe(66);
     expect(rowBar.properties.depth).toBe(baseDepth + 3);
 
@@ -245,7 +241,7 @@ describe('SheetHeaderHighlightView', () => {
         [rowCount - 1, 3],
       ]),
     ];
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
     const { searCore, created } = makeSearCore(selection, rowCount);
 
     const nodes = plugin.render(searCore);
@@ -270,7 +266,7 @@ describe('SheetHeaderHighlightView', () => {
     ];
     const cornerWidth = 50;
     const cornerHeight = 24;
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin(cornerWidth, cornerHeight));
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
 
     // Override the mock to inject the cross mode config
     const { searCore, created } = makeSearCore(selection);
@@ -307,7 +303,7 @@ describe('SheetHeaderHighlightView', () => {
         [4, 3],
       ]),
     ];
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
 
     const { searCore, created } = makeSearCore(selection);
     const origConfigEngine = searCore.configEngine;
@@ -341,7 +337,7 @@ describe('SheetHeaderHighlightView', () => {
         [10, 10],
       ]),
     ];
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
     const { searCore } = makeSearCore(selection);
 
     // Test viewport returning completely out of bounds range
@@ -375,7 +371,7 @@ describe('SheetHeaderHighlightView', () => {
         [1, 1],
       ]),
     ];
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
     const { searCore } = makeSearCore(selection);
 
     // override config to have undefined mode
@@ -401,7 +397,7 @@ describe('SheetHeaderHighlightView', () => {
       [0, 0],
     ]);
     const { searCore, created } = makeSearCore([rect, rect]);
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
     const config = searCore.configEngine.getConfig(plugin.key);
     jest.spyOn(searCore.configEngine, 'getConfig').mockReturnValue({
       ...config,
@@ -418,7 +414,7 @@ describe('SheetHeaderHighlightView', () => {
       [0, 0],
     ]);
     const { searCore } = makeSearCore([rect, rect]);
-    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin(), makeCornerPlugin());
+    const plugin = new SheetHeaderHighlightView(makeSelectionPlugin());
     const create = jest.spyOn(searCore.renderEngine.renderCoordinatorManager, 'create');
     create.mockReturnValueOnce(missing as never).mockReturnValueOnce({ render: () => null } as never);
     create.mockReturnValue(missing as never);

@@ -1,6 +1,6 @@
 import { ConfigUnit } from '@searsuite/sear-assembly-config';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { type CellMatrixElement } from '@searsuite/sear-domain-sheet';
 import { SheetInteractionStore } from '@searsuite/sear-assembly-plugin';
 import { CellType } from '@searsuite/sear-domain-cell-types';
@@ -46,7 +46,7 @@ const referenceHighlightInset = 0.5;
  * is optional, while Selection itself must stay independent of formula support.
  */
 @Injectable()
-export class SheetFormulaReferenceHighlightView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetFormulaReferenceHighlightView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   readonly #statusProvider: IFormulaStatusProvider;
   readonly #configEngine: ConfigEngine;
   readonly #highlightRegistry: SheetHighlightRegistry;

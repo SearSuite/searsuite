@@ -24,22 +24,15 @@ export interface DocTableCellAddress {
   readonly column: number;
 }
 
-/** Places source anchors in logical grid coordinates and builds independent sparse matrices. */
-export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
-  readonly sheetMatrix: SheetMatrix;
-  readonly cellMergeMatrix: CellMergeMatrix;
-  readonly rowSizes: TableAxisCSR | undefined;
-  readonly columnSizes: TableAxisCSR | undefined;
-  readonly cellAddresses: ReadonlyMap<number, ReadonlyMap<number, DocTableCellAddress>>;
-} {
+/** Visits logical anchors using the same span traversal for shape and projections. */
+export function visitDocTableCells(
+  table: ReadonlyDocNodeSchema,
+  visit?: (row: number, column: number, sourceColumn: number, cell: ReadonlyDocNodeSchema, endRow: number, endColumn: number) => void,
+): [number, number] {
   if (table.type !== DocTableNodeType.Table) {
     throw new SearError('Expected a Doc table for Sheet conversion.', { type: table.type });
   }
-
   const rows = table.content ?? [];
-  const values: [number, number, CellMatrixElement][] = [];
-  const merges: [number, number, SheetCellMerge][] = [];
-  const cellAddresses = new Map<number, Map<number, DocTableCellAddress>>();
   let occupied: SpanningCell[] = [];
   let columns = 0;
 
@@ -52,8 +45,6 @@ export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
     occupied = [...carried];
     let next = 0;
     let column = 0;
-    const addresses = new Map<number, DocTableCellAddress>();
-    cellAddresses.set(rowIndex, addresses);
     for (const [sourceColumn, cell] of (row.content ?? []).entries()) {
       if (cell.type !== DocTableNodeType.Cell) {
         throw new SearError('Expected a Doc table cell.', { row: rowIndex, type: cell.type });
@@ -74,20 +65,37 @@ export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
       // Match native table layout when an imported rowspan extends beyond the stored rows.
       const endRow = rowIndex + Math.min(height, rows.length - rowIndex) - 1;
       if (endRow > rowIndex) occupied.push({ startColumn: column, endColumn, endRow });
-      if (endRow > rowIndex || endColumn > column) {
-        merges.push([rowIndex, column, { endRow, endColumn }]);
-      }
-      addresses.set(column, { row: rowIndex, column: sourceColumn });
-      if (cell.content?.length) {
-        values.push([rowIndex, column, { type: CellType.RichText, value: cloneCellMatrixElement(cell.content) }]);
-      }
+      visit?.(rowIndex, column, sourceColumn, cell, endRow, endColumn);
       column = nextColumn;
     }
     occupied.sort((left, right) => left.startColumn - right.startColumn);
     columns = Math.max(columns, column);
   });
 
-  const shape: [number, number] = [rows.length, columns];
+  return [rows.length, columns];
+}
+
+/** Places source anchors in logical grid coordinates and builds independent sparse matrices. */
+export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
+  readonly sheetMatrix: SheetMatrix;
+  readonly cellMergeMatrix: CellMergeMatrix;
+  readonly rowSizes: TableAxisCSR | undefined;
+  readonly columnSizes: TableAxisCSR | undefined;
+  readonly cellAddresses: ReadonlyMap<number, ReadonlyMap<number, DocTableCellAddress>>;
+} {
+  const values: [number, number, CellMatrixElement][] = [];
+  const merges: [number, number, SheetCellMerge][] = [];
+  const cellAddresses = new Map<number, Map<number, DocTableCellAddress>>();
+  for (let row = 0; row < (table.content?.length ?? 0); row++) cellAddresses.set(row, new Map());
+  const shape = visitDocTableCells(table, (rowIndex, column, sourceColumn, cell, endRow, endColumn) => {
+    if (endRow > rowIndex || endColumn > column) {
+      merges.push([rowIndex, column, { endRow, endColumn }]);
+    }
+    cellAddresses.get(rowIndex)!.set(column, { row: rowIndex, column: sourceColumn });
+    if (cell.content?.length) {
+      values.push([rowIndex, column, { type: CellType.RichText, value: cloneCellMatrixElement(cell.content) }]);
+    }
+  });
   const cellMergeMatrix = new CellMergeMatrix(undefined, shape);
   for (const [row, column, merge] of merges) cellMergeMatrix.setItem(row, column, merge);
   const attrs = table.attrs as TableAttrs | undefined;

@@ -1,11 +1,11 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { type SheetGridRenderContext } from '../SheetGridRenderContext';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ScrollManagerState } from '@searsuite/sear-render-scroll';
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { ConfigUnit, defaultSheetConfig } from '@searsuite/sear-assembly-config';
+import { ConfigUnit, defaultSheetConfig, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { AffixCell, CellProperties, CellRegion } from '@searsuite/sear-render-registry';
 import { Node } from '@searsuite/sear-render-node';
 
@@ -14,15 +14,13 @@ interface ISheetCorner {}
 
 /** Default visual configuration for the sheet corner select-all button. */
 const SheetCornerPluginRenderConfig = {
-  width: defaultSheetConfig.sheetOffsetX,
-  height: defaultSheetConfig.sheetOffsetY,
   backgroundColor: 'rgba(250, 251, 251, 1)',
   borderColor: 'rgba(220, 221, 229, 1)',
 };
 
 /** Renders the sticky sheet corner cell where row and column headers meet. */
 @Injectable()
-export class SheetCornerView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetCornerView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   /** DI token for resolving the sheet corner plugin. */
   public static readonly symbol: symbol = Symbol.for('SheetCornerView');
 
@@ -51,8 +49,10 @@ export class SheetCornerView extends ViewExtensionBase<SearCoreSheet, CellProper
   }
 
   /** Reads the sheet corner render configuration from ConfigEngine. */
-  public getConfig(searCore: SheetGridRenderContext): typeof SheetCornerPluginRenderConfig {
-    return searCore.configEngine.getConfig(this.key) as typeof SheetCornerPluginRenderConfig;
+  public getConfig(searCore: SheetGridRenderContext): typeof SheetCornerPluginRenderConfig & { width: number; height: number } {
+    const style = searCore.configEngine.getConfig(this.key) as typeof SheetCornerPluginRenderConfig;
+    const config = searCore.configEngine.getDefaultConfig() as Partial<SheetConfig>;
+    return { ...style, width: config.sheetOffsetX ?? defaultSheetConfig.sheetOffsetX, height: config.sheetOffsetY ?? defaultSheetConfig.sheetOffsetY };
   }
 
   /**
@@ -65,7 +65,7 @@ export class SheetCornerView extends ViewExtensionBase<SearCoreSheet, CellProper
     searCore: SheetGridRenderContext,
     offset: { x: number; y: number } = { x: 0, y: 0 },
   ): Node<CellProperties>[] {
-    const pluginConfig = searCore.configEngine.getConfig(this.key) as typeof SheetCornerPluginRenderConfig;
+    const pluginConfig = this.getConfig(searCore);
     const { width, height, backgroundColor, borderColor } = pluginConfig;
 
     const rects = [];

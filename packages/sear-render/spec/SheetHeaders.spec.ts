@@ -44,7 +44,7 @@ function createCore(plugin: { key: unknown }, config: object) {
     core: {
       dataEngine: { getDataType, readDataViewField },
       getDataEngine: () => ({ getDataType, readDataViewField }),
-      configEngine: { getConfig: (key: unknown) => (key === plugin.key ? config : void 0) },
+      configEngine: { getConfig: (key: unknown) => (key === plugin.key ? config : void 0), getDefaultConfig: () => ({ sheetOffsetX: 50, sheetOffsetY: 24 }) },
       renderEngine: {
         renderCoordinatorManager: { create },
         scrollManager: { getState: () => ({ x: 0, y: 0 }), getShape: () => [160, 40] },
@@ -79,15 +79,18 @@ describe('sheet header plugins', () => {
   it.each([
     ['column', SheetColumnLabelView],
     ['row', SheetRowNumberView],
-  ] as const)('%s header plugin exposes its inert lifecycle and configuration contract', (_kind, PluginClass) => {
+  ] as const)('%s header plugin exposes its inert lifecycle and configuration contract', (kind, PluginClass) => {
     const plugin = new PluginClass();
 
     expect(plugin.initialize()).toBe(void 0);
     expect(plugin.onScroll({ x: 0, y: 0, deltaX: 0, deltaY: 0 })).toBe(void 0);
     expect(plugin.onResize()).toBe(void 0);
     expect(plugin.registerConfig()).toHaveLength(1);
-    expect(plugin.getConfig({ configEngine: { getConfig: () => ({ ready: true }) } } as never)).toEqual({
+    expect(plugin.getConfig({
+      configEngine: { getConfig: () => ({ ready: true }), getDefaultConfig: () => ({ sheetOffsetX: 10, sheetOffsetY: 12 }) },
+    } as never)).toEqual({
       ready: true,
+      ...(kind === 'column' ? { defaultHeight: 12 } : { defaultWidth: 10 }),
     });
   });
 

@@ -417,6 +417,9 @@ importers:
       '@searsuite/sear-domain-state':
         specifier: workspace:*
         version: link:../sear-domain-state
+      '@searsuite/sear-foundation-common':
+        specifier: workspace:*
+        version: link:../sear-foundation-common
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di
@@ -468,9 +471,15 @@ importers:
       '@searsuite/sear-plugin-formula':
         specifier: workspace:*
         version: link:../sear-plugin-formula
+      '@searsuite/sear-plugin-resize':
+        specifier: workspace:*
+        version: link:../sear-plugin-resize
       '@searsuite/sear-plugin-selection':
         specifier: workspace:*
         version: link:../sear-plugin-selection
+      '@searsuite/sear-plugin-sheet-data':
+        specifier: workspace:*
+        version: link:../sear-plugin-sheet-data
       '@searsuite/sear-render':
         specifier: workspace:*
         version: link:../sear-render
@@ -1999,6 +2008,9 @@ importers:
       '@searsuite/sear-domain-transaction':
         specifier: workspace:*
         version: link:../sear-domain-transaction
+      '@searsuite/sear-foundation-common':
+        specifier: workspace:*
+        version: link:../sear-foundation-common
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di
@@ -2053,6 +2065,9 @@ importers:
 
   packages/sear-plugin-sheet-data:
     dependencies:
+      '@searsuite/sear-assembly-commands':
+        specifier: workspace:*
+        version: link:../sear-assembly-commands
       '@searsuite/sear-assembly-plugin':
         specifier: workspace:*
         version: link:../sear-assembly-plugin
@@ -2074,6 +2089,9 @@ importers:
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di
+      '@searsuite/sear-foundation-error':
+        specifier: workspace:*
+        version: link:../sear-foundation-error
 
   packages/sear-plugin-sheet-demo:
     dependencies:

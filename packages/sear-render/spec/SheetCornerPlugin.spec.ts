@@ -4,29 +4,28 @@ describe('SheetCornerView', () => {
   it('renders the corner with configured geometry and colors', () => {
     const plugin = new SheetCornerView();
     const create = jest.fn(() => ({ render: () => ({ id: 'corner' }) }));
-    const config = { width: 50, height: 24, backgroundColor: 'background', borderColor: 'border' };
+    const config = { backgroundColor: 'background', borderColor: 'border' };
     const core = {
-      configEngine: { getConfig: jest.fn(() => config) },
+      configEngine: { getConfig: jest.fn(() => config), getDefaultConfig: () => ({ sheetOffsetX: 10, sheetOffsetY: 10 }) },
       renderEngine: { renderCoordinatorManager: { create } },
     };
 
     expect(plugin.render(core as never, { x: 2, y: 3 })).toEqual([{ id: 'corner' }]);
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ type: expect.any(Symbol) }),
-      { x: 2, y: 3, width: 50, height: 24 },
+      { x: 2, y: 3, width: 10, height: 10 },
       expect.objectContaining({ fill: 'background', stroke: 'border', left: 0, top: 0 }),
     );
-    expect(plugin.getConfig(core as never)).toBe(config);
-    expect(plugin.registerConfig()[0]?.config).toMatchObject({ width: 50, height: 24 });
+    expect(plugin.getConfig(core as never)).toEqual({ ...config, width: 10, height: 10 });
+    expect(plugin.registerConfig()[0]?.config).toMatchObject({ backgroundColor: expect.any(String), borderColor: expect.any(String) });
   });
 
   it('returns no node when its coordinator declines rendering', () => {
     const plugin = new SheetCornerView();
     const core = {
       configEngine: {
+        getDefaultConfig: () => ({ sheetOffsetX: 50, sheetOffsetY: 24 }),
         getConfig: () => ({
-          width: 50,
-          height: 24,
           backgroundColor: 'background',
           borderColor: 'border',
         }),

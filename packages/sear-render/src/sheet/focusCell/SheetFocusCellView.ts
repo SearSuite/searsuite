@@ -6,7 +6,7 @@ import {
   SheetQueryRegistry,
   type SheetRangeBounds,
 } from '@searsuite/sear-assembly-commands';
-import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { type Container, Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { GetSelections } from '@searsuite/sear-plugin-selection';
@@ -23,7 +23,7 @@ const preferenceSymbol = Symbol.for('SheetFocusCellPreference');
 
 /** Optional view that highlights the rows and columns surrounding each selected range. */
 @Injectable()
-export class SheetFocusCellView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetFocusCellView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   /** Token for registering this view in a Sheet or Workbook. */
   public static readonly symbol = Symbol.for('SheetFocusCellView');
   readonly #queries: SheetQueryRegistry;
@@ -31,7 +31,7 @@ export class SheetFocusCellView extends ViewExtensionBase<SearCoreSheet, CellPro
   /** A workbook may bind one shared preference across its sheet views. */
   public static readonly preferenceSymbol = preferenceSymbol;
   readonly #preference: { enabled: boolean };
-  #core?: SearCoreSheet;
+  #core?: SheetPresentationContext;
   #ranges: readonly SheetRangeBounds[] = [];
 
   /** Supplies a sheet-local preference when the host has not provided one. */
@@ -74,7 +74,7 @@ export class SheetFocusCellView extends ViewExtensionBase<SearCoreSheet, CellPro
   }
 
   /** Adds the focus color to the grid's existing visible-cell paint pass. */
-  public initializeView(core: SearCoreSheet): void {
+  public initializeView(core: SheetPresentationContext): void {
     this.#core = core;
     this.onCommit();
     this.#dispose = this.#visuals.registerOverride({

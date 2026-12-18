@@ -1,6 +1,6 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
-import { Inject, Injectable } from '@searsuite/sear-foundation-di';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
+import { type Container, Scope, Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { FixBoxNode, createDragGuideNode, type Node } from '@searsuite/sear-render-node';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
@@ -17,7 +17,7 @@ const key = new PluginKey('SheetHighlight');
 
 /** Renders registered range-highlighter output as a single managed scene layer. */
 @Injectable()
-export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetHighlightView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   readonly #registry: SheetHighlightRegistry;
 
   /** DI token for resolving SheetHighlightView. */
@@ -25,7 +25,14 @@ export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellPro
   /** Stable plugin key for SheetHighlightView. */
   public static readonly pluginKey = key;
 
-  #searCore: SearCoreSheet | null = null;
+  readonly #unsubscribe: () => void;
+  #searCore: SheetPresentationContext | null = null;
+
+  /** Supplies the shared registry when the host has no range-highlight readers yet. */
+  public static registerServices({ container }: { readonly container: Container }): void {
+    if (!container.hasBinding(SheetHighlightRegistry.symbol))
+      container.register(SheetHighlightRegistry.symbol, SheetHighlightRegistry, Scope.Singleton);
+  }
 
   /** Creates a SheetHighlightView instance. */
   constructor(
@@ -34,7 +41,12 @@ export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellPro
   ) {
     super(key);
     this.#registry = registry;
-    this.#registry.subscribe(this.#handleHighlightRegistryChanged.bind(this));
+    this.#unsubscribe = this.#registry.subscribe(this.#handleHighlightRegistryChanged.bind(this));
+  }
+
+  public destroyView(): void {
+    this.#unsubscribe();
+    this.#searCore = null;
   }
 
   #handleHighlightRegistryChanged(): void {
@@ -42,7 +54,7 @@ export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellPro
   }
 
   /** Renders SheetHighlightView scene output. */
-  public render(searCore: SearCoreSheet): Node<CellProperties>[] {
+  public render(searCore: SheetPresentationContext): Node<CellProperties>[] {
     this.#searCore = searCore;
     const dataEngine = searCore.getDataEngine();
     const rowSizes = readSheetRowSizes(dataEngine);

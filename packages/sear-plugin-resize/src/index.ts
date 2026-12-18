@@ -42,3 +42,6 @@ export {
   SheetRowHiddenOriginalSizesFieldKey,
   SheetRowSizesFieldKey,
 } from '@searsuite/sear-domain-sheet';
+
+export { SheetResizeAxis } from './SheetResizeAxis';
+export { ReadSheetAxisDimensionsQuery, type SheetAxisDimensions } from './ReadSheetAxisDimensionsQuery';

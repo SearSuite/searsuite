@@ -223,6 +223,7 @@ function createResizeDataEngine({
     getDefaultValue: jest.fn(() => 100),
   });
   return {
+    getDataType: jest.fn(() => null),
     readDataViewField: (viewKey: string, fieldKey: string) => {
       if (viewKey !== SheetDataFieldNamespace) return null;
       if (fieldKey === SheetDataMatrixFieldKey) return sheetData;
@@ -1301,27 +1302,28 @@ describe('SheetResizePlugin', () => {
     };
 
     const nullSelectionCore = {
-      pluginManager: { getPluginState: jest.fn(() => null) },
+      dataEngine: { getDataType: jest.fn(() => null) },
     };
     expect(getSelectedIndices(nullSelectionCore, 'row', 1)).toBeNull();
 
     const missingBoundsCore = {
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([null, null]),
+      dataEngine: {
+        getDataType: jest.fn().mockReturnValueOnce([null, null]),
       },
     };
     expect(getSelectedIndices(missingBoundsCore, 'row', 1)).toBeNull();
 
     const missingPointsCore = {
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([bounds, { getPoint: () => null }]),
+      dataEngine: {
+        getDataType: jest.fn().mockReturnValueOnce([bounds, { getPoint: () => null }]),
       },
     };
     expect(getSelectedIndices(missingPointsCore, 'row', 1)).toBeNull();
 
     const missingDataCore = {
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([bounds, bounds]).mockReturnValueOnce(null),
+      dataEngine: {
+        getDataType: jest.fn().mockReturnValueOnce([bounds, bounds]).mockReturnValueOnce(null),
+        readDataViewField: jest.fn(() => null),
       },
     };
     expect(getSelectedIndices(missingDataCore, 'row', 1)).toBeNull();
@@ -1331,26 +1333,17 @@ describe('SheetResizePlugin', () => {
       columnSizes: { shape: [1, 5] },
     };
     const rowCore = {
-      getDataEngine: () => createResizeDataEngine(rowState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([bounds, bounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(rowState), getDataType: jest.fn().mockReturnValueOnce([bounds, bounds]) }),
     };
     expect(getSelectedIndices(rowCore, 'row', 0)).toBeNull();
 
     const rowCoreOutOfRange = {
-      getDataEngine: () => createResizeDataEngine(rowState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([bounds, bounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(rowState), getDataType: jest.fn().mockReturnValueOnce([bounds, bounds]) }),
     };
     expect(getSelectedIndices(rowCoreOutOfRange, 'row', 4)).toBeNull();
 
     const rowCoreSelected = {
-      getDataEngine: () => createResizeDataEngine(rowState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([bounds, bounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(rowState), getDataType: jest.fn().mockReturnValueOnce([bounds, bounds]) }),
     };
     expect(getSelectedIndices(rowCoreSelected, 'row', 2)).toEqual([1, 2, 3]);
 
@@ -1358,10 +1351,7 @@ describe('SheetResizePlugin', () => {
       getPoint: jest.fn((index: number) => (index === 0 ? [1, 1] : [3, 3])),
     };
     const rowNotFullWidthCore = {
-      getDataEngine: () => createResizeDataEngine(rowState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([rowNotFullWidthBounds, rowNotFullWidthBounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(rowState), getDataType: jest.fn().mockReturnValueOnce([rowNotFullWidthBounds, rowNotFullWidthBounds]) }),
     };
     expect(getSelectedIndices(rowNotFullWidthCore, 'row', 2)).toBeNull();
 
@@ -1373,26 +1363,17 @@ describe('SheetResizePlugin', () => {
       columnSizes: { shape: [1, 6] },
     };
     const columnCore = {
-      getDataEngine: () => createResizeDataEngine(colState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([columnBounds, columnBounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(colState), getDataType: jest.fn().mockReturnValueOnce([columnBounds, columnBounds]) }),
     };
     expect(getSelectedIndices(columnCore, 'col', 1)).toBeNull();
 
     const columnCoreOutOfRange = {
-      getDataEngine: () => createResizeDataEngine(colState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([columnBounds, columnBounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(colState), getDataType: jest.fn().mockReturnValueOnce([columnBounds, columnBounds]) }),
     };
     expect(getSelectedIndices(columnCoreOutOfRange, 'col', 5)).toBeNull();
 
     const columnCoreSelected = {
-      getDataEngine: () => createResizeDataEngine(colState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([columnBounds, columnBounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(colState), getDataType: jest.fn().mockReturnValueOnce([columnBounds, columnBounds]) }),
     };
     expect(getSelectedIndices(columnCoreSelected, 'col', 3)).toEqual([2, 3, 4]);
 
@@ -1400,10 +1381,7 @@ describe('SheetResizePlugin', () => {
       getPoint: jest.fn((index: number) => (index === 0 ? [1, 2] : [4, 4])),
     };
     const colNotFullHeightCore = {
-      getDataEngine: () => createResizeDataEngine(colState),
-      pluginManager: {
-        getPluginState: jest.fn().mockReturnValueOnce([colNotFullHeightBounds, colNotFullHeightBounds]),
-      },
+      getDataEngine: () => ({ ...createResizeDataEngine(colState), getDataType: jest.fn().mockReturnValueOnce([colNotFullHeightBounds, colNotFullHeightBounds]) }),
     };
     expect(getSelectedIndices(colNotFullHeightCore, 'col', 3)).toBeNull();
   });

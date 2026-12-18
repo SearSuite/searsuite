@@ -1,11 +1,16 @@
-import { convertDocTableToSheet } from '@searsuite/sear-assembly-doc';
-import { UpdateEmbeddedSheetCellCommand, type EmbeddedSheetCellChange } from '@searsuite/sear-assembly-sheet-kernel';
+import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
+import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
+import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand, ReadSheetAxisDimensionsQuery, SheetResizeAxis } from '@searsuite/sear-plugin-resize';
+import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
+import { convertDocTableToSheet, ReplaceDocTableCellContentCommand, ResizeDocTableCommand } from '@searsuite/sear-assembly-doc';
+import { SheetChangesObservation, type SheetChangesEvent } from '@searsuite/sear-assembly-sheet-kernel';
+import { ApplySheetCellProjectionCommand, SheetDataPlugin, type SheetCellProjectionInput } from '@searsuite/sear-plugin-sheet-data';
 import { CellType } from '@searsuite/sear-domain-cell-types';
-import { DocTableNodeType, readTableCellSpan } from '@searsuite/sear-domain-doc';
-import { RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
+import { DocTableAttribute, DocTableNodeType, readTableCellSpan, type TableAttrs, type TableAxisCSR } from '@searsuite/sear-domain-doc';
+import { RichDocOTActionName, MatrixTransactionOT, isUpdateCellOperation, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type Point } from '@searsuite/sear-foundation-rect';
-import { cloneCellMatrixElement } from '@searsuite/sear-domain-sheet';
+import { cloneCellMatrixElement, ReadSheetCellDataQuery } from '@searsuite/sear-domain-sheet';
 import { CancelCellEditCommand, CommitCellEditCommand } from '@searsuite/sear-plugin-cell-editor';
 import { createDocEmbeddedSearCoreEditor, type DocEmbeddedSearCoreEditor } from '../../../sheet/embedded/createDocEmbeddedSearCoreEditor';
 import { type EmbeddedSheetHost } from '../../../sheet/embedded/mountEmbeddedSheetView';
@@ -20,6 +25,15 @@ export class DocSheetTableCommandAdapter {
   readonly #sourceAddresses: ReturnType<typeof convertDocTableToSheet>['cellAddresses'];
   readonly #sheetAddresses = new Map<number, Map<number, Point>>();
   #view: MountedSheet | undefined;
+  #stopCommands: (() => void) | undefined;
+  #stopChanges: (() => void) | undefined;
+  #applyingDocChange = false;
+  readonly #pendingCommands: { id: string; changes: SheetChangesEvent[] }[] = [];
+  readonly #translations = new Map<string, (changes: readonly SheetChangesEvent[]) => void>([
+    [CommitCellEditCommand.id, (changes) => this.#translateCellCommit(changes)],
+    [ResizeSheetRowsCommand.id, () => this.#translateResize(DocTableAttribute.RowHeights)],
+    [ResizeSheetColumnsCommand.id, () => this.#translateResize(DocTableAttribute.ColumnWidths)],
+  ]);
   #snapshot: DocTableViewSnapshot | undefined;
   #tableHost: DocTableViewHost | undefined;
 
@@ -36,7 +50,7 @@ export class DocSheetTableCommandAdapter {
   }
 
   public getSize() {
-    return this.#size;
+    return this.#view?.getSize() ?? this.#size;
   }
 
   public bind(snapshot: DocTableViewSnapshot, host: DocTableViewHost): void {
@@ -48,6 +62,21 @@ export class DocSheetTableCommandAdapter {
     if (this.#view) return this.#view;
     if (!this.#editor) throw new SearError('The embedded table session has been disposed.');
     this.#view = this.#editor.mount(this.sheetHost);
+    this.#stopChanges = this.#view.observations.subscribe(SheetChangesObservation, (change) => {
+      this.#pendingCommands.at(-1)?.changes.push(change);
+    });
+    this.#stopCommands = this.#view.commands.subscribe((event) => {
+      const translate = this.#translations.get(event.id);
+      if (!translate || this.#applyingDocChange) return;
+      if (event.phase === CommandExecutionPhase.Started) {
+        this.#pendingCommands.push({ id: event.id, changes: [] });
+        return;
+      }
+      const index = this.#pendingCommands.map((pending) => pending.id).lastIndexOf(event.id);
+      if (index < 0) return;
+      const [pending] = this.#pendingCommands.splice(index, 1);
+      if (event.phase === CommandExecutionPhase.Completed && event.result?.success) translate(pending.changes);
+    });
     // The mounted Sheet kernel now owns the cells; release the initial projection.
     this.#editor = undefined;
     return this.#view;
@@ -57,34 +86,47 @@ export class DocSheetTableCommandAdapter {
     return this.#view;
   }
 
-  /** CommitCellEditCommand -> DocTableViewHost.requestCellEdit -> ReplaceDocTableCellContentCommand. */
+  /** Commits the draft through the same Sheet command observed by the adapter. */
   public commitCellEdit(): boolean {
     const view = this.#view;
-    const snapshot = this.#snapshot;
-    const host = this.#tableHost;
-    if (!view || !snapshot || !host || !view.editing.isEditing()) return true;
-    const changes = view.captureCellChanges(() => view.runCommand(CommitCellEditCommand, undefined));
-    if (changes.length === 0) return !view.editing.isEditing();
-    if (changes.length === 1) this.#translateCommitCellEdit(changes[0], snapshot, host);
-    else for (const change of changes) this.#restoreCell(change);
-    return true;
+    if (!view || !this.#snapshot || !this.#tableHost || !view.editing.isEditing()) return true;
+    view.commands.run(CommitCellEditCommand, undefined);
+    return !view.editing.isEditing();
   }
 
   public cancelCellEdit(): void {
-    if (this.#view?.editing.isEditing()) this.#view.runCommand(CancelCellEditCommand, undefined);
+    if (this.#view?.editing.isEditing()) this.#view.commands.run(CancelCellEditCommand, undefined);
   }
 
-  #translateCommitCellEdit(change: EmbeddedSheetCellChange, snapshot: DocTableViewSnapshot, host: DocTableViewHost): void {
+  /** Reads cell addresses from the common committed owner-operation observation. */
+  #translateCellCommit(events: readonly SheetChangesEvent[]): void {
+    const view = this.#view;
+    const snapshot = this.#snapshot;
+    const host = this.#tableHost;
+    if (!view || !snapshot || !host) return;
+    const reader = view.queries.run(ReadSheetCellDataQuery, undefined);
+    const changes = events.flatMap((event) => event.changes.flatMap(({ modules, detail }) => {
+      if (!modules.includes(SheetDataPlugin.documentState.key) || !detail ||
+        detail.family !== MatrixTransactionOT.id || detail.version !== MatrixTransactionOT.version) return [];
+      return detail.batches.flatMap((batch) => MatrixTransactionOT.decode(batch).filter(isUpdateCellOperation).map((operation) => {
+        const [row, column] = operation.p;
+        return { row, column, value: reader.getItem(row, column) };
+      }));
+    }));
+    if (changes.length === 1) this.#translateCommitCellEdit(changes[0], snapshot, host);
+    else for (const change of changes) this.#restoreCell(change);
+  }
+
+  #translateCommitCellEdit(change: SheetCellProjectionInput, snapshot: DocTableViewSnapshot, host: DocTableViewHost): void {
     const address = this.#sourceAddresses.get(change.row)?.get(change.column);
     const value = change.value;
     let accepted = false;
     try {
       if (address && (!value || (value.type === CellType.RichText && Array.isArray(value.value)))) {
-        accepted = host.requestCellEdit({
-          revision: snapshot.revision,
+        accepted = host.runCommand(snapshot.revision, ReplaceDocTableCellContentCommand, {
           ...address,
           content: value ? value.value as readonly DocTableViewNode[] : [],
-        });
+        })?.applied === true;
       }
     } finally {
       // A rejected Doc write restores just this cell from the latest source.
@@ -92,26 +134,81 @@ export class DocSheetTableCommandAdapter {
     }
   }
 
-  #restoreCell(change: EmbeddedSheetCellChange): void {
+  #restoreCell(change: SheetCellProjectionInput): void {
     const address = this.#sourceAddresses.get(change.row)?.get(change.column);
     const content = address && this.#snapshot?.table.content?.[address.row]?.content?.[address.column]?.content;
     this.#updateSheetCell([change.row, change.column], content);
   }
 
+  /** Sheet resize commands project only the changed axis back to the source TableNode. */
+  #translateResize(attribute: DocTableAttribute.RowHeights | DocTableAttribute.ColumnWidths): void {
+    const view = this.#view;
+    const snapshot = this.#snapshot;
+    const host = this.#tableHost;
+    if (!view || !snapshot || !host) return;
+    const sizes = view.queries.run(ReadSheetAxisDimensionsQuery, attribute === DocTableAttribute.RowHeights ? SheetResizeAxis.Row : SheetResizeAxis.Column);
+    const previous = (snapshot.table.attrs as TableAttrs | undefined)?.[attribute];
+    const fallback = attribute === DocTableAttribute.RowHeights ? defaultSheetConfig.defaultRowSize : defaultSheetConfig.defaultColumnSize;
+    const original = createTableAxisDimensions(previous, sizes.shape[1], fallback);
+    if (original.getDefaultValue() === sizes.defaultValue &&
+      JSON.stringify(original.toCSRData()) === JSON.stringify({ data: sizes.data, indices: sizes.indices, indptr: sizes.indptr })) return;
+    let accepted = false;
+    try {
+      accepted = host.runCommand(snapshot.revision, ResizeDocTableCommand, { attribute, sizes })?.applied === true;
+    } finally {
+      if (!accepted) this.#updateSheetAxis(attribute, (this.#snapshot?.table.attrs as TableAttrs | undefined)?.[attribute]);
+    }
+  }
+
+  #updateSheetAxis(
+    attribute: DocTableAttribute.RowHeights | DocTableAttribute.ColumnWidths,
+    source: TableAxisCSR | undefined,
+  ): boolean {
+    const view = this.#view;
+    if (!view) return false;
+    const row = attribute === DocTableAttribute.RowHeights;
+    const current = view.queries.run(ReadSheetAxisDimensionsQuery, row ? SheetResizeAxis.Row : SheetResizeAxis.Column);
+    const fallback = row ? defaultSheetConfig.defaultRowSize : defaultSheetConfig.defaultColumnSize;
+    if ((source && source.shape[1] !== current.shape[1]) || (source?.defaultValue ?? fallback) !== current.defaultValue) {
+      return false;
+    }
+    const target = createTableAxisDimensions(source, current.shape[1], fallback);
+    const before = createTableAxisDimensions(current, current.shape[1], fallback);
+    // Only explicit CSR entries can differ when both axes share a default.
+    const indices = new Set([...current.indptr, ...(source?.indptr ?? [])]);
+    const sizes = [...indices].flatMap((index) => {
+      const size = target.getItem(0, index)!;
+      return size === before.getItem(0, index) ? [] : [{ index, size }];
+    });
+    if (sizes.length === 0) return true;
+    this.#applyingDocChange = true;
+    try {
+      return view.commands.run(row ? ResizeSheetRowsCommand : ResizeSheetColumnsCommand, { sizes }).success === true;
+    } finally {
+      this.#applyingDocChange = false;
+    }
+  }
+
   /**
-   * ReplaceDocTableCellContentCommand -> UpdateEmbeddedSheetCellCommand.
-   * Undo/redo and descendant content edits use the same committed OT addresses.
+   * Translates committed Doc cell and dimension operations to the live Sheet.
+   * Undo/redo uses the same commands and preserves the session.
    * Structural table replacements start a new view session.
    */
-  public translateDocCellCommands(
+  public translateDocCommands(
     previous: DocTableViewNode,
     table: DocTableViewNode,
     operations: readonly RichDocOTOperation[],
   ): boolean {
     if (!this.#view || table.type !== DocTableNodeType.Table) return false;
     const updates = new Map<Point, readonly DocTableViewNode[] | undefined>();
+    const axes = new Set<DocTableAttribute.RowHeights | DocTableAttribute.ColumnWidths>();
     for (const ot of operations) {
       const [, row, column, child] = ot.p;
+      if (ot.p.length === 2 && RichDocOTActionName.UpdateAttrs in ot &&
+        (row === DocTableAttribute.RowHeights || row === DocTableAttribute.ColumnWidths)) {
+        axes.add(row);
+        continue;
+      }
       if (typeof row !== 'number' || typeof column !== 'number') return false;
       const cell = table.content?.[row]?.content?.[column];
       const oldCell = previous.content?.[row]?.content?.[column];
@@ -124,6 +221,9 @@ export class DocSheetTableCommandAdapter {
       } else if (typeof child !== 'number') return false;
       updates.set(point, cell.content);
     }
+    for (const axis of axes) {
+      if (!this.#updateSheetAxis(axis, (table.attrs as TableAttrs | undefined)?.[axis])) return false;
+    }
     for (const [point, content] of updates) this.#updateSheetCell(point, content);
     return true;
   }
@@ -134,9 +234,9 @@ export class DocSheetTableCommandAdapter {
     const [row, column] = point;
     const active = view.editing.readAnchor();
     if (active?.[0] === row && active[1] === column) {
-      view.runCommand(CancelCellEditCommand, undefined);
+      view.commands.run(CancelCellEditCommand, undefined);
     }
-    view.runCommand(UpdateEmbeddedSheetCellCommand, {
+    view.commands.run(ApplySheetCellProjectionCommand, {
       row,
       column,
       value: content?.length ? { type: CellType.RichText, value: cloneCellMatrixElement(content) } : null,
@@ -144,6 +244,11 @@ export class DocSheetTableCommandAdapter {
   }
 
   public dispose(): void {
+    this.#stopCommands?.();
+    this.#stopChanges?.();
+    this.#stopCommands = undefined;
+    this.#stopChanges = undefined;
+    this.#pendingCommands.length = 0;
     this.#view?.dispose();
     this.#view = undefined;
     this.#editor = undefined;

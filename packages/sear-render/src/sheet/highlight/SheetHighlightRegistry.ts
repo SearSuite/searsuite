@@ -1,5 +1,5 @@
 import { SearError } from '@searsuite/sear-foundation-error';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import { assertSheetContributionWrite } from '@searsuite/sear-assembly-plugin';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
@@ -31,7 +31,7 @@ export interface SheetRangeHighlight {
 
 /** Read-only sheet state made available to every range-highlight provider. */
 export interface SheetHighlightContext {
-  searCore: SearCoreSheet;
+  searCore: SheetPresentationContext;
 }
 
 /**
