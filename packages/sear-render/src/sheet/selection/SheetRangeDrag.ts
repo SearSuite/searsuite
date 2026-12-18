@@ -7,7 +7,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { CellClipboardCodecRegistry, SheetCellInputValidationRegistry } from '@searsuite/sear-domain-cell-types';
 
 import { LocalActionCommand, SheetCommandBus, SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
-import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { SheetInteractionStore } from '@searsuite/sear-assembly-plugin';
 import {
   SheetRangeMoveStatus,
@@ -66,7 +66,7 @@ export class SheetRangeDrag {
   readonly #ownerData: SheetClipboardTransferRegistry;
 
   public static readonly symbol = Symbol.for('SheetRangeDrag');
-  #core: SearCoreSheet | null = null;
+  #core: SheetPresentationContext | null = null;
   #readSelection: (() => Rect) | null = null;
   #session: RangeDragSession | null = null;
   #disposeCapture: (() => void) | null = null;
@@ -158,7 +158,7 @@ export class SheetRangeDrag {
   };
 
   /** Installs editor-local cursor and preview contributions once Core is available. */
-  public bind(core: SearCoreSheet, readSelection: () => Rect, ownerToken: object): void {
+  public bind(core: SheetPresentationContext, readSelection: () => Rect, ownerToken: object): void {
     if (this.#ownerToken || this.#destroyed) throw new SearError('Sheet range drag is already bound to an editor.');
     this.#ownerToken = ownerToken;
     this.#core = core;

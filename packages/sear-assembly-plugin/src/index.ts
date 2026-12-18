@@ -242,7 +242,7 @@ export {
   type PluginTransactionHistoryOperations,
 } from './TransactionHistoryAdapter';
 
-export { createMatrixFormatTransfer, type SheetFormatMatrix } from './createMatrixFormatTransfer';
+export { createMatrixFormatTransfer, getMatrixUsedExtent, type SheetFormatMatrix } from './createMatrixFormatTransfer';
 export type {
   SheetClipboardCapturedInstance,
   SheetClipboardTransferContribution,

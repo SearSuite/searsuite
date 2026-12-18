@@ -1,3 +1,4 @@
+import { type IncrementalRenderPolicyLimitsConfig } from '@searsuite/sear-assembly-config';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 
@@ -13,18 +14,6 @@ export const IncrementalRenderDecisionReason = {
 
 export type IncrementalRenderDecisionReason =
   (typeof IncrementalRenderDecisionReason)[keyof typeof IncrementalRenderDecisionReason];
-
-/** Guardrails used to decide whether an incremental render plan is cheaper and safe enough to use. */
-export interface IncrementalRenderPolicyLimits {
-  /** Maximum total copied pixel area divided by viewport area. Values above 1 allow overlapping or repeated copies. */
-  readonly maxCopiedAreaRatio: number;
-  /** Maximum invalid redraw area divided by viewport area after raster copies have been applied. */
-  readonly maxInvalidAreaRatio: number;
-  /** Maximum number of raster copy rectangles allowed in one frame. */
-  readonly maxCopyCount: number;
-  /** Maximum number of invalid redraw rectangles allowed in one frame. */
-  readonly maxInvalidRectCount: number;
-}
 
 /** Measured cost shape for one proposed incremental render frame. */
 export interface IncrementalRenderCandidate {
@@ -45,7 +34,7 @@ export interface IncrementalRenderDecision {
   readonly reason: IncrementalRenderDecisionReason;
 }
 
-export const DEFAULT_INCREMENTAL_RENDER_POLICY_LIMITS: IncrementalRenderPolicyLimits = {
+export const DEFAULT_INCREMENTAL_RENDER_POLICY_LIMITS: IncrementalRenderPolicyLimitsConfig = {
   maxCopiedAreaRatio: 1.5,
   maxInvalidAreaRatio: 1,
   maxCopyCount: 64,
@@ -60,7 +49,7 @@ export class IncrementalRenderPolicy {
 
   public evaluate(
     candidate: IncrementalRenderCandidate,
-    limits: IncrementalRenderPolicyLimits = DEFAULT_INCREMENTAL_RENDER_POLICY_LIMITS,
+    limits: IncrementalRenderPolicyLimitsConfig = DEFAULT_INCREMENTAL_RENDER_POLICY_LIMITS,
   ): IncrementalRenderDecision {
     const viewportArea = candidate.viewport.width * candidate.viewport.height;
     if (viewportArea <= 0) return reject(IncrementalRenderDecisionReason.EmptyViewport);

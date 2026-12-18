@@ -3,13 +3,8 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { CommandExecutionPhase, type CommandExecutionEvent } from '@searsuite/sear-foundation-common';
-import {
-  getCommandObserverEpoch,
-  isInsideCommandExecution,
-  runInsideCommandExecution,
-  runOutsideCommandExecution,
-  warnIfSyntheticCommandDefinition,
-} from '@searsuite/sear-assembly-plugin';
+import { warnIfSyntheticCommandDefinition } from '@searsuite/sear-assembly-plugin';
+import { CommandBusRuntime } from './CommandBusRuntime';
 import {
   type SheetCommand,
   SheetCommandDispatcher,
@@ -36,222 +31,85 @@ export interface SheetCommandEvent extends CommandExecutionEvent {
   readonly result?: SheetCommandResult & CommandExecutionResult<boolean | undefined>;
 }
 
-interface SheetCommandRegistration {
-  readonly definition: SheetCommandDefinition<unknown, SheetCommandResult>;
-  readonly factory: (input: unknown) => SheetCommand<SheetCommandResult>;
-}
-
 /**
  * The only supported execution entry point for sheet user and program actions.
  * Hosts bind it to one editor instance after the Core has been created.
  */
 @Injectable()
 export class SheetCommandBus {
-  readonly #platform: Platform | undefined;
-
-  /** DI token for resolving the command bus bound to one editor instance. */
   public static readonly symbol = Symbol.for('SheetCommandBus');
-
-  #context: SheetCommandContext | undefined;
-  #destroyed = false;
-  #executionDepth = 0;
-  #activeObserverEpoch = 0;
+  readonly #runtime: CommandBusRuntime<
+    SheetCommandDefinition<unknown, SheetCommandResult>,
+    (input: unknown) => SheetCommand<SheetCommandResult>,
+    SheetCommandEvent
+  >;
   readonly #dispatcher = new SheetCommandDispatcher();
-  readonly #listeners = new Set<SheetCommandListener>();
-  readonly #registrations = new Map<string, SheetCommandRegistration>();
-  #assertRegistrationWrite: (() => void) | null = null;
+  readonly #warn: (message: string, ...details: unknown[]) => void;
+  #context: SheetCommandContext | undefined;
 
-  /** Creates a command bus that reports boundary diagnostics through the host platform. */
+  /** Creates the editor-local command bus. */
   constructor(@Inject(Platform.symbol) platform?: Platform) {
-    this.#platform = platform;
-    Object.defineProperty(this, 'isExecuting', {
-      value: (): boolean =>
-        this.#executionDepth > 0 &&
-        isInsideCommandExecution() &&
-        this.#activeObserverEpoch === getCommandObserverEpoch(),
-      configurable: false,
-      writable: false,
-    });
-    Object.defineProperty(this, 'runWithoutMutationAuthority', {
-      value: <Value>(callback: () => Value): Value => {
-        const previousDepth = this.#executionDepth;
-        this.#executionDepth = 0;
-        try {
-          return runOutsideCommandExecution(callback);
-        } finally {
-          this.#executionDepth = previousDepth;
-        }
-      },
-      configurable: false,
-      writable: false,
-    });
+    this.#warn = (message, ...details) => platform?.warn?.(message, ...details);
+    this.#runtime = new CommandBusRuntime('SheetCommandBus', this.#warn, this);
   }
-
-  /** Binds the command bus to the runtime services for one editor instance. */
-  bind(context: SheetCommandContext): void {
-    this.#assertLive();
+  public bind(context: SheetCommandContext): void {
+    this.#runtime.assertLive();
     if (this.#context) throw new SearError('SheetCommandBus is already bound to an editor.');
     this.#context = context;
   }
-
-  /** Closes setup-time command registration after the editor is assembled. */
-  enforceRegistrationBoundary(assertWrite: () => void): void {
-    if (this.#assertRegistrationWrite) throw new SearError('Sheet command registration boundary is already installed.');
-    this.#assertRegistrationWrite = assertWrite;
-    Object.preventExtensions(this);
+  public enforceRegistrationBoundary(assertWrite: () => void): void {
+    this.#runtime.enforceRegistrationBoundary(this, assertWrite);
   }
-
-  #executeCommand<Result extends SheetCommandResult>(id: string, createCommand: () => SheetCommand<Result>): Result {
-    const context = this.#context;
-    if (!context) throw new SearError(`SheetCommandBus cannot run ${id} before it is bound to an editor.`);
-    const boundContext = context;
-    const commandBus = this;
-    function executeSheetCommandDispatch(): Result {
-      const previousObserverEpoch = commandBus.#activeObserverEpoch;
-      commandBus.#activeObserverEpoch = getCommandObserverEpoch();
-      commandBus.#executionDepth += 1;
-      try {
-        commandBus.#notify({ phase: CommandExecutionPhase.Started, id });
-        const command = createCommand();
-        if (command.id !== id) {
-          throw new SearError(`SheetCommandBus factory for ${id} created a command with mismatched id ${command.id}.`);
-        }
-        const result = commandBus.#dispatcher.execute(boundContext, command);
-        if (result.completion) {
-          void result.completion.then(
-            () => commandBus.#notify({ phase: CommandExecutionPhase.Completed, id, result }),
-            (error) => commandBus.#notify({ phase: CommandExecutionPhase.Failed, id, error }),
-          );
-        } else {
-          commandBus.#notify({ phase: CommandExecutionPhase.Completed, id, result });
-        }
-        return result;
-      } catch (error) {
-        commandBus.#notify({ phase: CommandExecutionPhase.Failed, id, error });
-        throw error;
-      } finally {
-        commandBus.#executionDepth -= 1;
-        commandBus.#activeObserverEpoch = previousObserverEpoch;
-      }
-    }
-    return runInsideCommandExecution(id, executeSheetCommandDispatch);
-  }
-
-  /** Whether this editor's command bus is currently dispatching a command. */
   public isExecuting(): boolean {
-    return (
-      this.#executionDepth > 0 && isInsideCommandExecution() && this.#activeObserverEpoch === getCommandObserverEpoch()
-    );
+    return this.#runtime.isExecuting();
   }
-
-  /** Invokes external observers without inheriting this editor's command write authority. */
   public runWithoutMutationAuthority<Value>(callback: () => Value): Value {
-    const previousDepth = this.#executionDepth;
-    this.#executionDepth = 0;
-    try {
-      return runOutsideCommandExecution(callback);
-    } finally {
-      this.#executionDepth = previousDepth;
-    }
+    return this.#runtime.runWithoutMutationAuthority(callback);
   }
-
-  /** Executes a registered command through its feature-owned typed definition. */
-  run<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(
+  /** Executes a command through its owning editor dispatcher. */
+  public run<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(
     definition: Definition,
     input: SheetCommandInput<Definition>,
   ): SheetCommandDefinitionResult<Definition> & CommandExecutionResult<boolean | undefined> {
-    this.#assertLive();
+    const registration = this.#runtime.get(definition);
     const { id } = definition;
-    const registration = this.#registrations.get(id);
-    if (!registration) throw new SearError(`SheetCommandBus has no command registered for ${id}.`);
     if (registration.definition !== definition) warnIfSyntheticCommandDefinition('SheetCommandBus', id, this.#warn);
-    return this.#executeCommand(id, () => registration.factory(input)) as SheetCommandDefinitionResult<Definition> & CommandExecutionResult<boolean | undefined>;
+    const context = this.#context;
+    if (!context) throw new SearError(`SheetCommandBus cannot run ${id} before it is bound to an editor.`);
+    return this.#runtime.execute(id, () => {
+      const command = registration.handler(input);
+      if (command.id !== id)
+        throw new SearError(`SheetCommandBus factory for ${id} created a command with mismatched id ${command.id}.`);
+      const result = this.#dispatcher.execute(context, command);
+      if (result.completion) {
+        void result.completion.then(
+          () => this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result }),
+          (error) => this.#runtime.notify({ phase: CommandExecutionPhase.Failed, id, error }),
+        );
+      } else this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result });
+      return result as SheetCommandDefinitionResult<Definition> & CommandExecutionResult<boolean | undefined>;
+    });
   }
-
-  /**
-   * Registers one feature-owned command factory. The returned function must be
-   * called by the feature's lifecycle cleanup when it registers dynamically.
-   */
-  register<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(
+  public register<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(
     definition: Definition,
     factory: SheetCommandFactory<Definition>,
   ): () => void {
-    this.#assertLive();
-    this.#assertRegistrationWrite?.();
-    const { id } = definition;
-    if (this.#registrations.has(id)) throw new SearError(`SheetCommandBus already has a command registered for ${id}.`);
-    Object.freeze(definition);
-    const registration: SheetCommandRegistration = {
-      definition,
-      factory: factory as (input: unknown) => SheetCommand<SheetCommandResult>,
-    };
-    this.#registrations.set(id, registration);
-    const bus = this;
-    let disposed = false;
-    return function unregisterSheetCommand(): void {
-      if (disposed || bus.#destroyed || bus.#registrations.get(id) !== registration) return;
-      bus.#assertRegistrationWrite?.();
-      disposed = true;
-      bus.#registrations.delete(id);
-    };
+    return this.#runtime.register(definition, factory as (input: unknown) => SheetCommand<SheetCommandResult>);
   }
-
-  /** Subscribes to command lifecycle events and returns an unsubscribe function. */
-  subscribe(listener: SheetCommandListener): () => void {
-    this.#assertLive();
-    this.#listeners.add(listener);
-    const bus = this;
-    return function unsubscribeSheetCommandListener(): void {
-      bus.#listeners.delete(listener);
-    };
+  public subscribe(listener: SheetCommandListener): () => void {
+    return this.#runtime.subscribe(listener);
   }
-
-  /** Returns whether this editor instance currently exposes a command id. */
-  has(definition: SheetCommandDefinition<unknown, SheetCommandResult> | string): boolean {
-    this.#assertLive();
-    return this.#registrations.has(typeof definition === 'string' ? definition : definition.id);
+  public has(definition: SheetCommandDefinition<unknown, SheetCommandResult> | string): boolean {
+    return this.#runtime.has(definition);
   }
-
-  /** Returns the typed definitions registered on this editor instance. */
-  getRegisteredCommands(): readonly SheetCommandDefinition<unknown, SheetCommandResult>[] {
-    this.#assertLive();
-    return [...this.#registrations.values()]
-      .map(({ definition }) => definition)
-      .sort((left, right) => left.id.localeCompare(right.id));
+  public getRegisteredCommands(): readonly SheetCommandDefinition<unknown, SheetCommandResult>[] {
+    return this.#runtime.getRegisteredCommands();
   }
-
-  /** Returns a stable snapshot of all commands exposed by this editor instance. */
-  getRegisteredCommandIds(): readonly string[] {
-    return this.getRegisteredCommands().map(({ id }) => id);
+  public getRegisteredCommandIds(): readonly string[] {
+    return this.#runtime.getRegisteredCommandIds();
   }
-
-  /** Clears editor binding, listeners and command registrations during teardown. */
-  destroy(): void {
-    if (this.#destroyed) return;
-    this.#assertRegistrationWrite?.();
-    this.#destroyed = true;
-    this.#context = void 0;
-    this.#listeners.clear();
-    this.#registrations.clear();
-  }
-
-  #notify(event: SheetCommandEvent): void {
-    this.runWithoutMutationAuthority(() => {
-      [...this.#listeners].forEach((listener) => {
-        try {
-          listener(event);
-        } catch (error) {
-          this.#warn(`SheetCommandBus listener failed during ${event.phase}:${event.id}.`, error);
-        }
-      });
-    });
-  }
-
-  #warn = (message: string, ...details: unknown[]): void => {
-    this.#platform?.warn?.(message, ...details);
-  };
-
-  #assertLive(): void {
-    if (this.#destroyed) throw new SearError('SheetCommandBus has been destroyed.');
+  public destroy(): void {
+    this.#runtime.destroy();
+    this.#context = undefined;
   }
 }

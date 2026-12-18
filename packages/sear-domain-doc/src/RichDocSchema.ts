@@ -1,9 +1,12 @@
 export {
+  DocTableAttribute,
   DocTableCellAttribute,
   DocTableNodeType,
   type NodeSchema,
   type ReadonlyDocNodeSchema,
   type Schema,
+  type TableAttrs,
+  type TableAxisCSR,
   type TableCellAttrs,
   type TableCellSchema,
   type TableRowSchema,

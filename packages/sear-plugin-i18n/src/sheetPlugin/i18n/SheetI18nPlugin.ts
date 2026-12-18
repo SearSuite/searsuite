@@ -1,8 +1,9 @@
+import type { SpreadsheetFormatLocale } from '@searsuite/sear-domain-format';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { LocalActionCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
 
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
-import { type CellFormatLocale, ICellFormatLocaleProvider } from '@searsuite/sear-domain-cell-types';
+import { ICellFormatLocaleProvider } from '@searsuite/sear-domain-cell-types';
 import {
   Plugin,
   PluginKey,
@@ -166,7 +167,7 @@ export class SheetI18nPlugin extends Plugin<null> implements IFormulaLocaleProvi
   }
 
   /** ICellFormatLocaleProvider implementation. */
-  public getCellFormatLocale(): CellFormatLocale {
+  public getCellFormatLocale(): SpreadsheetFormatLocale {
     return (this.#locales.get(this.#locale) ?? this.#locales.require(SheetI18nBuiltInLocale.English)).cellFormatLocale;
   }
 

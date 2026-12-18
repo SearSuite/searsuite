@@ -1,3 +1,4 @@
+import { computeLineBounds } from './DocLayoutGeometry';
 import {
   compareCursor,
   DocCursorPos,
@@ -213,7 +214,7 @@ export class DocLayoutEngine {
       }
 
       const lineEnd = allLines.length;
-      const blockLineBounds = computeLayoutLineBounds(allLines.slice(lineStart, lineEnd), blockTop);
+      const blockLineBounds = computeLineBounds(allLines.slice(lineStart, lineEnd), blockTop);
       const flowHeight =
         computeBlockFlowHeight(blockLines, blockLineBounds.height) +
         this.#blockFlowRegistry.resolve({
@@ -379,32 +380,7 @@ export class DocLayoutEngine {
   }
 }
 
-function computeLayoutLineBounds(lines: readonly LayoutLine[], fallbackTop: number) {
-  if (lines.length === 0) return { x: 0, y: fallbackTop, width: 0, height: 0 };
 
-  let left = Number.POSITIVE_INFINITY;
-  let top = Number.POSITIVE_INFINITY;
-  let right = Number.NEGATIVE_INFINITY;
-  let bottom = Number.NEGATIVE_INFINITY;
-
-  lines.forEach((line) => {
-    const lineLeft = line.x;
-    const lineTop = line.y - line.fontAscent;
-    const lineRight = line.x + line.chars.reduce((sum, char) => sum + char.width, 0);
-    const lineBottom = lineTop + line.height;
-    left = Math.min(left, lineLeft);
-    top = Math.min(top, lineTop);
-    right = Math.max(right, lineRight);
-    bottom = Math.max(bottom, lineBottom);
-  });
-
-  return {
-    x: left,
-    y: top,
-    width: Math.max(0, right - left),
-    height: Math.max(0, bottom - top),
-  };
-}
 
 function computeBlockFlowHeight(lines: readonly RichTextLine[], visualHeight: number): number {
   if (lines.length === 0) return visualHeight;

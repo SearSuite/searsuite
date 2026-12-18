@@ -3,14 +3,7 @@
  *
  * @packageDocumentation
  */
-
-export {
-  CellFillMatrix,
-  type CellFillMatrixData,
-  type SheetCellFill,
-  assertSheetCellFill,
-  isSheetCellFill,
-} from './CellFillMatrix';
+export { CellFillMatrix, type SheetCellFill, assertSheetCellFill, isSheetCellFill } from './CellFillMatrix';
 export { SheetCellFillPlugin, type SheetCellFillPluginState } from './sheetPlugin/cellFill/SheetCellFillPlugin';
 export {
   SetRangeCellFillCommand,

@@ -1,3 +1,4 @@
+import { hasReusableContentLayout } from './DocLayoutGeometry';
 import { type DocNodeId } from '@searsuite/sear-domain-doc';
 import { type DocBlockLayout, type DocLayoutCache, type DocLayoutRect } from './DocLayoutCache';
 
@@ -166,7 +167,7 @@ function compareBlock(
   }
 
   const deltaY = current.rect.y - previous.rect.y;
-  const layoutReusable = hasReusableLayoutShape(previous, current);
+  const layoutReusable = hasReusableContentLayout(previous, current);
   const renderChanged =
     options.fullReflow || options.reflowBlockIds?.has(current.id) || options.repaintBlockIds?.has(current.id);
   const status: DocBlockLayoutDiffStatus =
@@ -181,16 +182,7 @@ function compareBlock(
   };
 }
 
-function hasReusableLayoutShape(previous: DocBlockLayout, current: DocBlockLayout): boolean {
-  return (
-    previous.index === current.index &&
-    previous.lineEnd - previous.lineStart === current.lineEnd - current.lineStart &&
-    previous.rect.x === current.rect.x &&
-    previous.rect.width === current.rect.width &&
-    previous.rect.height === current.rect.height &&
-    previous.flowHeight === current.flowHeight
-  );
-}
+
 
 function isChangedEntry(entry: DocBlockLayoutDiffEntry): boolean {
   return entry.status === 'changed' || entry.status === 'added' || entry.status === 'removed';

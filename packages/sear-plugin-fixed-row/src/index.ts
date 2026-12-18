@@ -3,8 +3,7 @@
  *
  * @packageDocumentation
  */
-
-export { FixedRowMatrix, type FixedRowMatrixData } from './FixedRowMatrix';
+export { FixedRowMatrix } from './FixedRowMatrix';
 export {
   SetSheetRowsFixedCommand,
   createSetSheetRowsFixedOperations,

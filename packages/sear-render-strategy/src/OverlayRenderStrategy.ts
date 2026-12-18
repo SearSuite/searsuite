@@ -1,9 +1,10 @@
+import type { PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
 import { HexColor } from '@searsuite/sear-foundation-utils';
-import { Node, NodeProperties, type RichTextSelectionRect } from '@searsuite/sear-render-node';
+import { Node, NodeProperties } from '@searsuite/sear-render-node';
 
 import { RenderStrategy } from './RenderStrategy';
 
@@ -113,7 +114,7 @@ export class OverlayRenderStrategy<
   }
 
   #paintSelectedText(
-    selection: Node<NodeTypeProperties> & { getSelectionRects(): readonly RichTextSelectionRect[] },
+    selection: Node<NodeTypeProperties> & { getSelectionRects(): readonly Readonly<PositionRectProps>[] },
     textBlocks: readonly Node<NodeTypeProperties>[],
     visibleRect: PositionRect<HexColor>,
   ): void {
@@ -152,6 +153,6 @@ function isRichTextNode<T extends NodeProperties>(node: Node<T>, role: string): 
 
 function isRichTextSelection<T extends NodeProperties>(
   node: Node<T>,
-): node is Node<T> & { getSelectionRects(): readonly RichTextSelectionRect[] } {
+): node is Node<T> & { getSelectionRects(): readonly Readonly<PositionRectProps>[] } {
   return isRichTextNode(node, 'selection') && 'getSelectionRects' in node && typeof node.getSelectionRects === 'function';
 }

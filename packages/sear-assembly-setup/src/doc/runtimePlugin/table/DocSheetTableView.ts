@@ -416,8 +416,9 @@ export class DocSheetTableView extends DocView {
       const point = this.#coordinates.viewToWorld(view);
       if (editing) {
         this.#runEdit({ type: 'pointer', input: { type: release ? 'pointerUp' : 'pointerMove', point } });
-      } else if (table.extendSelection(point)) {
-        runtime.commands.run(refreshSheetTableSelection, undefined);
+      } else {
+        if (table.extendSelection(point)) runtime.commands.run(refreshSheetTableSelection, undefined);
+        if (release) table.endSelection(point);
       }
     };
     this.#stopPointerDrag = runtime.input.pointer.start({

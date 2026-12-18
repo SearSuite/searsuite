@@ -67,3 +67,5 @@ export * from './SheetCellEditorOptions';
 export { type EditorState } from './EditorTypes';
 
 export { canStartFormulaReferencePick, type PickedReferenceKind } from './formulaAssist/formatPickedReference';
+
+export { readCellEditorSheetFields, type CellEditorSheetFields } from './readCellEditorSheetFields';

@@ -5,4 +5,4 @@
  */
 
 export { CoordinateEngine } from './CoordinateEngine';
-export { type CoordinatePoint, type CoordinateState, createDefaultCoordinateState } from './CoordinateEngine';
+export { type CoordinateState, createDefaultCoordinateState } from './CoordinateEngine';

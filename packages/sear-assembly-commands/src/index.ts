@@ -241,3 +241,7 @@ export type { CommandExecutionResult } from './CommandExecutionResult';
 export { planSheetRangeCellUpdates } from './sheetOperationCommands/planSheetRangeCellUpdates';
 
 export { type DocEditor } from './DocEditor';
+
+export { CommandBusRuntime } from './CommandBusRuntime';
+
+export { createDocRegistryRegistrar, recordDocCommandRegistrations } from './DocRegistrationRecorder';

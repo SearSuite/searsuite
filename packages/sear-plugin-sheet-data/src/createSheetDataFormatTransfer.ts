@@ -1,3 +1,4 @@
+import { getMatrixUsedExtent } from '@searsuite/sear-assembly-plugin';
 import { type CellFormatTransferRegistry } from '@searsuite/sear-domain-cell-types';
 import { type PluginKey, type SheetFormatTransferContribution } from '@searsuite/sear-assembly-plugin';
 import { createUpdateCellOTOperation, type Operation } from '@searsuite/sear-domain-ot';
@@ -17,16 +18,7 @@ export function createSheetDataFormatTransfer(
 ): Required<Omit<SheetFormatTransferContribution, 'singleCellFillStep'>> {
   return {
     id: 'sheet.data.inlineFormat',
-    usedExtent(lastRow, lastColumn) {
-      let row = -1;
-      let column = -1;
-      readMatrix().forEachStoredInRange(0, 0, lastRow, lastColumn, (cell, currentRow, currentColumn) => {
-        if (cell == null) return;
-        row = Math.max(row, currentRow);
-        column = Math.max(column, currentColumn);
-      });
-      return row < 0 ? null : [row, column];
-    },
+    usedExtent: (lastRow, lastColumn) => getMatrixUsedExtent(readMatrix(), lastRow, lastColumn),
     planCaptured: (portable, destination) =>
       planCapturedInlineFormats(target, readMatrix(), codecs, portable as InlineFormatCapture, destination),
     clear: (range) => {

@@ -3,13 +3,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
-import {
-  buildInlineTextRangePatchPlan,
-  applyInlineTextStylePropertyMutation,
-  readTextStyleAttrs,
-  type RichTextInlineStyle,
-  type RichTextInlineStyleContribution,
-} from '@searsuite/sear-domain-doc';
+import { applyInlineTextStylePropertyMutation, readTextStyleAttrs, type RichTextInlineStyle, type RichTextInlineStyleContribution } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { InlineTextStylePluginBase } from '../InlineTextStylePluginBase';
 
@@ -50,40 +44,13 @@ export class BoldTextStylePlugin extends InlineTextStylePluginBase {
 
   #createSetBoldCommand(input: SetDocBoldInput) {
     const bold = normalizeBold(input?.bold);
-    return createDocCommand(SetDocBoldCommand.id, () => this.#createBoldTransaction(bold));
+    return createDocCommand(SetDocBoldCommand.id, () => this.createStyleTransaction(BoldTextStyleKey.Bold, bold));
   }
 
   #createToggleBoldCommand() {
-    return createDocCommand(ToggleDocBoldCommand.id, () => {
-      const runtime = this.requireRuntime();
-      const state = runtime.document.input.getState();
-      const patches = buildInlineTextRangePatchPlan(state.pendingDoc, state.docSelection, () => ({}));
-      const insertion = runtime.document.input.readInsertionTextNode();
-      const allBold =
-        patches.length > 0
-          ? patches.every((patch) => isBold(readTextStyleAttrs(patch.oldNode.attrs)))
-          : insertion
-          ? isBold(readTextStyleAttrs(insertion.attrs))
-          : false;
-      return this.#createBoldTransaction(allBold ? null : true);
-    });
+    return createDocCommand(ToggleDocBoldCommand.id, () => this.toggleStyleTransaction(BoldTextStyleKey.Bold));
   }
 
-  #createBoldTransaction(bold: boolean | null) {
-    const runtime = this.requireRuntime();
-    const mutation = runtime.document.inlineStyles.requireMutation(BoldTextStyleKey.Bold);
-    return runtime.document.input.createTransaction(
-      (transaction, currentState) =>
-        transaction.setInlineTextStyle(
-          currentState.pendingDoc,
-          currentState.docSelection,
-          BoldTextStyleKey.Bold,
-          bold,
-          (attrs) => mutation.apply({ attrs, value: bold }),
-        ),
-      new DocTransaction(),
-    );
-  }
 }
 
 /** Creates the shared bold inline style contribution. */

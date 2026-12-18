@@ -1,5 +1,5 @@
 /** Sheet data validation rules, commands, queries, and editor-local evaluation. @packageDocumentation */
-export { DataValidationMatrix, type PositionedDataValidationRule } from './DataValidationMatrix';
+export { DataValidationMatrix } from './DataValidationMatrix';
 export { type DataValidationIssue } from './DataValidationIssue';
 export {
   DataValidationKind,

@@ -1,83 +1,51 @@
-import { type SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
-import { GetActiveCell, GetSelection, SelectRangeCommand, SheetSelectionSource } from '@searsuite/sear-plugin-selection';
-import { type Point } from '@searsuite/sear-foundation-rect';
-import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
-import {
-  getSheetRangePositionRect,
-  getSheetSelectionShadeRects,
-  sheetSelectionColors,
-  type SheetRangePositionContext,
-} from '@searsuite/sear-render';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
+import { type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { GetActiveCell, GetSelection } from '@searsuite/sear-plugin-selection';
+import { type SheetSelectionView } from '@searsuite/sear-render';
+import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry';
 import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render-context';
+import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 
-/** Adapts Sheet-local pointer coordinates to selection commands and paints the committed range. */
+/** Connects the shared Sheet selection view to the table host's gesture and paint coordinates. */
 export function mountEmbeddedSheetSelection(
-  geometry: SheetRangePositionContext,
-  merges: CellMergeMatrix,
-  commands: SheetCommandBus,
+  view: SheetSelectionView,
+  runtime: SheetPresentationContext,
   queries: SheetQueryRegistry,
+  eventAt: (point: CoordinatePoint, clamp: boolean) => EventWithOffsetAndTarget<CellProperties>,
+  offset: CoordinatePoint,
 ) {
-  const { rowSizes, columnSizes, offsetX, offsetY } = geometry;
-  const lastRow = rowSizes.shape[1] - 1;
-  const lastColumn = columnSizes.shape[1] - 1;
-  let anchor: Point | undefined;
-  let focus: Point | undefined;
-  let selectingRows = false;
-  let selectingColumns = false;
-
-  function getCell({ x, y }: CoordinatePoint): Point {
-    const row = Math.max(0, Math.min(y - offsetY, rowSizes.getDimensionRightBoundaryByIndex(lastRow)));
-    const column = Math.max(0, Math.min(x - offsetX, columnSizes.getDimensionRightBoundaryByIndex(lastColumn)));
-    return [rowSizes.getRightBoundaryColIndexByDimension(row), columnSizes.getRightBoundaryColIndexByDimension(column)];
-  }
-
-  function updateSelection(start: Point, end: Point): void {
-    commands.run(SelectRangeCommand, {
-      anchor: [selectingColumns ? 0 : start[0], selectingRows ? 0 : start[1]],
-      focus: [selectingColumns ? lastRow : end[0], selectingRows ? lastColumn : end[1]],
-      source: SheetSelectionSource.Pointer,
-    });
-  }
-
+  let activeCell = false;
+  let selected = false;
   return {
-    readActiveCell(): Readonly<Point> | undefined {
-      return !anchor || selectingRows || selectingColumns ? undefined : queries.run(GetActiveCell, undefined) ?? undefined;
+    readActiveCell() {
+      return selected && activeCell ? queries.run(GetActiveCell, undefined) ?? undefined : undefined;
     },
     start(point: CoordinatePoint): boolean {
-      if (lastRow < 0 || lastColumn < 0) return false;
-      selectingRows = point.x < offsetX;
-      selectingColumns = point.y < offsetY;
-      anchor = focus = getCell(point);
-      updateSelection(anchor, focus);
+      const event = eventAt(point, false);
+      if (!event.target) return false;
+      view.onMouseDown(runtime, event);
+      selected = true;
+      activeCell = event.target.properties.region === CellRegion.Grid;
       return true;
     },
     extend(point: CoordinatePoint): boolean {
-      if (!anchor || !focus) return false;
-      const next = getCell(point);
-      if ((selectingColumns || next[0] === focus[0]) && (selectingRows || next[1] === focus[1])) return false;
-      updateSelection(anchor, next);
-      focus = next;
-      return true;
+      if (!selected) return false;
+      const before = queries.run(GetSelection, undefined);
+      view.onMouseMove(runtime, eventAt(point, true));
+      const after = queries.run(GetSelection, undefined);
+      return (
+        before?.start[0] !== after?.start[0] ||
+        before?.start[1] !== after?.start[1] ||
+        before?.end[0] !== after?.end[0] ||
+        before?.end[1] !== after?.end[1]
+      );
+    },
+    end(point: CoordinatePoint): void {
+      view.onMouseUp(runtime, eventAt(point, true));
     },
     paint(context: RenderContext): void {
-      if (!anchor) return;
-      const range = queries.run(GetSelection, undefined);
-      if (!range) return;
-      const rect = getSheetRangePositionRect(range.start, range.end, geometry);
-      if (!rect || rect.width < 2 || rect.height < 2) return;
-      const cell = queries.run(GetActiveCell, undefined);
-      const merge = cell && merges.findRange(...cell);
-      const active =
-        cell && getSheetRangePositionRect(merge?.getPoint(0) ?? cell, merge?.getPoint(1) ?? cell, geometry);
-      context.setFillStyle(sheetSelectionColors.defaultBackgroundColor);
-      for (const shade of getSheetSelectionShadeRects(rect, active)) {
-        context.beginPath();
-        context.rect(shade.x, shade.y, shade.width, shade.height);
-        context.fill();
-      }
-      context.setStrokeStyle(sheetSelectionColors.defaultBorderColor);
-      context.setLineWidth(2);
-      context.strokeRect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2);
+      if (!selected) return;
+      for (const node of view.render(runtime, offset)) node.drawScene(context);
     },
   };
 }

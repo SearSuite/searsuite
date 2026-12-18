@@ -2,7 +2,6 @@ import { SearError } from '@searsuite/sear-foundation-error';
 
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocTransaction } from '@searsuite/sear-domain-commands';
 import {
   applyInlineTextStylePropertyMutation,
   readTextStyleAttrs,
@@ -45,21 +44,7 @@ export class FontFamilyTextStylePlugin extends InlineTextStylePluginBase {
 
   #createSetFontFamilyCommand(input: SetDocFontFamilyInput) {
     const fontFamily = normalizeFontFamily(input?.fontFamily);
-    return createDocCommand(SetDocFontFamilyCommand.id, () => {
-      const runtime = this.requireRuntime();
-      const mutation = runtime.document.inlineStyles.requireMutation(FontFamilyTextStyleKey.FontFamily);
-      return runtime.document.input.createTransaction(
-        (transaction, currentState) =>
-          transaction.setInlineTextStyle(
-            currentState.pendingDoc,
-            currentState.docSelection,
-            FontFamilyTextStyleKey.FontFamily,
-            fontFamily,
-            (attrs) => mutation.apply({ attrs, value: fontFamily }),
-          ),
-        new DocTransaction(),
-      );
-    });
+    return createDocCommand(SetDocFontFamilyCommand.id, () => this.createStyleTransaction(FontFamilyTextStyleKey.FontFamily, fontFamily));
   }
 }
 

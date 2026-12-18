@@ -1,5 +1,6 @@
 import {
   DocNodeRegistry,
+  DocTableAttribute,
   DocTableCellAttribute,
   DocTableNodeType,
   readTableCellSpan,
@@ -10,7 +11,12 @@ import {
 it('persists a merged rectangle as one cell and keeps a fully covered row in the table', () => {
   const schema: TableSchema = {
     type: DocTableNodeType.Table,
-    attrs: { rows: 2, columns: 2 },
+    attrs: {
+      [DocTableAttribute.Rows]: 2,
+      [DocTableAttribute.Columns]: 2,
+      [DocTableAttribute.RowHeights]: { shape: [1, 2], defaultValue: 32, data: [40], indices: [0, 1], indptr: [1] },
+      [DocTableAttribute.ColumnWidths]: { shape: [1, 2], defaultValue: 120, data: [80], indices: [0, 1], indptr: [1] },
+    },
     content: [
       {
         type: DocTableNodeType.HeaderRow,
@@ -35,11 +41,19 @@ it('persists a merged rectangle as one cell and keeps a fully covered row in the
 
   expect(persisted).toMatchObject({
     type: 'table',
+    attrs: {
+      rows: 2,
+      columns: 2,
+      rowHeights: { shape: [1, 2], defaultValue: 32, data: [40], indices: [0, 1], indptr: [1] },
+      columnWidths: { shape: [1, 2], defaultValue: 120, data: [80], indices: [0, 1], indptr: [1] },
+    },
     content: [
       { type: 'tableHeader', content: [{ type: 'tableCell', attrs: { rowspan: 2, colspan: 2 } }] },
       { type: 'tableRow', content: [] },
     ],
   });
+  expect(restored.attrs).toEqual(schema.attrs);
+  expect(DocNodeRegistry.create(persisted).attrs).toEqual(schema.attrs);
   expect(restored.content.map((row) => row.content.length)).toEqual([1, 0]);
   const anchor = restored.content[0].content[0];
   expect(readTableCellSpan(anchor.attrs)).toEqual({ rowspan: 2, colspan: 2 });

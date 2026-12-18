@@ -1,34 +1,14 @@
+import { type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
 import { SheetRuntimeCapability } from '@searsuite/sear-assembly-commands';
 import { createSheetPluginSetupRuntime } from '@searsuite/sear-assembly-sheet-kernel';
-import { type SheetCellStyleReader } from '@searsuite/sear-domain-cell-types';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 
-import {
-  defineSheetRuntimeCapability,
-  SheetCommandBus,
-  SheetQueryRegistry,
-  SheetRuntimeExtensionRegistry,
-} from '@searsuite/sear-assembly-commands';
+import { defineSheetRuntimeCapability, SheetCommandBus, SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { SearCoreSheet, SheetLifecycleCoordinator } from '@searsuite/sear-assembly-core';
-import {
-  PipelineStepExecutorRegistry,
-  SearFormulaBar,
-  SearToolbar,
-  SessionStateRegistry,
-  SheetInteractionReducerRegistry,
-  SheetInteractionStore,
-  type PluginManager,
-} from '@searsuite/sear-assembly-plugin';
-import { CellTypeCatalog } from '@searsuite/sear-domain-cell';
-import {
-  IFormulaExternalServiceProvider,
-  IFormulaTextServiceProvider,
-  IFunctionRegistry,
-} from '@searsuite/sear-domain-formula-engine';
+import { SearFormulaBar, SearToolbar, SessionStateRegistry, type PluginManager } from '@searsuite/sear-assembly-plugin';
 import { SheetDataEngine } from '@searsuite/sear-domain-sheet';
 import { type Container } from '@searsuite/sear-foundation-di';
-import { Platform, WebServiceClient, XmlXPathEvaluator } from '@searsuite/sear-foundation-platform';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
@@ -67,25 +47,7 @@ import { type SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract'
  * ready. Services are grouped by responsibility so plugins need not rely on
  * untyped container lookups for normal extension work.
  */
-export interface SheetViewSetupRuntime {
-  /** Editor-local registry of typed capabilities, without global mutable registrations. */
-  readonly extensions: SheetRuntimeExtensionRegistry;
-  /** Host-provided timing, scheduling and diagnostic operations. */
-  readonly platform: Platform;
-  /** Editor-local defaults and configuration contributions. */
-  readonly config: ConfigEngine;
-  /** Typed state and event subscriptions; listeners receive no mutation authority. */
-  readonly observations: ObservationRegistry;
-  /** Read-only typed queries over the latest committed state. */
-  readonly queries: SheetQueryRegistry;
-  /** Editor-local capture and restore registry shared by every session-state owner. */
-  readonly session: SessionStateRegistry;
-  /** Business state owners registered in this editor instance. */
-  readonly plugins: PluginManager;
-  /** Sparse Sheet state and neutral data-field projections. */
-  readonly data: SheetDataEngine;
-  /** Semantic cell appearance shared by automation, filtering and views. */
-  readonly styles: SheetCellStyleReader;
+export interface SheetViewSetupRuntime extends Omit<SheetPluginSetupRuntime, 'formula'> {
   readonly textShaper: TextShaper;
   /** Reads committed state and returns retained nodes for the current viewport. */
   readonly render: {
@@ -121,37 +83,10 @@ export interface SheetViewSetupRuntime {
     readonly coordinates: CoordinateEngine;
     readonly transformer: CoordinateTransformer;
   };
-  /** Semantic cell types, validation, display text and clipboard behavior. */
-  readonly cells: {
-    readonly catalog: CellTypeCatalog;
-  };
-  /** Formula functions, sources, results and external data capabilities. */
-  readonly formula: {
-    /** Editor-local formula function registry. Registrations return an explicit disposer. */
-    readonly functions: IFunctionRegistry;
-    /** Editor-local registry for metadata and cached external formula services. */
-    readonly textServices: IFormulaTextServiceProvider;
-    /** Asynchronous external data services used by formula evaluation. */
-    readonly externalServices: IFormulaExternalServiceProvider;
-    /** Editor-local formula result provider registry. Registrations return an explicit disposer. */
+  readonly formula: Omit<SheetPluginSetupRuntime['formula'], 'results' | 'richResults' | 'sources'> & {
     readonly results: FormulaResultProviderRegistry;
-    /** Read-only rich or structured formula results. */
     readonly richResults: FormulaRichResultProviderRegistry;
-    /** Editor-local formula source provider registry. Registrations return an explicit disposer. */
     readonly sources: FormulaSourceProviderRegistry;
-    /** Editor-local XML/XPath execution capability. */
-    readonly xmlXPath: XmlXPathEvaluator;
-    /** Editor-local asynchronous web-service transport capability. */
-    readonly webService: WebServiceClient;
-  };
-  /** Local interaction state and its command-owned reducers. */
-  readonly interaction: {
-    /** The committed local interaction state store. */
-    readonly store: SheetInteractionStore;
-    /** Editor-local reducers for typed interaction actions. */
-    readonly reducers: SheetInteractionReducerRegistry;
-    /** Registered executors for staged command pipeline steps. */
-    readonly pipelineSteps: PipelineStepExecutorRegistry;
   };
   readonly lifecycle: SheetLifecycleCoordinator;
   /** Optional Sheet-facing rich-text editor supplied by the host. */

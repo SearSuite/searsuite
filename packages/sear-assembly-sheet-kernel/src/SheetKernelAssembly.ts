@@ -1,12 +1,5 @@
-import {
-  SheetCommandBus,
-  SheetCommandEffectRegistry,
-  SheetRuntimeCapability,
-  type SheetEditor,
-  type SheetPlugin,
-  type SheetPluginRuntimeContext,
-  type SheetPluginSetupContext,
-} from '@searsuite/sear-assembly-commands';
+import { createSheetKernelLifecycle } from './SheetKernelLifecycle';
+import { SheetCommandBus, SheetRuntimeCapability, type SheetEditor, type SheetPlugin, type SheetPluginRuntimeContext, type SheetPluginSetupContext } from '@searsuite/sear-assembly-commands';
 import {
   EditorLifecycleStack,
   SessionStateRestorePhase,
@@ -70,24 +63,22 @@ export function prepareSheetKernel(
   });
   const runtime = createSheetPluginSetupRuntime({ container, ...base, pluginManager });
   const setupContext: SheetPluginSetupContext = { container, runtime };
-  const commands = container.resolve<SheetCommandBus>(SheetCommandBus.symbol),
-    kernel = container.resolve<SheetKernel>(SheetKernel.symbol);
   registerSheetKernelContributions(container, runtime, options);
-  kernel.enforceCommandBoundary(commands.isExecuting.bind(commands));
-  const sessionToken = {},
-    kernelToken = {},
-    schedulerToken = {};
+  const sessionToken = {}, schedulerToken = {};
   lifecycle.add(() => runtime.session.clear(sessionToken));
   lifecycle.add(() => runtime.extensions.destroy());
-  lifecycle.add(() => kernel.destroy(kernelToken));
-  lifecycle.add(() => commands.destroy());
-  const scheduler = container.resolve<RecalcScheduler>(RecalcScheduler.symbol);
-  scheduler.bindTeardownToken(schedulerToken);
-  lifecycle.add(() => scheduler.dispose(schedulerToken));
-  lifecycle.add(() => runtime.queries.destroy());
-  lifecycle.add(() => runtime.observations.destroy());
-  lifecycle.add(() => container.resolve<SheetCellStyleRegistry>(SheetCellStyleRegistry.symbol).destroy());
-  lifecycle.add(() => container.resolve<SheetCommandEffectRegistry>(SheetCommandEffectRegistry.symbol).destroy());
+  const kernelLifecycle = createSheetKernelLifecycle(container, lifecycle, {
+    afterCommands() {
+      const scheduler = container.resolve<RecalcScheduler>(RecalcScheduler.symbol);
+      scheduler.bindTeardownToken(schedulerToken);
+      lifecycle.add(() => scheduler.dispose(schedulerToken));
+    },
+    afterQueries() {
+      lifecycle.add(() => runtime.observations.destroy());
+      lifecycle.add(() => container.resolve<SheetCellStyleRegistry>(SheetCellStyleRegistry.symbol).destroy());
+    },
+  });
+  const { kernel, commands } = kernelLifecycle;
   const context: SheetPluginRuntimeContext = { container, runtime: { ...runtime, commands } };
   lifecycle.add(() => {
     for (const plugin of [...pluginManager.getAllPlugins()].reverse())
@@ -119,26 +110,23 @@ export function prepareSheetKernel(
     runtime,
     editor,
     initialize(attachPresentation?: () => void): void {
-      if (initialized) return;
-      initialized = true;
-      runtime.session.restorePhase(SessionStateRestorePhase.BeforeInitialize);
-      customPlugins.forEach((plugin) => plugin.configure?.(setupContext));
-      bindSheetKernelCommands(container, kernel, runtime);
-      kernel.initialize();
-      attachPresentation?.();
-      runtime.session.restorePhase(SessionStateRestorePhase.AfterInitialize);
-      runtime.session.sealRestoration(sessionToken);
-      customPlugins.forEach((plugin) => plugin.initialize?.(context));
+      kernelLifecycle.initialize(() => {
+        runtime.session.restorePhase(SessionStateRestorePhase.BeforeInitialize);
+        customPlugins.forEach((plugin) => plugin.configure?.(setupContext));
+        bindSheetKernelCommands(container, kernel, runtime);
+      }, () => {
+        attachPresentation?.();
+        runtime.session.restorePhase(SessionStateRestorePhase.AfterInitialize);
+        runtime.session.sealRestoration(sessionToken);
+        customPlugins.forEach((plugin) => plugin.initialize?.(context));
+      });
     },
     start(): void {
-      if (started) return;
-      started = true;
-      kernel.start();
-      customPlugins.forEach((plugin) => plugin.start?.(context));
+      kernelLifecycle.start(() => customPlugins.forEach((plugin) => plugin.start?.(context)));
     },
     seal(): () => void {
       if (!assertWrite) {
-        kernel.enforceTeardownBoundary(kernelToken);
+        kernelLifecycle.seal();
         assertWrite = sealSheetKernelRuntime(container, runtime, lifecycle);
       }
       return assertWrite;

@@ -1,3 +1,4 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
@@ -17,18 +18,11 @@ export function assertSheetCellFill(value: unknown): asserts value is SheetCellF
   }
 }
 
-/** Serialized sparse entries accepted by CellFillMatrix. */
-export interface CellFillMatrixData {
-  readonly data: (string | null)[];
-  readonly indices: number[];
-  readonly indptr: number[];
-}
-
 /** Sparse cell-fill matrix. An absent cell has no fill. */
 export class CellFillMatrix extends CSRMatrix<SheetCellFill | null> {
   /** Creates a sparse cell-fill matrix from serialized CSR data. */
   public constructor(
-    data: CellFillMatrixData = { data: [], indices: [0], indptr: [] },
+    data: Readonly<CSRMatrixData<string | null>> = { data: [], indices: [0], indptr: [] },
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);

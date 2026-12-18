@@ -1,7 +1,7 @@
+import type { SpreadsheetFormatLocale } from '@searsuite/sear-domain-format';
 import { Node, NodeProperties } from '@searsuite/sear-render-node';
 import { PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type IFormulaResultProvider, type IFormulaRichResultProvider } from '@searsuite/sear-domain-formula-engine';
-import { type CellFormatLocale } from '@searsuite/sear-domain-cell-types';
 
 /**
  * Well-known regions used by sheet cells and their interaction handlers.
@@ -65,7 +65,7 @@ export interface CellContext {
   /** Read-only metadata for host-rendered formula links and images. */
   formulaRichResultProvider?: IFormulaRichResultProvider;
   /** Sheet-local defaults for formatting numbers and date/time serials. */
-  cellFormatLocale?: CellFormatLocale;
+  cellFormatLocale?: SpreadsheetFormatLocale;
 }
 
 /** Intrinsic content measurements used by automatic Sheet dimension fitting. */

@@ -50,3 +50,5 @@ export { type XmlXPathEvaluation, type XmlXPathOptions } from './XmlXPathTypes';
 export { FileDownload, type FileDownloadRequest } from './FileDownload';
 
 export { UnavailableFileDownload } from './UnavailableFileDownload';
+
+export { requestWebServiceWithFetch } from './requestWebServiceWithFetch';

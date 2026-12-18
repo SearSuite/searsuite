@@ -1,6 +1,7 @@
+import type { SpreadsheetFormatLocale } from '@searsuite/sear-domain-format';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
-import { assertCellExtensionWrite, type CellFormatLocale } from '@searsuite/sear-domain-cell-types';
+import { assertCellExtensionWrite } from '@searsuite/sear-domain-cell-types';
 
 /** Persisted data required to derive a cell's plain-text representation. */
 export interface CellDisplayData {
@@ -20,7 +21,7 @@ export interface CellDisplayContext {
   row?: number;
   col?: number;
   formulaResultProvider?: FormulaResultReader;
-  cellFormatLocale?: CellFormatLocale;
+  cellFormatLocale?: SpreadsheetFormatLocale;
 }
 
 /** Minimal formula-result capability required by formula display text. */

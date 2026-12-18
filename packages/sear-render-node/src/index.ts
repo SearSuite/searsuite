@@ -59,8 +59,8 @@ export {
 } from './RichTextRunRenderRegistry';
 export { RichTextBlockNode } from './RichTextBlockNode';
 export { RichTextContentNode } from './RichTextContentNode';
-export { RichTextSelectionNode, type RichTextSelectionRect } from './RichTextSelectionNode';
-export { RichTextCaretNode } from './RichTextCaretNode';
+export { RichTextSelectionNode } from './RichTextSelectionNode';
+export { RichTextCaretNode, type RichTextCaretInfo } from './RichTextCaretNode';
 export { RichTextCompositionNode } from './RichTextCompositionNode';
 export { RichTextRunNode } from './RichTextRunNode';
 export { ViewportOverlayNode } from './ViewportOverlayNode';

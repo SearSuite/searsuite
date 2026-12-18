@@ -11,3 +11,5 @@ After a successful pipeline commit, Sheet and Doc commands return `success` and 
 ## Repository
 
 Repository: [searsuite/packages/sear-assembly-commands](https://github.com/SearSuite/searsuite/tree/main/packages/sear-assembly-commands).
+
+Sheet, Doc and Workbook command buses share registration, execution boundaries and lifecycle notifications. Their typed command handlers retain the transaction and result contracts of their respective editors.

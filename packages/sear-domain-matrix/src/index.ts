@@ -64,3 +64,6 @@ export {
 export { type ISheetState } from './interface';
 export { createMatrixRangeMoveOperations, hasMatrixRangeMoveConflict, type MatrixMoveRange } from './MatrixRangeMove';
 export { createMatrixRangeReorderOperations } from './MatrixRangeReorder';
+
+export { RangeRuleMatrix, type RangeRule, type PositionedRangeRule } from './RangeRuleMatrix';
+export { projectMatrixStructureOperation } from './projectMatrixStructureOperation';

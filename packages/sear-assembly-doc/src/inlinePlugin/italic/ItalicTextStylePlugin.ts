@@ -3,12 +3,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
-import {
-  buildInlineTextRangePatchPlan,
-  applyInlineTextStylePropertyMutation,
-  readTextStyleAttrs,
-  type RichTextInlineStyleContribution,
-} from '@searsuite/sear-domain-doc';
+import { applyInlineTextStylePropertyMutation, readTextStyleAttrs, type RichTextInlineStyleContribution } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
@@ -42,40 +37,13 @@ export class ItalicTextStylePlugin extends InlineTextStylePluginBase {
 
   #createSetItalicCommand(input: SetDocItalicInput) {
     const italic = normalizeBoolean(input?.italic, 'SetDocItalicCommand.italic');
-    return createDocCommand(SetDocItalicCommand.id, () => this.#createItalicTransaction(italic));
+    return createDocCommand(SetDocItalicCommand.id, () => this.createStyleTransaction(ItalicTextStyleKey.Italic, italic));
   }
 
   #createToggleItalicCommand() {
-    return createDocCommand(ToggleDocItalicCommand.id, () => {
-      const runtime = this.requireRuntime();
-      const state = runtime.document.input.getState();
-      const patches = buildInlineTextRangePatchPlan(state.pendingDoc, state.docSelection, () => ({}));
-      const insertion = runtime.document.input.readInsertionTextNode();
-      const allItalic =
-        patches.length > 0
-          ? patches.every((patch) => isItalic(readTextStyleAttrs(patch.oldNode.attrs)))
-          : insertion
-          ? isItalic(readTextStyleAttrs(insertion.attrs))
-          : false;
-      return this.#createItalicTransaction(allItalic ? null : true);
-    });
+    return createDocCommand(ToggleDocItalicCommand.id, () => this.toggleStyleTransaction(ItalicTextStyleKey.Italic));
   }
 
-  #createItalicTransaction(italic: boolean | null) {
-    const runtime = this.requireRuntime();
-    const mutation = runtime.document.inlineStyles.requireMutation(ItalicTextStyleKey.Italic);
-    return runtime.document.input.createTransaction(
-      (transaction, currentState) =>
-        transaction.setInlineTextStyle(
-          currentState.pendingDoc,
-          currentState.docSelection,
-          ItalicTextStyleKey.Italic,
-          italic,
-          (attrs) => mutation.apply({ attrs, value: italic }),
-        ),
-      new DocTransaction(),
-    );
-  }
 }
 
 export function createItalicContribution(): RichTextInlineStyleContribution {

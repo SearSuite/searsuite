@@ -1,3 +1,4 @@
+import type { PositionedRangeRule } from '@searsuite/sear-domain-matrix';
 import {
   createSheetTransaction, defineSheetCommand, defineSheetQuery, SheetCommandBus, SheetQueryRegistry,
   TransactionPipelineCommand, type SheetRangeInput,
@@ -5,7 +6,7 @@ import {
 import { subtractSheetMoveRange, type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { createUpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { type DataValidationMatrix, type PositionedDataValidationRule } from '../../DataValidationMatrix';
+import { type DataValidationMatrix } from '../../DataValidationMatrix';
 import {
   assertDataValidationRule, DataValidationDropdownMode, DataValidationInputPolicy, DataValidationKind,
   type DataValidationCondition,
@@ -25,9 +26,9 @@ export const RemoveDataValidationRuleCommand = defineSheetCommand<{ readonly id:
 /** Removes every rule, or only rule fragments within a range. */
 export const ClearDataValidationRulesCommand = defineSheetCommand<{ readonly range?: SheetRangeInput }>('dataValidation.clearRules');
 /** Reads all persisted validation rules and their range anchors. */
-export const ReadDataValidationRulesQuery = defineSheetQuery<void, readonly PositionedDataValidationRule[]>('dataValidation.readRules');
+export const ReadDataValidationRulesQuery = defineSheetQuery<void, readonly PositionedRangeRule<DataValidationRule>[]>('dataValidation.readRules');
 /** Reads the rules that cover one cell. */
-export const ReadDataValidationCellRulesQuery = defineSheetQuery<readonly [number, number], readonly PositionedDataValidationRule[]>(
+export const ReadDataValidationCellRulesQuery = defineSheetQuery<readonly [number, number], readonly PositionedRangeRule<DataValidationRule>[]>(
   'dataValidation.readCellRules',
 );
 /** Reads a definite validation failure for the current value of one cell. */

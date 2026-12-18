@@ -10,11 +10,7 @@ export {
   SheetEmbeddedEditHistoryObservation,
   SheetEmbeddedInlineStyleObservation,
 } from './SheetEmbeddedEditorObservations';
-export type {
-  SheetEmbeddedEditHistoryState,
-  SheetEmbeddedInlineStyleState,
-  SheetEmbeddedInlineStyleStatus,
-} from './SheetEmbeddedEditorObservations';
+export type { SheetEmbeddedEditHistoryState } from './SheetEmbeddedEditorObservations';
 export { FakeSheetEmbeddedEditor } from './FakeSheetEmbeddedEditor';
 export type {
   SheetCompositionState,

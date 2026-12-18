@@ -1,9 +1,8 @@
-import { type RichTextInlineStyle } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { StandardColor } from '@searsuite/sear-foundation-utils';
-import { RenderContext } from '@searsuite/sear-render-context';
+import { RenderContext, type RenderTextDirection } from '@searsuite/sear-render-context';
 
-import { RichTextRunRenderRegistry } from './RichTextRunRenderRegistry';
+import { RichTextRunRenderRegistry, type RichTextRunPaintInput } from './RichTextRunRenderRegistry';
 
 /** Paints one contiguous rich-text run using the registered render contributions. */
 @Injectable()
@@ -20,17 +19,9 @@ export class RichTextRunRenderer {
   /** Paints one run and restores all renderer state changed by its style plugins. */
   public paint(
     context: RenderContext,
-    input: {
-      readonly text: string;
-      readonly style: RichTextInlineStyle | undefined;
+    input: Omit<RichTextRunPaintInput, 'context'> & {
       readonly font: string;
-      readonly x: number;
-      readonly baselineY: number;
-      readonly width: number;
-      readonly height: number;
-      readonly fontAscent: number;
-      readonly fontDescent: number;
-      readonly direction?: import('@searsuite/sear-render-context').RenderTextDirection;
+      readonly direction?: RenderTextDirection;
     },
   ): void {
     if (!input.text) return;

@@ -17,8 +17,8 @@ export {
   assertSheetVerticalAlignment,
   isSheetVerticalAlignment,
 } from '@searsuite/sear-domain-cell-types';
-export { AlignmentMatrix, type AlignmentMatrixData } from './AlignmentMatrix';
-export { VerticalAlignmentMatrix, type VerticalAlignmentMatrixData } from './VerticalAlignmentMatrix';
+export { AlignmentMatrix } from './AlignmentMatrix';
+export { VerticalAlignmentMatrix } from './VerticalAlignmentMatrix';
 export {
   SetRangeAlignmentCommand,
   registerSheetHorizontalAlignmentCommand,

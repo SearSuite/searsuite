@@ -1,16 +1,10 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
-
-/** Serialized sparse storage accepted by FixedRowMatrix. */
-export interface FixedRowMatrixData {
-  readonly data: (boolean | null)[];
-  readonly indices: number[];
-  readonly indptr: number[];
-}
 
 /** Sparse one-by-row-count matrix whose stored `true` values identify fixed rows. */
 export class FixedRowMatrix extends CSRMatrix<boolean | null> {
   public constructor(
-    data: FixedRowMatrixData = { data: [], indices: [0, 0], indptr: [] },
+    data: Readonly<CSRMatrixData<boolean | null>> = { data: [], indices: [0, 0], indptr: [] },
     shape: [number, number] = [1, 0],
   ) {
     super(void 0, shape);

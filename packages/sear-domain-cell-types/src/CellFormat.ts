@@ -4,6 +4,7 @@ import {
   parseNumberValue,
   parseSpreadsheetNumericLiteral,
   type SpreadsheetFormatDisplay,
+  type SpreadsheetFormatLocale,
 } from '@searsuite/sear-domain-format';
 
 /** Cell formatting changes input interpretation and display only, never the raw value for display purposes. */
@@ -35,19 +36,9 @@ export type CellFormat =
   | { readonly kind: 'time'; readonly pattern?: string }
   | { readonly kind: 'dateTime'; readonly pattern?: string };
 
-/** Locale defaults used when a cell format does not declare explicit display settings. */
-export interface CellFormatLocale {
-  readonly locale: string;
-  readonly datePattern: string;
-  readonly timePattern: string;
-  readonly dateTimePattern: string;
-  readonly decimalSeparator?: string;
-  readonly groupSeparator?: string;
-}
-
 /** Provides sheet-local defaults for number and date/time display formatting. */
 export interface ICellFormatLocaleProvider {
-  getCellFormatLocale(): CellFormatLocale;
+  getCellFormatLocale(): SpreadsheetFormatLocale;
 }
 
 /** DI token for resolving the current sheet's cell-format locale provider. */
@@ -56,7 +47,7 @@ export namespace ICellFormatLocaleProvider {
 }
 
 /** Excel-compatible formatting defaults used when no i18n plugin is installed. */
-export const DefaultCellFormatLocale: CellFormatLocale = {
+export const DefaultCellFormatLocale: SpreadsheetFormatLocale = {
   locale: 'en',
   datePattern: 'yyyy-m-d',
   timePattern: 'h:mm:ss',
@@ -66,7 +57,7 @@ export const DefaultCellFormatLocale: CellFormatLocale = {
 /** Creates the default cell-format locale provider. */
 export function createDefaultCellFormatLocaleProvider(): ICellFormatLocaleProvider {
   return {
-    getCellFormatLocale(): CellFormatLocale {
+    getCellFormatLocale(): SpreadsheetFormatLocale {
       return DefaultCellFormatLocale;
     },
   };
@@ -106,7 +97,7 @@ export function normalizeCellFormat(value: unknown): CellFormat {
 export function parseFormattedNumber(
   text: string,
   format: unknown,
-  locale: CellFormatLocale = DefaultCellFormatLocale,
+  locale: SpreadsheetFormatLocale = DefaultCellFormatLocale,
 ): number | undefined {
   const normalized = normalizeCellFormat(format);
   const source = text.trim();
@@ -323,7 +314,7 @@ function numeric(value: string): number | undefined {
   return Number.isFinite(result) ? result : void 0;
 }
 
-function parseDisplayNumber(source: string, locale: CellFormatLocale): number | undefined {
+function parseDisplayNumber(source: string, locale: SpreadsheetFormatLocale): number | undefined {
   let text = source.trim();
   let negative = false;
   if (text.startsWith('(') && text.endsWith(')')) {

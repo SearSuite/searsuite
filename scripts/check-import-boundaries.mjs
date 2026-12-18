@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { collectSourceFiles } from './collect-source-files.mjs';
+import { readFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
@@ -8,21 +9,7 @@ const sourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', 
 const ignoredDirectories = new Set(['coverage', 'dist', 'node_modules', 'playwright-report', 'test-results']);
 const violations = [];
 
-function collectSourceFiles(directory) {
-  const files = [];
 
-  function visit(currentDirectory) {
-    for (const entry of readdirSync(currentDirectory, { withFileTypes: true })) {
-      if (ignoredDirectories.has(entry.name)) continue;
-      const entryPath = join(currentDirectory, entry.name);
-      if (entry.isDirectory()) visit(entryPath);
-      else if (sourceExtensions.has(extname(entry.name))) files.push(entryPath);
-    }
-  }
-
-  visit(directory);
-  return files;
-}
 
 function findOwnerDirectory(filePath) {
   const workspacePath = relative(workspaceRoot, filePath);
@@ -68,7 +55,7 @@ function isWithin(directory, candidate) {
 
 for (const sourceRoot of sourceRoots) {
   const absoluteRoot = join(workspaceRoot, sourceRoot);
-  for (const filePath of collectSourceFiles(absoluteRoot)) {
+  for (const filePath of collectSourceFiles(absoluteRoot, sourceExtensions, ignoredDirectories)) {
     const ownerDirectory = findOwnerDirectory(filePath);
     if (!ownerDirectory) continue;
     for (const specifier of collectRelativeSpecifiers(filePath)) {

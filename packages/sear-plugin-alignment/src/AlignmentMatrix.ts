@@ -1,18 +1,9 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import {
   SheetHorizontalAlignment,
   assertSheetHorizontalAlignment,
 } from '@searsuite/sear-domain-cell-types';
-
-/** Serialized sparse entries accepted by AlignmentMatrix. */
-export interface AlignmentMatrixData {
-  /** Explicit non-default alignment values. */
-  data: string[];
-  /** CSR row pointers. */
-  indices: number[];
-  /** CSR column indices. */
-  indptr: number[];
-}
 
 /**
  * Sparse horizontal-alignment matrix whose absent cells resolve to left alignment.
@@ -32,7 +23,7 @@ export class AlignmentMatrix extends CSRMatrix<string> {
    * @param shape - Declared row and column count; empty cells resolve to left alignment.
    */
   public constructor(
-    data: AlignmentMatrixData = { data: [], indices: [0], indptr: [] },
+    data: CSRMatrixData<string> = { data: [], indices: [0], indptr: [] },
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);

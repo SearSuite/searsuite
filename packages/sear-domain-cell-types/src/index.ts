@@ -36,24 +36,7 @@ export {
   type SheetDisplayedValueCoordinate,
   type SheetDisplayedValueChangeListener,
 } from './SheetDisplayedValueChanges';
-export {
-  adjustCellFormatDecimalPlaces,
-  CellFormats,
-  createDefaultCellFormatLocaleProvider,
-  createGeneralNumberDisplayCandidates,
-  DefaultCellFormatLocale,
-  formatCellNumber,
-  formatCellNumberForEditor,
-  formatCellNumberForFormulaBar,
-  ICellFormatLocaleProvider,
-  normalizeCellFormat,
-  formatCellNumberDisplay,
-  formatCellText,
-  cellFormatToExcelCode,
-  parseFormattedNumber,
-  type CellFormat,
-  type CellFormatLocale,
-} from './CellFormat';
+export { adjustCellFormatDecimalPlaces, CellFormats, createDefaultCellFormatLocaleProvider, createGeneralNumberDisplayCandidates, DefaultCellFormatLocale, formatCellNumber, formatCellNumberForEditor, formatCellNumberForFormulaBar, ICellFormatLocaleProvider, normalizeCellFormat, formatCellNumberDisplay, formatCellText, cellFormatToExcelCode, parseFormattedNumber, type CellFormat } from './CellFormat';
 export { EmptyCellCommitStrategy } from './empty/EmptyCellCommitStrategy';
 export { FormulaCellCommitStrategy } from './formula/FormulaCellCommitStrategy';
 export { NumberCellCommitStrategy } from './number/NumberCellCommitStrategy';

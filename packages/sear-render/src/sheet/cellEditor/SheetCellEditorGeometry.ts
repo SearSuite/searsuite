@@ -3,17 +3,9 @@ import type { PluginKey } from '@searsuite/sear-assembly-plugin';
 import type { Point } from '@searsuite/sear-foundation-rect';
 import type { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry';
-import type { DataEngine } from '@searsuite/sear-domain-state';
-import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-plugin-resize';
+import { readSheetGeometry } from '@searsuite/sear-domain-sheet';
 import { CellRangeHighlightKind, type Highlighting } from './Highlighter';
 import type { EditorState } from '@searsuite/sear-plugin-cell-editor';
-
-export function readCellEditorGeometryFields(dataEngine: DataEngine) {
-  const rowSizes = readSheetRowSizes(dataEngine);
-  const columnSizes = readSheetColumnSizes(dataEngine);
-  if (!rowSizes || !columnSizes) return null;
-  return { rowSizes, columnSizes };
-}
 
 /**
  * Build a selection transaction from the click event target.
@@ -41,13 +33,13 @@ export function buildSelectionUpdate(
 
   const region = properties.region;
   if (region === CellRegion.RowHeader && startRowIndex !== void 0) {
-    const dataState = readCellEditorGeometryFields(searCore.getDataEngine());
+    const dataState = readSheetGeometry(searCore.getDataEngine());
     if (!dataState) return null;
     const lastCol = dataState.columnSizes.shape[1] - 1;
     anchor = [startRowIndex, 0];
     focus = [endRowIndex ?? startRowIndex, lastCol];
   } else if (region === CellRegion.ColumnHeader && startColIndex !== void 0) {
-    const dataState = readCellEditorGeometryFields(searCore.getDataEngine());
+    const dataState = readSheetGeometry(searCore.getDataEngine());
     if (!dataState) return null;
     const lastRow = dataState.rowSizes.shape[1] - 1;
     anchor = [0, startColIndex];

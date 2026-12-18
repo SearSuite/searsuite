@@ -6,17 +6,9 @@ import { type ClipRegion } from './Node';
 import { applyClip } from './RichTextRenderNodeUtils';
 import { RichTextVisualNode } from './RichTextVisualNode';
 
-/** Rectangle highlighted as part of a rich-text selection. */
-export interface RichTextSelectionRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 /** Scene node that draws rich-text selection rectangles. */
 export class RichTextSelectionNode extends RichTextVisualNode {
-  readonly #rects: readonly RichTextSelectionRect[];
+  readonly #rects: readonly Readonly<PositionRectProps>[];
   readonly #offset: { readonly x: number; readonly y: number };
   readonly #viewportOverlay: boolean;
 
@@ -24,7 +16,7 @@ export class RichTextSelectionNode extends RichTextVisualNode {
   public constructor(input: {
     readonly nodeKey: string;
     readonly rect: PositionRectProps;
-    readonly rects: readonly RichTextSelectionRect[];
+    readonly rects: readonly Readonly<PositionRectProps>[];
     readonly offset?: { readonly x: number; readonly y: number };
     readonly viewportOverlay?: boolean | undefined;
     readonly depth?: number | undefined;
@@ -53,7 +45,7 @@ export class RichTextSelectionNode extends RichTextVisualNode {
   }
 
   /** World-space regions where text should be painted above the highlight. */
-  public getSelectionRects(): readonly RichTextSelectionRect[] {
+  public getSelectionRects(): readonly Readonly<PositionRectProps>[] {
     return this.#rects;
   }
 
@@ -70,7 +62,7 @@ export class RichTextSelectionNode extends RichTextVisualNode {
     );
   }
 
-  #drawRect(context: RenderContext, rect: RichTextSelectionRect): void {
+  #drawRect(context: RenderContext, rect: Readonly<PositionRectProps>): void {
     context.beginPath();
     context.rect(rect.x + this.#offset.x, rect.y + this.#offset.y, rect.width, rect.height);
     context.fill();

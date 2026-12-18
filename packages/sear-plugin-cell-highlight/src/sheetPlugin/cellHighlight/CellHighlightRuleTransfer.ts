@@ -1,6 +1,7 @@
+import type { PositionedRangeRule } from '@searsuite/sear-domain-matrix';
 import { subtractSheetMoveRange, type PluginKey, type SheetFormatRange, type SheetFormatTransferContribution } from '@searsuite/sear-assembly-plugin';
 import { createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
-import { type CellHighlightMatrix, type PositionedCellHighlightRule } from '../../CellHighlightMatrix';
+import { type CellHighlightMatrix } from '../../CellHighlightMatrix';
 import { type CellHighlightRule } from '../../CellHighlightRule';
 
 type Bounds = readonly [number, number, number, number];
@@ -21,7 +22,7 @@ export function createReplaceCellHighlightRuleOperations(
   matrix: CellHighlightMatrix,
   bounds: Bounds | null,
   createId: () => string,
-  additions: readonly PositionedCellHighlightRule[] = [],
+  additions: readonly PositionedRangeRule<CellHighlightRule>[] = [],
 ): UpdateCellOTOperation<CellHighlightRule[] | null>[] {
   const updates = new Map<string, { row: number; column: number; next: CellHighlightRule[] | null }>();
   const readNext = (row: number, column: number): CellHighlightRule[] => {
@@ -60,7 +61,7 @@ export function createCellHighlightFormatTransfer(
     const matrix = readMatrix();
     const bounds: Bounds = [destination.start[0], destination.start[1], destination.end[0], destination.end[1]];
     let priority = matrix.getRules().reduce((max, entry) => Math.max(max, entry.rule.priority), 0);
-    const additions: PositionedCellHighlightRule[] = [];
+    const additions: PositionedRangeRule<CellHighlightRule>[] = [];
     const append = (capturedRule: CapturedRule, row: number, column: number, endRow: number, endColumn: number) => {
       additions.push({ row, column, rule: {
         ...capturedRule.rule, id: createId(), priority: nextPriority?.() ?? ++priority,

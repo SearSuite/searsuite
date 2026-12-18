@@ -228,3 +228,5 @@ export { type StructureMoveChange } from './StructureMoveChange';
 export { type FormulaReferenceNode } from './FormulaReferenceNode';
 export { mapFormulaReferenceNodes } from './mapFormulaReferenceNodes';
 export { type FormulaRangeMove } from './FormulaRangeMove';
+
+export { containsFormulaCall } from './FormulaAST';

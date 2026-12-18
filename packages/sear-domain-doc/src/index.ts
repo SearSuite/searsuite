@@ -70,3 +70,5 @@ export * from './DocSelectedTextBlocks';
 export * from './TextWordRange';
 
 export * from './DocClipboardFragment';
+
+export * from './InlineStyleState';

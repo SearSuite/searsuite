@@ -12,7 +12,7 @@ import { type DocVerticalAlign } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { BlockManager } from '@searsuite/sear-render-node';
 import { DocCompositionManager, type DocCompositionLayout, type DocCompositionProvider } from './DocCompositionManager';
-import { DocCursorManager, type SelectionRect } from './DocCursorManager';
+import { DocCursorManager } from './DocCursorManager';
 
 interface ResolvedDocEditorLayoutInput {
   readonly input: DocEditorRenderLayoutInput;
@@ -66,7 +66,7 @@ export interface DocPreparedEditorRenderLayout {
   /** Cursor point relative to the editor frame. */
   readonly cursorRelative: { x: number; y: number; height: number; ascent?: number; descent?: number };
   /** Selection rectangles in the editor frame’s world coordinates. */
-  readonly selectionRects: SelectionRect[];
+  readonly selectionRects: PositionRectProps[];
   /** Pixel offset from composing-text start to the IME caret. */
   readonly composingCaretPixelOffset: number;
   /** Width available to document content after padding. */

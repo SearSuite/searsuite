@@ -1,5 +1,5 @@
 import type { SheetCellProtection, SheetCellTextStyle } from '@searsuite/sear-plugin-cell-format';
-import { SheetMatrix } from '@searsuite/sear-domain-sheet';
+import { SheetMatrix, type CellMatrixElement } from '@searsuite/sear-domain-sheet';
 import { AlignmentMatrix, VerticalAlignmentMatrix } from '@searsuite/sear-plugin-alignment';
 import { CellFillMatrix } from '@searsuite/sear-plugin-cell-fill';
 import { CellHighlightMatrix } from '@searsuite/sear-plugin-cell-highlight';
@@ -10,17 +10,15 @@ import { DuplicateMatrix } from '@searsuite/sear-plugin-duplicate';
 import { CellFormatMatrix } from '@searsuite/sear-plugin-cell-format';
 import { FixedRowMatrix } from '@searsuite/sear-plugin-fixed-row';
 import { SheetFreezeMatrix } from '@searsuite/sear-plugin-freeze';
-import { CSRMatrix, ColumnShapeDimensionsCSRMatrix, RowShapeDimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
+import { CSRMatrix, type ISheetState } from '@searsuite/sear-domain-matrix';
 
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 
 import { type SessionStateSnapshot } from '@searsuite/sear-assembly-plugin';
 
 /** Document data owned by one sheet and eligible for future ExportPlugin serialization. */
-export interface SheetDocumentState {
+export interface SheetDocumentState extends ISheetState<CellMatrixElement> {
   sheetData: SheetMatrix;
-  rowSizes: RowShapeDimensionsCSRMatrix;
-  columnSizes: ColumnShapeDimensionsCSRMatrix;
   cellAlignments: AlignmentMatrix;
   /** Sparse vertical cell alignment state. */
   cellVerticalAlignments: VerticalAlignmentMatrix;
@@ -48,4 +46,4 @@ export interface SheetDocumentState {
   columnHiddenOriginalSizes?: CSRMatrix<number>;
   cellMerges: CellMergeMatrix;
 }
-export type SheetSessionState = import('@searsuite/sear-assembly-plugin').SessionStateSnapshot;
+export type SheetSessionState = SessionStateSnapshot;

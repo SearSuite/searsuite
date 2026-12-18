@@ -1,3 +1,4 @@
+import { containsFormulaCall } from '@searsuite/sear-domain-formula-engine';
 import { createDefaultSheetFormulaValueConverters } from '@searsuite/sear-assembly-sheet-kernel';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -753,28 +754,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
   }
 
   #containsFunctionCall(ast: FormulaAST, names: ReadonlySet<string>): boolean {
-    switch (ast.kind) {
-      case FormulaNodeKind.Call:
-        return (
-          names.has(ast.name.toUpperCase()) || ast.args.some((argument) => this.#containsFunctionCall(argument, names))
-        );
-      case FormulaNodeKind.Invoke:
-        return (
-          this.#containsFunctionCall(ast.callee, names) ||
-          ast.args.some((argument) => this.#containsFunctionCall(argument, names))
-        );
-      case FormulaNodeKind.Array:
-        return ast.rows.some((row) => row.some((value) => this.#containsFunctionCall(value, names)));
-      case FormulaNodeKind.Tuple:
-        return ast.items.some((value) => this.#containsFunctionCall(value, names));
-      case FormulaNodeKind.Binary:
-      case FormulaNodeKind.Intersection:
-        return this.#containsFunctionCall(ast.left, names) || this.#containsFunctionCall(ast.right, names);
-      case FormulaNodeKind.Unary:
-        return this.#containsFunctionCall(ast.operand, names);
-      default:
-        return false;
-    }
+    return containsFormulaCall(ast, (name) => names.has(name.toUpperCase()));
   }
 
   #containsExternalServiceCall(ast: FormulaAST, service: string): boolean {

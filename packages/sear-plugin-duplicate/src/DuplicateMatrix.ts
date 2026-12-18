@@ -1,3 +1,4 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
@@ -17,18 +18,11 @@ export function assertSheetDuplicateHighlight(value: unknown): asserts value is 
   }
 }
 
-/** Serialized sparse entries accepted by DuplicateMatrix. */
-export interface DuplicateMatrixData {
-  readonly data: (string | null)[];
-  readonly indices: number[];
-  readonly indptr: number[];
-}
-
 /** Sparse duplicate-highlight matrix. An absent cell has no duplicate marker. */
 export class DuplicateMatrix extends CSRMatrix<SheetDuplicateHighlight | null> {
   /** Creates a sparse duplicate-highlight matrix from serialized CSR data. */
   public constructor(
-    data: DuplicateMatrixData = { data: [], indices: [0], indptr: [] },
+    data: Readonly<CSRMatrixData<string | null>> = { data: [], indices: [0], indptr: [] },
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);

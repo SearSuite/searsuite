@@ -1,20 +1,11 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
-
-/** Sparse serialization payload accepted by the freeze matrix. */
-export interface SheetFreezeMatrixData {
-  /** Stored boundary counts. */
-  readonly data: (number | null)[];
-  /** Sparse row offsets. */
-  readonly indices: number[];
-  /** Stored axis indices. */
-  readonly indptr: number[];
-}
 
 /** One row with the frozen row and column counts at columns zero and one. */
 export class SheetFreezeMatrix extends CSRMatrix<number | null> {
   /** Creates or restores a freeze matrix. */
   public constructor(
-    data: SheetFreezeMatrixData = { data: [], indices: [0, 0], indptr: [] },
+    data: Readonly<CSRMatrixData<number | null>> = { data: [], indices: [0, 0], indptr: [] },
     shape: [number, number] = [1, 2],
   ) {
     super(void 0, shape);

@@ -1,3 +1,4 @@
+import type { InlineStyleState } from '@searsuite/sear-domain-doc';
 import { CursorEngine, CursorToken } from '@searsuite/sear-render-cursor';
 import { DocSheetTableBlockNode } from '../src/doc/runtimePlugin/table/DocSheetTableBlockNode';
 import {
@@ -77,7 +78,7 @@ import {
   type DocInputBindingRegistryCapability,
 } from '@searsuite/sear-assembly-setup';
 import { WebKeyboardRouter } from '@searsuite/sear-browser-adapters';
-import { DocTransaction, TextInputKind } from '@searsuite/sear-domain-commands';
+import { TextInputKind } from '@searsuite/sear-domain-commands';
 import {
   DocNodeRegistry,
   DocTableCellAttribute,
@@ -100,7 +101,7 @@ import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import { DocRenderEngine, RenderEngine } from '@searsuite/sear-render-engine';
-import { SheetCellEditorView } from '@searsuite/sear-render';
+import { SheetCellEditorView, SheetSelectionRenderSemantics, SheetSelectionView } from '@searsuite/sear-render';
 import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 import {
   EventEngine,
@@ -147,14 +148,7 @@ import {
 import { DocViewportEnvironment } from '../src/doc/DocViewportEnvironment';
 import { DocVirtualLayoutObservation, ReadDocVirtualLayoutQuery } from '../src/doc/DocViewQueries';
 
-import {
-  CaptureDocSessionStateCommand,
-  DocDocumentObservation,
-  DocInlineStyleObservation,
-  ExportDocStateCommand,
-  UpdateDocDefaultConfigCommand,
-  type DocInlineStyleState,
-} from '@searsuite/sear-assembly-doc-kernel';
+import { CaptureDocSessionStateCommand, DocDocumentObservation, DocInlineStyleObservation, ExportDocStateCommand, UpdateDocDefaultConfigCommand } from '@searsuite/sear-assembly-doc-kernel';
 import { DocBlockLayoutDiff, DocPageMap } from '@searsuite/sear-domain-editor';
 import { DocRenderLayoutService } from '../src/doc/DocRenderLayoutService';
 import {
@@ -857,9 +851,18 @@ describe('createDocEditor', () => {
       const select = (x: number, y: number, rect: number[]): void => {
         const start = renderContext.calls.length;
         const click = new MouseEvent('mousedown', { clientX: origin.x + x, clientY: origin.y + y, cancelable: true });
-        input.dispatchEvent(click);
-        expect(click.defaultPrevented).toBe(true);
-        expect(renderContext.calls.slice(start)).toContainEqual({ name: 'strokeRect', args: rect });
+        const selectionRender = jest.spyOn(SheetSelectionView.prototype, 'render');
+        try {
+          input.dispatchEvent(click);
+          expect(click.defaultPrevented).toBe(true);
+          const bounds = { x: rect[0] - 1, y: rect[1] - 1, width: rect[2] + 2, height: rect[3] + 2 };
+          const outline = selectionRender.mock.results.flatMap((result) => result.type === 'return' ? result.value : [])
+            .reverse().find((node) => node.properties.semanticRole === SheetSelectionRenderSemantics.outlineRole);
+          expect(outline?.positionRect).toMatchObject(bounds);
+          expect(renderContext.calls.slice(start)).toContainEqual({ name: 'rect', args: Object.values(bounds) });
+        } finally {
+          selectionRender.mockRestore();
+        }
       };
       select(175, 10, [11, 11, 198, 22]); // The first body pixel selects the merged cell.
       select(275, 9, [211, 11, 98, 46]);
@@ -1136,7 +1139,7 @@ describe('createDocEditor', () => {
       paragraphs: [],
       document: createRichParagraph(['bold', { bold: true }], ['plain']),
     }).editor;
-    const states: DocInlineStyleState[] = [];
+    const states: InlineStyleState[] = [];
     editor.observations.subscribe(DocInlineStyleObservation, (state) => states.push(state));
 
     expect(states.at(-1)).toMatchObject({
@@ -1174,7 +1177,7 @@ describe('createDocEditor', () => {
       viewport: { width: 320, height: 120 },
       paragraphs: ['font size'],
     }).editor;
-    const states: DocInlineStyleState[] = [];
+    const states: InlineStyleState[] = [];
     editor.observations.subscribe(DocInlineStyleObservation, (state) => states.push(state));
 
     expect(states.at(-1)?.['fontSize']).toEqual({ enabled: true, active: false, value: null });
@@ -1196,7 +1199,7 @@ describe('createDocEditor', () => {
       viewport: { width: 320, height: 120 },
       paragraphs: ['font family'],
     }).editor;
-    const states: DocInlineStyleState[] = [];
+    const states: InlineStyleState[] = [];
     editor.observations.subscribe(DocInlineStyleObservation, (state) => states.push(state));
 
     expect(states.at(-1)?.['fontFamily']).toEqual({ enabled: true, active: false, value: null });
@@ -1218,7 +1221,7 @@ describe('createDocEditor', () => {
       viewport: { width: 320, height: 120 },
       paragraphs: ['text color'],
     }).editor;
-    const states: DocInlineStyleState[] = [];
+    const states: InlineStyleState[] = [];
     editor.observations.subscribe(DocInlineStyleObservation, (state) => states.push(state));
 
     expect(states.at(-1)?.['color']).toEqual({ enabled: true, active: false, value: null });

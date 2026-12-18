@@ -1,7 +1,7 @@
 import { SearError } from '@searsuite/sear-foundation-error';
 import { SparseMatrix } from './SparseMatrix';
 import { MatrixOT, MatrixOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
-import { BuildInStateName } from '@searsuite/sear-foundation-common';
+import { BuildInStateName, type CSRMatrixData } from '@searsuite/sear-foundation-common';
 
 /**
  * Sparse two-dimensional storage for Sheet values.
@@ -22,9 +22,9 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
 
   /** The non-zero data elements of the matrix. */
   protected data: T[] = [];
-  /** The column indices of the non-zero data elements. */
+  /** The offsets to the start of each matrix row in the stored value array. */
   protected indices: number[] = [0];
-  /** The index pointer to the start of each row in the data array. */
+  /** The column coordinates of the stored values. */
   protected indptr: number[] = [];
 
   /** Prevents writes to a committed matrix while leaving clones mutable for transaction staging. */
@@ -76,16 +76,12 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
    * Constructs a CSRMatrix instance.
    * @param {Object} data - The data for the matrix.
    * @param {T[]} data.data - The non-zero data elements.
-   * @param {number[]} data.indices - The column indices of the non-zero data elements.
-   * @param {number[]} data.indptr - The index pointer to the start of each row in the data array.
+   * @param {number[]} data.indices - The offsets to the start of each matrix row.
+   * @param {number[]} data.indptr - The column coordinates of the stored values.
    * @param {[number, number]} shape - The shape of the matrix as [numRows, numCols].
    */
   constructor(
-    data: {
-      data: T[];
-      indices: number[];
-      indptr: number[];
-    } = {
+    data: CSRMatrixData<T> = {
       data: [],
       indices: [0],
       indptr: [],

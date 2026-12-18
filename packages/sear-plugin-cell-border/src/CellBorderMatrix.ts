@@ -1,18 +1,12 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { type SheetCellBorder } from './SheetCellBorder';
 import { cloneCellBorder } from './CellBorderValidation';
 
-/** Serialized sparse border entries. */
-export interface CellBorderMatrixData {
-  readonly data: (SheetCellBorder | null)[];
-  readonly indices: number[];
-  readonly indptr: number[];
-}
-
 /** Feature-owned sparse matrix; empty edge records are represented by absence. */
 export class CellBorderMatrix extends CSRMatrix<SheetCellBorder | null> {
   public constructor(
-    data: CellBorderMatrixData = { data: [], indices: [0], indptr: [] },
+    data: Readonly<CSRMatrixData<SheetCellBorder | null>> = { data: [], indices: [0], indptr: [] },
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);

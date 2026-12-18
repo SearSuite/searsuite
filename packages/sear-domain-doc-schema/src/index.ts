@@ -1,8 +1,10 @@
 /**
- * The dependency-free JSON protocol shared by standalone and embedded rich documents.
+ * The JSON protocol shared by standalone and embedded rich documents.
  *
  * @packageDocumentation
  */
+
+import { type CSRMatrixData } from '@searsuite/sear-foundation-common';
 
 /** Persisted rich-document node schema shared by document runtime, commands, and OT. */
 export interface NodeSchema {
@@ -40,6 +42,34 @@ export enum DocTableNodeType {
   Cell = 'tableCell',
 }
 
+/** Persisted attribute keys for a table's logical dimensions. */
+export enum DocTableAttribute {
+  Rows = 'rows',
+  Columns = 'columns',
+  RowHeights = 'rowHeights',
+  ColumnWidths = 'columnWidths',
+}
+
+/** JSON representation of the one-row CSR matrices used for Sheet dimensions. */
+export interface TableAxisCSR extends CSRMatrixData<number> {
+  /** Matrix shape, with one matrix row and one column per logical table row or column. */
+  shape: [1, number];
+  /** Size in logical pixels returned for absent entries. */
+  defaultValue: number;
+}
+
+/** Persisted table dimensions, independent of the selected table renderer. */
+export interface TableAttrs extends Record<string, unknown> {
+  /** Number of logical rows. */
+  [DocTableAttribute.Rows]?: number;
+  /** Number of logical columns. */
+  [DocTableAttribute.Columns]?: number;
+  /** Sparse row heights. Omit to use renderer defaults. */
+  [DocTableAttribute.RowHeights]?: TableAxisCSR;
+  /** Sparse column widths. Omit to use renderer defaults. */
+  [DocTableAttribute.ColumnWidths]?: TableAxisCSR;
+}
+
 /** Persisted attribute keys for the logical span of a table cell. */
 export enum DocTableCellAttribute {
   RowSpan = 'rowspan',
@@ -69,5 +99,6 @@ export interface TableRowSchema extends NodeSchema {
 /** Persisted table rows in logical row order, including rows fully covered by earlier spans. */
 export interface TableSchema extends NodeSchema {
   type: `${DocTableNodeType.Table}`;
+  attrs?: TableAttrs;
   content?: TableRowSchema[];
 }

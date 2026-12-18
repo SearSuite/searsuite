@@ -1,3 +1,4 @@
+import type { InlineStyleState } from '@searsuite/sear-domain-doc';
 import type { SheetEmbeddedEditorPlugin, SheetEmbeddedEditorPluginContext } from '@searsuite/sear-assembly-doc';
 import {
   BoldTextStyleKey,
@@ -9,13 +10,7 @@ import {
 import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
-import {
-  SheetEmbeddedEditHistoryObservation,
-  SheetEmbeddedInlineStyleObservation,
-  type SheetDocument,
-  type SheetEmbeddedEditorContext,
-  type SheetEmbeddedInlineStyleState,
-} from '@searsuite/sear-sheet-editor-contract';
+import { SheetEmbeddedEditHistoryObservation, SheetEmbeddedInlineStyleObservation, type SheetDocument, type SheetEmbeddedEditorContext } from '@searsuite/sear-sheet-editor-contract';
 import type { SheetEmbeddedEditorView } from '../src';
 import { createSheetEmbeddedSearCoreEditor } from '../src';
 import { SearCoreEditorRuntime } from '../src/SearCoreEditorRuntime';
@@ -855,7 +850,7 @@ describe('SearCoreEditorAdapter', () => {
     const context = createContext(new RecordingRenderContext(), document);
     const editor = createSheetEmbeddedSearCoreEditor();
     editor.initialize(context);
-    const states: SheetEmbeddedInlineStyleState[] = [];
+    const states: InlineStyleState[] = [];
     const dispose = editor.observations.subscribe(SheetEmbeddedInlineStyleObservation, (state) => states.push(state));
 
     expect(states.at(-1)?.['bold']).toEqual({ enabled: false, active: false, value: null });
@@ -881,7 +876,7 @@ describe('SearCoreEditorAdapter', () => {
     const context = createContext(new RecordingRenderContext(), document);
     const editor = createSheetEmbeddedSearCoreEditor();
     editor.initialize(context);
-    const states: SheetEmbeddedInlineStyleState[] = [];
+    const states: InlineStyleState[] = [];
     const dispose = editor.observations.subscribe(SheetEmbeddedInlineStyleObservation, (state) => states.push(state));
     const session = editor.createEditSession(context);
 

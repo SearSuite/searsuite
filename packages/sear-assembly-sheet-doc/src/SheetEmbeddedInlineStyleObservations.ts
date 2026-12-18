@@ -1,21 +1,18 @@
+import type { InlineStyleState } from '@searsuite/sear-domain-doc';
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import {
   buildInlineTextRangePatchPlan,
   resolveNode,
   type RichDocNode,
   type DocSelection,
-  type RichTextInlineStyle,
+  readInlineStyleState, sameInlineStyleState,
   type RichTextInlineStyleRegistry,
 } from '@searsuite/sear-domain-doc';
 import { type ObservationRegistry, type StateObservationSource } from '@searsuite/sear-foundation-subscription';
-import {
-  SheetEmbeddedInlineStyleObservation,
-  type SheetEmbeddedInlineStyleState,
-  type SheetEmbeddedInlineStyleStatus,
-} from '@searsuite/sear-sheet-editor-contract';
+import { SheetEmbeddedInlineStyleObservation } from '@searsuite/sear-sheet-editor-contract';
 
 export interface SheetEmbeddedInlineStyleObservationController {
-  readonly source: StateObservationSource<SheetEmbeddedInlineStyleState>;
+  readonly source: StateObservationSource<InlineStyleState>;
   notify(): void;
 }
 
@@ -42,9 +39,9 @@ function createSheetEmbeddedInlineStyleObservationSource(
   } | null,
   inlineStyles: RichTextInlineStyleRegistry,
 ): SheetEmbeddedInlineStyleObservationController {
-  const read = (): SheetEmbeddedInlineStyleState => {
+  const read = (): InlineStyleState => {
     const session = readSession();
-    if (!session) return createDisabledSheetEmbeddedInlineStyleState(inlineStyles);
+    if (!session) return readInlineStyleState([], inlineStyles);
     const { document: pendingDoc, selection: docSelection } = session;
     const patches = buildInlineTextRangePatchPlan(pendingDoc, docSelection, () => ({}));
     const currentNode = resolveNode([...pendingDoc], docSelection.head.path);
@@ -52,24 +49,20 @@ function createSheetEmbeddedInlineStyleObservationSource(
     const styles = patches.length
       ? patches.map((patch) => inlineStyles.readTextNodeStyle(patch.oldNode))
       : [{ ...caretStyle, ...session.typingStyle }];
-    const state: Record<string, SheetEmbeddedInlineStyleStatus> = {};
-    for (const styleKey of inlineStyles.getMutationKeys()) {
-      state[styleKey] = readSheetEmbeddedInlineStyleStatus(styles, inlineStyles, styleKey);
-    }
-    return state;
+    return readInlineStyleState(styles, inlineStyles);
   };
-  const listeners = new Set<(value: SheetEmbeddedInlineStyleState) => void>();
+  const listeners = new Set<(value: InlineStyleState) => void>();
   const notify = (): void => {
     const next = read();
     runOutsideCommandExecution(() => listeners.forEach((listener) => listener(next)));
   };
-  const source: StateObservationSource<SheetEmbeddedInlineStyleState> = {
+  const source: StateObservationSource<InlineStyleState> = {
     getSnapshot: read,
     subscribe(listener) {
       let previous = read();
       const publishIfChanged = (): void => {
         const next = read();
-        if (sameSheetEmbeddedInlineStyleState(previous, next)) return;
+        if (sameInlineStyleState(previous, next)) return;
         previous = next;
         listener(next);
       };
@@ -80,51 +73,4 @@ function createSheetEmbeddedInlineStyleObservationSource(
     },
   };
   return { source, notify };
-}
-
-function readSheetEmbeddedInlineStyleStatus(
-  styles: readonly (RichTextInlineStyle | undefined)[],
-  inlineStyles: RichTextInlineStyleRegistry,
-  styleKey: string,
-): SheetEmbeddedInlineStyleStatus {
-  const enabled = styles.length > 0 && inlineStyles.getMutation(styleKey) !== void 0;
-  if (!enabled) return { enabled: false, active: false, value: null };
-  const values = styles.map((style) => style?.[styleKey]);
-  const first = values[0];
-  return {
-    enabled,
-    active: values.every((value) => value === true),
-    value: first !== void 0 && values.every((value) => Object.is(value, first)) ? first : null,
-  };
-}
-
-function createDisabledSheetEmbeddedInlineStyleState(
-  inlineStyles: RichTextInlineStyleRegistry,
-): SheetEmbeddedInlineStyleState {
-  const state: Record<string, SheetEmbeddedInlineStyleStatus> = {};
-  for (const styleKey of inlineStyles.getMutationKeys()) {
-    state[styleKey] = { enabled: false, active: false, value: null };
-  }
-  return state;
-}
-
-function sameSheetEmbeddedInlineStyleState(
-  left: SheetEmbeddedInlineStyleState,
-  right: SheetEmbeddedInlineStyleState,
-): boolean {
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  if (leftKeys.length !== rightKeys.length) return false;
-  return leftKeys.every((styleKey) => {
-    const leftStatus = left[styleKey];
-    const rightStatus = right[styleKey];
-    return rightStatus !== void 0 && sameSheetEmbeddedInlineStyleStatus(leftStatus, rightStatus);
-  });
-}
-
-function sameSheetEmbeddedInlineStyleStatus(
-  left: SheetEmbeddedInlineStyleStatus,
-  right: SheetEmbeddedInlineStyleStatus,
-): boolean {
-  return left.enabled === right.enabled && left.active === right.active && Object.is(left.value, right.value);
 }
