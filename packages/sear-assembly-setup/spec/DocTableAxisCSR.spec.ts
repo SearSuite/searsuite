@@ -1,5 +1,7 @@
-import { DocTableAttribute, type TableAxisCSR } from '@searsuite/sear-domain-doc';
+import { convertDocTableToSheet } from '@searsuite/sear-assembly-doc';
+import { DocTableAttribute, DocTableCellAttribute, DocTableNodeType, type TableAxisCSR, type TableSchema } from '@searsuite/sear-domain-doc';
 import { ColumnShapeDimensionsCSRMatrix, RowShapeDimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
+import { createDocEmbeddedSearCoreEditor } from '../src/sheet/embedded/createDocEmbeddedSearCoreEditor';
 
 it('uses the existing Sheet CSR storage format for persisted Doc table dimensions', () => {
   const attrs = {
@@ -27,4 +29,28 @@ it('uses the existing Sheet CSR storage format for persisted Doc table dimension
 
   expect([0, 1, 2, 3].map((index) => rowSizes.getItem(0, index))).toEqual([32, 40, 32, 48]);
   expect([0, 1, 2].map((index) => columnSizes.getItem(0, index))).toEqual([120, 80, 200]);
+
+  const table: TableSchema = {
+    type: DocTableNodeType.Table,
+    attrs,
+    content: [
+      ...Array.from({ length: 3 }, () => ({
+        type: DocTableNodeType.Row as const,
+        content: Array.from({ length: 3 }, () => ({ type: DocTableNodeType.Cell as const })),
+      })),
+      {
+        type: DocTableNodeType.Row,
+        content: [
+          { type: DocTableNodeType.Cell, attrs: { [DocTableCellAttribute.ColumnSpan]: 2 } },
+          { type: DocTableNodeType.Cell },
+        ],
+      },
+    ],
+  };
+  const projection = convertDocTableToSheet(table);
+  expect(createDocEmbeddedSearCoreEditor(projection).getSize()).toEqual({ width: 410, height: 162 });
+  const defaultProjection = convertDocTableToSheet({ type: table.type, content: table.content ?? [] });
+  expect(createDocEmbeddedSearCoreEditor(defaultProjection).getSize()).toEqual({ width: 310, height: 106 });
+  expect(attrs[DocTableAttribute.RowHeights].data).toEqual([40, 48]);
+  expect(attrs[DocTableAttribute.ColumnWidths].data).toEqual([80, 200]);
 });

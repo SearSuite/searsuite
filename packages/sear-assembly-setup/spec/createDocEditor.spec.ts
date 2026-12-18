@@ -81,6 +81,7 @@ import { WebKeyboardRouter } from '@searsuite/sear-browser-adapters';
 import { TextInputKind } from '@searsuite/sear-domain-commands';
 import {
   DocNodeRegistry,
+  DocTableAttribute,
   DocTableCellAttribute,
   DocTableNodeType,
   ParagraphNode,
@@ -554,6 +555,71 @@ describe('createDocEditor', () => {
     }
   });
 
+  it.each([false, true])('uses persisted native table sizes with merged cells enabled=%s', (merged) => {
+    const cell = (text: string, attrs?: Record<string, unknown>) => ({
+      type: DocTableNodeType.Cell,
+      ...(attrs ? { attrs } : {}),
+      content: [{ type: ParagraphNode.nodeType, content: [{ type: TextNode.nodeType, text }] }],
+    });
+    const rows = merged ? [
+      [cell('A', { [DocTableCellAttribute.RowSpan]: 2, [DocTableCellAttribute.ColumnSpan]: 2 }), cell('B')],
+      [cell('C')],
+      [cell('D', { [DocTableCellAttribute.ColumnSpan]: 2 }), cell('E')],
+    ] : [
+      [cell('A'), cell('B'), cell('C')],
+      [cell('D'), cell('E'), cell('F')],
+      [cell('G'), cell('H'), cell('I')],
+    ];
+    const table = DocNodeRegistry.create({
+      type: DocTableNodeType.Table,
+      attrs: {
+        [DocTableAttribute.RowHeights]: { shape: [1, 3], defaultValue: 32, data: [40, 48], indices: [0, 2], indptr: [1, 2] },
+        [DocTableAttribute.ColumnWidths]: { shape: [1, 3], defaultValue: 120, data: [80, 200], indices: [0, 2], indptr: [1, 2] },
+      },
+      content: rows.map((content) => ({ type: DocTableNodeType.Row, content })),
+    });
+    const { editor } = createRecordingDocEditor({
+      viewport: { width: 250, height: 550 },
+      paragraphs: [],
+      document: [table, createRichDocument('AFTER')[0]],
+      renderContext: new FontAwareRecordingDocRenderContext(),
+    });
+    try {
+      const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
+      const readLayout = () => core.getDocRenderLayoutState()!;
+      const readBlock = () => readLayout().layoutCache.getBlockByIndex(0)!;
+      const first = readBlock();
+      expect(first.rect).toMatchObject({ width: 400, height: 120 });
+      const boxAt = (row: number, column: number) => readBlock().boxes!.find(
+        (box) => box.contentPath?.join('.') === `0.${row}.${column}`,
+      );
+      expect(boxAt(0, 0)).toMatchObject({ x: 0, y: 0, width: merged ? 200 : 120, height: merged ? 72 : 32 });
+      expect(boxAt(0, 1)).toMatchObject({ x: merged ? 200 : 120, y: 0, width: merged ? 200 : 80, height: 32 });
+      expect(boxAt(2, merged ? 1 : 2)).toMatchObject({ x: 200, y: 72, width: 200, height: 48 });
+      expect(readLayout().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(120);
+      expect(readLayout().documentRect.width).toBe(400);
+
+      editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 550 });
+      expect(readBlock().rect).toEqual(first.rect);
+      expect(readBlock().boxes).toEqual(first.boxes);
+      const cursor = core.resolveCursorFromPoint(390, 115, readLayout().layoutCache.snapshot);
+      expect(cursor).toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
+      const before = editor.queries.run(ReadDocDocumentQuery, undefined);
+      // Oversized rich text can grow its row while the requested dimensions remain persisted.
+      const anchor = { path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 };
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor, head: anchor } });
+      editor.commands.run(InsertDocTextCommand, { text: ' wrapped content'.repeat(30) });
+      expect(readBlock().rect.height).toBeGreaterThan(120);
+      expect(readBlock().rect.width).toBe(400);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].attrs).toEqual(before.document[0].attrs);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(readBlock().rect).toEqual(first.rect);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('lays out merged table anchors across rows and columns and hits their source cells', () => {
     const longText = 'wrapped text '.repeat(140);
     const cell = (text: string, attrs?: Record<string, unknown>) => ({
@@ -859,7 +925,7 @@ describe('createDocEditor', () => {
           const outline = selectionRender.mock.results.flatMap((result) => result.type === 'return' ? result.value : [])
             .reverse().find((node) => node.properties.semanticRole === SheetSelectionRenderSemantics.outlineRole);
           expect(outline?.positionRect).toMatchObject(bounds);
-          expect(renderContext.calls.slice(start)).toContainEqual({ name: 'rect', args: Object.values(bounds) });
+          expect(renderContext.calls.slice(start)).toContainEqual({ name: 'rect', args: rect });
         } finally {
           selectionRender.mockRestore();
         }

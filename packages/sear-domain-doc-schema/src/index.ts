@@ -64,7 +64,7 @@ export interface TableAttrs extends Record<string, unknown> {
   [DocTableAttribute.Rows]?: number;
   /** Number of logical columns. */
   [DocTableAttribute.Columns]?: number;
-  /** Sparse row heights. Omit to use renderer defaults. */
+  /** Sparse requested row heights. Omit to use renderer defaults. */
   [DocTableAttribute.RowHeights]?: TableAxisCSR;
   /** Sparse column widths. Omit to use renderer defaults. */
   [DocTableAttribute.ColumnWidths]?: TableAxisCSR;

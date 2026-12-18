@@ -227,6 +227,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
             end: [...range.getPoint(1)],
             stroke: sheetSelectionPluginConfig.defaultBorderColor,
             strokeWidth: 2,
+            strokeInside: true,
             skipHit: true,
             overlay: true,
           })),
@@ -1114,6 +1115,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     const cell = renderCoordinatorManager.create({ type: EmptyCell.symbol }, positionRect, {
       type: EmptyCell.symbol,
       strokeWidth: 2,
+      strokeInside: true,
       depth: this.depth + 4,
       stroke: pluginConfig.defaultBorderColor,
       // Visual selection nodes let clicks pass through to underlying cells.

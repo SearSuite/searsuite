@@ -210,12 +210,12 @@ describe('SheetHeaderHighlightView', () => {
     for (const c of columnBgs) expect(c.properties.depth).toBe(baseDepth + 1.5);
     for (const c of rowBgs) expect(c.properties.depth).toBe(baseDepth + 1.5);
 
-    // Emphasis bars: column bar at bottom inner edge, row bar at right inner edge.
+    // Emphasis bars align with the selection stroke inside the grid edge.
     const activeBars = created.filter((c) => c.properties.fill === 'active');
     expect(activeBars.length).toBe(2);
 
     const colBar = activeBars.find((c) => c.properties.top === 0)!;
-    expect(colBar.positionRect.y).toBe(cornerHeight - 2 + 1); // headerHeight - thickness, shifted toward grid
+    expect(colBar.positionRect.y).toBe(cornerHeight);
     expect(colBar.positionRect.height).toBe(2);
     // covers cols 1..2 -> x = 80 + 50 = 130, width = (240 - 80) = 160
     expect(colBar.positionRect.x).toBe(130);
@@ -223,7 +223,7 @@ describe('SheetHeaderHighlightView', () => {
     expect(colBar.properties.depth).toBe(baseDepth + 3);
 
     const rowBar = activeBars.find((c) => c.properties.left === 0)!;
-    expect(rowBar.positionRect.x).toBe(cornerWidth - 2 + 1); // headerWidth - thickness, shifted toward grid
+    expect(rowBar.positionRect.x).toBe(cornerWidth);
     expect(rowBar.positionRect.width).toBe(2);
     // covers rows 3..5 -> y = 66 + 24 = 90, height = (132 - 66) = 66
     expect(rowBar.positionRect.y).toBe(90);

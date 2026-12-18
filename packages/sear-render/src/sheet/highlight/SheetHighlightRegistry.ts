@@ -19,6 +19,8 @@ export interface SheetRangeHighlight {
   /** Insets the visual box from the resolved cell-range boundary. */
   inset?: number;
   strokeWidth?: number;
+  /** Keeps the stroke within the resolved visual box. */
+  strokeInside?: boolean;
   stroke?: string;
   fill?: string;
   skipHit?: boolean;

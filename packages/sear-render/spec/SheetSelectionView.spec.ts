@@ -1,8 +1,9 @@
 import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
 import { SheetRowSizesFieldKey, SheetColumnSizesFieldKey } from '@searsuite/sear-domain-sheet';
-import { Rect, type Point } from '@searsuite/sear-foundation-rect';
+import { PositionRect, Rect, type Point } from '@searsuite/sear-foundation-rect';
 import { FixBoxNode, type Node } from '@searsuite/sear-render-node';
 import { type CellProperties } from '@searsuite/sear-render-registry';
+import { type RenderContext } from '@searsuite/sear-render-context';
 import { SheetSelectionView } from '../src/sheet/selection/SheetSelectionView';
 import { SheetSelectionRenderSemantics } from '../src/sheet/selection/SheetSelectionRenderSemantics';
 
@@ -136,6 +137,21 @@ describe('Sheet selection shading', () => {
         ]),
       ).shades,
     ).toHaveLength(0);
+  });
+
+  it('keeps the entire selection stroke within the range even when clipped to that range', () => {
+    const { nodes } = renderSelection([1, 1], [1, 1], [1, 1]);
+    const outline = nodes.find((node) => node.properties.semanticRole === SheetSelectionRenderSemantics.outlineRole)!;
+    const { x, y, width, height } = outline.positionRect;
+    const context = {
+      save: jest.fn(), restore: jest.fn(), beginPath: jest.fn(), rect: jest.fn(), clip: jest.fn(),
+      setStrokeStyle: jest.fn(), setLineWidth: jest.fn(), stroke: jest.fn(),
+    };
+    outline.drawScene(context as unknown as RenderContext, new PositionRect(x, y, width, height));
+    expect(outline.properties.strokeInside).toBe(true);
+    expect(context.rect.mock.calls).toEqual([[x, y, width, height], [x + 1, y + 1, width - 2, height - 2]]);
+    expect(context.setLineWidth).toHaveBeenCalledWith(2);
+    expect(context.stroke).toHaveBeenCalledTimes(1);
   });
 
   it('uses a bounded number of shade nodes for a maximum-sheet selection', () => {

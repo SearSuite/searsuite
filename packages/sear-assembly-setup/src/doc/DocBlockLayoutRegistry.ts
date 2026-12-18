@@ -35,6 +35,8 @@ export interface DocBlockLayoutInput {
   readonly node: RichDocNode;
   readonly path: readonly number[];
   readonly width: number;
+  /** Preferred height supplied by the enclosing layout, when it owns that dimension. */
+  readonly preferredHeight?: number | undefined;
   readonly paragraphDefaults: RichTextParagraphLayoutDefaults;
   readonly columns?: number;
   /** Measures a child or descendant at indices relative to this node. */
@@ -43,6 +45,7 @@ export interface DocBlockLayoutInput {
     childPath: number | readonly number[],
     width: number,
     columns?: number,
+    preferredHeight?: number,
   ): DocBlockContentLayout;
   measureInline(node: RichDocNode, childIndex: number): readonly RichTextChar[];
   measureParagraph(
@@ -165,6 +168,7 @@ export class DocBlockLayoutRegistry {
       path: readonly number[],
       width: number,
       columns?: number,
+      preferredHeight?: number,
     ): DocBlockContentLayout => {
       const strategy =
         this.#contributions.get(node.type)?.layout ?? ('text' in node ? layoutDocText : layoutDocParagraph);
@@ -173,17 +177,19 @@ export class DocBlockLayoutRegistry {
         node,
         path,
         width,
+        preferredHeight,
         ...(columns === undefined ? {} : { columns }),
-        layoutChild: (child, childPath, childWidth, childColumns) =>
+        layoutChild: (child, childPath, childWidth, childColumns, childPreferredHeight) =>
           visit(
             child,
             typeof childPath === 'number' ? [...path, childPath] : [...path, ...childPath],
             childWidth,
             childColumns,
+            childPreferredHeight,
           ),
       });
     };
-    const result = visit(input.node, input.path, input.width, input.columns);
+    const result = visit(input.node, input.path, input.width, input.columns, input.preferredHeight);
     return { ...result, flowHeight: (result.flowHeight ?? result.height) + (input.flowSpacing ?? 0) };
   }
 }

@@ -1,9 +1,12 @@
 import { CellType, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
 import {
+  DocTableAttribute,
   DocTableCellAttribute,
   DocTableNodeType,
   readTableCellSpan,
   type ReadonlyDocNodeSchema,
+  type TableAttrs,
+  type TableAxisCSR,
 } from '@searsuite/sear-domain-doc';
 import { SheetMatrix, cloneCellMatrixElement } from '@searsuite/sear-domain-sheet';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -25,6 +28,8 @@ export interface DocTableCellAddress {
 export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
   readonly sheetMatrix: SheetMatrix;
   readonly cellMergeMatrix: CellMergeMatrix;
+  readonly rowSizes: TableAxisCSR | undefined;
+  readonly columnSizes: TableAxisCSR | undefined;
   readonly cellAddresses: ReadonlyMap<number, ReadonlyMap<number, DocTableCellAddress>>;
 } {
   if (table.type !== DocTableNodeType.Table) {
@@ -85,9 +90,12 @@ export function convertDocTableToSheet(table: ReadonlyDocNodeSchema): {
   const shape: [number, number] = [rows.length, columns];
   const cellMergeMatrix = new CellMergeMatrix(undefined, shape);
   for (const [row, column, merge] of merges) cellMergeMatrix.setItem(row, column, merge);
+  const attrs = table.attrs as TableAttrs | undefined;
   return {
     sheetMatrix: SheetMatrix.fromRowEntries(shape, values),
     cellMergeMatrix,
+    rowSizes: cloneCellMatrixElement(attrs?.[DocTableAttribute.RowHeights]),
+    columnSizes: cloneCellMatrixElement(attrs?.[DocTableAttribute.ColumnWidths]),
     cellAddresses,
   };
 }
