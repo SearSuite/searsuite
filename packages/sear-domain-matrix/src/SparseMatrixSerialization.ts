@@ -1,4 +1,5 @@
 import { isNonArrayObject } from '@searsuite/sear-foundation-utils';
+import { type CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from './CSRMatrix';
 import { MatrixSerializationError } from './MatrixSerializationError';
 import { MatrixSerializationErrorCode } from './MatrixSerializationErrorCode';
@@ -29,7 +30,7 @@ type RuntimeSparseMatrix<TValue> = Pick<
 >;
 
 type SparseMatrixFactory<TMatrix, TValue> = new (
-  data?: { data: TValue[]; indices: number[]; indptr: number[] },
+  data?: CSRMatrixData<TValue>,
   shape?: [number, number],
 ) => TMatrix;
 

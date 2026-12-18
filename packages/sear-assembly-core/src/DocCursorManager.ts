@@ -1,28 +1,7 @@
+import { type RichTextCaretInfo } from '@searsuite/sear-render-node';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
-
-/** Pre-computed pixel cursor state set by document layout before each render. */
-export interface CursorRenderInfo {
-  /** Absolute canvas X for the committed text caret. */
-  x: number;
-  /** Absolute canvas Y for the laid-out line that owns the cursor. */
-  y: number;
-  /** Line height in pixels (used to size the cursor bar). */
-  height: number;
-  /** Font metrics at the insertion line, independent of paragraph line spacing. */
-  ascent?: number | undefined;
-  descent?: number | undefined;
-  /** Whether the cursor bar is currently visible (blink phase). */
-  visible: boolean;
-}
-
-/** A single selection highlight rectangle in canvas coordinates. */
-export interface SelectionRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
 
 /**
  * Injectable singleton that bridges document input state and render-node drawing.
@@ -37,8 +16,8 @@ export class DocCursorManager {
   /** DI token for resolving DocCursorManager. */
   public static readonly symbol: symbol = Symbol.for('DocCursorManager');
 
-  #info: CursorRenderInfo | null = null;
-  #selectionRects: SelectionRect[] = [];
+  #info: RichTextCaretInfo | null = null;
+  #selectionRects: PositionRectProps[] = [];
   #isCommandExecuting: (() => boolean) | null = null;
   #teardownToken: object | null = null;
 
@@ -48,7 +27,7 @@ export class DocCursorManager {
     this.#info = this.#info ? Object.freeze({ ...this.#info }) : null;
     this.#selectionRects = Object.freeze(
       this.#selectionRects.map((rect) => Object.freeze({ ...rect })),
-    ) as SelectionRect[];
+    ) as PositionRectProps[];
     this.#isCommandExecuting = isCommandExecuting;
     this.#teardownToken = teardownToken;
     Object.freeze(this);
@@ -61,26 +40,26 @@ export class DocCursorManager {
   }
 
   /** Set (or update) the cursor render info for the upcoming draw call. */
-  public setCursor(info: CursorRenderInfo): void {
+  public setCursor(info: RichTextCaretInfo): void {
     this.#assertWritable();
     this.#info = this.#isCommandExecuting ? Object.freeze({ ...info }) : info;
   }
 
   /** Read the cursor render info. Returns null when no edit session is active. */
-  public getCursor(): CursorRenderInfo | null {
+  public getCursor(): RichTextCaretInfo | null {
     return this.#info;
   }
 
   /** Set selection highlight rectangles for the upcoming draw call. */
-  public setSelectionRects(rects: SelectionRect[]): void {
+  public setSelectionRects(rects: PositionRectProps[]): void {
     this.#assertWritable();
     this.#selectionRects = this.#isCommandExecuting
-      ? (Object.freeze(rects.map((rect) => Object.freeze({ ...rect }))) as SelectionRect[])
+      ? (Object.freeze(rects.map((rect) => Object.freeze({ ...rect }))) as PositionRectProps[])
       : rects;
   }
 
   /** Read the selection highlight rectangles. */
-  public getSelectionRects(): SelectionRect[] {
+  public getSelectionRects(): PositionRectProps[] {
     return this.#selectionRects;
   }
 
@@ -89,7 +68,7 @@ export class DocCursorManager {
     this.#assertWritable(teardownToken);
     this.#info = null;
     this.#selectionRects = this.#isCommandExecuting
-      ? (Object.freeze([] as SelectionRect[]) as unknown as SelectionRect[])
+      ? (Object.freeze([] as PositionRectProps[]) as unknown as PositionRectProps[])
       : [];
   }
 }

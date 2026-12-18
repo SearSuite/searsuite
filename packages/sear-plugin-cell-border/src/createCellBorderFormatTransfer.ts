@@ -1,3 +1,4 @@
+import { getMatrixUsedExtent } from '@searsuite/sear-assembly-plugin';
 import { planCellBorderFormatTransfer } from './planCellBorderFormatTransfer';
 import { type PluginKey, type SheetFormatTransferContribution } from '@searsuite/sear-assembly-plugin';
 import { type CellBorderMatrix } from './CellBorderMatrix';
@@ -17,16 +18,7 @@ export function createCellBorderFormatTransfer(
 ): Required<Omit<SheetFormatTransferContribution, 'singleCellFillStep'>> {
   return {
     id: 'sheet.cellBorder',
-    usedExtent(lastRow, lastColumn) {
-      let row = -1;
-      let column = -1;
-      readMatrix().forEachStoredInRange(0, 0, lastRow, lastColumn, (border, currentRow, currentColumn) => {
-        if (border == null) return;
-        row = Math.max(row, currentRow);
-        column = Math.max(column, currentColumn);
-      });
-      return row < 0 ? null : [row, column];
-    },
+    usedExtent: (lastRow, lastColumn) => getMatrixUsedExtent(readMatrix(), lastRow, lastColumn),
     clear: (range) => planCellBorderFormatTransfer(target, readMatrix(), range, new Map(), 1, 1),
     planCaptured: (portable, destination) => {
       const { formats, width, height } = portable as CellBorderCapture;

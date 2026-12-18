@@ -1,3 +1,4 @@
+import { type SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { CellFormulaValueConverterRegistry, type CellFormulaValueConverter } from '@searsuite/sear-plugin-formula';
 import { CellDefaultAlignmentRegistry, createDefaultCellAlignmentRegistry } from '@searsuite/sear-domain-cell-types';
 import type { SheetCellTextStyle } from '@searsuite/sear-domain-cell-types';
@@ -31,13 +32,10 @@ import {
   IFormulaResultProvider,
 } from '@searsuite/sear-domain-formula-engine';
 import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
-import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 
 import { SheetRangeReorderRegistry, type PluginManager } from '@searsuite/sear-assembly-plugin';
 import {
-  type ColumnShapeDimensionsCSRMatrix,
   CSRMatrix,
-  type RowShapeDimensionsCSRMatrix,
 } from '@searsuite/sear-domain-matrix';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
@@ -49,33 +47,25 @@ import {
   type SheetRowVisibility,
 } from '@searsuite/sear-domain-sheet';
 import { DataEngine } from '@searsuite/sear-domain-state';
-import {
-  SheetAlignmentPlugin,
-  SheetVerticalAlignmentPlugin,
-  AlignmentMatrix,
-  VerticalAlignmentMatrix as RuntimeVerticalAlignmentMatrix,
-} from '@searsuite/sear-plugin-alignment';
-import { SheetCellFillPlugin, CellFillMatrix } from '@searsuite/sear-plugin-cell-fill';
-import { SheetCellHighlightPlugin, CellHighlightMatrix } from '@searsuite/sear-plugin-cell-highlight';
+import { SheetAlignmentPlugin, SheetVerticalAlignmentPlugin } from '@searsuite/sear-plugin-alignment';
+import { SheetCellFillPlugin } from '@searsuite/sear-plugin-cell-fill';
+import { SheetCellHighlightPlugin } from '@searsuite/sear-plugin-cell-highlight';
 import {
   SheetDataValidationPlugin,
   DataValidationMatrix,
   DataValidationEvaluatorRegistry,
 } from '@searsuite/sear-plugin-data-validation';
 import { SheetCellBorderPlugin, CellBorderMatrix } from '@searsuite/sear-plugin-cell-border';
-import { DuplicateMatrix, SheetDuplicatePlugin } from '@searsuite/sear-plugin-duplicate';
+import { SheetDuplicatePlugin } from '@searsuite/sear-plugin-duplicate';
 import { SheetFindReplacePlugin } from '@searsuite/sear-plugin-find-replace';
-import {
-  CellFormatMatrix, readSheetCellFormats, SheetCellFormatPlugin, SheetCellProtectionPlugin, SheetCellTextStylePlugin,
-  type SheetCellProtection,
-} from '@searsuite/sear-plugin-cell-format';
+import { readSheetCellFormats, SheetCellFormatPlugin, SheetCellProtectionPlugin, SheetCellTextStylePlugin, type SheetCellProtection } from '@searsuite/sear-plugin-cell-format';
 import { FixedRowMatrix, SheetFixedRowPlugin } from '@searsuite/sear-plugin-fixed-row';
 import { SheetFreezeMatrix, SheetFreezePlugin } from '@searsuite/sear-plugin-freeze';
 import { SheetSortPlugin } from '@searsuite/sear-plugin-sort';
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { SheetFilterMatrix, SheetFilterPlugin } from '@searsuite/sear-plugin-filter';
 import { FormulaResultStore, FormulaSchedulerDataSource, RecalcScheduler } from '@searsuite/sear-plugin-formula';
-import { CellMergeMatrix, readSheetCellMerges, SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
+import { readSheetCellMerges, SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { formatFormulaValue } from '@searsuite/sear-domain-cell-types';
 import { type SheetRuntimeAdapters } from './SheetKernelContracts';
 import { createDocDocumentFormatting } from '@searsuite/sear-assembly-doc';
@@ -94,43 +84,6 @@ import { registerSheetEditingFeatures } from './runtimePlugin/interaction/regist
 import { registerSheetPostFormulaFeatures } from './runtimePlugin/postFormulaInteraction/registerSheetPostFormulaFeatures';
 import { SheetFormulaSchedulerDataSource } from './SheetFormulaSchedulerDataSource';
 
-/** Initial state required by the default sheet feature bundle. */
-export interface DefaultSheetFeatureState {
-  /** Main sparse matrix containing persisted sheet cell values. */
-  readonly sheetData: SheetMatrix;
-  /** Row dimension matrix used by layout and rendering. */
-  readonly rowSizes: RowShapeDimensionsCSRMatrix;
-  /** Column dimension matrix used by layout and rendering. */
-  readonly columnSizes: ColumnShapeDimensionsCSRMatrix;
-  /** Sparse matrix containing cell alignment settings. */
-  readonly cellAlignments: AlignmentMatrix;
-  /** Sparse matrix containing cell vertical alignment settings. */
-  readonly cellVerticalAlignments: RuntimeVerticalAlignmentMatrix;
-  /** Sparse matrix containing cell fill settings. */
-  readonly cellFills: CellFillMatrix;
-  /** Sparse conditional rules stored at range anchors. */
-  readonly cellHighlights: CellHighlightMatrix;
-  readonly dataValidations?: DataValidationMatrix;
-  readonly filters?: SheetFilterMatrix;
-  /** Sparse custom borders supplied by the host, or initially empty. */
-  readonly cellBorders?: CellBorderMatrix;
-  /** Sparse matrix containing duplicate-item highlight settings. */
-  readonly duplicates: DuplicateMatrix;
-  readonly cellTextStyles?: CSRMatrix<SheetCellTextStyle | null>;
-  readonly cellProtections?: CSRMatrix<SheetCellProtection | null>;
-  /** Sparse matrix containing explicit cell number formats. */
-  readonly cellFormats: CellFormatMatrix;
-  /** Sparse matrix containing fixed row settings. */
-  readonly fixedRows?: FixedRowMatrix;
-  readonly freeze?: SheetFreezeMatrix;
-  /** Original row sizes for currently hidden rows. */
-  readonly rowHiddenOriginalSizes?: CSRMatrix<number>;
-  /** Original column sizes for currently hidden columns. */
-  readonly columnHiddenOriginalSizes?: CSRMatrix<number>;
-  /** Sparse matrix containing merged-cell anchors and end coordinates. */
-  readonly cellMerges: CellMergeMatrix;
-}
-
 /**
  * Registers the default sheet data, render, interaction, formula, and collaboration plugins.
  * @param container - Assembly DI container.
@@ -142,7 +95,7 @@ export function registerDefaultSheetFeatures(
   container: Container,
   manager: PluginManager,
   adapters: SheetRuntimeAdapters,
-  state: DefaultSheetFeatureState,
+  state: Readonly<SheetDocumentState>,
 ): void {
   const defaultConfig = container.resolve<ConfigEngine>(ConfigEngine.symbol).getDefaultConfig();
   if (state.rowSizes.getDefaultValue() === void 0) state.rowSizes.setDefaultValue(defaultConfig.defaultRowSize);

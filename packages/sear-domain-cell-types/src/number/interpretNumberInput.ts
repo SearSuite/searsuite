@@ -1,5 +1,6 @@
+import type { SpreadsheetFormatLocale } from '@searsuite/sear-domain-format';
 import { excelSerialFromDateParts, parseNumberValue } from '@searsuite/sear-domain-format';
-import { type CellFormat, type CellFormatLocale, CellFormats, DefaultCellFormatLocale, normalizeCellFormat, parseFormattedNumber } from '../CellFormat';
+import { type CellFormat, CellFormats, DefaultCellFormatLocale, normalizeCellFormat, parseFormattedNumber } from '../CellFormat';
 import { type CellMatrixElement } from '../CellMatrixElement';
 import { CellType } from '../CellType';
 
@@ -7,7 +8,7 @@ import { CellType } from '../CellType';
 export function interpretNumberInput(
   source: string,
   currentFormat: CellFormat | null | undefined,
-  locale: CellFormatLocale = DefaultCellFormatLocale,
+  locale: SpreadsheetFormatLocale = DefaultCellFormatLocale,
   previous?: CellMatrixElement | null,
 ): { value: number; format?: CellFormat } | null {
   const text = source.trim();

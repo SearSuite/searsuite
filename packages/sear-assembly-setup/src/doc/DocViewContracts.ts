@@ -1,4 +1,4 @@
-import { DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { createDocRegistryRegistrar, DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { DocCursorManager, SearCoreDoc } from '@searsuite/sear-assembly-core';
 import { defineDocRuntimeCapability, DocRuntimeExtensionRegistry } from '@searsuite/sear-assembly-doc';
 import { type SessionStateRegistry } from '@searsuite/sear-assembly-plugin';
@@ -271,37 +271,6 @@ function createDocInlineStyleRenderRegistrationRecorder(
   });
 }
 
-function createDocRegistryRegistrar<Registry extends object, Contribution>(
-  registry: Registry,
-  register: (contribution: Contribution) => () => void,
-): Registry {
-  return new Proxy(registry, {
-    get(target, property) {
-      if (property === 'register') return register;
-      const value = Reflect.get(target, property, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-}
-
-function createDocCommandRegistrationRecorder(
-  commands: DocCommandBus,
-  unregisterCommands: Array<() => void>,
-): DocCommandBus {
-  const register: DocCommandBus['register'] = function registerDocCommandAndRecord(definition, factory) {
-    const unregister = commands.register(definition, factory);
-    unregisterCommands.push(unregister);
-    return unregister;
-  } as DocCommandBus['register'];
-  return new Proxy(commands, {
-    get(target, property) {
-      if (property === 'register') return register;
-      const value = Reflect.get(target, property, target);
-      if (Object.getOwnPropertyDescriptor(target, property)?.configurable === false) return value;
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-}
 
 function createDocKeyboardBindingRegistrationRecorder(
   bindings: DocInputBindingRegistryCapability,
@@ -316,11 +285,6 @@ function createDocKeyboardBindingRegistrationRecorder(
       return unregister;
     },
   };
-}
-
-function unregisterRecordedDocCommands(unregisterCommands: Array<() => void>): void {
-  for (let index = unregisterCommands.length - 1; index >= 0; index--) unregisterCommands[index]();
-  unregisterCommands.length = 0;
 }
 
 function unregisterRecordedKeyboardHandlers(unregisterHandlers: Array<() => void>): void {

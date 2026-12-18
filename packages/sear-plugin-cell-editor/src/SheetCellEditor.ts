@@ -1,3 +1,4 @@
+import { readCellEditorSheetFields } from './readCellEditorSheetFields';
 import { excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import { DocEditModel } from '@searsuite/sear-assembly-doc';
 import { readSheetColumnSizes } from '@searsuite/sear-plugin-resize';
@@ -7,7 +8,7 @@ import { IsCellEditingQuery } from './IsCellEditingQuery';
 import { ReadSelectedCellEditTextQuery } from './ReadSelectedCellEditTextQuery';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { columnIndexToLabel } from '@searsuite/sear-foundation-utils';
-import { CellMatrixElement, SheetMatrix } from '@searsuite/sear-domain-sheet';
+import { CellMatrixElement } from '@searsuite/sear-domain-sheet';
 import { Pipeline, runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import {
   RectOT,
@@ -36,12 +37,7 @@ import {
 import { readSheetCellAlignments } from '@searsuite/sear-plugin-alignment';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 
-import {
-  createSetRangeCellFormatOperations,
-  readSheetCellFormats,
-  SheetCellFormatPlugin,
-  type CellFormatMatrix,
-} from '@searsuite/sear-plugin-cell-format';
+import { createSetRangeCellFormatOperations, readSheetCellFormats, SheetCellFormatPlugin } from '@searsuite/sear-plugin-cell-format';
 import {
   SheetSelectionInteractionName,
   SheetSelectionPipelineStepName,
@@ -55,7 +51,6 @@ import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { readSheetDataMatrix, readSheetRowVisibility } from '@searsuite/sear-domain-sheet';
 import { type DataEngine } from '@searsuite/sear-domain-state';
 import { readSheetRowSizes, SheetResizePlugin } from '@searsuite/sear-plugin-resize';
-import { type CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { TextInputKind } from '@searsuite/sear-domain-commands';
 
 import {
@@ -146,24 +141,6 @@ import { diagnoseFormulaInput } from './formulaAssist/diagnoseFormulaInput';
 
 const key = new PluginKey('SheetCellEditor');
 
-interface CellEditorSheetFields {
-  sheetData: SheetMatrix;
-  rowSizes: DimensionsCSRMatrix;
-  columnSizes: DimensionsCSRMatrix;
-  cellAlignments: CSRMatrix<string> | null;
-  cellFormats: CellFormatMatrix | null;
-}
-
-function readCellEditorSheetFields(dataEngine: DataEngine): CellEditorSheetFields | null {
-  const rowSizes = readSheetRowSizes(dataEngine),
-    columnSizes = readSheetColumnSizes(dataEngine);
-  const geometry = rowSizes && columnSizes ? { rowSizes, columnSizes } : null;
-  const sheetData = readSheetDataMatrix(dataEngine);
-  const cellAlignments = readSheetCellAlignments(dataEngine);
-  const cellFormats = readSheetCellFormats(dataEngine);
-  if (!sheetData || !geometry) return null;
-  return { sheetData, rowSizes: geometry.rowSizes, columnSizes: geometry.columnSizes, cellAlignments, cellFormats };
-}
 
 /** Coordinates Sheet cell edit sessions, text input, and embedded editors. */
 @Injectable()

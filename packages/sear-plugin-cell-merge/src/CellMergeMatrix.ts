@@ -1,3 +1,4 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { Rect } from '@searsuite/sear-foundation-rect';
@@ -13,17 +14,10 @@ export interface SheetCellMerge {
   readonly endColumn: number;
 }
 
-/** Serialized CSR entries accepted by CellMergeMatrix. */
-export interface CellMergeMatrixData {
-  readonly data: (SheetCellMerge | null)[];
-  readonly indices: number[];
-  readonly indptr: number[];
-}
-
 /** Sparse matrix containing one end coordinate at every merged-range anchor. */
 export class CellMergeMatrix extends CSRMatrix<SheetCellMerge | null> {
   public constructor(
-    data: CellMergeMatrixData = { data: [], indices: [0], indptr: [] },
+    data: Readonly<CSRMatrixData<SheetCellMerge | null>> = { data: [], indices: [0], indptr: [] },
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);

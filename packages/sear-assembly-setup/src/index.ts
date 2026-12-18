@@ -164,25 +164,7 @@
 export { registerDefaultDependencies } from './registerDefaultDependencies';
 
 export { PublishSheetDisplayedValueChangesCommand } from '@searsuite/sear-assembly-commands';
-export {
-  CaptureDocSessionStateCommand,
-  DefaultDocFeaturePlugins,
-  DocDocumentObservation,
-  DocInlineStyleObservation,
-  ExportDocStateCommand,
-  UpdateDocDefaultConfigCommand,
-  registerDefaultDocFeatures,
-  registerDocConfigCommands,
-  registerDocDocumentObservation,
-  registerDocFeaturePlugins,
-  registerDocInlineStyleObservation,
-  registerDocSessionStateCommands,
-  registerDocStateSnapshotCommands,
-  type CaptureDocSessionStateCommandResult,
-  type DocInlineStyleState,
-  type DocInlineStyleStatus,
-  type ExportDocStateCommandResult,
-} from '@searsuite/sear-assembly-doc-kernel';
+export { CaptureDocSessionStateCommand, DefaultDocFeaturePlugins, DocDocumentObservation, DocInlineStyleObservation, ExportDocStateCommand, UpdateDocDefaultConfigCommand, registerDefaultDocFeatures, registerDocConfigCommands, registerDocDocumentObservation, registerDocFeaturePlugins, registerDocInlineStyleObservation, registerDocSessionStateCommands, registerDocStateSnapshotCommands, type CaptureDocSessionStateCommandResult, type ExportDocStateCommandResult } from '@searsuite/sear-assembly-doc-kernel';
 export {
   SessionStateError,
   SessionStateErrorCode,

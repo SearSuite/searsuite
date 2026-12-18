@@ -1,3 +1,5 @@
+import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
+import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { registerSheetPluginCommands, registerSheetPluginQueries } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
@@ -25,6 +27,7 @@ import {
   type SheetCellEditorViewRuntime,
   SheetCellMergeRender,
   SheetGridRender,
+  SheetSelectionView,
   type SheetGridRenderContext,
 } from '@searsuite/sear-render';
 import { CoordinateTransformer, RenderContext, type CoordinatePoint, type EventWithOffset } from '@searsuite/sear-render-context';
@@ -144,12 +147,6 @@ function assembleEmbeddedSheetView(
     offsetX: headerOffset.x,
     offsetY: headerOffset.y,
   };
-  const selection = mountEmbeddedSheetSelection(
-    geometry,
-    projection.cellMergeMatrix,
-    commands,
-    queries,
-  );
   const runtime: SheetGridRenderContext = {
     configEngine,
     dataEngine,
@@ -174,6 +171,15 @@ function assembleEmbeddedSheetView(
     renderEngine: { renderContext: host.renderContext, scrollManager: editorViewport, renderCoordinatorManager: coordinator },
     requestRender: () => host.requestInteractionRender(),
   };
+  const selectionView = new SheetSelectionView(
+    container.resolve(SheetSelectionPlugin.symbol), container.resolve(SheetCellMergePlugin.symbol),
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, commands, queries,
+  );
+  container.registerInstance(SheetSelectionView.symbol, selectionView);
+  lifecycle.add(() => selectionView.destroyView());
+  selectionView.registerCommands(commands);
+  selectionView.initializeView(editorRuntime);
+  for (const { key, config } of selectionView.registerConfig()) configEngine.registerConfig(key, config);
   const cursors = new CursorRegistry(host.platform);
   container.registerInstance(CursorRegistry.symbol, cursors);
   const capture = new EmbeddedSheetPointerCapture(host.pointerCapture);
@@ -270,6 +276,7 @@ function assembleEmbeddedSheetView(
   sealSheetContributionWrites(views, assertWrite);
   sealSheetContributionWrites(cursors, assertWrite);
   sealSheetViewWrites(views, assertWrite);
+  selectionView.enforceRuntimeWriteBoundary(assertWrite);
 
   const headersKey = 'DocSheetTableHeaders';
   function prepareContent(rect: PositionRectProps): void {
@@ -303,6 +310,17 @@ function assembleEmbeddedSheetView(
   }
 
   let lastPointer: EventWithOffsetAndTarget<CellProperties> | undefined;
+  const selection = mountEmbeddedSheetSelection(selectionView, editorRuntime, queries, (point, clamp) => {
+    const local = clamp
+      ? {
+          x: Math.max(headerOffset.x, Math.min(surface.width - 1, point.x)),
+          y: Math.max(headerOffset.y, Math.min(surface.height - 1, point.y)),
+        }
+      : point;
+    const view = coordinates.worldToView(local);
+    return { origin: { ...lastPointer?.origin, offsetX: view.x, offsetY: view.y }, target: hit(local) } as EventWithOffsetAndTarget<CellProperties>;
+  }, headerOffset);
+
   function leavePointer(): void {
     if (!lastPointer) return;
     const event = { ...lastPointer, target: null };

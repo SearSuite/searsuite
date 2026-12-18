@@ -6,40 +6,58 @@ export class AsyncFormulaServiceCache<TKey, TValue> {
   readonly #loader: (key: TKey) => Promise<TValue>;
   readonly #warn: (message: string, error: unknown) => void;
 
-  readonly #values = new Map<TKey, FormulaServiceCacheResult<TValue>>();
-  readonly #pending = new Map<TKey, Promise<void>>();
+  readonly #values = new Map<unknown, FormulaServiceCacheResult<TValue>>();
+  readonly #pending = new Map<unknown, Promise<void>>();
   readonly #listeners = new Set<() => void>();
   #generation = 0;
   #destroyed = false;
+  readonly #keyOf: (key: TKey) => unknown;
+  readonly #destroyedMessage: string;
+  readonly #invalidationMessage: string;
+  readonly #loadFailureMessage: string | undefined;
 
   public constructor(
     loader: (key: TKey) => Promise<TValue>,
     warn: (message: string, error: unknown) => void = () => void 0,
+    options: {
+      readonly keyOf?: (key: TKey) => unknown;
+      readonly destroyedMessage?: string;
+      readonly invalidationMessage?: string;
+      readonly loadFailureMessage?: string;
+    } = {},
   ) {
     this.#loader = loader;
     this.#warn = warn;
+    this.#keyOf = options.keyOf ?? ((key) => key);
+    this.#destroyedMessage = options.destroyedMessage ?? 'Formula service cache has been destroyed.';
+    this.#invalidationMessage = options.invalidationMessage ?? 'Formula service-cache invalidation listener failed.';
+    this.#loadFailureMessage = options.loadFailureMessage;
   }
 
   public read(key: TKey): FormulaServiceCacheResult<TValue> {
-    return this.#values.get(key) ?? { status: FormulaServiceCacheStatus.Unavailable };
+    return this.#values.get(this.#keyOf(key)) ?? { status: FormulaServiceCacheStatus.Unavailable };
   }
 
   /** Loads one value, deduplicating concurrent requests for the same key. */
   public load(key: TKey): Promise<void> {
     if (this.#destroyed) {
-      return Promise.reject(new SearError('Formula service cache has been destroyed.', { operation: 'load' }));
+      return Promise.reject(new SearError(this.#destroyedMessage, { operation: 'load' }));
     }
-    const existing = this.#pending.get(key);
+    const cacheKey = this.#keyOf(key);
+    const existing = this.#pending.get(cacheKey);
     if (existing) return existing;
     const generation = this.#generation;
-    this.#values.set(key, { status: FormulaServiceCacheStatus.Pending });
+    this.#values.set(cacheKey, { status: FormulaServiceCacheStatus.Pending });
     const request = Promise.resolve()
       .then(() => this.#loader(key))
       .then(
-        (value) => this.#complete(key, generation, { status: FormulaServiceCacheStatus.Ready, value }),
-        () => this.#complete(key, generation, { status: FormulaServiceCacheStatus.Unavailable }),
+        (value) => this.#complete(cacheKey, generation, { status: FormulaServiceCacheStatus.Ready, value }),
+        (error) => {
+          if (this.#loadFailureMessage) this.#warn(this.#loadFailureMessage, error);
+          this.#complete(cacheKey, generation, { status: FormulaServiceCacheStatus.Unavailable });
+        },
       );
-    this.#pending.set(key, request);
+    this.#pending.set(cacheKey, request);
     return request;
   }
 
@@ -67,7 +85,7 @@ export class AsyncFormulaServiceCache<TKey, TValue> {
     this.#listeners.clear();
   }
 
-  #complete(key: TKey, generation: number, result: FormulaServiceCacheResult<TValue>): void {
+  #complete(key: unknown, generation: number, result: FormulaServiceCacheResult<TValue>): void {
     if (generation !== this.#generation) return;
     this.#pending.delete(key);
     this.#values.set(key, result);
@@ -79,7 +97,7 @@ export class AsyncFormulaServiceCache<TKey, TValue> {
       try {
         listener();
       } catch (error) {
-        this.#warn('Formula service-cache invalidation listener failed.', error);
+        this.#warn(this.#invalidationMessage, error);
       }
     });
   }

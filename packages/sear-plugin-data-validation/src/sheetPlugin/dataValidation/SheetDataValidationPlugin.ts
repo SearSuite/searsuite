@@ -1,3 +1,5 @@
+import type { PositionedRangeRule } from '@searsuite/sear-domain-matrix';
+import { projectMatrixStructureOperation } from '@searsuite/sear-domain-matrix';
 import { type NumericValidationControl } from '../../NumericValidationControl';
 import {
   Plugin,
@@ -17,25 +19,7 @@ import {
   type SheetCellInputValidationResult,
 } from '@searsuite/sear-domain-cell-types';
 import { deserializeSparseMatrix, serializeSparseMatrix } from '@searsuite/sear-domain-matrix';
-import {
-  MatrixOT,
-  MatrixOTActionName,
-  MatrixCellUpdateIntent,
-  MatrixTransactionOT,
-  MatrixTransactionOTRelation,
-  RectOT,
-  createDeleteColOTOperation,
-  createDeleteRowOTOperation,
-  createInsertColOTOperation,
-  createInsertRowOTOperation,
-  createMoveColOTOperation,
-  createMoveRowOTOperation,
-  createUpdateCellOTOperation,
-  isMatrixStructureOperation,
-  isUpdateCellOperation,
-  type MatrixOTOperation,
-  type Operation,
-} from '@searsuite/sear-domain-ot';
+import { MatrixOT, MatrixOTActionName, MatrixCellUpdateIntent, MatrixTransactionOT, MatrixTransactionOTRelation, RectOT, createUpdateCellOTOperation, isMatrixStructureOperation, isUpdateCellOperation, type Operation } from '@searsuite/sear-domain-ot';
 import { Transaction } from '@searsuite/sear-domain-transaction';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -46,7 +30,7 @@ import { SheetDataFieldNamespace } from '@searsuite/sear-domain-sheet';
 
 import { formatFormulaValue } from '@searsuite/sear-domain-cell-types';
 
-import { DataValidationMatrix, type PositionedDataValidationRule } from '../../DataValidationMatrix';
+import { DataValidationMatrix } from '../../DataValidationMatrix';
 import { readNumericValidationControl } from '../../NumericValidationControl';
 
 import { createDataValidationReorderOperations } from '../../createDataValidationReorderOperations';
@@ -344,7 +328,7 @@ export class SheetDataValidationPlugin extends Plugin<SheetDataValidationPluginS
 
   public registerRangeMoves(registry: SheetRangeMoveRegistry): void {
     registry.register(
-      createSheetRangeRuleMoveContribution<PositionedDataValidationRule>({
+      createSheetRangeRuleMoveContribution<PositionedRangeRule<DataValidationRule>>({
         id: 'sheet.dataValidation.rangeMove',
         readRules: () =>
           this.getState()
@@ -459,8 +443,8 @@ export class SheetDataValidationPlugin extends Plugin<SheetDataValidationPluginS
       }
       if (!isMatrixStructureOperation(operation)) continue;
       const entries = state.dataValidations.getRules();
-      MatrixOT.apply(state.dataValidations, [projectStructureOperation(state.dataValidations, operation)]);
-      const moved: PositionedDataValidationRule[] = [];
+      MatrixOT.apply(state.dataValidations, [projectMatrixStructureOperation(state.dataValidations, operation, 'Unsupported data validation structure operation.')]);
+      const moved: PositionedRangeRule<DataValidationRule>[] = [];
       for (const entry of entries) {
         const rect = new Rect([
           [entry.row, entry.column],
@@ -518,29 +502,4 @@ export class SheetDataValidationPlugin extends Plugin<SheetDataValidationPluginS
     this.#disposeValidation();
     this.#warningListeners.clear();
   }
-}
-
-function projectStructureOperation(
-  matrix: DataValidationMatrix,
-  operation: Operation,
-): MatrixOTOperation<DataValidationRule[] | null> {
-  if (MatrixOTActionName.RowInsert in operation && operation.ri !== void 0)
-    return createInsertRowOTOperation(operation.p, Array(matrix.shape[1]).fill(null));
-  if (MatrixOTActionName.RowDelete in operation && operation.rd !== void 0)
-    return createDeleteRowOTOperation(
-      operation.p,
-      Array.from({ length: matrix.shape[1] }, (_, column) => matrix.getItem(operation.p[0], column)),
-    );
-  if (MatrixOTActionName.RowMove in operation && operation.rm !== void 0)
-    return createMoveRowOTOperation(operation.p, operation.rm);
-  if (MatrixOTActionName.ColInsert in operation && operation.ci !== void 0)
-    return createInsertColOTOperation(operation.p, Array(matrix.shape[0]).fill(null));
-  if (MatrixOTActionName.ColDelete in operation && operation.cd !== void 0)
-    return createDeleteColOTOperation(
-      operation.p,
-      Array.from({ length: matrix.shape[0] }, (_, row) => matrix.getItem(row, operation.p[0])),
-    );
-  if (MatrixOTActionName.ColMove in operation && operation.cm !== void 0)
-    return createMoveColOTOperation(operation.p, operation.cm);
-  throw new SearError('Unsupported data validation structure operation.');
 }

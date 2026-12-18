@@ -1,6 +1,7 @@
+import type { SpreadsheetFormatLocale } from '@searsuite/sear-domain-format';
 import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type CellMatrixElement } from './CellMatrixElement';
-import { type CellFormat, type CellFormatLocale } from './CellFormat';
+import { type CellFormat } from './CellFormat';
 
 /** Input available when the cell editor commits one edited cell. */
 export interface CellCommitContext {
@@ -12,7 +13,7 @@ export interface CellCommitContext {
   /** Explicit format read from the Sheet cell-format state owner. */
   format?: CellFormat | null;
   /** Locale used to interpret the formatted editor text. */
-  formatLocale?: CellFormatLocale;
+  formatLocale?: SpreadsheetFormatLocale;
 }
 
 /** Contract for deciding how editor input becomes persisted cell data. */

@@ -1,3 +1,4 @@
+import { collectSourceFiles } from './collect-source-files.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { collectWorkspaceImports } from './collect-workspace-imports.mjs';
@@ -25,26 +26,7 @@ function collectWorkspacePackages() {
   return packages;
 }
 
-function collectSourceFiles(directory) {
-  if (!existsSync(directory)) return [];
-  const files = [];
 
-  function visit(currentDirectory) {
-    for (const entry of readdirSync(currentDirectory, {
-      withFileTypes: true,
-    })) {
-      const entryPath = join(currentDirectory, entry.name);
-      if (entry.isDirectory()) {
-        visit(entryPath);
-      } else if (sourceExtensions.has(entry.name.slice(entry.name.lastIndexOf('.')))) {
-        files.push(entryPath);
-      }
-    }
-  }
-
-  visit(directory);
-  return files;
-}
 
 function main() {
   const workspacePackages = collectWorkspacePackages();
@@ -52,7 +34,7 @@ function main() {
 
   for (const [sourceName, sourcePackage] of workspacePackages) {
     const declaredDependencies = sourcePackage.packageJson.dependencies ?? {};
-    for (const filePath of collectSourceFiles(join(sourcePackage.directory, 'src'))) {
+    for (const filePath of collectSourceFiles(join(sourcePackage.directory, 'src'), sourceExtensions)) {
       for (const targetName of collectWorkspaceImports(filePath)) {
         if (targetName === sourceName || !workspacePackages.has(targetName)) continue;
         if (declaredDependencies[targetName]) continue;

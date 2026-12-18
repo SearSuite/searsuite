@@ -1,9 +1,10 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { type SheetFilterDefinition } from './SheetFilterTypes';
 
 /** One sparse anchor holds the current range and its column rules. */
 export class SheetFilterMatrix extends CSRMatrix<SheetFilterDefinition | null> {
-  public constructor(data?: { data: (SheetFilterDefinition | null)[]; indices: number[]; indptr: number[] }) {
+  public constructor(data?: CSRMatrixData<SheetFilterDefinition | null>) {
     super(data, [1, 1]);
   }
 

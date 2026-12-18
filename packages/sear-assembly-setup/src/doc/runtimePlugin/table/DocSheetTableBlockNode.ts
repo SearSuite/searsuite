@@ -81,6 +81,10 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     return this.#view?.selection.extend({ x: point.x - this.x, y: point.y - this.y }) ?? false;
   }
 
+  public endSelection(point: CoordinatePoint): void {
+    this.#view?.selection.end(this.toSheetPoint(point));
+  }
+
   /** Enters the selected cell's lightweight document editor. */
   public openEdit(point?: CoordinatePoint): boolean {
     const cell = this.#view?.selection.readActiveCell();

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { execFileSync } from 'node:child_process';
+import { createReleaseCommand } from './create-release-command.mjs';
+
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,21 +29,8 @@ if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 3) {
   throw new Error('--max-retries must be an integer from 0 to 3.');
 }
 
-function command(binary, args, options = {}) {
-  try {
-    return execFileSync(binary, args, {
-      cwd: options.cwd ?? root,
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim();
-  } catch (error) {
-    if (options.allowFailure) {
-      return { code: error.status, output: `${error.stdout ?? ''}\n${error.stderr ?? ''}` };
-    }
-    throw new Error(`${binary} ${args.join(' ')} failed:\n${error.stderr ?? error.message}`);
-  }
-}
+const command = createReleaseCommand(root);
+
 
 function workspacePackages() {
   const packagesDir = join(root, 'packages');

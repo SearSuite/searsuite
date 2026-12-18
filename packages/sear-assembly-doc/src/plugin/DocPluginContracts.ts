@@ -1,3 +1,4 @@
+import { createDocRegistryRegistrar, recordDocCommandRegistrations } from '@searsuite/sear-assembly-commands';
 import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { DocEditingStatePlugin, DocEditingTransactionMeta } from '../input/DocEditingStatePlugin';
@@ -317,58 +318,16 @@ function createDocBlockFlowRegistrationRecorder(
   });
 }
 
-function createDocRegistryRegistrar<Registry extends object, Contribution>(
-  registry: Registry,
-  register: (contribution: Contribution) => () => void,
-): Registry {
-  return new Proxy(registry, {
-    get(target, property) {
-      if (property === 'register') return register;
-      const value = Reflect.get(target, property, target);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-}
+
 
 function unregisterRecordedDocBlockFlows(unregisters: readonly (() => void)[]): void {
   for (let index = unregisters.length - 1; index >= 0; index--) unregisters[index]();
 }
 
-function createDocCommandRegistrationRecorder(
-  commands: DocCommandBus,
-  unregisterCommands: Array<() => void>,
-  impact: DocPluginRenderImpact | undefined,
-): DocCommandBus {
-  const register: DocCommandBus['register'] = function registerDocCommandAndRecord(definition, factory) {
-    const unregister = commands.register(
-      definition,
-      impact
-        ? (input) => {
-            const command = factory(input);
-            return {
-              id: command.id,
-              execute(context) {
-                const result = command.execute(context);
-                for (const step of result?.pipeline?.steps ?? []) {
-                  step.transaction?.setMeta(DocEditingTransactionMeta.RenderImpact, impact);
-                }
-                return result;
-              },
-            };
-          }
-        : factory,
-    );
-    unregisterCommands.push(unregister);
-    return unregister;
-  } as DocCommandBus['register'];
-  return new Proxy(commands, {
-    get(target, property) {
-      if (property === 'register') return register;
-      const value = Reflect.get(target, property, target);
-      if (Object.getOwnPropertyDescriptor(target, property)?.configurable === false) return value;
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
+function createDocCommandRegistrationRecorder(commands: DocCommandBus, unregisterCommands: Array<() => void>, impact: DocPluginRenderImpact | undefined): DocCommandBus {
+  return recordDocCommandRegistrations(commands, unregisterCommands, impact ? (result) => {
+    for (const step of result?.pipeline?.steps ?? []) step.transaction?.setMeta(DocEditingTransactionMeta.RenderImpact, impact);
+  } : undefined);
 }
 
 function unregisterRecordedDocCommands(unregisterCommands: Array<() => void>): void {

@@ -24,6 +24,7 @@
     "@searsuite/sear-assembly-commands": "workspace:*",
     "@searsuite/sear-assembly-plugin": "workspace:*",
     "@searsuite/sear-domain-cell-types": "workspace:*",
+    "@searsuite/sear-domain-format": "workspace:*",
     "@searsuite/sear-domain-formula-engine": "workspace:*",
     "@searsuite/sear-domain-formula-engine-ts": "workspace:*",
     "@searsuite/sear-domain-transaction": "workspace:*",

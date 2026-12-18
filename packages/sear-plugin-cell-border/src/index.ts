@@ -2,7 +2,7 @@
  * Independent Sheet cell borders, commands, rendering, history and collaboration.
  * @packageDocumentation
  */
-export { CellBorderMatrix, type CellBorderMatrixData } from './CellBorderMatrix';
+export { CellBorderMatrix } from './CellBorderMatrix';
 export {
   SheetBorderPreset,
   SheetBorderSide,

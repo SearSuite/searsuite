@@ -2,7 +2,6 @@ import { SearError } from '@searsuite/sear-foundation-error';
 
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocTransaction } from '@searsuite/sear-domain-commands';
 import {
   applyInlineTextStylePropertyMutation,
   readTextStyleAttrs,
@@ -45,21 +44,7 @@ export class FontSizeTextStylePlugin extends InlineTextStylePluginBase {
 
   #createSetFontSizeCommand(input: SetDocFontSizeInput) {
     const fontSize = normalizeFontSize(input?.fontSize);
-    return createDocCommand(SetDocFontSizeCommand.id, () => {
-      const runtime = this.requireRuntime();
-      const mutation = runtime.document.inlineStyles.requireMutation(FontSizeTextStyleKey.FontSize);
-      return runtime.document.input.createTransaction(
-        (transaction, currentState) =>
-          transaction.setInlineTextStyle(
-            currentState.pendingDoc,
-            currentState.docSelection,
-            FontSizeTextStyleKey.FontSize,
-            fontSize,
-            (attrs) => mutation.apply({ attrs, value: fontSize }),
-          ),
-        new DocTransaction(),
-      );
-    });
+    return createDocCommand(SetDocFontSizeCommand.id, () => this.createStyleTransaction(FontSizeTextStyleKey.FontSize, fontSize));
   }
 }
 

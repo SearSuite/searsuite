@@ -1,3 +1,4 @@
+import { createSheetKernelWriteAuthority } from './SheetKernelLifecycle';
 import {
   SheetCommandBus,
   SheetCommandEffectRegistry,
@@ -5,18 +6,7 @@ import {
   type SheetPluginSetupRuntime,
 } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
-import {
-  EditorLifecycleStack,
-  RuntimeCapabilityRegistry,
-  SearContractViolationError,
-  SheetClipboardTransferRegistry,
-  SheetFormatTransferRegistry,
-  SheetRangeMoveRegistry,
-  SheetRangeReorderRegistry,
-  SheetStructureMoveRegistry,
-  cloneSessionStateValue,
-  sealSheetContributionWrites,
-} from '@searsuite/sear-assembly-plugin';
+import { EditorLifecycleStack, RuntimeCapabilityRegistry, SheetClipboardTransferRegistry, SheetFormatTransferRegistry, SheetRangeMoveRegistry, SheetRangeReorderRegistry, SheetStructureMoveRegistry, cloneSessionStateValue, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
 import { CellDisplayTextRegistry } from '@searsuite/sear-domain-cell';
 import {
   CellClipboardCodecRegistry,
@@ -52,14 +42,7 @@ export function sealSheetKernelRuntime(
   lifecycle: EditorLifecycleStack,
 ): () => void {
   const commands = container.resolve<SheetCommandBus>(SheetCommandBus.symbol);
-  let tearingDown = false;
-  lifecycle.add(() => {
-    tearingDown = true;
-  });
-  const assertWrite = (): void => {
-    if (!tearingDown && !commands.isExecuting())
-      throw new SearContractViolationError('Sheet extensions must change through editor.commands.run(...).');
-  };
+  const { assertWrite } = createSheetKernelWriteAuthority(commands, lifecycle);
   const binding = container.hasBinding(CollaborationChannelBinding.symbol)
     ? container.resolve<CollaborationChannelBinding>(CollaborationChannelBinding.symbol)
     : undefined;

@@ -3,12 +3,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
-import {
-  buildInlineTextRangePatchPlan,
-  applyInlineTextStylePropertyMutation,
-  readTextStyleAttrs,
-  type RichTextInlineStyleContribution,
-} from '@searsuite/sear-domain-doc';
+import { applyInlineTextStylePropertyMutation, readTextStyleAttrs, type RichTextInlineStyleContribution } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
@@ -42,40 +37,13 @@ export class UnderlineTextStylePlugin extends InlineTextStylePluginBase {
 
   #createSetUnderlineCommand(input: SetDocUnderlineInput) {
     const underline = normalizeBoolean(input?.underline, 'SetDocUnderlineCommand.underline');
-    return createDocCommand(SetDocUnderlineCommand.id, () => this.#createUnderlineTransaction(underline));
+    return createDocCommand(SetDocUnderlineCommand.id, () => this.createStyleTransaction(UnderlineTextStyleKey.Underline, underline));
   }
 
   #createToggleUnderlineCommand() {
-    return createDocCommand(ToggleDocUnderlineCommand.id, () => {
-      const runtime = this.requireRuntime();
-      const state = runtime.document.input.getState();
-      const patches = buildInlineTextRangePatchPlan(state.pendingDoc, state.docSelection, () => ({}));
-      const insertion = runtime.document.input.readInsertionTextNode();
-      const allUnderline =
-        patches.length > 0
-          ? patches.every((patch) => isUnderline(readTextStyleAttrs(patch.oldNode.attrs)))
-          : insertion
-          ? isUnderline(readTextStyleAttrs(insertion.attrs))
-          : false;
-      return this.#createUnderlineTransaction(allUnderline ? null : true);
-    });
+    return createDocCommand(ToggleDocUnderlineCommand.id, () => this.toggleStyleTransaction(UnderlineTextStyleKey.Underline));
   }
 
-  #createUnderlineTransaction(underline: boolean | null) {
-    const runtime = this.requireRuntime();
-    const mutation = runtime.document.inlineStyles.requireMutation(UnderlineTextStyleKey.Underline);
-    return runtime.document.input.createTransaction(
-      (transaction, currentState) =>
-        transaction.setInlineTextStyle(
-          currentState.pendingDoc,
-          currentState.docSelection,
-          UnderlineTextStyleKey.Underline,
-          underline,
-          (attrs) => mutation.apply({ attrs, value: underline }),
-        ),
-      new DocTransaction(),
-    );
-  }
 }
 
 export function createUnderlineContribution(): RichTextInlineStyleContribution {

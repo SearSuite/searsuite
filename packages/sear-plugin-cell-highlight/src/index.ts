@@ -3,7 +3,7 @@
  *
  * @packageDocumentation
  */
-export { CellHighlightMatrix, type PositionedCellHighlightRule } from './CellHighlightMatrix';
+export { CellHighlightMatrix } from './CellHighlightMatrix';
 export {
   CellHighlightKind,
   CellHighlightValueOperator,

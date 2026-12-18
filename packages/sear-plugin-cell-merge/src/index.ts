@@ -3,8 +3,7 @@
  *
  * @packageDocumentation
  */
-
-export { CellMergeMatrix, type CellMergeMatrixData, type SheetCellMerge } from './CellMergeMatrix';
+export { CellMergeMatrix, type SheetCellMerge } from './CellMergeMatrix';
 export {
   MergeCellsCommand,
   AnalyzeMergeCellsQuery,

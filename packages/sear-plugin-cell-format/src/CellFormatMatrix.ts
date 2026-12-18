@@ -1,17 +1,12 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { type CellFormat, normalizeCellFormat } from '@searsuite/sear-domain-cell-types';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { CellFormatMatrixError } from './CellFormatMatrixError';
 
-interface CellFormatMatrixData {
-  readonly data: (CellFormat | null)[];
-  readonly indices: number[];
-  readonly indptr: number[];
-}
-
 /** Sparse matrix containing explicit per-cell number formats. */
 export class CellFormatMatrix extends CSRMatrix<CellFormat | null> {
   public constructor(
-    data: CellFormatMatrixData = { data: [], indices: [0], indptr: [] },
+    data: Readonly<CSRMatrixData<CellFormat | null>> = { data: [], indices: [0], indptr: [] },
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);

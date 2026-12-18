@@ -1,3 +1,4 @@
+import { columnIndexToLabel } from '@searsuite/sear-foundation-utils';
 import {
   isFormulaArgumentKind,
   FormulaErrorCode,
@@ -114,7 +115,7 @@ function evaluateCell(args: FormulaArg[], context: EvalContext): FormulaValue {
     return inspectExcelCellFormat(metadata.numberFormat)[infoType];
   switch (infoType) {
     case 'address':
-      return `$${columnName(reference.col)}$${reference.row + 1}`;
+      return `$${columnIndexToLabel(reference.col)}$${reference.row + 1}`;
     case 'col':
       return reference.col + 1;
     case 'contents':
@@ -153,7 +154,7 @@ function evaluateInfo(args: FormulaArg[], context: EvalContext): FormulaValue {
       return workbook?.sheets?.length ?? 1;
     case 'origin': {
       const visible = context.metadata?.readVisibleOrigin?.();
-      return `$${columnName(visible?.col ?? 0)}$${(visible?.row ?? 0) + 1}`;
+      return `$${columnIndexToLabel(visible?.col ?? 0)}$${(visible?.row ?? 0) + 1}`;
     }
     case 'osversion':
       return environment?.operatingSystem ?? createFormulaError(FormulaErrorCode.NotAvailable);
@@ -313,16 +314,6 @@ function isReference(arg: FormulaArg, context: EvalContext): boolean {
   if (areas !== undefined) return Array.isArray(areas);
   const reference = resolveConditionalReference(arg, context);
   return reference !== undefined && !isFormulaError(reference);
-}
-function columnName(column: number): string {
-  let value = column + 1;
-  let result = '';
-  while (value > 0) {
-    value--;
-    result = String.fromCharCode(65 + (value % 26)) + result;
-    value = Math.floor(value / 26);
-  }
-  return result;
 }
 function valueError() {
   return createFormulaError(FormulaErrorCode.Value);

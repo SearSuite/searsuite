@@ -9,3 +9,5 @@ Provides sparse matrices, row and column operations, dimensions, and serializati
 Repository: [searsuite/packages/sear-domain-matrix](https://github.com/SearSuite/searsuite/tree/main/packages/sear-domain-matrix).
 
 Use `fromRowEntries(shape, entries)` to build a sparse matrix from row-ordered input. The target matrix applies its own insertion and validation rules.
+
+`CSRMatrixData<T>` from `@searsuite/sear-foundation-common` is the shared serialized sparse data contract. `RangeRuleMatrix<Rule>` supplies anchor storage, detached rule reads, range indexing and replacement for rule owners. Concrete matrices implement rule validation and copying. `projectMatrixStructureOperation` projects structural operations onto sparse matrices using the feature owner's own operations.

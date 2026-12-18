@@ -1,8 +1,9 @@
+import { readSheetGeometry, type SheetGeometryFields } from '@searsuite/sear-domain-sheet';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { SheetCommandEffectRegistry } from '@searsuite/sear-assembly-commands';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 
 import { PluginKey, SheetFormatTransferRegistry } from '@searsuite/sear-assembly-plugin';
 import { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
@@ -21,12 +22,7 @@ import { Platform } from '@searsuite/sear-foundation-platform';
 
 import { FixBoxNode, Node } from '@searsuite/sear-render-node';
 
-import {
-  ReadSheetCellDataQuery,
-  readSheetColumnSizes,
-  readSheetRowSizes,
-  type SheetCellDataReader,
-} from '@searsuite/sear-domain-sheet';
+import { ReadSheetCellDataQuery, type SheetCellDataReader } from '@searsuite/sear-domain-sheet';
 import { type DataEngine } from '@searsuite/sear-domain-state';
 import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
@@ -62,16 +58,6 @@ import { RestartSheetSelectionNavigationCommand } from './SelectionViewCommands'
 import { getSheetSelectionShadeRects } from './getSheetSelectionShadeRects';
 import { sheetSelectionColors as sheetSelectionPluginConfig } from './sheetSelectionColors';
 
-interface SheetGeometryFields {
-  rowSizes: DimensionsCSRMatrix;
-  columnSizes: DimensionsCSRMatrix;
-}
-
-function readSheetGeometry(dataEngine: DataEngine): SheetGeometryFields | null {
-  const rowSizes = readSheetRowSizes(dataEngine);
-  const columnSizes = readSheetColumnSizes(dataEngine);
-  return rowSizes && columnSizes ? { rowSizes, columnSizes } : null;
-}
 
 function selectionPointerInput(
   action: SheetSelectionPointerAction,
@@ -106,7 +92,7 @@ function selectionPointerInput(
  * owns pointer capture, keyboard routing, viewport effects and visual highlights.
  */
 @Injectable()
-export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
+export class SheetSelectionView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   public readonly rectangularOverlay = true;
 
   public static readonly symbol = Symbol.for('SheetSelectionView');
@@ -125,13 +111,13 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   public constructor(
     @Inject(SheetSelectionPlugin.symbol) owner: SheetSelectionPlugin,
     @Inject(SheetCellMergePlugin.symbol) merges: SheetCellMergePlugin,
-    @Inject(KeyboardRouter.symbol) keyboard: KeyboardRouter,
-    @Inject(Platform.symbol) platform: Platform,
-    @Inject(SheetRangeDrag.symbol) rangeDrag: SheetRangeDrag,
-    @Inject(SheetHighlightRegistry.symbol) highlights: SheetHighlightRegistry,
-    @Inject(PointerCapture.symbol) pointer: PointerCapture,
-    @Inject(TextInput.symbol) text: TextInput,
-    @Inject(SheetFormatTransferRegistry.symbol) formats: SheetFormatTransferRegistry,
+    @Inject(KeyboardRouter.symbol) keyboard: KeyboardRouter | undefined,
+    @Inject(Platform.symbol) platform: Platform | undefined,
+    @Inject(SheetRangeDrag.symbol) rangeDrag: SheetRangeDrag | undefined,
+    @Inject(SheetHighlightRegistry.symbol) highlights: SheetHighlightRegistry | undefined,
+    @Inject(PointerCapture.symbol) pointer: PointerCapture | undefined,
+    @Inject(TextInput.symbol) text: TextInput | undefined,
+    @Inject(SheetFormatTransferRegistry.symbol) formats: SheetFormatTransferRegistry | undefined,
     @Inject(SheetCommandBus.symbol) commands: SheetCommandBus,
     @Inject(SheetQueryRegistry.symbol) queries: SheetQueryRegistry,
   ) {
@@ -206,7 +192,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     });
   }
 
-  readonly #keyboardRouter: KeyboardRouter;
+  readonly #keyboardRouter: KeyboardRouter | undefined;
   readonly #platform: Platform | undefined;
   readonly #rangeDrag: SheetRangeDrag | undefined;
   readonly #highlights: SheetHighlightRegistry | undefined;
@@ -220,7 +206,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   #disposeSelectionCapture: (() => void) | null = null;
   #disposeAdditionalHighlight: (() => void) | null = null;
   #headerDragMode: 'none' | 'row' | 'col' = 'none';
-  #core: SearCoreSheet | null = null;
+  #core: SheetPresentationContext | null = null;
   #queries: SheetQueryRegistry | null = null;
   #commands: SheetCommandBus | undefined;
   readonly #rangeDragOwnerToken = {};
@@ -228,7 +214,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   readonly #sheetCellMergePlugin: SheetCellMergePlugin;
 
   /** Binds this presentation to the core owned by its editor-local container. */
-  public initializeView(core: SearCoreSheet): void {
+  public initializeView(core: SheetPresentationContext): void {
     this.#bindCoreReference(core);
     this.#restartNavigation();
     this.#rangeDrag?.bind(core, () => this.#owner.getState()[1], this.#rangeDragOwnerToken);
@@ -248,7 +234,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     }
   }
 
-  #bindCoreReference(core: SearCoreSheet): void {
+  #bindCoreReference(core: SheetPresentationContext): void {
     if (this.#core === core) return;
     if (this.#core) {
       throw new SearError('Sheet selection core cannot be replaced after editor assembly.');
@@ -256,7 +242,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     this.#core = core;
   }
 
-  #requireCore(): SearCoreSheet {
+  #requireCore(): SheetPresentationContext {
     if (!this.#core) throw new SearError('SheetSelectionPlugin is not bound to a Sheet editor core.');
     return this.#core;
   }
@@ -265,7 +251,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   public depth: number = -1;
 
   /** Handles the dbl click lifecycle event. */
-  public onDblClick(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onDblClick(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (this.onFillHandleDoubleClick(event)) return false;
     // Double-click selection behavior intentionally mirrors `onMouseDown`.
     // `mouseDown` already updates anchor/focus before `dblClick` fires.
@@ -279,7 +265,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   }
 
   /** Handles the mouse down lifecycle event. */
-  public onMouseDown(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseDown(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (event.target?.properties.region === CellRegion.Corner && (event.origin?.button ?? 0) !== 0) return;
     if (event.origin?.button === 2 && event.target) {
       const { region, startRowIndex, startColIndex } = event.target.properties;
@@ -303,12 +289,12 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     return this.#dispatchPointerInput(searCore, selectionPointerInput(SheetSelectionPointerAction.Down, event));
   }
 
-  #dispatchPointerInput(searCore: SearCoreSheet, input: SheetSelectionPointerInput): boolean | void {
+  #dispatchPointerInput(searCore: SheetPresentationContext, input: SheetSelectionPointerInput): boolean | void {
     if (!this.#commands) throw new SearError('Sheet selection pointer command is unavailable.');
     this.#commands.run(HandleSheetSelectionPointerCommand, input);
   }
 
-  #applyPointerInput(searCore: SearCoreSheet, input: SheetSelectionPointerInput): boolean | void {
+  #applyPointerInput(searCore: SheetPresentationContext, input: SheetSelectionPointerInput): boolean | void {
     switch (input.action) {
       case SheetSelectionPointerAction.Down:
         return this.#handlePointerDown(searCore, input);
@@ -323,7 +309,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     }
   }
 
-  #handlePointerDown(searCore: SearCoreSheet, input: SheetSelectionPointerInput): void {
+  #handlePointerDown(searCore: SheetPresentationContext, input: SheetSelectionPointerInput): void {
     const target = input.target;
 
     if (!target) return;
@@ -452,13 +438,13 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   }
 
   /** Handles the mouse move lifecycle event. */
-  public onMouseMove(searCore: SearCoreSheet, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseMove(searCore: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (this.#rangeDrag?.isActive()) return false;
     if (!this.#isSelecting) return;
     return this.#dispatchPointerInput(searCore, selectionPointerInput(SheetSelectionPointerAction.Move, event));
   }
 
-  #handlePointerMove(searCore: SearCoreSheet, input: SheetSelectionPointerInput): void {
+  #handlePointerMove(searCore: SheetPresentationContext, input: SheetSelectionPointerInput): void {
     this.#updatePointerPosition(input.view);
     const plan = this.#planPointerMove(searCore, input);
     if (!plan) return;
@@ -480,7 +466,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     this.#scheduleSelectionScroll();
   }
 
-  #planPointerMove(searCore: SearCoreSheet, input: SheetSelectionPointerInput): SheetSelectRangeInput | null {
+  #planPointerMove(searCore: SheetPresentationContext, input: SheetSelectionPointerInput): SheetSelectRangeInput | null {
     const target = input.target;
     if (!target) {
       this.#platform?.warn('SheetSelectionPlugin onMouseMove event target is null');
@@ -491,7 +477,8 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
     const { startRowIndex, startColIndex } = properties;
     const { endRowIndex, endColIndex } = properties;
 
-    if (startRowIndex === void 0 || startColIndex === void 0 || endRowIndex === void 0 || endColIndex === void 0) {
+    if (this.#headerDragMode === 'row' ? startRowIndex === void 0 : this.#headerDragMode === 'col' ? startColIndex === void 0 :
+      startRowIndex === void 0 || startColIndex === void 0 || endRowIndex === void 0 || endColIndex === void 0) {
       this.#platform?.warn('SheetSelectionPlugin onMouseMove target properties is missing ExcelNodeProperties');
       return null;
     }
@@ -570,7 +557,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   }
 
   /** Handles the mouse up lifecycle event. */
-  public onMouseUp(_searCore: SearCoreSheet, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  public onMouseUp(_searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
     if (!this.#isSelecting && this.#selectionScrollFrame === null) return;
     return this.#dispatchPointerInput(_searCore, selectionPointerInput(SheetSelectionPointerAction.Up));
   }
@@ -650,7 +637,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   #subscribeNavigationHandlers(): void {
     this.#disposeKeyboard?.();
     this.#disposeKeyboard =
-      this.#keyboardRouter.subscribe({
+      this.#keyboardRouter?.subscribe({
         onDelete: this.#handleSelectionDeleteKey.bind(this),
         onSelectAll: this.#handleSelectionSelectAllKey.bind(this),
         onHome: this.#handleSelectionHomeKey.bind(this),
@@ -961,7 +948,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
   }
 
   #scrollIntoView(
-    searCore: SearCoreSheet,
+    searCore: SheetPresentationContext,
     dataState: SheetGeometryFields,
     targetAnchor: Point,
     targetFocus: Point,
@@ -1031,7 +1018,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
 
   #restartNavigation(): void {
     this.#subscribeNavigationHandlers();
-    this.#keyboardRouter.startListener();
+    this.#keyboardRouter?.startListener();
   }
 
   /** @inheritdoc */
@@ -1041,7 +1028,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
 
   /** Renders the committed selection as view-owned scene nodes. */
   public render(
-    searCore: SearCoreSheet,
+    searCore: SheetPresentationContext,
     offset: { x: number; y: number } = (() => {
       const config = searCore.configEngine.getDefaultConfig() as Partial<SheetConfig>;
       return { x: config.sheetOffsetX ?? 50, y: config.sheetOffsetY ?? 24 };
@@ -1151,7 +1138,7 @@ export class SheetSelectionView extends ViewExtensionBase<SearCoreSheet, CellPro
           });
       });
       nodes.unshift(...shades);
-      if (!isFullRowSelection && !isFullColumnSelection) {
+      if (this.#rangeDrag && !isFullRowSelection && !isFullColumnSelection) {
         const handleRect = {
           x: positionRect.x + positionRect.width - 4,
           y: positionRect.y + positionRect.height - 4,

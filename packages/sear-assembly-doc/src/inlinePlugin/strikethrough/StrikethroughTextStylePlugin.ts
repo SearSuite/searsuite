@@ -3,12 +3,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
-import {
-  buildInlineTextRangePatchPlan,
-  applyInlineTextStylePropertyMutation,
-  readTextStyleAttrs,
-  type RichTextInlineStyleContribution,
-} from '@searsuite/sear-domain-doc';
+import { applyInlineTextStylePropertyMutation, readTextStyleAttrs, type RichTextInlineStyleContribution } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
@@ -42,40 +37,13 @@ export class StrikethroughTextStylePlugin extends InlineTextStylePluginBase {
 
   #createSetStrikethroughCommand(input: SetDocStrikethroughInput) {
     const strikethrough = normalizeBoolean(input?.strikethrough, 'SetDocStrikethroughCommand.strikethrough');
-    return createDocCommand(SetDocStrikethroughCommand.id, () => this.#createStrikethroughTransaction(strikethrough));
+    return createDocCommand(SetDocStrikethroughCommand.id, () => this.createStyleTransaction(StrikethroughTextStyleKey.Strikethrough, strikethrough));
   }
 
   #createToggleStrikethroughCommand() {
-    return createDocCommand(ToggleDocStrikethroughCommand.id, () => {
-      const runtime = this.requireRuntime();
-      const state = runtime.document.input.getState();
-      const patches = buildInlineTextRangePatchPlan(state.pendingDoc, state.docSelection, () => ({}));
-      const insertion = runtime.document.input.readInsertionTextNode();
-      const allStrikethrough =
-        patches.length > 0
-          ? patches.every((patch) => isStrikethrough(readTextStyleAttrs(patch.oldNode.attrs)))
-          : insertion
-          ? isStrikethrough(readTextStyleAttrs(insertion.attrs))
-          : false;
-      return this.#createStrikethroughTransaction(allStrikethrough ? null : true);
-    });
+    return createDocCommand(ToggleDocStrikethroughCommand.id, () => this.toggleStyleTransaction(StrikethroughTextStyleKey.Strikethrough));
   }
 
-  #createStrikethroughTransaction(strikethrough: boolean | null) {
-    const runtime = this.requireRuntime();
-    const mutation = runtime.document.inlineStyles.requireMutation(StrikethroughTextStyleKey.Strikethrough);
-    return runtime.document.input.createTransaction(
-      (transaction, currentState) =>
-        transaction.setInlineTextStyle(
-          currentState.pendingDoc,
-          currentState.docSelection,
-          StrikethroughTextStyleKey.Strikethrough,
-          strikethrough,
-          (attrs) => mutation.apply({ attrs, value: strikethrough }),
-        ),
-      new DocTransaction(),
-    );
-  }
 }
 
 export function createStrikethroughContribution(): RichTextInlineStyleContribution {

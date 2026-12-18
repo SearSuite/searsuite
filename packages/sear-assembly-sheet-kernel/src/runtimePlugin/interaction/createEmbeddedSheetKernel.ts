@@ -1,15 +1,8 @@
-import {
-  defineSheetCommand,
-  TransactionPipelineCommand,
-  PipelineExecutionCommand,
-  registerSheetPluginCommands,
-  registerSheetPluginQueries,
-  SheetCommandBus,
-  SheetCommandEffectRegistry,
-  SheetQueryRegistry,
-} from '@searsuite/sear-assembly-commands';
+import { createSheetKernelLifecycle, createSheetKernelWriteAuthority, bindSheetKernelDispatch, registerSheetKernelCommandContributions } from '../../SheetKernelLifecycle';
+import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { defineSheetCommand, TransactionPipelineCommand, PipelineExecutionCommand } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine, type SheetConfig, type EditorDefaultConfigOverrides } from '@searsuite/sear-assembly-config';
-import { Pipeline, SearContractViolationError, SheetInteractionStore } from '@searsuite/sear-assembly-plugin';
+import { Pipeline, SheetInteractionStore } from '@searsuite/sear-assembly-plugin';
 import { CellTypeCatalog } from '@searsuite/sear-domain-cell';
 import { CellCommitStrategyRegistry, SheetCellInputValidationRegistry, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
 import { CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
@@ -23,7 +16,7 @@ import { SheetCellMergePlugin, type CellMergeMatrix } from '@searsuite/sear-plug
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { registerSheetBaseServices } from '../../registerSheetBaseServices';
 import { registerSheetRuntimeServices } from '../../registerSheetRuntimeServices';
-import { SheetKernel, type SheetKernelPublication } from '../../SheetKernel';
+import { type SheetKernelPublication } from '../../SheetKernel';
 import { registerSheetPostFormulaFeatures } from '../postFormulaInteraction/registerSheetPostFormulaFeatures';
 import { registerSheetCellEditingFeatures } from './registerSheetEditingFeatures';
 import { sealSheetPluginTeardownWrites } from '../../sealSheetPluginTeardownWrites';
@@ -73,14 +66,13 @@ export function createEmbeddedSheetKernel(
     columnHiddenOriginalSizes: new CSRMatrix(undefined, [1, state.columnSizes.shape[1]]),
   });
   registerCellTypes(container.resolve(CellTypeCatalog.symbol), container.resolve(CellCommitStrategyRegistry.symbol));
-  const commands = container.resolve<SheetCommandBus>(SheetCommandBus.symbol);
-  const queries = container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol);
+  const lifecycle = new EditorLifecycleStack();
+  const kernelLifecycle = createSheetKernelLifecycle(container, lifecycle);
+  const { commands, queries, kernel } = kernelLifecycle;
   const interactions = container.resolve<SheetInteractionStore>(SheetInteractionStore.symbol);
-  const kernel = container.resolve<SheetKernel>(SheetKernel.symbol);
   const cellEditor = container.resolve<SheetCellEditorPlugin>(SheetCellEditorPlugin.symbol);
   const plugins = pluginManager.getAllPlugins();
-  registerSheetPluginCommands(plugins, commands);
-  registerSheetPluginQueries(plugins, queries);
+  registerSheetKernelCommandContributions(plugins, commands, queries);
   commands.register(UpdateEmbeddedSheetCellCommand, ({ row, column, value }) => {
     const matrix = sheetData.getState().sheetData;
     if (!Number.isSafeInteger(row) || !Number.isSafeInteger(column) ||
@@ -96,21 +88,15 @@ export function createEmbeddedSheetKernel(
       createTransaction(SheetDataPlugin.pluginKey, [createUpdateCellOTOperation([row, column], value, previous)]),
     );
   });
-  const effects = container.resolve<SheetCommandEffectRegistry>(SheetCommandEffectRegistry.symbol);
-  commands.bind({ executePipeline: (pipeline) => kernel.executePipeline(pipeline), applyEffect: effects.dispatch.bind(effects) });
-  kernel.enforceCommandBoundary(commands.isExecuting);
-  interactions.enforceCommandBoundary(commands.isExecuting, commands.runWithoutMutationAuthority);
-  kernel.initialize();
-  kernel.start();
-  let disposed = false;
-  let tearingDown = false;
-  const teardownToken = {};
-  const assertWrite = (): void => {
-    if (!tearingDown && !commands.isExecuting())
-      throw new SearContractViolationError('Sheet extensions must change through editor.commands.run(...).');
-  };
+  kernelLifecycle.initialize(() => bindSheetKernelDispatch(container, kernel, interactions));
+  kernelLifecycle.start();
+  lifecycle.add(() => {
+    if (cellEditor.isEditing()) commands.run(CancelCellEditCommand, undefined);
+    cellEditor.onEditorDestroy();
+  });
+  const { assertWrite, beginTeardown } = createSheetKernelWriteAuthority(commands, lifecycle);
   sealSheetPluginTeardownWrites(plugins, assertWrite);
-  kernel.enforceTeardownBoundary(teardownToken);
+  kernelLifecycle.seal();
   return {
     configEngine,
     dataEngine,
@@ -132,19 +118,10 @@ export function createEmbeddedSheetKernel(
       commands.enforceRegistrationBoundary(assertWrite);
       return assertWrite;
     },
-    beginTeardown(): void {
-      tearingDown = true;
-    },
+    beginTeardown,
     dispose(): void {
-      if (disposed) return;
-      disposed = true;
-      tearingDown = true;
-      if (cellEditor.isEditing()) commands.run(CancelCellEditCommand, undefined);
-      cellEditor.onEditorDestroy();
-      effects.destroy();
-      commands.destroy();
-      queries.destroy();
-      kernel.destroy(teardownToken);
+      beginTeardown();
+      lifecycle.dispose();
     },
   };
 }

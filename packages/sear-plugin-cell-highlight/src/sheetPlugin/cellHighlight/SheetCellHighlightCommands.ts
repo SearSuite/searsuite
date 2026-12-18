@@ -1,3 +1,4 @@
+import type { PositionedRangeRule } from '@searsuite/sear-domain-matrix';
 import {
   createSheetTransaction, defineSheetCommand, defineSheetQuery, SheetCommandBus, SheetQueryRegistry,
   TransactionPipelineCommand, type SheetCommandResult, type SheetRangeInput,
@@ -5,7 +6,7 @@ import {
 import { type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { type CellHighlightMatrix, type PositionedCellHighlightRule } from '../../CellHighlightMatrix';
+import { type CellHighlightMatrix } from '../../CellHighlightMatrix';
 import { assertCellHighlightRule, type CellHighlightCondition, type CellHighlightRule, type CellHighlightStyle } from '../../CellHighlightRule';
 import { createReplaceCellHighlightRuleOperations } from './CellHighlightRuleTransfer';
 
@@ -24,7 +25,7 @@ export const AddCellHighlightRuleCommand = defineSheetCommand<AddCellHighlightRu
 export const UpdateCellHighlightRuleCommand = defineSheetCommand<UpdateCellHighlightRuleInput>('cellHighlight.updateRule');
 export const RemoveCellHighlightRuleCommand = defineSheetCommand<RemoveCellHighlightRuleInput>('cellHighlight.removeRule');
 export const ClearCellHighlightRulesCommand = defineSheetCommand<ClearCellHighlightRulesInput>('cellHighlight.clearRules');
-export const ReadCellHighlightRulesQuery = defineSheetQuery<void, readonly PositionedCellHighlightRule[]>('cellHighlight.readRules');
+export const ReadCellHighlightRulesQuery = defineSheetQuery<void, readonly PositionedRangeRule<CellHighlightRule>[]>('cellHighlight.readRules');
 
 export interface CellHighlightCommandSource {
   readonly target: PluginKey;

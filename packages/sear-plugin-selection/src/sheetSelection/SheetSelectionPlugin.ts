@@ -1,3 +1,4 @@
+import { readSheetGeometry } from '@searsuite/sear-domain-sheet';
 import { SearError } from '@searsuite/sear-foundation-error';
 
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
@@ -37,13 +38,7 @@ import { Platform } from '@searsuite/sear-foundation-platform';
 import { Transaction } from '@searsuite/sear-domain-transaction';
 
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
-import {
-  ReadSheetCellDataQuery,
-  readSheetColumnSizes,
-  readSheetRowVisibility,
-  readSheetRowSizes,
-  type SheetCellDataReader,
-} from '@searsuite/sear-domain-sheet';
+import { ReadSheetCellDataQuery, readSheetRowVisibility, readSheetRowSizes, type SheetCellDataReader } from '@searsuite/sear-domain-sheet';
 import { type DataEngine } from '@searsuite/sear-domain-state';
 import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 
@@ -98,16 +93,6 @@ export const SheetSelectionSessionStateDefinition = defineSessionState<SheetSele
 export const SheetAdditionalSelectionsSessionStateDefinition =
   defineSessionState<readonly RectRange[]>('sheet.selection.additional');
 
-interface SheetGeometryFields {
-  rowSizes: DimensionsCSRMatrix;
-  columnSizes: DimensionsCSRMatrix;
-}
-
-function readSheetGeometry(dataEngine: DataEngine): SheetGeometryFields | null {
-  const rowSizes = readSheetRowSizes(dataEngine);
-  const columnSizes = readSheetColumnSizes(dataEngine);
-  return rowSizes && columnSizes ? { rowSizes, columnSizes } : null;
-}
 
 function normalizeDeletedSelection(selection: RectRange, lastRow: number, lastColumn: number): void {
   const start = selection.getPoint(0);

@@ -33,14 +33,7 @@ export {
   type BlockRasterCopyCandidate,
   type BlockRasterCopyPlanInput,
 } from './BlockRasterCopyPlan';
-export {
-  DEFAULT_INCREMENTAL_RENDER_POLICY_LIMITS,
-  IncrementalRenderDecisionReason,
-  IncrementalRenderPolicy,
-  type IncrementalRenderCandidate,
-  type IncrementalRenderDecision,
-  type IncrementalRenderPolicyLimits,
-} from './IncrementalRenderPolicy';
+export { DEFAULT_INCREMENTAL_RENDER_POLICY_LIMITS, IncrementalRenderDecisionReason, IncrementalRenderPolicy, type IncrementalRenderCandidate, type IncrementalRenderDecision } from './IncrementalRenderPolicy';
 export { createViewportFrameCache, ViewportFrameCache } from './ViewportFrameCache';
 export {
   clearViewport,

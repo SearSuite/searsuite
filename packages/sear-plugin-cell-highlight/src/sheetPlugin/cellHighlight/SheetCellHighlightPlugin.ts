@@ -1,3 +1,5 @@
+import type { PositionedRangeRule } from '@searsuite/sear-domain-matrix';
+import { projectMatrixStructureOperation } from '@searsuite/sear-domain-matrix';
 import { resolveCellHighlightStyle } from '../../resolveCellHighlightStyle';
 import { type SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
 import { type CellHighlightMatch } from '../../CellHighlightMatch';
@@ -12,33 +14,14 @@ import {
 import { SheetCommandBus, SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { deserializeSparseMatrix, serializeSparseMatrix } from '@searsuite/sear-domain-matrix';
 import { type SheetDisplayedValueChanges, type SheetDisplayedValueCoordinate } from '@searsuite/sear-domain-cell-types';
-import {
-  MatrixOT,
-  MatrixOTActionName,
-  MatrixCellUpdateIntent,
-  RectOT,
-  MatrixTransactionOT,
-  MatrixTransactionOTRelation,
-  createDeleteColOTOperation,
-  createDeleteRowOTOperation,
-  createInsertColOTOperation,
-  createInsertRowOTOperation,
-  createMoveColOTOperation,
-  createMoveRowOTOperation,
-  createUpdateCellOTOperation,
-  isMatrixStructureOperation,
-  isUpdateCellOperation,
-  type MatrixOTOperation,
-  type Operation,
-} from '@searsuite/sear-domain-ot';
+import { MatrixOT, MatrixOTActionName, MatrixCellUpdateIntent, RectOT, MatrixTransactionOT, MatrixTransactionOTRelation, createUpdateCellOTOperation, isMatrixStructureOperation, isUpdateCellOperation, type Operation } from '@searsuite/sear-domain-ot';
 import { Transaction } from '@searsuite/sear-domain-transaction';
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { SearError } from '@searsuite/sear-foundation-error';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 import { Rect } from '@searsuite/sear-foundation-rect';
 
 import { SheetDataFieldNamespace } from '@searsuite/sear-domain-sheet';
-import { CellHighlightMatrix, type PositionedCellHighlightRule } from '../../CellHighlightMatrix';
+import { CellHighlightMatrix } from '../../CellHighlightMatrix';
 import { CellHighlightKind, isCellHighlightRangeStatisticKind, type CellHighlightRule } from '../../CellHighlightRule';
 import {
   computeCellHighlightRangeThreshold,
@@ -304,7 +287,7 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
 
   public registerRangeMoves(registry: SheetRangeMoveRegistry): void {
     registry.register(
-      createSheetRangeRuleMoveContribution<PositionedCellHighlightRule>({
+      createSheetRangeRuleMoveContribution<PositionedRangeRule<CellHighlightRule>>({
         id: 'sheet.cellHighlight.rangeMove',
         readRules: () =>
           this.getState()
@@ -383,8 +366,8 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
       if (!isMatrixStructureOperation(operation)) continue;
       this.invalidateRangeStatistics();
       const entries = state.cellHighlights.getRules();
-      MatrixOT.apply(state.cellHighlights, [projectStructureOperation(state.cellHighlights, operation)]);
-      const moved: PositionedCellHighlightRule[] = [];
+      MatrixOT.apply(state.cellHighlights, [projectMatrixStructureOperation(state.cellHighlights, operation, 'Unsupported cell highlight structure operation.')]);
+      const moved: PositionedRangeRule<CellHighlightRule>[] = [];
       for (const entry of entries) {
         const rect = new Rect([
           [entry.row, entry.column],
@@ -409,29 +392,4 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
     }
     return changed ? state : null;
   }
-}
-
-function projectStructureOperation(
-  matrix: CellHighlightMatrix,
-  operation: Operation,
-): MatrixOTOperation<CellHighlightRule[] | null> {
-  if (MatrixOTActionName.RowInsert in operation && operation.ri !== void 0)
-    return createInsertRowOTOperation(operation.p, Array(matrix.shape[1]).fill(null));
-  if (MatrixOTActionName.RowDelete in operation && operation.rd !== void 0)
-    return createDeleteRowOTOperation(
-      operation.p,
-      Array.from({ length: matrix.shape[1] }, (_, column) => matrix.getItem(operation.p[0], column)),
-    );
-  if (MatrixOTActionName.RowMove in operation && operation.rm !== void 0)
-    return createMoveRowOTOperation(operation.p, operation.rm);
-  if (MatrixOTActionName.ColInsert in operation && operation.ci !== void 0)
-    return createInsertColOTOperation(operation.p, Array(matrix.shape[0]).fill(null));
-  if (MatrixOTActionName.ColDelete in operation && operation.cd !== void 0)
-    return createDeleteColOTOperation(
-      operation.p,
-      Array.from({ length: matrix.shape[0] }, (_, row) => matrix.getItem(row, operation.p[0])),
-    );
-  if (MatrixOTActionName.ColMove in operation && operation.cm !== void 0)
-    return createMoveColOTOperation(operation.p, operation.cm);
-  throw new SearError('Unsupported cell highlight structure operation.');
 }

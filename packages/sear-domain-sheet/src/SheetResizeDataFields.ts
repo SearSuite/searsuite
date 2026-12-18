@@ -66,3 +66,16 @@ export function readSheetColumnHiddenOriginalSizes(dataEngine: DataEngine): CSRM
     null
   );
 }
+
+/** Committed row and column geometry used by editors and selection views. */
+export interface SheetGeometryFields {
+  rowSizes: DimensionsCSRMatrix;
+  columnSizes: DimensionsCSRMatrix;
+}
+
+/** Returns both published dimensions when geometry is available. */
+export function readSheetGeometry(dataEngine: DataEngine): SheetGeometryFields | null {
+  const rowSizes = readSheetRowSizes(dataEngine);
+  const columnSizes = readSheetColumnSizes(dataEngine);
+  return rowSizes && columnSizes ? { rowSizes, columnSizes } : null;
+}

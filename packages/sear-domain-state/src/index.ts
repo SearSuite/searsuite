@@ -336,3 +336,5 @@ export {
   type DataEngineRegistrationOptions,
 } from './DataEngine';
 export { DataViewFieldDuplicateError } from './DataViewFieldDuplicateError';
+
+export { ValidatedDocumentCollection, type DocumentCollectionPolicy } from './ValidatedDocumentCollection';

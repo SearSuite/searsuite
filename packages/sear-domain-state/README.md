@@ -13,3 +13,5 @@ Call `begin()`, stage transactions on the batch, and `commit()` only after valid
 ## Repository
 
 Repository: [searsuite/packages/sear-domain-state](https://github.com/SearSuite/searsuite/tree/main/packages/sear-domain-state).
+
+`ValidatedDocumentCollection` supplies unique-ID storage, detached reads and write locking for validated durable records. The feature supplies its own validation and error policy, and owns its transaction and snapshot contracts.

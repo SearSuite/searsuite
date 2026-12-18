@@ -30,16 +30,7 @@ export function createMatrixFormatTransfer<Value>(
 ): Required<Omit<SheetFormatTransferContribution, 'singleCellFillStep'>> {
   return {
     id,
-    usedExtent(lastRow, lastColumn) {
-      let row = -1;
-      let column = -1;
-      readMatrix().forEachStoredInRange(0, 0, lastRow, lastColumn, (value, currentRow, currentColumn) => {
-        if (value == null) return;
-        row = Math.max(row, currentRow);
-        column = Math.max(column, currentColumn);
-      });
-      return row < 0 ? null : [row, column];
-    },
+    usedExtent: (lastRow, lastColumn) => getMatrixUsedExtent(readMatrix(), lastRow, lastColumn),
     clear: (range) => clearMatrixFormats(target, readMatrix(), range),
     planCaptured: (portable, destination) => planCapturedMatrixFormat(
       target, readMatrix(), portable as MatrixFormatCapture<Value>, destination,
@@ -86,4 +77,16 @@ function planCapturedMatrixFormat<Value>(
 
 function clone<Value>(value: Value): Value {
   return value == null ? value : (JSON.parse(JSON.stringify(value)) as Value);
+}
+
+/** Finds the last occupied row and column among stored values. */
+export function getMatrixUsedExtent<Value>(matrix: SheetFormatMatrix<Value>, lastRow: number, lastColumn: number): [number, number] | null {
+  let row = -1;
+  let column = -1;
+  matrix.forEachStoredInRange(0, 0, lastRow, lastColumn, (value, currentRow, currentColumn) => {
+    if (value == null) return;
+    row = Math.max(row, currentRow);
+    column = Math.max(column, currentColumn);
+  });
+  return row < 0 ? null : [row, column];
 }

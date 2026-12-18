@@ -4,17 +4,19 @@ import { RenderContext } from '@searsuite/sear-render-context';
 
 import { RichTextVisualNode } from './RichTextVisualNode';
 
+/** World-space geometry and visibility of a rich-text caret. */
+export interface RichTextCaretInfo {
+  x: number;
+  y: number;
+  height: number;
+  ascent?: number | undefined;
+  descent?: number | undefined;
+  visible: boolean;
+}
+
 /** Scene node that draws a rich-text caret. */
 export class RichTextCaretNode extends RichTextVisualNode {
-  readonly #caret: {
-    readonly x: number;
-    readonly y: number;
-    readonly height: number;
-    readonly ascent?: number | undefined;
-    readonly descent?: number | undefined;
-    readonly visible: boolean;
-    readonly pixelOffset: number;
-  };
+  readonly #caret: Readonly<RichTextCaretInfo> & { readonly pixelOffset: number };
   readonly #scroll: { readonly x: number; readonly y: number };
   readonly #viewportOverlay: boolean;
 
@@ -22,15 +24,7 @@ export class RichTextCaretNode extends RichTextVisualNode {
   public constructor(input: {
     readonly nodeKey: string;
     readonly rect: PositionRectProps;
-    readonly caret: {
-      readonly x: number;
-      readonly y: number;
-      readonly height: number;
-      readonly ascent?: number | undefined;
-      readonly descent?: number | undefined;
-      readonly visible: boolean;
-      readonly pixelOffset?: number | undefined;
-    };
+    readonly caret: Readonly<RichTextCaretInfo> & { readonly pixelOffset?: number | undefined };
     readonly scroll?: { readonly x: number; readonly y: number };
     readonly viewportOverlay?: boolean | undefined;
     readonly depth?: number | undefined;

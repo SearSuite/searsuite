@@ -1,3 +1,4 @@
+import { collectSourceFiles } from './collect-source-files.mjs';
 import { findKernelPresentationPaths } from './lib/kernel-package-boundaries.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -118,26 +119,7 @@ function collectWorkspacePackages() {
   }
 }
 
-function collectSourceFiles(directory) {
-  if (!existsSync(directory)) return [];
-  const files = [];
 
-  function visit(currentDirectory) {
-    for (const entry of readdirSync(currentDirectory, {
-      withFileTypes: true,
-    })) {
-      const entryPath = join(currentDirectory, entry.name);
-      if (entry.isDirectory()) {
-        visit(entryPath);
-      } else if (sourceExtensions.has(entry.name.slice(entry.name.lastIndexOf('.')))) {
-        files.push(entryPath);
-      }
-    }
-  }
-
-  visit(directory);
-  return files;
-}
 
 function collectManifestDependencies(packageJson) {
   const dependencies = new Set();
@@ -160,7 +142,7 @@ function findViolations() {
     }
 
     const sourceDirectory = join(packageInfo.directory, 'src');
-    for (const filePath of collectSourceFiles(sourceDirectory)) {
+    for (const filePath of collectSourceFiles(sourceDirectory, sourceExtensions)) {
       inspectForbiddenImports(violations, source, filePath);
       for (const target of collectWorkspaceImports(filePath)) {
         inspectDependency(violations, source, target, relative(workspaceRoot, filePath));
@@ -168,7 +150,7 @@ function findViolations() {
     }
 
     const specDirectory = join(packageInfo.directory, 'spec');
-    for (const filePath of collectSourceFiles(specDirectory)) {
+    for (const filePath of collectSourceFiles(specDirectory, sourceExtensions)) {
       inspectForbiddenImports(violations, source, filePath);
     }
   }
@@ -193,7 +175,7 @@ function inspectFoundationUtilsDependencies(violations, source, packageInfo) {
   }
 
   const sourceRoot = join(packageInfo.directory, 'src');
-  for (const file of collectSourceFiles(sourceRoot)) {
+  for (const file of collectSourceFiles(sourceRoot, sourceExtensions)) {
     const sourceFile = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const location = relative(workspaceRoot, file);
 
@@ -247,7 +229,7 @@ function inspectBusinessPluginDependencies(violations) {
         ...info.packageJson.optionalDependencies,
       }),
     );
-    for (const file of collectSourceFiles(join(info.directory, 'src'))) {
+    for (const file of collectSourceFiles(join(info.directory, 'src'), sourceExtensions)) {
       for (const target of collectWorkspaceImports(file)) edges.add(target);
     }
     graph.set(name, edges);
@@ -311,7 +293,7 @@ function inspectRuntimeCapabilityContracts(violations) {
 
 function inspectDocFeaturePluginLayout(violations) {
   const docAssemblySource = join(workspaceRoot, 'packages/sear-assembly-doc/src');
-  for (const filePath of collectSourceFiles(docAssemblySource)) {
+  for (const filePath of collectSourceFiles(docAssemblySource, sourceExtensions)) {
     const location = relative(workspaceRoot, filePath);
     if (!/\/Default[^/]*\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/.test(location)) continue;
     violations.push({
@@ -329,7 +311,7 @@ function inspectDocFeaturePluginLayout(violations) {
 
 function inspectSetupFeaturePluginLayout(violations) {
   const setupSource = join(workspaceRoot, 'packages/sear-assembly-setup/src');
-  for (const filePath of collectSourceFiles(setupSource)) {
+  for (const filePath of collectSourceFiles(setupSource, sourceExtensions)) {
     const location = relative(workspaceRoot, filePath);
     if (/\/features\//.test(location)) {
       violations.push({
@@ -366,7 +348,7 @@ function inspectFlatFeaturePluginFiles(violations) {
   for (const [source, packageInfo] of workspacePackages) {
     if (!source.includes('plugin') && source !== '@searsuite/sear-render') continue;
     const sourceDirectory = join(packageInfo.directory, 'src');
-    for (const filePath of collectSourceFiles(sourceDirectory)) {
+    for (const filePath of collectSourceFiles(sourceDirectory, sourceExtensions)) {
       const location = relative(workspaceRoot, filePath);
       if (allowedFlatPluginFiles.has(location)) continue;
       if (/\/src\/features\//.test(location)) {
@@ -448,7 +430,7 @@ function collectPackageDependencyGraph() {
     }
 
     const sourceDirectory = join(packageInfo.directory, 'src');
-    for (const filePath of collectSourceFiles(sourceDirectory)) {
+    for (const filePath of collectSourceFiles(sourceDirectory, sourceExtensions)) {
       for (const target of collectWorkspaceImports(filePath)) {
         if (source !== target && workspacePackages.has(target)) dependencies.add(target);
       }

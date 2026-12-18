@@ -11,9 +11,7 @@ const domainOTSourceRoot = join(packageRoot, 'sear-domain-ot', 'src');
 const semanticOTNamespaces = new Set(['MatrixOTActionName', 'RectOTActionName']);
 const stateSubclassDeclarations = [];
 const commandScopeOwners = new Set([
-  'sear-assembly-commands/src/SheetCommandBus.ts',
-  'sear-assembly-commands/src/DocCommandBus.ts',
-  'sear-assembly-workbook-kernel/src/WorkbookCommandBus.ts',
+  'sear-assembly-commands/src/CommandBusRuntime.ts',
   'sear-assembly-sheet-doc/src/SearCoreEditSession.ts',
 ]);
 

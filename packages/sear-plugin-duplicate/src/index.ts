@@ -3,14 +3,7 @@
  *
  * @packageDocumentation
  */
-
-export {
-  DuplicateMatrix,
-  type DuplicateMatrixData,
-  type SheetDuplicateHighlight,
-  assertSheetDuplicateHighlight,
-  isSheetDuplicateHighlight,
-} from './DuplicateMatrix';
+export { DuplicateMatrix, type SheetDuplicateHighlight, assertSheetDuplicateHighlight, isSheetDuplicateHighlight } from './DuplicateMatrix';
 export { SheetDuplicatePlugin, type SheetDuplicatePluginState } from './sheetPlugin/duplicate/SheetDuplicatePlugin';
 export {
   HighlightDuplicateRowsCommand,

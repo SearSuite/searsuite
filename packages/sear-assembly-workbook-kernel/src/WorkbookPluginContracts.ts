@@ -7,15 +7,9 @@ import {
   type SessionStateRegistry,
 } from '@searsuite/sear-assembly-plugin';
 import { type SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
-import { type SheetPlugin, type SheetPluginImplementation } from '@searsuite/sear-assembly-commands';
+import { type SheetPlugin, type SheetPluginImplementation, type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
 import { type WorkbookSheetId } from '@searsuite/sear-domain-workbook';
 import { SearError } from '@searsuite/sear-foundation-error';
-import {
-  type IFormulaExternalServiceProvider,
-  type IFormulaTextServiceProvider,
-  type IFunctionRegistry,
-} from '@searsuite/sear-domain-formula-engine';
-import { type WebServiceClient, type XmlXPathEvaluator } from '@searsuite/sear-foundation-platform';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type WorkbookCommandBus } from './WorkbookCommandBus';
@@ -42,18 +36,7 @@ export interface WorkbookPluginRuntime {
   readonly document: WorkbookDocumentApi;
   readonly sheets: WorkbookSheetClientsApi;
   /** Formula functions, sources, results and external data capabilities. */
-  readonly formula: {
-    /** Workbook-owned registry shared with every mounted Sheet editor. */
-    readonly functions: IFunctionRegistry;
-    /** Metadata and cached external text services used by formula evaluation. */
-    readonly textServices: IFormulaTextServiceProvider;
-    /** Asynchronous external data services used by formula evaluation. */
-    readonly externalServices: IFormulaExternalServiceProvider;
-    /** Host-provided XML parsing and XPath evaluation capability. */
-    readonly xmlXPath: XmlXPathEvaluator;
-    /** Host-provided asynchronous web-service transport. */
-    readonly webService: WebServiceClient;
-  };
+  readonly formula: Pick<SheetPluginSetupRuntime['formula'], 'functions' | 'textServices' | 'externalServices' | 'xmlXPath' | 'webService'>;
   /** Commits a transaction assembled inside a typed Workbook command. */
   executeTransaction(transaction: WorkbookTransaction): WorkbookCommandResult;
   /** Returns the current result shape for a command that performs no mutation. */

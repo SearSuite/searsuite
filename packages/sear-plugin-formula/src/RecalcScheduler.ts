@@ -1,3 +1,4 @@
+import { containsFormulaCall } from '@searsuite/sear-domain-formula-engine';
 /**
  * Lazy recalculation scheduler with viewport priority and generation safety.
  *
@@ -325,26 +326,7 @@ export class RecalcScheduler {
   }
 
   #containsFunctionCall(ast: FormulaAST, names: ReadonlySet<string>): boolean {
-    switch (ast.kind) {
-      case FormulaNodeKind.Call:
-        return names.has(ast.name.toUpperCase()) || ast.args.some((arg) => this.#containsFunctionCall(arg, names));
-      case FormulaNodeKind.Invoke:
-        return (
-          this.#containsFunctionCall(ast.callee, names) ||
-          ast.args.some((arg) => this.#containsFunctionCall(arg, names))
-        );
-      case FormulaNodeKind.Array:
-        return ast.rows.some((row) => row.some((item) => this.#containsFunctionCall(item, names)));
-      case FormulaNodeKind.Tuple:
-        return ast.items.some((item) => this.#containsFunctionCall(item, names));
-      case FormulaNodeKind.Binary:
-      case FormulaNodeKind.Intersection:
-        return this.#containsFunctionCall(ast.left, names) || this.#containsFunctionCall(ast.right, names);
-      case FormulaNodeKind.Unary:
-        return this.#containsFunctionCall(ast.operand, names);
-      default:
-        return false;
-    }
+    return containsFormulaCall(ast, (name) => names.has(name.toUpperCase()));
   }
 
   /** Discards pending formula batches when committed formula inputs are replaced. */

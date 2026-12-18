@@ -1,3 +1,4 @@
+import { type DocVirtualLayoutResult } from './DocVirtualLayoutSupport';
 import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import {
@@ -10,13 +11,7 @@ import {
 import { DocRuntimeExtensionRegistry } from '@searsuite/sear-assembly-doc';
 import { ReadDocCommittedStateQuery, ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { type RichTextParagraphLayoutDefaults } from '@searsuite/sear-domain-doc';
-import {
-  DocBlockLayoutDiff,
-  type DocLayoutCache,
-  DocLayoutEngine,
-  DocPageMap,
-  type DocBlockLayout,
-} from '@searsuite/sear-domain-editor';
+import { DocBlockLayoutDiff, DocLayoutEngine } from '@searsuite/sear-domain-editor';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
@@ -44,23 +39,8 @@ export type DocRenderPrepareMode = 'full' | 'viewport';
 const EMPTY_RENDER_OPERATIONS: DocRenderOperations = [];
 
 /** Layout/cache/page-map result exposed to document plugins for one render pass. */
-export interface DocRenderLayout {
-  /** Latest full-document layout cache. */
-  readonly layoutCache: DocLayoutCache;
-  /** Block-level diff between the previous and current layout caches. */
+export interface DocRenderLayout extends DocVirtualLayoutResult {
   readonly blockLayoutDiff: DocBlockLayoutDiff;
-  /** Latest page map derived from the layout cache. */
-  readonly pageMap: DocPageMap;
-  /** Laid-out blocks selected for plugin-owned render nodes. */
-  readonly visibleBlocks: readonly DocBlockLayout[];
-  /** Current document layout rectangle in world coordinates. */
-  readonly documentRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  /** Cursor x in world coordinates. */
-  readonly cursorX: number;
-  /** Cursor y in world coordinates. */
-  readonly cursorY: number;
-  /** Pixel offset from composing-text start to the IME caret. */
-  readonly composingCaretPixelOffset: number;
 }
 
 /** Owns Doc layout cache, page map, and viewport range derivation. */

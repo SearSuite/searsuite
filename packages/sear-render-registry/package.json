@@ -24,15 +24,16 @@
   "dependencies": {
     "@searsuite/sear-domain-cell-types": "workspace:*",
     "@searsuite/sear-domain-doc-schema": "workspace:*",
+    "@searsuite/sear-domain-format": "workspace:*",
     "@searsuite/sear-domain-formula-engine": "workspace:*",
     "@searsuite/sear-foundation-di": "workspace:*",
+    "@searsuite/sear-foundation-error": "workspace:*",
     "@searsuite/sear-foundation-platform": "workspace:*",
     "@searsuite/sear-foundation-rect": "workspace:*",
     "@searsuite/sear-foundation-utils": "workspace:*",
-    "@searsuite/sear-render-node": "workspace:*",
     "@searsuite/sear-render-context": "workspace:*",
-    "@searsuite/sear-sheet-editor-contract": "workspace:*",
-    "@searsuite/sear-foundation-error": "workspace:*"
+    "@searsuite/sear-render-node": "workspace:*",
+    "@searsuite/sear-sheet-editor-contract": "workspace:*"
   },
   "exports": {
     ".": {

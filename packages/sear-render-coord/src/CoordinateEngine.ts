@@ -7,17 +7,9 @@ import { CellProperties } from '@searsuite/sear-render-registry';
 import type { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 
 import { PositionRect } from '@searsuite/sear-foundation-rect';
-import { CoordinateTransformer } from '@searsuite/sear-render-context';
+import { CoordinateTransformer, type CoordinatePoint } from '@searsuite/sear-render-context';
 
 const key = new PluginKey('CoordinateEngine');
-
-/** Two-dimensional point in the sheet coordinate system returned by this engine. */
-export interface CoordinatePoint {
-  /** Horizontal coordinate. */
-  x: number;
-  /** Vertical coordinate. */
-  y: number;
-}
 
 /** Local coordinate state tracked by CoordinateEngine. */
 export interface CoordinateState {

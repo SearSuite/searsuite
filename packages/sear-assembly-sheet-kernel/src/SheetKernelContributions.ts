@@ -1,3 +1,4 @@
+import { bindSheetKernelDispatch, registerSheetKernelCommandContributions } from './SheetKernelLifecycle';
 import { IFormulaSourceProvider } from '@searsuite/sear-domain-formula-engine';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
@@ -6,27 +7,8 @@ import {
   SheetCellInputValidationRegistry,
   SheetDisplayedValueChanges,
 } from '@searsuite/sear-domain-cell-types';
-import {
-  SheetFormatTransferRegistry,
-  SheetClipboardTransferRegistry,
-  SheetRangeMoveRegistry,
-  SheetRangeReorderRegistry,
-  SheetStructureMoveRegistry,
-  SheetInteractionStore,
-} from '@searsuite/sear-assembly-plugin';
-import {
-  SheetCommandBus,
-  SheetCommandEffectRegistry,
-  SheetRuntimeCapability,
-  ReadSheetCellStyleQuery,
-  registerSheetPluginCellStyles,
-  registerSheetPluginCommands,
-  registerSheetPluginQueries,
-  registerSheetPluginObservations,
-  registerSheetPluginSessionStates,
-  registerSheetPluginCapabilities,
-  type SheetPluginSetupRuntime,
-} from '@searsuite/sear-assembly-commands';
+import { SheetFormatTransferRegistry, SheetClipboardTransferRegistry, SheetRangeMoveRegistry, SheetRangeReorderRegistry, SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
+import { SheetCommandBus, SheetRuntimeCapability, ReadSheetCellStyleQuery, registerSheetPluginCellStyles, registerSheetPluginObservations, registerSheetPluginSessionStates, registerSheetPluginCapabilities, type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
 import { registerSheetFormatTransfers } from './runtimePlugin/formatPainter/registerSheetFormatPainterPlugin';
 import { registerSheetClipboardTransfers } from './registerSheetClipboardTransfers';
 import { registerSheetRangeMoves } from './registerSheetRangeMoves';
@@ -79,8 +61,7 @@ export function registerSheetKernelContributions(
   registerSheetRangeMoves(plugins, ranges);
   registerSheetRangeReorders(plugins, reorders);
   registerSheetStructureMoves(plugins, structure);
-  registerSheetPluginCommands(plugins, commands);
-  registerSheetPluginQueries(plugins, runtime.queries);
+  registerSheetKernelCommandContributions(plugins, commands, runtime.queries);
   registerSheetPluginObservations(plugins, runtime.observations);
   registerSheetPluginSessionStates(plugins, runtime.session);
   registerSheetPluginCapabilities(plugins, runtime.extensions);
@@ -103,15 +84,9 @@ export function bindSheetKernelCommands(
   kernel: SheetKernel,
   runtime: SheetPluginSetupRuntime,
 ): void {
-  const commands = container.resolve<SheetCommandBus>(SheetCommandBus.symbol),
-    effects = container.resolve<SheetCommandEffectRegistry>(SheetCommandEffectRegistry.symbol);
-  SheetInteractionStore.prototype.enforceCommandBoundary.call(
-    runtime.interaction.store,
-    commands.isExecuting.bind(commands),
-    commands.runWithoutMutationAuthority.bind(commands),
-  );
+  const commands = container.resolve<SheetCommandBus>(SheetCommandBus.symbol);
   runtime.extensions.register(SheetRuntimeCapability.Commands, commands);
-  commands.bind({ executePipeline: kernel.executePipeline.bind(kernel), applyEffect: effects.dispatch.bind(effects) });
+  bindSheetKernelDispatch(container, kernel, runtime.interaction.store);
   runtime.observations.register(SheetCommitObservation, {
     getSnapshot: () => kernel.getCommitSnapshot(),
     subscribe: (listener) => kernel.subscribeCommits(listener),

@@ -1,3 +1,5 @@
+import { readSheetGeometry } from '@searsuite/sear-domain-sheet';
+import { readCellEditorSheetFields, type CellEditorSheetFields } from '@searsuite/sear-plugin-cell-editor';
 import {
   HandleCellEditorPointerCommand,
   BeginCellEditorDragSelectionCommand,
@@ -15,14 +17,12 @@ import {
 import { RestartSheetSelectionNavigationCommand } from '../selection/SelectionViewCommands';
 import {
   buildSelectionUpdate,
-  readCellEditorGeometryFields,
   resolveReferenceHighlightBounds,
 } from './SheetCellEditorGeometry';
 
 import { SearError } from '@searsuite/sear-foundation-error';
 
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
-import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 
 import { DocCursorDirection } from '@searsuite/sear-domain-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
@@ -33,7 +33,6 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { ConfigUnit, type ConfigEngine, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { LocalActionCommand, SheetCommandBus, type SheetCommandDefinition } from '@searsuite/sear-assembly-commands';
 import { Node } from '@searsuite/sear-render-node';
-import { readSheetCellAlignments } from '@searsuite/sear-plugin-alignment';
 import { CoordinateTransformer, type RenderContext } from '@searsuite/sear-render-context';
 import { type ScrollManager } from '@searsuite/sear-render-scroll';
 import { createFontDescriptor, TextShaper } from '@searsuite/sear-render-metrics';
@@ -42,13 +41,10 @@ import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { readSheetFixedRows } from '@searsuite/sear-plugin-fixed-row';
 import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
-import { readSheetCellFormats, type CellFormatMatrix } from '@searsuite/sear-plugin-cell-format';
 import { SheetSelectionPlugin, EnsureSelectionVisibleCommand } from '@searsuite/sear-plugin-selection';
 
-import { readSheetDataMatrix } from '@searsuite/sear-domain-sheet';
 import { type DataEngine } from '@searsuite/sear-domain-state';
 
-import { type CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { CellProperties, CellRegion, EmptyCell, EmbeddedEditorRenderNode, type SheetRenderCoordinatorManager } from '@searsuite/sear-render-registry';
 import { TextInput, KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
 import { TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
@@ -100,23 +96,6 @@ const key = new PluginKey('SheetCellEditor');
 interface SheetCellEditorConfig {
   /** Opaque editor surface that hides committed cell text and grid lines while editing. */
   editorBackgroundColor: string;
-}
-
-interface CellEditorSheetFields {
-  sheetData: SheetMatrix;
-  rowSizes: DimensionsCSRMatrix;
-  columnSizes: DimensionsCSRMatrix;
-  cellAlignments: CSRMatrix<string> | null;
-  cellFormats: CellFormatMatrix | null;
-}
-
-function readCellEditorSheetFields(dataEngine: DataEngine): CellEditorSheetFields | null {
-  const geometry = readCellEditorGeometryFields(dataEngine);
-  const sheetData = readSheetDataMatrix(dataEngine);
-  const cellAlignments = readSheetCellAlignments(dataEngine);
-  const cellFormats = readSheetCellFormats(dataEngine);
-  if (!sheetData || !geometry) return null;
-  return { sheetData, rowSizes: geometry.rowSizes, columnSizes: geometry.columnSizes, cellAlignments, cellFormats };
 }
 
 /** Coordinates Sheet cell edit sessions, text input, and embedded editors. */
@@ -520,7 +499,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SearCoreSheet, CellPr
     initialDocument: RichDocNode[],
   ): SheetEmbeddedEditorContext {
     const dataEngine = searCore.getDataEngine();
-    const geometryState = readCellEditorGeometryFields(dataEngine);
+    const geometryState = readSheetGeometry(dataEngine);
     const resolveRect = () => {
       if (this.#lastEditorRect) return this.#lastEditorRect;
       const rect = geometryState

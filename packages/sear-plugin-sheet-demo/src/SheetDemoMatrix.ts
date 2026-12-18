@@ -1,16 +1,11 @@
+import type { CSRMatrixData } from '@searsuite/sear-foundation-common';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { assertSheetDemoMarker, type SheetDemoMarker } from './SheetDemoMarker';
-
-export interface SheetDemoMatrixData {
-  readonly data: (SheetDemoMarker | null)[];
-  readonly indices: number[];
-  readonly indptr: number[];
-}
 
 /** One marker per cell; absence and null both mean no marker. */
 export class SheetDemoMatrix extends CSRMatrix<SheetDemoMarker | null> {
   public constructor(
-    data: SheetDemoMatrixData = { data: [], indices: [0], indptr: [] },
+    data: Readonly<CSRMatrixData<SheetDemoMarker | null>> = { data: [], indices: [0], indptr: [] },
     shape: [number, number] = [0, 0],
   ) {
     super(void 0, shape);

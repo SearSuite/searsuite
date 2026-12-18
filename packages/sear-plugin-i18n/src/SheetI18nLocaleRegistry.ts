@@ -1,6 +1,6 @@
+import type { SpreadsheetFormatLocale } from '@searsuite/sear-domain-format';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { defineRuntimeCapability } from '@searsuite/sear-assembly-plugin';
-import { type CellFormatLocale } from '@searsuite/sear-domain-cell-types';
 import {
   type FormulaDateTimeLocale,
   type FormulaDateTimeSymbols,
@@ -29,7 +29,7 @@ export interface SheetI18nLocaleRegistration {
   /** Locale-specific date/time symbols used by the shared Excel parser. */
   readonly dateTimeSymbols?: FormulaDateTimeSymbols;
   /** Sheet cell number and date/time display defaults for this locale. */
-  readonly cellFormatLocale?: CellFormatLocale;
+  readonly cellFormatLocale?: SpreadsheetFormatLocale;
 }
 
 /** Normalized locale contribution stored by the editor-local registry. */
@@ -45,7 +45,7 @@ export interface SheetI18nLocaleEntry {
   /** Locale-specific date/time symbols used by the shared Excel parser. */
   readonly dateTimeSymbols?: FormulaDateTimeSymbols;
   /** Sheet cell number and date/time display defaults for this locale. */
-  readonly cellFormatLocale: CellFormatLocale;
+  readonly cellFormatLocale: SpreadsheetFormatLocale;
 }
 
 /** Runtime capability that exposes the sheet i18n locale registry to plugins and hosts. */
@@ -196,7 +196,7 @@ function normalizeLocaleId(locale: string): string {
   return locale.trim();
 }
 
-function createDefaultCellFormatLocale(locale: string): CellFormatLocale {
+function createDefaultCellFormatLocale(locale: string): SpreadsheetFormatLocale {
   return {
     locale,
     datePattern: 'yyyy-m-d',
