@@ -104,6 +104,7 @@ export class SheetHighlightView extends ViewExtensionBase<SearCoreSheet, CellPro
           type: highlight.type ?? 'sheet-range-highlight',
           depth: highlight.depth ?? 0,
           strokeWidth: highlight.strokeWidth ?? 1,
+          strokeInside: highlight.strokeInside,
           stroke: highlight.stroke,
           fill: highlight.fill,
           skipHit: highlight.skipHit ?? true,

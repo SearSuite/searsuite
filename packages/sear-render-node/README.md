@@ -6,6 +6,8 @@
 
 Provides retained scene nodes, rich-text render registries, and spatial indexes.
 
+`FixBoxNode` accepts `strokeInside` to keep rectangular strokes within the node bounds while preserving the logical scene geometry and fill area. The Sheet selection view uses this option so the full outline remains visible at grid and viewport boundaries.
+
 [API reference](https://searsuite.com/docs/ref/#sear-render-node)
 
 ## Repository

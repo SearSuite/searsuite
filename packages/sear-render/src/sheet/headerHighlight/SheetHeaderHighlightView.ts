@@ -402,11 +402,10 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
       const barWidth = xEnd - xStart;
       const thickness = Math.max(1, activeBarThicknessOverride ?? pluginConfig.headerHighlightActiveBarThickness);
       if (barWidth > 0 && thickness > 0) {
-        // Shift 1px toward the grid so the header indicator line tightly joins
-        // the primary selection border without a visible gap.
+        // Align the header indicator with the inset selection stroke at the grid edge.
         const barRect = {
           x: xStart + offset.x,
-          y: headerY + headerHeight - thickness + 1,
+          y: headerY + headerHeight,
           width: barWidth,
           height: thickness,
         };
@@ -500,10 +499,9 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SearCoreSheet, C
       const barHeight = yEnd - yStart;
       const thickness = Math.max(1, activeBarThicknessOverride ?? pluginConfig.headerHighlightActiveBarThickness);
       if (barHeight > 0 && thickness > 0) {
-        // Shift 1px toward the grid so the header indicator line tightly joins
-        // the primary selection border without a visible gap.
+        // Align the header indicator with the inset selection stroke at the grid edge.
         const barRect = {
-          x: headerX + headerWidth - thickness + 1,
+          x: headerX + headerWidth,
           y: yStart + offset.y,
           width: thickness,
           height: barHeight,

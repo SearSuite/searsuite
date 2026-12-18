@@ -77,6 +77,8 @@ export type NodeProperties = {
   fitNumberValue?: number | undefined;
   stroke?: string | undefined;
   strokeWidth?: number | undefined;
+  /** Keeps a rectangular stroke fully inside the node's bounds. */
+  strokeInside?: boolean | undefined;
   lineDash?: number[] | undefined;
   cornerRadius?: [number, number, number, number] | undefined;
   horizontalAlign?: SheetHorizontalAlignment | undefined;

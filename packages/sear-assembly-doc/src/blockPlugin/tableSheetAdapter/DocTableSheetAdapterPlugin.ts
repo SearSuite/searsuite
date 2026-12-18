@@ -9,6 +9,7 @@ import {
   type NodeSchema,
   type ReadonlyDocNodeSchema,
   type RichDocNode,
+  type TableAxisCSR,
 } from '@searsuite/sear-domain-doc';
 import { RichDocOTActionName } from '@searsuite/sear-domain-ot';
 import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
@@ -30,6 +31,10 @@ export interface ConvertDocTableToSheetResult extends DocCommandResult {
   readonly sheetMatrix: SheetMatrix;
   /** Merge extents stored at each merged range's top-left anchor. */
   readonly cellMergeMatrix: CellMergeMatrix;
+  /** Detached sparse row dimensions, when specified by the source table. */
+  readonly rowSizes: TableAxisCSR | undefined;
+  /** Detached sparse column dimensions, when specified by the source table. */
+  readonly columnSizes: TableAxisCSR | undefined;
 }
 
 /** Projects a complete Doc table to Sheet data without changing editor state. */
@@ -100,8 +105,8 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
     commands.register(ConvertDocTableToSheetCommand, ({ table }) => ({
       id,
       execute: () => {
-        const { sheetMatrix, cellMergeMatrix } = convertDocTableToSheet(table);
-        return { pipeline: new Pipeline(id), sheetMatrix, cellMergeMatrix };
+        const { sheetMatrix, cellMergeMatrix, rowSizes, columnSizes } = convertDocTableToSheet(table);
+        return { pipeline: new Pipeline(id), sheetMatrix, cellMergeMatrix, rowSizes, columnSizes };
       },
     }));
     commands.register(ReplaceDocTableCellContentCommand, (input) => ({

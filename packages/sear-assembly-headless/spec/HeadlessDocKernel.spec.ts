@@ -39,6 +39,7 @@ import {
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   DocNodeRegistry,
+  DocTableAttribute,
   DocTableCellAttribute,
   DocTableNodeType,
   ParagraphNode,
@@ -78,7 +79,12 @@ test('optionally projects a whole Doc table to detached Sheet data through the D
   const cell = { type: DocTableNodeType.Cell, content: documentOf('右侧') } as const;
   const table: TableSchema = {
     type: DocTableNodeType.Table,
-    attrs: { rows: 1, columns: 2 },
+    attrs: {
+      rows: 1,
+      columns: 2,
+      [DocTableAttribute.RowHeights]: { shape: [1, 3], defaultValue: 32, data: [40], indices: [0, 1], indptr: [1] },
+      [DocTableAttribute.ColumnWidths]: { shape: [1, 3], defaultValue: 120, data: [80], indices: [0, 1], indptr: [1] },
+    },
     content: [
       { type: DocTableNodeType.HeaderRow, content: [anchor] },
       { type: DocTableNodeType.Row, content: [] },
@@ -95,10 +101,16 @@ test('optionally projects a whole Doc table to detached Sheet data through the D
     expect(defaultEditor.commands.has(ReplaceDocTableCellContentCommand)).toBe(false);
     expect(editor.commands.has(ReplaceDocTableCellContentCommand)).toBe(true);
     const before = editor.queries.run(ReadDocDocumentQuery, undefined);
-    const { sheetMatrix, cellMergeMatrix, success } = editor.commands.run(ConvertDocTableToSheetCommand, { table });
+    const { sheetMatrix, cellMergeMatrix, rowSizes, columnSizes, success } = editor.commands.run(ConvertDocTableToSheetCommand, { table });
     expect(success).toBe(true);
     expect(sheetMatrix.shape).toEqual([3, 3]);
     expect(cellMergeMatrix.shape).toEqual([3, 3]);
+    expect(rowSizes).toEqual(table.attrs?.[DocTableAttribute.RowHeights]);
+    expect(columnSizes).toEqual(table.attrs?.[DocTableAttribute.ColumnWidths]);
+    rowSizes!.data[0] = 48;
+    columnSizes!.data[0] = 200;
+    expect(table.attrs?.[DocTableAttribute.RowHeights]?.data).toEqual([40]);
+    expect(table.attrs?.[DocTableAttribute.ColumnWidths]?.data).toEqual([80]);
     expect(sheetMatrix.getItem(0, 0)).toEqual({ type: 'richtext', value: richText });
     expect(sheetMatrix.getItem(1, 1)).toBeNull();
     expect(sheetMatrix.getItem(2, 0)).toBeNull();
