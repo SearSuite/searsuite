@@ -1,5 +1,16 @@
 # @searsuite/sear-domain-doc-schema
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor): render sparse table dimensions and fix selection outline clipping
+  - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - feat(doc): add command to convert tables to Sheet matrices
+  - feat(doc): define table view protocol and merged cell schema
+- Updated dependencies
+  - @searsuite/sear-foundation-common@0.0.7
+
 ## 0.0.2
 
 ### Patch Changes

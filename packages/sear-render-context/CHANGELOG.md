@@ -1,5 +1,13 @@
 # @searsuite/sear-render-context
 
+## 0.0.7
+
+### Patch Changes
+
+- Update runtime and peer dependency versions to the current release contracts.
+- Updated dependencies
+  - @searsuite/sear-render-scroll@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

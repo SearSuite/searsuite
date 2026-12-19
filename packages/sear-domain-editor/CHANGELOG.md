@@ -1,5 +1,16 @@
 # @searsuite/sear-domain-editor
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - feat(doc): support Sheet-backed table rendering via dependency injection
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-doc@0.0.7
+  - @searsuite/sear-foundation-common@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

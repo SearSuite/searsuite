@@ -1,5 +1,13 @@
 # @searsuite/sear-domain-ot
 
+## 0.0.7
+
+### Patch Changes
+
+- Update runtime and peer dependency versions to the current release contracts.
+- Updated dependencies
+  - @searsuite/sear-domain-doc-schema@0.0.7
+
 ## 0.0.3
 
 ### Patch Changes

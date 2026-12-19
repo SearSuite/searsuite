@@ -1,5 +1,13 @@
 # @searsuite/sear-foundation-subscription
 
+## 0.0.7
+
+### Patch Changes
+
+- - refactor(core)!: replace feature-specific dispatch with registered capabilities
+- Updated dependencies
+  - @searsuite/sear-foundation-platform@0.0.7
+
 ## 0.0.2
 
 ### Patch Changes

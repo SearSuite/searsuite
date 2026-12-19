@@ -229,4 +229,4 @@ export { type FormulaReferenceNode } from './FormulaReferenceNode';
 export { mapFormulaReferenceNodes } from './mapFormulaReferenceNodes';
 export { type FormulaRangeMove } from './FormulaRangeMove';
 
-export { containsFormulaCall } from './FormulaAST';
+export { containsFormulaCall } from './containsFormulaCall';

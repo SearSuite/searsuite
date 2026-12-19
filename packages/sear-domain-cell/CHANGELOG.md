@@ -1,5 +1,26 @@
 # @searsuite/sear-domain-cell
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-cell-types@0.0.7
+  - @searsuite/sear-domain-doc-schema@0.0.7
+  - @searsuite/sear-domain-doc@0.0.7
+  - @searsuite/sear-domain-format@0.0.7
+  - @searsuite/sear-domain-formula-engine-ts@0.0.7
+  - @searsuite/sear-domain-formula-engine@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @searsuite/sear-assembly-config
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support embedded Sheet resizing and unify plugin extension contracts
+- Updated dependencies
+  - @searsuite/sear-domain-cell-types@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

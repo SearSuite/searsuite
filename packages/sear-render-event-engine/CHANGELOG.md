@@ -1,5 +1,28 @@
 # @searsuite/sear-render-event-engine
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(sheet)!: share view extension composition across standalone and embedded sheets
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-transaction@0.0.7
+  - @searsuite/sear-render-context@0.0.7
+  - @searsuite/sear-render-scroll@0.0.7
+  - @searsuite/sear-assembly-config@0.0.7
+  - @searsuite/sear-assembly-plugin@0.0.7
+  - @searsuite/sear-domain-state@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+  - @searsuite/sear-render-node@0.0.7
+  - @searsuite/sear-render-strategy@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

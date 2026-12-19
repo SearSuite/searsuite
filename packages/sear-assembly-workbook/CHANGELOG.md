@@ -1,5 +1,17 @@
 # @searsuite/sear-assembly-workbook
 
+## 0.0.7
+
+### Patch Changes
+
+- Update runtime and peer dependency versions to the current release contracts.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.7
+  - @searsuite/sear-assembly-setup@0.0.7
+  - @searsuite/sear-assembly-workbook-kernel@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

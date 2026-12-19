@@ -1,5 +1,20 @@
 # @searsuite/sear-domain-sheet
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.7
+  - @searsuite/sear-domain-cell-types@0.0.7
+  - @searsuite/sear-domain-matrix@0.0.7
+  - @searsuite/sear-domain-state@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

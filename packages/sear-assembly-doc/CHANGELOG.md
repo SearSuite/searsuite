@@ -1,5 +1,45 @@
 # @searsuite/sear-assembly-doc
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support embedded Sheet resizing and unify plugin extension contracts
+  - feat(editor): render sparse table dimensions and fix selection outline clipping
+  - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - feat(doc)!: add bidirectional incremental sync for embedded Sheet tables
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+  - refactor(doc)!: derive repaint and reflow from plugin declarations
+  - feat(doc): support Sheet-backed table rendering via dependency injection
+  - feat(doc): add command to convert tables to Sheet matrices
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.7
+  - @searsuite/sear-domain-transaction@0.0.7
+  - @searsuite/sear-assembly-commands@0.0.7
+  - @searsuite/sear-assembly-config@0.0.7
+  - @searsuite/sear-assembly-plugin@0.0.7
+  - @searsuite/sear-domain-cell-types@0.0.7
+  - @searsuite/sear-domain-commands@0.0.7
+  - @searsuite/sear-domain-doc-schema@0.0.7
+  - @searsuite/sear-domain-doc@0.0.7
+  - @searsuite/sear-domain-sheet@0.0.7
+  - @searsuite/sear-foundation-common@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+  - @searsuite/sear-foundation-subscription@0.0.7
+  - @searsuite/sear-plugin-cell-merge@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

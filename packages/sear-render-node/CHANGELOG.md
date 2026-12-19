@@ -1,5 +1,28 @@
 # @searsuite/sear-render-node
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor): render sparse table dimensions and fix selection outline clipping
+  - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+  - feat(doc): support Sheet-backed table rendering via dependency injection
+  - fix(sheet): correct formula evaluation, workbook references, and cell editing
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-render-context@0.0.7
+  - @searsuite/sear-render-metrics@0.0.7
+  - @searsuite/sear-assembly-config@0.0.7
+  - @searsuite/sear-assembly-doc@0.0.7
+  - @searsuite/sear-domain-cell-types@0.0.7
+  - @searsuite/sear-domain-doc@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes
