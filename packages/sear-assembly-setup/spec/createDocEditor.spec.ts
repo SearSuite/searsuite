@@ -817,10 +817,10 @@ describe('createDocEditor', () => {
         input.dispatchEvent(event);
         return event;
       };
-      pointer('mousemove', 35, 5);
+      pointer('mousemove', 75, 5);
       expect(events).toEqual(['initialize', 'enter', 'move:column-header']);
       const since = renderContext.calls.length;
-      expect(pointer('mousedown', 35, 5).defaultPrevented).toBe(true);
+      expect(pointer('mousedown', 75, 5).defaultPrevented).toBe(true);
       expect(pressed).toHaveBeenCalledTimes(1);
       expect(sheet.queries.run(readPressed, undefined)).toBe(true);
       expect(committed).toHaveBeenCalled();
@@ -831,10 +831,10 @@ describe('createDocEditor', () => {
       expect(capturedMove).toHaveBeenCalledWith({ view: { x: 45, y: 15 } });
       captured?.onRelease({ view: { x: node.x + 55, y: node.y + 25 } });
       expect(capturedRelease).toHaveBeenCalledWith({ view: { x: 55, y: 25 } });
-      pointer('mouseup', 35, 5);
-      pointer('click', 35, 5);
-      pointer('dblclick', 35, 5);
-      pointer('mousemove', 35, node.height + 10);
+      pointer('mouseup', 75, 5);
+      pointer('click', 75, 5);
+      pointer('dblclick', 75, 5);
+      pointer('mousemove', 75, node.height + 10);
       expect(events).toEqual(['initialize', 'enter', 'move:column-header', 'up', 'click', 'doubleClick', 'leave']);
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
@@ -893,25 +893,24 @@ describe('createDocEditor', () => {
       const read = () => core.getDocRenderLayoutState()!;
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const block = read().layoutCache.getBlockByIndex(0)!;
-      expect(block.rect).toEqual({ x: 0, y: 0, width: 310, height: 58 });
+      expect(block.rect).toEqual({ x: 0, y: 0, width: 350, height: 72 });
       expect(block.boxes).toBeUndefined();
       expect(read().layoutCache.getBlockByIndex(1)!.rect).toMatchObject({ width: 200 });
-      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(58);
-      expect(read().documentRect.width).toBe(310);
-      expect(renderContext.calls).toContainEqual({ name: 'fillText', args: ['MERGED', 14, expect.any(Number)] });
+      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(72);
+      expect(read().documentRect.width).toBe(350);
+      expect(renderContext.calls).toContainEqual({ name: 'fillText', args: ['MERGED', 54, expect.any(Number)] });
       for (const args of [
-        [0, 0, 10, 10],
-        [10, 0, 100, 10],
-        [110, 0, 100, 10],
-        [0, 10, 10, 24],
-        [0, 34, 10, 24],
+        [0, 0, 50, 24],
+        [50, 0, 100, 24],
+        [150, 0, 100, 24],
+        [0, 24, 50, 24],
+        [0, 48, 50, 24],
       ]) {
         expect(renderContext.calls).toContainEqual({ name: 'rect', args });
       }
-      expect(renderContext.calls).toContainEqual({ name: 'moveTo', args: [110, 0] });
-      expect(renderContext.calls).toContainEqual({ name: 'moveTo', args: [0, 34] });
-      expect(renderContext.calls.some((call) => call.name === 'fillText' && ['1', 'A'].includes(String(call.args[0]))))
-        .toBe(false);
+      for (const label of ['A', '1', '2']) {
+        expect(renderContext.calls).toContainEqual({ name: 'fillText', args: [label, expect.any(Number), expect.any(Number)] });
+      }
 
       editor.commands.run(ScrollDocViewportToCommand, { x: 150, y: 0 });
       editor.commands.run(RenderDocViewportCommand, undefined);
@@ -919,6 +918,9 @@ describe('createDocEditor', () => {
       editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 250 });
       expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual(block.rect);
       expect(read().documentRect.width).toBe(600);
+      for (const label of ['A', 'B', 'C', '1', '2']) {
+        expect(renderContext.calls).toContainEqual({ name: 'fillText', args: [label, expect.any(Number), expect.any(Number)] });
+      }
 
       const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
       const getTableNode = () => scene.getNodeByNodeKey(block.id) as DocSheetTableBlockNode;
@@ -935,13 +937,13 @@ describe('createDocEditor', () => {
         expect(cursor.apply).toHaveBeenLastCalledWith(token);
       };
       hover(5, 5, CursorToken.Default);
-      hover(65, 5, CursorToken.ColumnSelect);
-      hover(5, 20, CursorToken.RowSelect);
-      hover(175, 20, CursorToken.Cell);
+      hover(105, 5, CursorToken.ColumnSelect);
+      hover(5, 34, CursorToken.RowSelect);
+      hover(215, 34, CursorToken.Cell);
       expect(cursor.mount).toHaveBeenCalledTimes(1);
       input.dispatchEvent(new MouseEvent('mousemove', { clientX: origin.x + 25, clientY: origin.y + 90 }));
       expect(cursor.unmount).toHaveBeenCalledTimes(1);
-      hover(175, 20, CursorToken.Cell);
+      hover(215, 34, CursorToken.Cell);
       expect(cursor.mount).toHaveBeenCalledTimes(2);
       input.dispatchEvent(new MouseEvent('mouseleave'));
       expect(cursor.unmount).toHaveBeenCalledTimes(2);
@@ -963,10 +965,10 @@ describe('createDocEditor', () => {
           selectionRender.mockRestore();
         }
       };
-      select(175, 10, [11, 11, 198, 22]); // The first body pixel selects the merged cell.
-      select(275, 9, [211, 11, 98, 46]);
-      select(9, 46, [11, 35, 298, 22]);
-      select(9, 9, [11, 11, 298, 46]);
+      select(215, 24, [51, 25, 198, 22]); // The first body pixel selects the merged cell.
+      select(315, 9, [251, 25, 98, 46]);
+      select(9, 60, [51, 49, 298, 22]);
+      select(9, 9, [51, 25, 298, 46]);
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
 
@@ -981,7 +983,7 @@ describe('createDocEditor', () => {
         });
       };
 
-      select(175, 10, [11, 11, 198, 22]); // Covered position of the merged anchor.
+      select(215, 24, [51, 25, 198, 22]); // Covered position of the merged anchor.
       let paintStart = renderContext.calls.length;
       const readEditModel = jest.spyOn(SheetCellEditorPlugin.prototype, 'readEditModel');
       const renderEditor = jest.spyOn(SheetCellEditorView.prototype, 'render');
@@ -990,7 +992,7 @@ describe('createDocEditor', () => {
         expect(readEditModel.mock.results.some((result) => result.type === 'return' && result.value)).toBe(true);
         expect(renderEditor).toHaveBeenCalled();
         assertPainted('LOCAL', paintStart);
-        hover(175, 20, CursorToken.Text);
+        hover(215, 34, CursorToken.Text);
       } finally {
         readEditModel.mockRestore();
         renderEditor.mockRestore();
@@ -1020,7 +1022,7 @@ describe('createDocEditor', () => {
       assertPainted('LOCAL', paintStart);
       expectRetained();
 
-      select(225, 20, [211, 11, 98, 22]);
+      select(265, 34, [251, 25, 98, 22]);
       keyboard.onEdit?.();
       keyboard.onSelectAll?.();
       typeText('DISCARDED');
@@ -1031,9 +1033,9 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(committed);
 
       // The third logical column is the second source child beside the merge.
-      select(225, 20, [211, 11, 98, 22]);
+      select(265, 34, [251, 25, 98, 22]);
       typeText('EDITED RIGHT');
-      select(25, 46, [11, 35, 98, 22]); // Click-away commits and selects the new cell.
+      select(65, 60, [51, 49, 98, 22]); // Click-away commits and selects the new cell.
       expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].content[1])
         .toMatchObject({ content: [{ content: [{ text: 'EDITED RIGHT' }] }] });
       typeText('123');
@@ -1044,7 +1046,7 @@ describe('createDocEditor', () => {
       expectRetained();
       // A logical hole in a ragged imported row has no source cell. Reject and restore it in place.
       const raggedBefore = editor.queries.run(ReadDocDocumentQuery, undefined);
-      select(225, 46, [211, 35, 98, 22]);
+      select(265, 60, [251, 49, 98, 22]);
       typeText('NO SOURCE CELL');
       keyboard.onEnter?.(false);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(raggedBefore);
@@ -1055,7 +1057,7 @@ describe('createDocEditor', () => {
       keyboard.onEscape?.();
 
       const originalSource = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
-      select(225, 20, [211, 11, 98, 22]);
+      select(265, 34, [251, 25, 98, 22]);
       typeText('PENDING');
       // A Doc command on another cell translates to one Sheet update and keeps the draft.
       expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
@@ -1069,7 +1071,7 @@ describe('createDocEditor', () => {
 
       // Updating the cell being edited cancels the stale draft but retains the Sheet runtime.
       const source = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
-      select(175, 10, [11, 11, 198, 22]);
+      select(215, 24, [51, 25, 198, 22]);
       typeText('STALE DRAFT');
       expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
         table: source, tableIndex: 0, row: 0, column: 0, content: createRichDocument('NEW SOURCE'),
@@ -1090,12 +1092,12 @@ describe('createDocEditor', () => {
         columnWidths: { shape: [1, 3], defaultValue: 100, data: [140, 80], indices: [0, 2], indptr: [0, 2] },
       });
       expect(resized.document[0].content).toEqual(beforeResize.document[0].content);
-      expect(getTableNode().positionRect).toMatchObject({ width: 330, height: 74 });
+      expect(getTableNode().positionRect).toMatchObject({ width: 370, height: 88 });
       expectRetained();
       keyboard.onUndo?.();
       keyboard.onUndo?.();
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(beforeResize);
-      expect(getTableNode().positionRect).toMatchObject({ width: 310, height: 58 });
+      expect(getTableNode().positionRect).toMatchObject({ width: 350, height: 72 });
       expectRetained();
       keyboard.onRedo?.();
       keyboard.onRedo?.();
@@ -1105,7 +1107,7 @@ describe('createDocEditor', () => {
       keyboard.onUndo?.();
 
       const staleTable = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
-      select(175, 10, [11, 11, 198, 22]);
+      select(215, 24, [51, 25, 198, 22]);
       typeText('UNCOMMITTED');
       const next = editor.queries.run(ReadDocDocumentQuery, undefined).document;
       const text = next[0].content[0].content[0].content[0].content[0] as TextNode;
@@ -1119,7 +1121,7 @@ describe('createDocEditor', () => {
         table: staleTable, tableIndex: 0, row: 0, column: 0, content: createRichDocument('STALE'),
       }).applied).toBe(false);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(updated);
-      select(175, 10, [11, 11, 198, 22]);
+      select(215, 24, [51, 25, 198, 22]);
       keyboard.onEdit?.();
       keyboard.onSelectAll?.();
       expect(bindings.getEmbeddedInputOwner()?.clipboard?.onCopy?.()?.formats['text/plain']).toBe('UPDATED');

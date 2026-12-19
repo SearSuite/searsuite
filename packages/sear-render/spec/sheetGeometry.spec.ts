@@ -95,19 +95,19 @@ describe('sheet geometry helpers', () => {
     });
   });
 
-  it('skips end-bound lookups when the viewport bottom-right is before the sheet origin', () => {
+  it('bounds the viewport buffer when the visible slice is before the sheet body', () => {
     const scroll = {
-      getState: () => ({ x: -20, y: -20, deltaX: 0, deltaY: 0 }),
+      getState: () => ({ x: 0, y: 0, deltaX: 0, deltaY: 0 }),
       getShape: () => [10, 10] as [number, number],
     } as unknown as ScrollManager;
     const rowSizes = dimensions([10, 10, 10]);
     const columnSizes = dimensions([10, 10, 10]);
 
-    expect(computeViewportRange(scroll, rowSizes, columnSizes)).toEqual({
+    expect(computeViewportRange(scroll, rowSizes, columnSizes, { x: 50, y: 24 })).toEqual({
       startCol: 0,
-      endCol: 2,
+      endCol: 0,
       startRow: 0,
-      endRow: 2,
+      endRow: 0,
     });
   });
 });

@@ -4,7 +4,6 @@ import { cloneCellMatrixElement, type SheetMatrix } from '@searsuite/sear-domain
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 import { createTableAxisDimensions } from '../../createTableAxisDimensions';
 import { measureEmbeddedSheet } from './measureEmbeddedSheet';
-import { docSheetTableHeaderOffset } from './DocSheetTableHeaders';
 import { mountEmbeddedSheetView, type EmbeddedSheetHost } from './mountEmbeddedSheetView';
 
 /** Creates a Sheet presentation of detached cell values, merges and dimensions for a document block. */
@@ -22,7 +21,8 @@ export function createDocEmbeddedSearCoreEditor({
   const [rows, columns] = sheetMatrix.shape;
   const rowSizes = createTableAxisDimensions(rowSizeData, rows, defaultSheetConfig.defaultRowSize);
   const columnSizes = createTableAxisDimensions(columnSizeData, columns, defaultSheetConfig.defaultColumnSize);
-  const size = measureEmbeddedSheet(rowSizes, columnSizes, docSheetTableHeaderOffset);
+  const headerOffset = { x: defaultSheetConfig.sheetOffsetX, y: defaultSheetConfig.sheetOffsetY };
+  const size = measureEmbeddedSheet(rowSizes, columnSizes, headerOffset);
 
   return {
     getSize: () => size,
@@ -31,7 +31,7 @@ export function createDocEmbeddedSearCoreEditor({
         host,
         size,
         { sheetMatrix: sheetMatrix.cloneForStaging(cloneCellMatrixElement), cellMergeMatrix, rowSizes, columnSizes },
-        docSheetTableHeaderOffset,
+        headerOffset,
       ),
   };
 }

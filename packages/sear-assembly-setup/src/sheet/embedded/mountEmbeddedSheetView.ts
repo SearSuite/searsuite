@@ -29,7 +29,7 @@ import {
   type SheetCellEditorPointerInput,
   type SheetCellEditorViewRuntime,
   SheetCellMergeRender,
-  SheetGridRender,
+  SheetGridView,
   SheetSelectionView,
   type SheetGridRenderContext,
 } from '@searsuite/sear-render';
@@ -57,7 +57,7 @@ import {
 } from '@searsuite/sear-render-registry';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
-import { createDocSheetTableHeaderNodes } from './DocSheetTableHeaders';
+import { registerSheetGridViews } from '../runtimePlugin/render/registerSheetViews';
 import { EmbeddedSheetPointerCapture } from './EmbeddedSheetPointerCapture';
 import { EmbeddedSheetCursorEngine } from './EmbeddedSheetCursorEngine';
 import { DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation } from './EmbeddedSheetViewExtensions';
@@ -76,7 +76,7 @@ export interface EmbeddedSheetHost {
   readonly viewExtensions?: readonly EmbeddedSheetViewImplementation[] | undefined;
 }
 
-/** Mounts the Sheet body and the Doc table headers on the host's paint surface. */
+/** Mounts the shared Sheet grid and headers on the host's paint surface. */
 export function mountEmbeddedSheetView(
   host: EmbeddedSheetHost,
   size: { readonly width: number; readonly height: number },
@@ -154,8 +154,6 @@ function assembleEmbeddedSheetView(
   const geometry = {
     get rowSizes() { return readSheetRowSizes(dataEngine)!; },
     get columnSizes() { return readSheetColumnSizes(dataEngine)!; },
-    offsetX: headerOffset.x,
-    offsetY: headerOffset.y,
   };
   const runtime: SheetGridRenderContext = {
     configEngine,
@@ -167,8 +165,9 @@ function assembleEmbeddedSheetView(
   container.registerInstance(SheetCellVisualReaderRegistry.symbol, visuals);
   container.registerInstance(SheetRenderCoordinatorManager.symbol, coordinator);
   lifecycle.add(registerSheetCellStyleView(visuals, container.resolve(SheetCellStyleRegistry.symbol)));
-  const grid = new SheetGridRender(visuals);
-  const merges = new SheetCellMergeRender(visuals);
+  registerSheetGridViews(container);
+  const grid = container.resolve<SheetGridView>(SheetGridView.symbol);
+  const merges = container.resolve<SheetCellMergeRender>(SheetCellMergeRender.symbol);
   let previous: PositionRectProps | undefined;
   let contentDirty = false;
   let contentFrame: number | undefined;
@@ -321,7 +320,6 @@ function assembleEmbeddedSheetView(
   sealSheetViewWrites(views, assertWrite);
   selectionView.enforceRuntimeWriteBoundary(assertWrite);
 
-  const headersKey = 'DocSheetTableHeaders';
   function prepareContent(rect: PositionRectProps): void {
     if (!contentDirty && previous && previous.x === rect.x && previous.y === rect.y &&
       previous.width === rect.width && previous.height === rect.height) return;
@@ -331,11 +329,10 @@ function assembleEmbeddedSheetView(
       scene.markRemovePluginNode(grid.key.key, { markDirty: false });
       scene.markRemovePluginNode(merges.key.key, { markDirty: false });
     }
-    scene.updateViewportNodes(grid.key.key, grid.render(runtime, headerOffset, scene.getPluginNodes(grid.key.key)));
+    scene.updateViewportNodes(grid.key.key, grid.renderScrolled(runtime, scene.getPluginNodes(grid.key.key)));
     if (!previous || contentDirty) {
       scene.addPluginNode(merges.key.key, merges.render(runtime, headerOffset), { markDirty: false });
     }
-    scene.addPluginNode(headersKey, createDocSheetTableHeaderNodes(geometry, rect, scrollManager), { markDirty: false });
     contentDirty = false;
     previous = rect;
   }

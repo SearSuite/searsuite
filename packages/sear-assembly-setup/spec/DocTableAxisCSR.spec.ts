@@ -48,9 +48,9 @@ it('uses the existing Sheet CSR storage format for persisted Doc table dimension
     ],
   };
   const projection = convertDocTableToSheet(table);
-  expect(createDocEmbeddedSearCoreEditor(projection).getSize()).toEqual({ width: 410, height: 162 });
+  expect(createDocEmbeddedSearCoreEditor(projection).getSize()).toEqual({ width: 450, height: 176 });
   const defaultProjection = convertDocTableToSheet({ type: table.type, content: table.content ?? [] });
-  expect(createDocEmbeddedSearCoreEditor(defaultProjection).getSize()).toEqual({ width: 310, height: 106 });
+  expect(createDocEmbeddedSearCoreEditor(defaultProjection).getSize()).toEqual({ width: 350, height: 120 });
   expect(attrs[DocTableAttribute.RowHeights].data).toEqual([40, 48]);
   expect(attrs[DocTableAttribute.ColumnWidths].data).toEqual([80, 200]);
 });
