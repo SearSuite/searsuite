@@ -1,5 +1,101 @@
 # @searsuite/sear-render
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor): reuse shared Sheet grid and headers in embedded Doc tables
+  - feat(editor)!: support embedded Sheet resizing and unify plugin extension contracts
+  - feat(editor): render sparse table dimensions and fix selection outline clipping
+  - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - feat(sheet)!: share view extension composition across standalone and embedded sheets
+  - refactor(doc): reuse shared Sheet cell editing architecture for embedded tables
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+  - feat(doc): enable pointer selection in Sheet-backed tables
+  - feat(doc): support Sheet-backed table rendering via dependency injection
+  - fix(sheet): correct formula evaluation, workbook references, and cell editing
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.7
+  - @searsuite/sear-domain-transaction@0.0.7
+  - @searsuite/sear-plugin-dropdown@0.0.7
+  - @searsuite/sear-plugin-history@0.0.7
+  - @searsuite/sear-render-context@0.0.7
+  - @searsuite/sear-render-input@0.0.7
+  - @searsuite/sear-render-metrics@0.0.7
+  - @searsuite/sear-render-scroll@0.0.7
+  - @searsuite/sear-assembly-commands@0.0.7
+  - @searsuite/sear-assembly-config@0.0.7
+  - @searsuite/sear-assembly-core@0.0.7
+  - @searsuite/sear-assembly-doc@0.0.7
+  - @searsuite/sear-assembly-plugin@0.0.7
+  - @searsuite/sear-domain-cell-types@0.0.7
+  - @searsuite/sear-domain-cell@0.0.7
+  - @searsuite/sear-domain-commands@0.0.7
+  - @searsuite/sear-domain-doc@0.0.7
+  - @searsuite/sear-domain-formula-engine-ts@0.0.7
+  - @searsuite/sear-domain-formula-engine@0.0.7
+  - @searsuite/sear-domain-matrix@0.0.7
+  - @searsuite/sear-domain-sheet@0.0.7
+  - @searsuite/sear-domain-state@0.0.7
+  - @searsuite/sear-foundation-common@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+  - @searsuite/sear-foundation-subscription@0.0.7
+  - @searsuite/sear-plugin-alignment@0.0.7
+  - @searsuite/sear-plugin-cell-border@0.0.7
+  - @searsuite/sear-plugin-cell-editor@0.0.7
+  - @searsuite/sear-plugin-cell-format@0.0.7
+  - @searsuite/sear-plugin-cell-merge@0.0.7
+  - @searsuite/sear-plugin-checkbox@0.0.7
+  - @searsuite/sear-plugin-data-validation@0.0.7
+  - @searsuite/sear-plugin-filter@0.0.7
+  - @searsuite/sear-plugin-fixed-row@0.0.7
+  - @searsuite/sear-plugin-formula@0.0.7
+  - @searsuite/sear-plugin-freeze@0.0.7
+  - @searsuite/sear-plugin-resize@0.0.7
+  - @searsuite/sear-plugin-selection@0.0.7
+  - @searsuite/sear-render-coord@0.0.7
+  - @searsuite/sear-render-cursor@0.0.7
+  - @searsuite/sear-render-event-engine@0.0.7
+  - @searsuite/sear-render-node@0.0.7
+  - @searsuite/sear-render-registry@0.0.7
+  - @searsuite/sear-sheet-editor-contract@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

@@ -1,5 +1,53 @@
 # @searsuite/sear-assembly-core
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support embedded Sheet resizing and unify plugin extension contracts
+  - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - feat(sheet)!: share view extension composition across standalone and embedded sheets
+  - refactor(doc): reuse shared Sheet cell editing architecture for embedded tables
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+  - refactor(doc)!: derive repaint and reflow from plugin declarations
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.7
+  - @searsuite/sear-domain-transaction@0.0.7
+  - @searsuite/sear-render-context@0.0.7
+  - @searsuite/sear-render-engine@0.0.7
+  - @searsuite/sear-render-metrics@0.0.7
+  - @searsuite/sear-render-scroll@0.0.7
+  - @searsuite/sear-assembly-commands@0.0.7
+  - @searsuite/sear-assembly-config@0.0.7
+  - @searsuite/sear-assembly-doc-kernel@0.0.7
+  - @searsuite/sear-assembly-doc@0.0.7
+  - @searsuite/sear-assembly-plugin@0.0.7
+  - @searsuite/sear-assembly-sheet-kernel@0.0.7
+  - @searsuite/sear-domain-doc-schema@0.0.7
+  - @searsuite/sear-domain-doc@0.0.7
+  - @searsuite/sear-domain-editor@0.0.7
+  - @searsuite/sear-domain-sheet@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+  - @searsuite/sear-foundation-subscription@0.0.7
+  - @searsuite/sear-render-event-engine@0.0.7
+  - @searsuite/sear-render-node@0.0.7
+  - @searsuite/sear-render-registry@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

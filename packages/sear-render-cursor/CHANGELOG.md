@@ -1,5 +1,21 @@
 # @searsuite/sear-render-cursor
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(sheet)!: share view extension composition across standalone and embedded sheets
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-core@0.0.7
+  - @searsuite/sear-assembly-plugin@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+  - @searsuite/sear-render-event-engine@0.0.7
+  - @searsuite/sear-render-registry@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

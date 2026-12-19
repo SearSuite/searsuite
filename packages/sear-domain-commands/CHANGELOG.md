@@ -1,5 +1,15 @@
 # @searsuite/sear-domain-commands
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(doc)!: add bidirectional incremental sync for embedded Sheet tables
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.7
+  - @searsuite/sear-domain-doc@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

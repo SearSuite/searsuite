@@ -1,5 +1,15 @@
 # @searsuite/sear-render-scroll
 
+## 0.0.7
+
+### Patch Changes
+
+- Update runtime and peer dependency versions to the current release contracts.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-config@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

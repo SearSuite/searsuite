@@ -1,5 +1,11 @@
 # @searsuite/sear-domain-format
 
+## 0.0.7
+
+### Patch Changes
+
+- - fix(sheet): correct formula evaluation, workbook references, and cell editing
+
 ## 0.0.5
 
 ### Patch Changes

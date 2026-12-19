@@ -1,5 +1,29 @@
 # @searsuite/sear-assembly-headless
 
+## 0.0.7
+
+### Patch Changes
+
+- Update runtime and peer dependency versions to the current release contracts.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-plugin-collab@0.0.7
+  - @searsuite/sear-assembly-commands@0.0.7
+  - @searsuite/sear-assembly-doc-kernel@0.0.7
+  - @searsuite/sear-assembly-sheet-kernel@0.0.7
+  - @searsuite/sear-assembly-workbook-kernel@0.0.7
+  - @searsuite/sear-domain-formula-engine-ts@0.0.7
+  - @searsuite/sear-domain-formula-engine@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+  - @searsuite/sear-node-adapters@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

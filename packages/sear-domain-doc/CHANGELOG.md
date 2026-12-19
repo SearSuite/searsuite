@@ -1,5 +1,16 @@
 # @searsuite/sear-domain-doc
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - refactor(core)!: replace feature-specific dispatch with registered capabilities
+  - feat(doc): add command to convert tables to Sheet matrices
+  - feat(doc): define table view protocol and merged cell schema
+- Updated dependencies
+  - @searsuite/sear-domain-doc-schema@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

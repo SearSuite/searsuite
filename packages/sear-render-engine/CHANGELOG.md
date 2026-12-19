@@ -1,5 +1,25 @@
 # @searsuite/sear-render-engine
 
+## 0.0.7
+
+### Patch Changes
+
+- Update runtime and peer dependency versions to the current release contracts.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.7
+  - @searsuite/sear-render-context@0.0.7
+  - @searsuite/sear-render-scroll@0.0.7
+  - @searsuite/sear-assembly-config@0.0.7
+  - @searsuite/sear-domain-matrix@0.0.7
+  - @searsuite/sear-render-node@0.0.7
+  - @searsuite/sear-render-registry@0.0.7
+  - @searsuite/sear-render-strategy@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

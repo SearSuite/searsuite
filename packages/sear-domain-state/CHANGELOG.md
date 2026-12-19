@@ -1,5 +1,13 @@
 # @searsuite/sear-domain-state
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+- Updated dependencies
+  - @searsuite/sear-foundation-common@0.0.7
+
 ## 0.0.5
 
 ### Patch Changes

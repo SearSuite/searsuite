@@ -1,5 +1,15 @@
 # @searsuite/sear-render-input
 
+## 0.0.7
+
+### Patch Changes
+
+- Update runtime and peer dependency versions to the current release contracts.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-commands@0.0.7
+  - @searsuite/sear-render-node@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes

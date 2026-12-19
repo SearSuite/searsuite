@@ -1,5 +1,12 @@
 # @searsuite/sear-foundation-platform
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - feat(sheet)!: share view extension composition across standalone and embedded sheets
+
 ## 0.0.2
 
 ### Patch Changes

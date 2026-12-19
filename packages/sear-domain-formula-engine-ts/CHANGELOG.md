@@ -1,5 +1,19 @@
 # @searsuite/sear-domain-formula-engine-ts
 
+## 0.0.7
+
+### Patch Changes
+
+- - feat(editor)!: support sparse table dimensions and consolidate shared editor infrastructure
+  - fix(sheet): correct formula evaluation, workbook references, and cell editing
+  - Refresh the generated MROUND function help.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-format@0.0.7
+  - @searsuite/sear-domain-formula-engine@0.0.7
+  - @searsuite/sear-foundation-platform@0.0.7
+
 ## 0.0.6
 
 ### Patch Changes
