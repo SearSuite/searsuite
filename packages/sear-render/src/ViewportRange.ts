@@ -62,7 +62,8 @@ export function computeViewportRange(
   }
 
   // Find the last visible column (right edge >= viewLeft)
-  let endCol = totalCols - 1;
+  // A viewport entirely inside the header needs at most the first buffered cell.
+  let endCol = viewRight <= 0 ? Math.min(0, totalCols - 1) : totalCols - 1;
   if (viewRight > 0 && totalCols > 0) {
     try {
       endCol = columnSizes.getRightBoundaryColIndexByDimension(viewRight);
@@ -85,7 +86,7 @@ export function computeViewportRange(
   }
 
   // Find the last visible row
-  let endRow = totalRows - 1;
+  let endRow = viewBottom <= 0 ? Math.min(0, totalRows - 1) : totalRows - 1;
   if (viewBottom > 0 && totalRows > 0) {
     try {
       endRow = rowSizes.getRightBoundaryColIndexByDimension(viewBottom);
