@@ -16,7 +16,7 @@ import {
   type RichTextRunRenderContribution,
 } from '@searsuite/sear-render-node';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
-import { type DocInputBindingRegistryCapability } from './DocViewCapabilities';
+import { type DocInputBindingRegistryCapability, type DocKeyboardHandlerScope } from './DocViewCapabilities';
 
 /** Render phase reported by virtual document layout instrumentation. */
 export type DocVirtualLayoutRenderPhase = 'initial' | 'realtime';
@@ -279,8 +279,8 @@ function createDocKeyboardBindingRegistrationRecorder(
   return {
     registerTextHandlers: bindings.registerTextHandlers.bind(bindings),
     /** Registers native shortcuts and returns ownership of their disposal to the host. */
-    registerKeyboardHandlers(handlers: KeyboardRouterHandlers): () => void {
-      const unregister = bindings.registerKeyboardHandlers(handlers);
+    registerKeyboardHandlers(handlers: KeyboardRouterHandlers, scope?: DocKeyboardHandlerScope): () => void {
+      const unregister = bindings.registerKeyboardHandlers(handlers, scope);
       unregisterHandlers.push(unregister);
       return unregister;
     },

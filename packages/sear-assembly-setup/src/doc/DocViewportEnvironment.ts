@@ -14,6 +14,7 @@ import {
 } from './DocEditorRuntimeConfiguration';
 import { DocEditorLifecycleState } from './DocEditorLifecycleState';
 import { ResizeDocViewportCommand } from './DocViewportCommands';
+import { type DocVerticalViewportAnchor } from './DocVirtualLayoutSupport';
 
 /** Owns standalone document root geometry, viewport state, and host resize observation. */
 @Injectable()
@@ -35,7 +36,7 @@ export class DocViewportEnvironment {
   readonly #commands: DocCommandBus;
   #teardownToken: object | undefined;
   #destroyed = false;
-  #pendingZoomScroll: { x: number; y: number } | null = null;
+  #pendingZoomScroll: { x: number; verticalAnchor?: DocVerticalViewportAnchor } | null = null;
 
   /** Reserves viewport cleanup and scroll disconnection for the editor owner. */
   public enforceTeardownBoundary(ownerToken: object): void {
@@ -72,7 +73,7 @@ export class DocViewportEnvironment {
     this.#lifecycle = lifecycle;
     this.#commands = commands;
     this.#currentViewport = { ...configuration.initialViewport };
-    this.#currentContentRect = { ...configuration.resolveContentRect(this.#currentViewport) };
+    this.#currentContentRect = { ...configuration.resolveContentRect(this.getViewport()) };
   }
 
   /** Starts observing root resize changes. */
@@ -112,33 +113,38 @@ export class DocViewportEnvironment {
 
   /** Returns the current editable content rectangle. */
   public getContentRect(): DocEditorContentRect {
-    const bottomInset = this.#currentViewport.height - this.#currentContentRect.y - this.#currentContentRect.height;
-    return {
-      ...this.#currentContentRect,
-      height: Math.max(0, this.getViewport().height - this.#currentContentRect.y - bottomInset),
-    };
+    return { ...this.#currentContentRect };
   }
 
-  /** Applies display zoom while retaining the host-resolved text wrapping width. */
+  /** Applies display zoom and resolves text layout from the new logical viewport. */
   public applyViewScale(scale: number): void {
     if (!this.#commands.isExecuting()) throw new SearError('Doc zoom must run through editor.commands.run(...).');
     const previous = this.getViewport();
     const scroll = this.#scrollManager.getState();
+    const previousContentY = this.#currentContentRect.y;
     this.#renderEngine.setViewScale(scale);
     const viewport = this.getViewport();
+    this.#currentContentRect = { ...this.#configuration.resolveContentRect(viewport) };
     this.#pendingZoomScroll = {
       x: scroll.x === 0 ? 0 : scroll.x + (previous.width - viewport.width) / 2,
-      y: scroll.y === 0 ? 0 : scroll.y + (previous.height - viewport.height) / 2,
+      ...(scroll.y > 0
+        ? {
+            verticalAnchor: {
+              documentY: Math.max(0, scroll.y + previous.height / 2 - previousContentY),
+              viewportY: viewport.height / 2 - this.#currentContentRect.y,
+            },
+          }
+        : {}),
     };
     this.#scrollManager.resize(viewport.width, viewport.height);
   }
 
-  /** Restores the zoom anchor after layout has updated the scroll boundaries. */
-  public applyPendingZoomScroll(): void {
+  /** Consumes the pending zoom position for the next layout pass. */
+  public takePendingZoomScroll(): { x: number; verticalAnchor?: DocVerticalViewportAnchor } | null {
     if (!this.#commands.isExecuting()) throw new SearError('Doc zoom must run through editor.commands.run(...).');
     const pending = this.#pendingZoomScroll;
     this.#pendingZoomScroll = null;
-    if (pending) this.#scrollManager.scrollTo(pending.x, pending.y);
+    return pending;
   }
 
   /** Resolves render-root offset in host-view coordinates. */
@@ -152,13 +158,13 @@ export class DocViewportEnvironment {
       throw new SearError('Doc viewport changes must run through editor.commands.run(...).');
     }
     this.#currentViewport = { width: size.width, height: size.height };
-    this.#currentContentRect = { ...this.#configuration.resolveContentRect(this.#currentViewport) };
     this.#renderEngine.resize(
       this.#currentViewport.width,
       this.#currentViewport.height,
       this.#configEngine.getDefaultConfig().devicePixelRatio,
     );
     const viewport = this.getViewport();
+    this.#currentContentRect = { ...this.#configuration.resolveContentRect(viewport) };
     this.#scrollManager.resize(viewport.width, viewport.height);
   }
 

@@ -220,6 +220,7 @@ export class DocRenderCoordinator {
     if (!options.reuseLayout && this.#renderLayouts.revealChangedCaret(currentContentRect, currentViewport)) {
       layout = this.#renderLayouts.prepareRenderLayout(currentContentRect, currentViewport);
     }
+    const layoutScroll = this.#scrollManager.getState();
     this.#renderLayouts.recordRenderPrepareTiming(prepareMode, this.#platform.now() - prepareStart);
     const frameLayout = { ...layout, blockLayoutDiff: layout.blockLayoutDiff.forBlocks(layout.visibleBlocks) };
     const contentViews = this.#searCoreDoc.getViewExtensions().getAll().filter((view) => view.requiresDocumentLayout);
@@ -254,6 +255,15 @@ export class DocRenderCoordinator {
 
     this.#updateTextInputPosition(layout.cursorX, layout.cursorY, layout.composingCaretPixelOffset);
     this.#renderEngine.render(this.#sceneGraph);
+    // A scroll scheduled during layout is already represented in this complete frame.
+    if (
+      this.#scrollRenderFrame !== null &&
+      this.#scrollManager.getState() === layoutScroll &&
+      !this.#scrollManager.hasUnrenderedScroll()
+    ) {
+      this.#platform.cancelAnimationFrame(this.#scrollRenderFrame);
+      this.#scrollRenderFrame = null;
+    }
     this.#renderLayouts.recordBlockRenderDebugSnapshot(
       createBlockRenderDebugSnapshot(
         frameLayout,

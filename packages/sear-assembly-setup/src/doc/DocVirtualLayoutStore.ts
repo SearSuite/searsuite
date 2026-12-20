@@ -29,6 +29,8 @@ import {
   formatMaterializedIndexes,
   type DocCursorPos,
   type DocEditorViewport,
+  type DocVerticalBlockAnchor,
+  type DocVerticalViewportAnchor,
   type DocVirtualLayoutInput,
   type DocVirtualLayoutResult,
   type DocVirtualLayoutSummary,
@@ -193,6 +195,21 @@ export class DocVirtualLayoutStore {
     );
   }
 
+  /** Captures the reading block before reflow changes its geometry. */
+  public captureVerticalAnchor(
+    document: readonly RichDocNode[],
+    point: DocVerticalViewportAnchor,
+  ): DocVerticalBlockAnchor | undefined {
+    if (this.#document !== document) return undefined;
+    const block = this.#index.getByIndex(this.#index.findIndexAt(point.documentY));
+    if (!block) return undefined;
+    return {
+      index: block.index,
+      fraction: Math.max(0, Math.min(1, (point.documentY - block.rect.y) / Math.max(1, block.flowHeight))),
+      viewportY: point.viewportY,
+    };
+  }
+
   public prepare(input: DocVirtualLayoutInput, previous?: DocVirtualLayoutResult): DocVirtualLayoutResult {
     this.#assertCommandWrite();
     const totalStart = this.#platform.now();
@@ -210,11 +227,12 @@ export class DocVirtualLayoutStore {
     }
     const reused = sameGeometry && this.#document === input.document;
     const defaultHeight = Math.max(1, this.#measurements.measureSpace(input.font ?? '16px sans-serif').height);
+    const anchor = input.verticalAnchor;
     let index = this.#prepareIndex(input, contentWidth, defaultHeight, sameGeometry);
     const documentModelMs = this.#readElapsed(documentModelStart);
 
     const viewportRangeStart = this.#platform.now();
-    const visibleRange = this.#computeMaterializationRange(input.viewport, index, defaultHeight);
+    const visibleRange = this.#computeMaterializationRange(input.viewport, index, defaultHeight, anchor?.index);
     const cursor = input.selection.head.path[0];
     const cursorBlockIndex = Number.isInteger(cursor) && cursor >= 0 && cursor < index.length ? cursor : null;
     const materializedIndexes = this.#createMaterializedIndexes(visibleRange, cursorBlockIndex);
@@ -284,6 +302,11 @@ export class DocVirtualLayoutStore {
       width: index.contentWidth,
       height: Math.max(1, index.height),
     };
+    const nextAnchor = anchor ? index.getByIndex(anchor.index) : null;
+    const anchoredScrollY =
+      nextAnchor && anchor
+        ? nextAnchor.rect.y + nextAnchor.flowHeight * anchor.fraction - anchor.viewportY
+        : undefined;
 
     // Publish only after the complete candidate geometry and navigation window have been built.
     this.#index = index;
@@ -344,6 +367,7 @@ export class DocVirtualLayoutStore {
       cursorX: documentRect.x + cursorRelative.x,
       cursorY: documentRect.y + cursorRelative.y,
       composingCaretPixelOffset,
+      ...(anchoredScrollY === undefined ? {} : { anchoredScrollY }),
     });
   }
 
@@ -393,11 +417,16 @@ export class DocVirtualLayoutStore {
     return tree;
   }
 
-  #computeMaterializationRange(viewport: DocEditorViewport, index: DocBlockIndex, defaultHeight: number) {
+  #computeMaterializationRange(
+    viewport: DocEditorViewport,
+    index: DocBlockIndex,
+    defaultHeight: number,
+    anchorIndex?: number,
+  ) {
     if (index.length === 0) return { start: 0, end: -1 };
     const overscan = Math.max(1, Math.ceil(viewport.height / defaultHeight));
     const count = overscan * 3;
-    const anchor = index.findIndexAt(this.#scrollManager.getState().y);
+    const anchor = anchorIndex ?? index.findIndexAt(this.#scrollManager.getState().y);
     const start = Math.min(Math.max(0, anchor - overscan), Math.max(0, index.length - count));
     return { start, end: Math.min(index.length - 1, start + count - 1) };
   }

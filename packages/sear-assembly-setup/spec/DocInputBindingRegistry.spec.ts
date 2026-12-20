@@ -1,5 +1,6 @@
 import { TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { DocInputBindingRegistry } from '../src/doc/DocInputBindingRegistry';
+import { DocKeyboardHandlerScope } from '../src/doc/DocViewCapabilities';
 
 describe('DocInputBindingRegistry text stream', () => {
   it('forwards both text phases in order without altering the event', () => {
@@ -94,35 +95,45 @@ describe('Doc keyboard extension composition', () => {
     expect(onEnter).toHaveBeenCalledWith(true, true);
     expect(bindings.onTab).toBeUndefined();
   });
-  it('routes text and action keys exclusively to the active embedded input owner', () => {
+  it('routes focused content to the embedded owner while keeping editor-wide shortcuts available', () => {
     const registry = new DocInputBindingRegistry();
     const docText = jest.fn();
     const embeddedText = jest.fn();
     const docEnter = jest.fn();
     const embeddedEnter = jest.fn();
+    const editorZoom = jest.fn();
+    const embeddedZoom = jest.fn();
     const onEdit = jest.fn();
     let active = false;
     registry.registerTextHandlers({ onTextInput: docText });
     registry.registerKeyboardHandlers({ onEnter: docEnter });
+    const disposeZoom = registry.registerKeyboardHandlers({ onZoomIn: editorZoom }, DocKeyboardHandlerScope.Editor);
     const dispose = registry.registerEmbeddedInputOwner({
       isActive: () => active,
       text: { onTextInput: embeddedText },
-      keyboard: { onEnter: embeddedEnter, onEdit },
+      keyboard: { onEnter: embeddedEnter, onEdit, onZoomIn: embeddedZoom },
     });
     const text = registry.createTextHandlers();
     const keyboard = registry.createKeyboardHandlers();
     const event = { kind: TextInputKind.Text, text: 'input' } as const;
     text.onTextInput?.(event);
     keyboard.onEnter?.(false);
+    keyboard.onZoomIn?.();
     active = true;
     text.onTextInput?.(event);
     keyboard.onEnter?.(false);
     keyboard.onEdit?.();
+    keyboard.onZoomIn?.();
     expect(docText).toHaveBeenCalledTimes(1);
     expect(embeddedText).toHaveBeenCalledWith(event);
     expect(docEnter).toHaveBeenCalledTimes(1);
     expect(embeddedEnter).toHaveBeenCalledTimes(1);
     expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(editorZoom).toHaveBeenCalledTimes(2);
+    expect(embeddedZoom).not.toHaveBeenCalled();
+    disposeZoom();
+    keyboard.onZoomIn?.();
+    expect(embeddedZoom).toHaveBeenCalledTimes(1);
     dispose();
     expect(registry.hasEmbeddedInputOwner()).toBe(false);
     expect(registry.createKeyboardHandlers().onEdit).toBeUndefined();

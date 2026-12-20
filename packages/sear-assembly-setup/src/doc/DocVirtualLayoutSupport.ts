@@ -15,11 +15,25 @@ export type {
   DocVirtualLayoutTimingSummary,
 } from './DocViewContracts';
 
+/** A document point and its intended vertical position within the logical viewport. */
+export interface DocVerticalViewportAnchor {
+  readonly documentY: number;
+  readonly viewportY: number;
+}
+
+/** A stable position inside a document block, carried across layout and height correction passes. */
+export interface DocVerticalBlockAnchor {
+  readonly index: number;
+  readonly fraction: number;
+  readonly viewportY: number;
+}
+
 export interface DocVirtualLayoutInput {
   readonly splice?: ReturnType<typeof collectDocBlockSplice>;
   readonly editedIndexes?: readonly number[];
   readonly contentRect: DocEditorContentRect;
   readonly viewport: DocEditorViewport;
+  readonly verticalAnchor?: DocVerticalBlockAnchor;
   readonly document: readonly RichDocNode[];
   readonly selection: DocSelection;
   readonly cursorVisible: boolean;
@@ -41,6 +55,7 @@ export interface DocVirtualLayoutResult {
   readonly cursorX: number;
   readonly cursorY: number;
   readonly composingCaretPixelOffset: number;
+  readonly anchoredScrollY?: number;
 }
 
 export function formatMaterializedIndexes(indexes: readonly number[]): string {

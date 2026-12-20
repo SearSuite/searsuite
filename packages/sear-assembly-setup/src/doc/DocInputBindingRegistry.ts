@@ -7,6 +7,7 @@ import {
 } from '@searsuite/sear-render-input';
 import { type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
+import { DocKeyboardHandlerScope } from './DocViewCapabilities';
 
 /** Native input contributions owned by an embedded presentation. */
 export interface DocEmbeddedInputOwner {
@@ -24,7 +25,7 @@ export class DocInputBindingRegistry {
   public static readonly symbol = Symbol.for('DocInputBindingRegistry');
 
   readonly #textHandlers = new Set<TextInputHandlers>();
-  readonly #keyboardHandlers = new Set<KeyboardRouterHandlers>();
+  readonly #keyboardHandlers = new Map<KeyboardRouterHandlers, DocKeyboardHandlerScope>();
   readonly #keyboardChanges = new Set<() => void>();
   readonly #embeddedInputOwners = new Set<DocEmbeddedInputOwner>();
   #isCommandExecuting: (() => boolean) | null = null;
@@ -55,10 +56,13 @@ export class DocInputBindingRegistry {
   }
 
   /** Adds keyboard-action handlers and returns a disposer. */
-  public registerKeyboardHandlers(handlers: KeyboardRouterHandlers): () => void {
+  public registerKeyboardHandlers(
+    handlers: KeyboardRouterHandlers,
+    scope = DocKeyboardHandlerScope.FocusedContent,
+  ): () => void {
     this.#assertWritable();
     const registered = Object.freeze({ ...handlers });
-    this.#keyboardHandlers.add(registered);
+    this.#keyboardHandlers.set(registered, scope);
     this.#publishKeyboardChanges();
     return this.#unregisterKeyboardHandlers.bind(this, registered);
   }
@@ -105,7 +109,7 @@ export class DocInputBindingRegistry {
   public createKeyboardHandlers(): KeyboardRouterHandlers {
     const handlers: KeyboardRouterHandlers = {};
     const contributions = [
-      ...this.#keyboardHandlers,
+      ...this.#keyboardHandlers.keys(),
       ...[...this.#embeddedInputOwners].map((owner) => owner.keyboard ?? {}),
     ];
     for (const registered of contributions) {
@@ -113,14 +117,16 @@ export class DocInputBindingRegistry {
         if (Reflect.get(handlers, key) || typeof Reflect.get(registered, key) !== 'function') continue;
         Reflect.set(handlers, key, (...args: unknown[]) => {
           const owner = this.getEmbeddedInputOwner();
-          if (owner) {
+          const docHandlers = [...this.#keyboardHandlers].filter(([contribution, scope]) =>
+            (!owner || scope === DocKeyboardHandlerScope.Editor) && typeof Reflect.get(contribution, key) === 'function',
+          );
+          if (owner && docHandlers.length === 0) {
             const callback: unknown = Reflect.get(owner.keyboard ?? {}, key);
             return typeof callback === 'function' ? Reflect.apply(callback, owner.keyboard, args) : false;
           }
           const results: unknown[] = [];
-          for (const contribution of this.#keyboardHandlers) {
-            const callback: unknown = Reflect.get(contribution, key);
-            if (typeof callback === 'function') results.push(Reflect.apply(callback, contribution, args));
+          for (const [contribution] of docHandlers) {
+            results.push(Reflect.apply(Reflect.get(contribution, key), contribution, args));
           }
           if (results.some((result) => result === true)) return true;
           if (results.every((result) => result === false)) return false;

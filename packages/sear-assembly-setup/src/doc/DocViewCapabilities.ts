@@ -9,10 +9,16 @@ export interface DocCaretStateCapability {
   reset(): void;
 }
 
+/** Determines whether a shortcut belongs to focused content or the entire document editor. */
+export enum DocKeyboardHandlerScope {
+  FocusedContent = 'focusedContent',
+  Editor = 'editor',
+}
+
 /** Input-binding capability consumed by document plugins. */
 export interface DocInputBindingRegistryCapability {
   registerTextHandlers(handlers: TextInputHandlers): () => void;
-  registerKeyboardHandlers(handlers: KeyboardRouterHandlers): () => void;
+  registerKeyboardHandlers(handlers: KeyboardRouterHandlers, scope?: DocKeyboardHandlerScope): () => void;
 }
 
 /** Pointer input used by document interaction plugins. */

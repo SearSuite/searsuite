@@ -195,9 +195,14 @@ export class DocRenderLayoutService {
     const defaultConfig = this.#configEngine.getDefaultConfig();
     const reflowBlockIds = collectDocReflowBlockIds(renderOperations, doc);
     const repaintBlockIds = collectDocRepaintBlockIds(renderOperations, doc);
+    const zoomScroll = this.#viewportEnvironment.takePendingZoomScroll();
+    const verticalAnchor = zoomScroll?.verticalAnchor
+      ? this.#virtualLayouts.captureVerticalAnchor(doc, zoomScroll.verticalAnchor)
+      : undefined;
     const layoutInput = {
       contentRect,
       viewport,
+      ...(verticalAnchor ? { verticalAnchor } : {}),
       document: doc,
       selection: this.#queries.run(ReadDocSelectionQuery, undefined),
       verticalAlign: defaultConfig.docVerticalAlign,
@@ -223,7 +228,7 @@ export class DocRenderLayoutService {
       ),
       Math.max(0, layout.documentRect.height - contentRect.height),
     );
-    this.#viewportEnvironment.applyPendingZoomScroll();
+    if (zoomScroll) this.#scrollManager.scrollTo(zoomScroll.x, layout.anchoredScrollY ?? 0);
     const clampedScroll = this.#scrollManager.getState();
     if (previousScroll.x !== clampedScroll.x || previousScroll.y !== clampedScroll.y) {
       layout = this.#virtualLayouts.prepare(layoutInput);
@@ -251,11 +256,13 @@ export class DocRenderLayoutService {
       composingCaretPixelOffset: layout.composingCaretPixelOffset,
     });
     this.#latestRenderLayout = result;
+    // Reflowing for zoom preserves the reading anchor instead of relocating the viewport to an unchanged caret.
+    if (zoomScroll) this.revealChangedCaret(contentRect, viewport, false);
     return result;
   }
 
   /** Reveals changed editing geometry; scroll-only frames never call this method. */
-  public revealChangedCaret(contentRect: DocEditorContentRect, viewport: DocEditorViewport): boolean {
+  public revealChangedCaret(contentRect: DocEditorContentRect, viewport: DocEditorViewport, reveal = true): boolean {
     this.#assertCommandWrite();
     const cursor = this.#cursorManager.getCursor();
     if (!cursor) return false;
@@ -270,7 +277,7 @@ export class DocRenderLayoutService {
     if (key === this.#lastCaretRevealKey) return false;
     const initial = this.#lastCaretRevealKey === null;
     this.#lastCaretRevealKey = key;
-    if (initial) return false;
+    if (initial || !reveal) return false;
     const scroll = this.#scrollManager.getState();
     const top = cursor.y - (cursor.ascent ?? cursor.height * 0.8);
     const bottom = cursor.y + (cursor.descent ?? cursor.height * 0.2);

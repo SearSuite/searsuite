@@ -78,11 +78,13 @@ import {
   DocCaretViewKey,
   DocContentViewKey,
   DocSheetTableView,
+  DocZoomView,
   DefaultEmbeddedSheetViews,
   EmbeddedSheetViewExtensionsSymbol,
   EmbeddedSheetPluginsSymbol,
   FocusDocCommand,
   RenderDocCommand,
+  SetDocZoomCommand,
   type DocInputBindingRegistryCapability,
 } from '@searsuite/sear-assembly-setup';
 import { WebKeyboardRouter } from '@searsuite/sear-browser-adapters';
@@ -600,6 +602,7 @@ describe('createDocEditor', () => {
       document: [table, createRichDocument('AFTER')[0]],
       renderContext: new FontAwareRecordingDocRenderContext(),
       platform: NativeTablePointerPlatform,
+      viewExtensions: [DocZoomView],
     });
     try {
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
@@ -617,6 +620,15 @@ describe('createDocEditor', () => {
       expect(boxAt(2, merged ? 1 : 2)).toMatchObject({ x: 200, y: 72, width: 200, height: 48 });
       expect(readLayout().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(132);
       expect(readLayout().documentRect.width).toBe(250);
+      editor.commands.run(SetDocZoomCommand, 2);
+      expect(readBlock().horizontalViewport).toMatchObject({ width: 125, contentWidth: 400, contentHeight: 120 });
+      expect(readLayout().documentRect.width).toBe(125);
+      expect(boxAt(2, merged ? 1 : 2)?.width).toBe(200);
+      editor.commands.run(SetDocZoomCommand, 0.5);
+      expect(readBlock().rect).toMatchObject({ width: 400, height: 120 });
+      expect(readBlock().horizontalViewport).toBeUndefined();
+      editor.commands.run(SetDocZoomCommand, 1);
+      expect(readBlock().rect).toEqual(first.rect);
       expect(core.resolveCursorFromPoint(245, 115, readLayout().layoutCache.snapshot))
         .toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
       const wheel = new WheelEvent('wheel', { clientX: 140, clientY: 35, deltaX: 150, cancelable: true });
@@ -921,7 +933,7 @@ describe('createDocEditor', () => {
       paragraphs: [],
       document: [table, createRichDocument('AFTER')[0]],
       plugins: [DocTableSheetAdapterPlugin],
-      viewExtensions: [DocSheetTableView],
+      viewExtensions: [DocSheetTableView, DocZoomView],
       platform: TablePointerPlatform,
       cursorEngine: TableCursorEngine,
     });
@@ -936,6 +948,14 @@ describe('createDocEditor', () => {
       expect(read().layoutCache.getBlockByIndex(1)!.rect).toMatchObject({ width: 200 });
       expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(84);
       expect(read().documentRect.width).toBe(200);
+      editor.commands.run(SetDocZoomCommand, 2);
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 100 });
+      expect(read().documentRect.width).toBe(100);
+      editor.commands.run(SetDocZoomCommand, 0.5);
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 350, height: 72 });
+      expect(read().documentRect.width).toBe(400);
+      editor.commands.run(SetDocZoomCommand, 1);
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual(block.rect);
       expect(renderContext.calls).toContainEqual({ name: 'fillText', args: ['MERGED', 54, expect.any(Number)] });
       for (const args of [
         [0, 0, 50, 24],

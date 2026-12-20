@@ -38,7 +38,7 @@ class OffsetPlatform extends NodePlatform {
   }
 }
 
-function mount(sessionState?: DocSessionState) {
+function mount(sessionState?: DocSessionState, paragraphCount = 30) {
   let container!: Container;
   let keyboard: KeyboardRouterHandlers = {};
   const positions: number[][] = [];
@@ -56,7 +56,7 @@ function mount(sessionState?: DocSessionState) {
     viewport: { width: 240, height: 100 },
     contentRect: ({ width, height }) => ({ x: 10, y: 10, width: width - 20, height: height - 20 }),
     documentState: {
-      document: Array.from({ length: 30 }, (_, index) =>
+      document: Array.from({ length: paragraphCount }, (_, index) =>
         DocNodeRegistry.create({
           type: ParagraphNode.nodeType,
           attrs: { id: `zoom-${index}` },
@@ -94,7 +94,7 @@ function mount(sessionState?: DocSessionState) {
 }
 
 describe('DocZoomView', () => {
-  it('shares renderer scale, retains text wrapping, and supports keyboard bounds and reset', () => {
+  it('shares renderer scale, reflows text within the logical viewport, and supports keyboard bounds and reset', () => {
     const view = mount();
     try {
       const before = view.core.getDocRenderLayoutState()!;
@@ -104,13 +104,20 @@ describe('DocZoomView', () => {
       view.editor.commands.run(SetDocZoomCommand, 2);
       expect(view.contexts.map((context) => context.getViewScale())).toEqual([2, 2, 2]);
       expect(view.scroll.getShape()).toEqual([120, 50]);
+      expect(view.viewport.getContentRect()).toEqual({ x: 10, y: 10, width: 100, height: 30 });
       expect(
-        view.core.getDocRenderLayoutState()!.layoutCache.snapshot.lines.filter((line) => line.textNodePath[0] === 0),
-      ).toEqual(lines);
+        view.core.getDocRenderLayoutState()!.layoutCache.snapshot.lines.filter((line) => line.textNodePath[0] === 0).length,
+      ).toBeGreaterThan(lines.length);
+      expect(view.scroll.getContentBoundary()[0]).toBe(0);
       view.editor.commands.run(SetDocZoomCommand, 100);
       expect(view.editor.queries.run(ReadDocZoomQuery, undefined)).toBe(2);
       view.editor.commands.run(SetDocZoomCommand, 0);
       expect(view.editor.queries.run(ReadDocZoomQuery, undefined)).toBe(0.5);
+      expect(view.viewport.getContentRect()).toEqual({ x: 10, y: 10, width: 460, height: 180 });
+      expect(
+        view.core.getDocRenderLayoutState()!.layoutCache.snapshot.lines.filter((line) => line.textNodePath[0] === 0).length,
+      ).toBeLessThan(lines.length);
+      expect(view.scroll.getContentBoundary()[0]).toBe(0);
       view.keyboard().onZoomOut?.();
       expect(view.editor.queries.run(ReadDocZoomQuery, undefined)).toBe(0.5);
       view.keyboard().onZoomReset?.();
@@ -151,15 +158,30 @@ describe('DocZoomView', () => {
     }
   });
 
-  it('preserves the viewport centre and display scale through resize', () => {
-    const view = mount();
+  it.each([30, 1000])('preserves the reading block through zoom reflow with %i paragraphs', async (paragraphCount) => {
+    const view = mount(undefined, paragraphCount);
     try {
-      view.editor.commands.run(ScrollDocViewportToCommand, { x: 0, y: 200 });
+      const nextFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+      view.editor.commands.run(ScrollDocViewportToCommand, { x: 0, y: paragraphCount > 30 ? 8000 : 200 });
+      await nextFrame();
+      const centreBlock = () => {
+        const layout = view.core.getDocRenderLayoutState()!;
+        const y = view.scroll.getState().y + view.viewport.getViewport().height / 2 - layout.documentRect.y;
+        return layout.layoutCache.blockIndex!.findIndexAt(y);
+      };
+      const readingBlock = centreBlock();
       view.editor.commands.run(SetDocZoomCommand, 2);
-      expect(view.scroll.getState().y).toBe(225);
+      await nextFrame();
+      expect(centreBlock()).toBe(readingBlock);
+      view.editor.commands.run(SetDocZoomCommand, 0.5);
+      await nextFrame();
+      expect(centreBlock()).toBe(readingBlock);
+      view.editor.commands.run(SetDocZoomCommand, 2);
+      await nextFrame();
+      expect(centreBlock()).toBe(readingBlock);
       view.editor.commands.run(ResizeDocViewportCommand, { width: 320, height: 200 });
       expect(view.viewport.getViewport()).toEqual({ width: 160, height: 100 });
-      expect(view.viewport.getContentRect()).toEqual({ x: 10, y: 10, width: 300, height: 80 });
+      expect(view.viewport.getContentRect()).toEqual({ x: 10, y: 10, width: 140, height: 80 });
       expect(view.scroll.getShape()).toEqual([160, 100]);
       expect(view.contexts.every((context) => context.getViewScale() === 2)).toBe(true);
     } finally {

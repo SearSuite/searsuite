@@ -86,7 +86,7 @@ export interface DocEditorConfiguration {
   /** Vertical positioning used by standalone document layout; defaults to top. */
   verticalAlign?: DocVerticalAlign;
   /**
-   * Resolves the editable content rectangle from the current viewport.
+   * Resolves the editable content rectangle from the current logical viewport after display zoom.
    * Hosts use this to add page margins, rulers, or chrome without changing core document layout.
    */
   contentRect?(viewport: DocEditorViewport): DocEditorContentRect;
