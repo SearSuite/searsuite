@@ -11,13 +11,16 @@ import {
 import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
 import { type DocBlockContentLayout, type DocBlockLayoutInput } from '../../DocBlockLayoutRegistry';
 import { horizontalScrollbarHeight } from '@searsuite/sear-render-node';
+import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 
 /** Reserved native table chrome height, outside the rich-text cells. */
-export const nativeDocTableHeaderHeight = 20;
+export const nativeDocTableHeaderHeight = defaultSheetConfig.sheetOffsetY;
 /** Minimum row height when the native table has no explicit row size. */
 export const nativeDocTableDefaultRowHeight = 32;
 /** Default text inset used by native table cells. */
 export const nativeDocTableCellPadding = 8;
+/** Default border color of native table cells. */
+const nativeDocTableBorderColor = '#d3d5da';
 
 /** The native table's logical axes measured by its own rich-text layout. */
 export interface NativeDocTableGeometry extends Readonly<Record<string, unknown>> {
@@ -85,8 +88,9 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
     y: rowTops[row],
     width: columnBoundary(range.end) - columnBoundary(range.start),
     height: rowTops[endRow] - rowTops[row],
-    borderColor: '#b8c1c9',
+    borderColor: nativeDocTableBorderColor,
     borderWidth: 1,
+    borderWidthInViewUnits: true,
     // Right and bottom borders cover shared edges, including where other cells meet a spanning cell.
     borderEdges: { left: range.start === 0, top: row === 0 },
   });
@@ -147,8 +151,9 @@ export function layoutDocTableRow(input: DocBlockLayoutInput): DocBlockContentLa
       y: 0,
       width: columnWidth,
       height,
-      borderColor: '#b8c1c9',
+      borderColor: nativeDocTableBorderColor,
       borderWidth: 1,
+      borderWidthInViewUnits: true,
       // The preceding cell/row owns each internal edge.
       borderEdges: { left: column === 0, top: input.path.at(-1) === 0 },
       ...(input.node.content[column]?.attrs['backgroundColor'] &&

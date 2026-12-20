@@ -15,9 +15,11 @@ import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel'
 import {
   DocTableAttribute,
   DocTableNodeType,
+  computeFirstBaselineY,
   type DocNodeRegistry,
   type DocNodeId,
   type RichDocNode,
+  type RichTextBlockBox,
   type DocTableGridCell,
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
@@ -38,7 +40,15 @@ import {
 } from '@searsuite/sear-render';
 import { type CoordinatePoint, type CoordinateTransformer, type RenderContext } from '@searsuite/sear-render-context';
 import { ScopedCursorEngine, CursorToken, type CursorEngine } from '@searsuite/sear-render-cursor';
-import { ViewportOverlayNode } from '@searsuite/sear-render-node';
+import {
+  createSheetCellFont,
+  defaultSheetHeaderStyle,
+  paintRichTextBoxBorder,
+  paintSheetCornerMarker,
+  ViewportOverlayNode,
+} from '@searsuite/sear-render-node';
+import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
+import { type TextShaper } from '@searsuite/sear-render-metrics';
 import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
 import { type DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
@@ -49,7 +59,7 @@ import {
   type NativeDocTableGeometry,
 } from './layoutDocTable';
 
-const headerWidth = 26;
+const headerWidth = defaultSheetConfig.sheetOffsetX;
 const headerHeight = nativeDocTableHeaderHeight;
 const handleTolerance = 4;
 const minimumSize = 1;
@@ -168,6 +178,7 @@ export class NativeDocTableInteraction {
     private readonly interactionPipeline: (name: string) => Pipeline,
     input: DocInputBindingRegistry,
     private readonly nodes: DocNodeRegistry,
+    private readonly textShaper: TextShaper,
     cursor: CursorEngine | undefined,
   ) {
     this.#cursor = new ScopedCursorEngine(cursor);
@@ -619,29 +630,48 @@ export class NativeDocTableInteraction {
     );
     context.save();
     context.translate(-scroll.x, -scroll.y);
-    const header = (rect: PositionRectProps, label: string, active: boolean, axis: SheetResizeAxis) => {
+    // The table body owns its top/left outer edges. A clipped or overlaid row header needs its own right edge.
+    const rowHeaderRight = frame.offsetX > 0 || headers.rows.x + headers.rows.width > frame.x;
+    const headerFont = createSheetCellFont(defaultSheetConfig);
+    const header = (
+      rect: PositionRectProps,
+      active: boolean,
+      borderEdges: NonNullable<RichTextBlockBox['borderEdges']>,
+      label?: string,
+    ) => {
       if (rect.width <= 0 || rect.height <= 0) return;
-      fill(context, rect, active ? sheetHeaderHighlightPluginConfig.headerHighlightBackgroundColor : '#f5f5f5');
-      context.setLineWidth(1);
-      context.setStrokeStyle(active ? sheetHeaderHighlightPluginConfig.headerHighlightBorderColor : '#d3d5da');
-      context.strokeRect(rect.x, rect.y, rect.width, rect.height);
-      context.setFont('10px sans-serif');
-      context.setFillStyle('#52565e');
-      const metrics = context.measureText(label);
-      if (rect.width >= metrics.width + 2)
-        context.fillText(
-          label,
-          rect.x + (rect.width - metrics.width) / 2,
-          rect.y + (rect.height - metrics.height) / 2 + (metrics.fontAscent ?? metrics.height),
-        );
-      if (active)
-        fill(
-          context,
-          axis === SheetResizeAxis.Row
-            ? { x: rect.x + rect.width - 2, y: rect.y, width: 2, height: rect.height }
-            : { x: rect.x, y: rect.y + rect.height - 2, width: rect.width, height: 2 },
-          sheetHeaderHighlightPluginConfig.headerHighlightActiveBorderColor,
-        );
+      fill(
+        context,
+        rect,
+        active ? sheetHeaderHighlightPluginConfig.headerHighlightBackgroundColor : defaultSheetHeaderStyle.backgroundColor,
+      );
+      paintRichTextBoxBorder(context, {
+        ...rect,
+        borderColor: active
+          ? sheetHeaderHighlightPluginConfig.headerHighlightBorderColor
+          : defaultSheetHeaderStyle.borderColor,
+        borderWidthInViewUnits: true,
+        borderEdges,
+      });
+      if (label === undefined) {
+        paintSheetCornerMarker(context, rect);
+        return;
+      }
+      const metrics = this.textShaper.shape({ text: label, font: headerFont });
+      if (rect.width < metrics.width + 2) return;
+      context.setFont(headerFont);
+      context.setFillStyle(defaultSheetHeaderStyle.textColor);
+      context.fillText(
+        label,
+        rect.x + (rect.width - metrics.width) / 2,
+        computeFirstBaselineY(
+          rect.height,
+          defaultSheetConfig.cellPadding,
+          metrics.fontAscent ?? metrics.height,
+          metrics.height,
+          rect.y,
+        ),
+      );
     };
     context.save();
     clip(context, headers.rows);
@@ -653,9 +683,9 @@ export class NativeDocTableInteraction {
           width: headers.rows.width,
           height: rowBoundaries[row + 1] - rowBoundaries[row],
         },
-        String(row + 1),
         row >= start[0] && row <= end[0],
-        SheetResizeAxis.Row,
+        { top: row === 0, right: rowHeaderRight },
+        String(row + 1),
       );
     context.restore();
     context.save();
@@ -668,12 +698,12 @@ export class NativeDocTableInteraction {
           width: columnBoundaries[col + 1] - columnBoundaries[col],
           height: headerHeight,
         },
-        columnIndexToLabel(col),
         col >= start[1] && col <= end[1],
-        SheetResizeAxis.Column,
+        { left: col === 0, bottom: false },
+        columnIndexToLabel(col),
       );
     context.restore();
-    header(headers.corner, '▪', this.#selected?.kind === NativeDocTableSelectionKind.All, SheetResizeAxis.Column);
+    header(headers.corner, false, { right: rowHeaderRight, bottom: false });
     if (range) {
       const rect = {
         x: frame.x + columnBoundaries[start[1]] - frame.offsetX,
@@ -685,6 +715,14 @@ export class NativeDocTableInteraction {
       clip(context, body);
       for (const shade of getSheetSelectionShadeRects(rect, null))
         fill(context, shade, sheetSelectionColors.defaultBackgroundColor);
+      const barThickness = sheetHeaderHighlightPluginConfig.headerHighlightActiveBarThickness;
+      const activeBarColor = sheetHeaderHighlightPluginConfig.headerHighlightActiveBorderColor;
+      fill(
+        context,
+        { x: headers.rows.x + headers.rows.width, y: rect.y, width: barThickness, height: rect.height },
+        activeBarColor,
+      );
+      fill(context, { x: rect.x, y: frame.y, width: rect.width, height: barThickness }, activeBarColor);
       context.setStrokeStyle(sheetSelectionColors.defaultBorderColor);
       context.setLineWidth(2);
       // The outline stays inside its selected region so the viewport does not clip its outer half.

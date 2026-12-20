@@ -5,10 +5,11 @@ import { type RichTextLineRenderer } from '../src/RichTextLinePainter';
 
 type Rect = readonly [number, number, number, number];
 
-function paint(boxes: readonly RichTextBlockBox[]) {
+function paint(boxes: readonly RichTextBlockBox[], viewScale = 1) {
   const paths: Rect[][] = [];
   let path: Rect[] = [];
   const context = {
+    getViewScale: () => viewScale,
     save: jest.fn(),
     restore: jest.fn(),
     setStrokeStyle: jest.fn(),
@@ -101,4 +102,24 @@ it.each([0.75, 1, 2])('joins owned table edges without gaps or doubled lines at 
   expect(coverage(60.25 - borderWidth * 1.25, 35.75)).toBe(0);
   expect(coverage(35.25, 50.75 + borderWidth / 4)).toBe(0);
   expect(coverage(35.25, 50.75 - borderWidth * 1.25)).toBe(0);
+});
+
+it.each([0.5, 1, 1.6, 2])('keeps a view-sized owned border one screen unit wide at zoom %s', (scale) => {
+  const { paths } = paint([
+    {
+      x: 0,
+      y: 0,
+      width: 50,
+      height: 30,
+      borderColor: '#aaa',
+      borderWidth: 1,
+      borderWidthInViewUnits: true,
+      borderEdges: {},
+    },
+    { x: 50, y: 0, width: 50, height: 30, borderColor: '#aaa', borderWidth: 1, borderEdges: {} },
+  ], scale);
+  expect(paths[0][1][0] + paths[0][1][2]).toBeCloseTo(60.25);
+  expect(paths[0][1][2] * scale).toBeCloseTo(1);
+  expect(paths[0][2][3] * scale).toBeCloseTo(1);
+  expect(paths[1][1][2]).toBe(1);
 });

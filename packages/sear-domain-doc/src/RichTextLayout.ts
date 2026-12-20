@@ -11,6 +11,8 @@ export interface RichTextBlockBox {
   readonly backgroundColor?: string;
   readonly borderColor?: string;
   readonly borderWidth?: number;
+  /** Interprets borderWidth in host-view units when enabled, independent of document zoom. */
+  readonly borderWidthInViewUnits?: boolean;
   /** Omitted edges are enabled; adjacent boxes can assign a shared edge to one owner. */
   readonly borderEdges?: {
     readonly top?: boolean;

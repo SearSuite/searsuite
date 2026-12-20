@@ -5,10 +5,10 @@ import { type RenderContext } from '@searsuite/sear-render-context';
 export function paintRichTextBoxBorder(
   context: RenderContext,
   box: RichTextBlockBox,
-  origin: { readonly x: number; readonly y: number },
+  origin: { readonly x: number; readonly y: number } = { x: 0, y: 0 },
 ): void {
   if (!box.borderColor) return;
-  const border = box.borderWidth ?? 1;
+  const border = (box.borderWidth ?? 1) / (box.borderWidthInViewUnits ? context.getViewScale() : 1);
   const left = origin.x + box.x;
   const top = origin.y + box.y;
   const width = Math.max(0, box.width);

@@ -44,10 +44,11 @@ export { CellVisualLayerShape, type CellVisualLayer, type CellVisualLabel } from
 export { DashedLineNode } from './DashedLineNode';
 export { createDragGuideNode } from './createDragGuideNode';
 export { AffixNode, AffixTextNode } from './AffixNode';
-export { SheetCornerNode } from './SheetCornerNode';
+export { SheetCornerNode, paintSheetCornerMarker } from './SheetCornerNode';
+export { defaultSheetHeaderStyle } from './SheetHeaderStyle';
 export { SceneGraph } from './SceneGraph';
 export { StickyNode } from './StickyNode';
-export { TextNode, getSheetTextIndentInsets } from './TextNode';
+export { TextNode, getSheetTextIndentInsets, createSheetCellFont } from './TextNode';
 export { BlockManager } from './BlockManager';
 export { RichTextVisualNode, type RichTextVisualNodeInput } from './RichTextVisualNode';
 export { RichTextLineRenderer } from './RichTextLinePainter';
@@ -58,6 +59,7 @@ export {
   type RichTextRunRenderContribution,
 } from './RichTextRunRenderRegistry';
 export { RichTextBlockNode } from './RichTextBlockNode';
+export { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
 export { horizontalScrollbarHeight, horizontalScrollbarGeometry, beginHorizontalScrollbarDrag, paintHorizontalScrollbar, HorizontalScrollbarPresentation, type HorizontalScrollbarAppearance } from './HorizontalScrollbar';
 export { RichTextContentNode } from './RichTextContentNode';
 export { RichTextSelectionNode } from './RichTextSelectionNode';

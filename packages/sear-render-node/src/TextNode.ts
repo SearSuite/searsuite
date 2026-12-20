@@ -324,7 +324,8 @@ export function wrapCellText(text: string, width: number, measure: (text: string
   });
 }
 
-function createSheetCellFont(config: Partial<SheetConfig>, style?: SheetCellTextStyle): string {
+/** Resolves the font from the Sheet defaults and optional cell text style. */
+export function createSheetCellFont(config: Partial<SheetConfig>, style?: SheetCellTextStyle): string {
   const descriptor = createFontDescriptor({
     fontSize: style?.fontSize ?? config.sheetCellFontSize ?? 10,
     fontFamily: style?.fontFamily ? JSON.stringify(style.fontFamily) : config.sheetCellFontFamily ?? 'sans-serif',

@@ -7,15 +7,15 @@ import { ScrollManagerState } from '@searsuite/sear-render-scroll';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { ConfigUnit, defaultSheetConfig, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { AffixCell, CellProperties, CellRegion } from '@searsuite/sear-render-registry';
-import { Node } from '@searsuite/sear-render-node';
+import { Node, defaultSheetHeaderStyle } from '@searsuite/sear-render-node';
 
 /** Stateless marker state for the sheet corner plugin. */
 interface ISheetCorner {}
 
 /** Default visual configuration for the sheet corner select-all button. */
 const SheetCornerPluginRenderConfig = {
-  backgroundColor: 'rgba(250, 251, 251, 1)',
-  borderColor: 'rgba(220, 221, 229, 1)',
+  backgroundColor: defaultSheetHeaderStyle.backgroundColor,
+  borderColor: defaultSheetHeaderStyle.borderColor,
 };
 
 /** Renders the sticky sheet corner cell where row and column headers meet. */

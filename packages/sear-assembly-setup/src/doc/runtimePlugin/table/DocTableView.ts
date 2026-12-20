@@ -13,6 +13,7 @@ import { PlatformEventName } from '@searsuite/sear-foundation-platform';
 import { DocVirtualLayoutStore } from '../../DocVirtualLayoutStore';
 import { DocCaretViewKey, DocContentViewKey, DocSelectionViewKey } from '../../DocViewKeys';
 import { CursorEngine } from '@searsuite/sear-render-cursor';
+import { TextShaper } from '@searsuite/sear-render-metrics';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocTextLayoutMeasurer } from '../../DocTextLayoutMeasurer';
@@ -90,6 +91,7 @@ export class DocTableView extends DocView {
         (name) => this.#interactionPipeline(name),
         container.resolve(DocInputBindingRegistry.symbol),
         container.resolve(DocNodeRegistry.symbol),
+        container.resolve(TextShaper.symbol),
         container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
       );
     }

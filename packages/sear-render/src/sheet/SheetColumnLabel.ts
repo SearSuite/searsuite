@@ -8,7 +8,7 @@ import { ScrollManagerState } from '@searsuite/sear-render-scroll';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { ConfigUnit, defaultSheetConfig, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { AffixCell, CellProperties, CellRegion } from '@searsuite/sear-render-registry';
-import { Node } from '@searsuite/sear-render-node';
+import { Node, defaultSheetHeaderStyle } from '@searsuite/sear-render-node';
 import { SheetHorizontalAlignment } from '@searsuite/sear-plugin-alignment';
 import { Range } from '@searsuite/sear-foundation-range';
 import { computeViewportRange } from '../ViewportRange';
@@ -34,8 +34,8 @@ export class SheetColumnLabelView extends ViewExtensionBase<SheetPresentationCon
 
   /** Default visual configuration for column headers. */
   public static readonly defaultConfig = {
-    defaultBackgroundColor: 'rgba(250, 251, 251, 1)',
-    defaultBorderColor: 'rgba(220, 221, 229, 1)',
+    defaultBackgroundColor: defaultSheetHeaderStyle.backgroundColor,
+    defaultBorderColor: defaultSheetHeaderStyle.borderColor,
   };
 
   /** Constructs the column header plugin. */
@@ -122,6 +122,7 @@ export class SheetColumnLabelView extends ViewExtensionBase<SheetPresentationCon
           top: 0,
           fill: pluginConfig.defaultBackgroundColor,
           stroke: pluginConfig.defaultBorderColor,
+          textColor: defaultSheetHeaderStyle.textColor,
           horizontalAlign: SheetHorizontalAlignment.Center,
           startRowIndex: 0,
           endRowIndex: rowSizes.shape[1] - 1,
