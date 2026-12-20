@@ -3,7 +3,7 @@ import { type TableAxisCSR } from '@searsuite/sear-domain-doc';
 import { cloneCellMatrixElement, type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
 import { createTableAxisDimensions } from '../../createTableAxisDimensions';
-import { measureEmbeddedSheet } from './measureEmbeddedSheet';
+import { constrainEmbeddedSheetSize, measureEmbeddedSheet } from './measureEmbeddedSheet';
 import { mountEmbeddedSheetView, type EmbeddedSheetHost } from './mountEmbeddedSheetView';
 
 /** Creates a Sheet presentation of detached cell values, merges and dimensions for a document block. */
@@ -25,13 +25,14 @@ export function createDocEmbeddedSearCoreEditor({
   const size = measureEmbeddedSheet(rowSizes, columnSizes, headerOffset);
 
   return {
-    getSize: () => size,
-    mount: (host: EmbeddedSheetHost) =>
+    getSize: (availableWidth = Infinity) => constrainEmbeddedSheetSize(size, availableWidth),
+    mount: (host: EmbeddedSheetHost, viewportWidth = size.width) =>
       mountEmbeddedSheetView(
         host,
         size,
         { sheetMatrix: sheetMatrix.cloneForStaging(cloneCellMatrixElement), cellMergeMatrix, rowSizes, columnSizes },
         headerOffset,
+        viewportWidth,
       ),
   };
 }

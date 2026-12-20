@@ -71,8 +71,13 @@ export class DocPointerCoordinateMapper implements DocInteractionRuntime {
     const rootOffset = this.#viewportEnvironment.readRootViewOffset();
     const contentRect = this.#viewportEnvironment.getContentRect();
     const world = this.#coordinates.viewToWorld({ x: input.viewX - rootOffset.x, y: input.viewY - rootOffset.y });
-    const px = world.x - contentRect.x;
+    let px = world.x - contentRect.x;
     const py = world.y - contentRect.y;
+    const viewportBlock = snapshot.blocks?.find((block) => block.horizontalViewport &&
+      py >= block.rect.y && py < block.rect.y + block.horizontalViewport.contentHeight);
+    if (viewportBlock?.horizontalViewport) {
+      px = Math.min(Math.max(0, viewportBlock.horizontalViewport.width - 0.01), Math.max(0, px));
+    }
     return this.#searCoreDoc.resolveCursorFromPoint(px, py, snapshot);
   }
 

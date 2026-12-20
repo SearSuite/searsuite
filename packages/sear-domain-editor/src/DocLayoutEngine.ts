@@ -17,6 +17,7 @@ import {
   RichTextBlockFlowRegistry,
   type LayoutLine,
   type LayoutSnapshot,
+  type DocBlockHorizontalViewport,
   type RichTextBlockLayoutProvider,
   type RichTextChar,
   type RichTextLine,
@@ -319,6 +320,12 @@ export class DocLayoutEngine {
     if (isCollapsed(sel)) return [];
     const { start, end } = normalizeSelection(sel);
     const rects: { x: number; y: number; width: number; height: number }[] = [];
+    let horizontalViewports: Map<number, DocBlockHorizontalViewport> | undefined;
+    for (const block of snapshot.blocks ?? []) {
+      if (block.horizontalViewport && block.index !== undefined) {
+        (horizontalViewports ??= new Map()).set(block.index, block.horizontalViewport);
+      }
+    }
 
     for (const [lineIndex, line] of snapshot.lines.entries()) {
       const lineStartPos: DocCursorPos = {
@@ -368,10 +375,15 @@ export class DocLayoutEngine {
       const width = Math.abs(endX - startX) + (separatorSelected ? Math.max(6, line.fontAscent * 0.6) : 0);
       const rectTop = originY + line.y - line.fontAscent;
 
+      const viewport = horizontalViewports?.get(line.textNodePath[0]);
+      const left = Math.min(startX, endX);
+      const visibleLeft = viewport ? Math.max(0, left) : left;
+      const visibleRight = viewport ? Math.min(viewport.width, left + width) : left + width;
+      if (viewport && visibleRight <= visibleLeft) continue;
       rects.push({
-        x: originX + Math.min(startX, endX),
+        x: originX + visibleLeft,
         y: rectTop,
-        width,
+        width: visibleRight - visibleLeft,
         height: line.height,
       });
     }

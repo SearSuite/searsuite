@@ -4,6 +4,7 @@ import {
   type DocNodeId,
   type LayoutLine,
   type RichTextBlockBox,
+  type DocBlockHorizontalViewport,
 } from '@searsuite/sear-domain-doc';
 import { PersistentBPlusTree } from '@searsuite/sear-foundation-common';
 import { type DocBlockLayout } from './DocLayoutCache';
@@ -19,6 +20,7 @@ export interface DocBlockMetrics {
     readonly spacing: number;
     readonly lines: readonly LayoutLine[];
     readonly boxes?: readonly RichTextBlockBox[];
+    readonly horizontalViewport?: DocBlockHorizontalViewport;
     readonly canRefreshPaint?: boolean;
     /** Line paths omit the document rank and are projected when building the navigation window. */
     readonly relativePaths?: boolean;
@@ -151,14 +153,19 @@ export class DocBlockIndex {
       value.measurement?.relativePaths || value.measurement?.index === index ? value.measurement : undefined;
     let x = Number.POSITIVE_INFINITY;
     if (measured) for (const line of measured.lines) x = Math.min(x, line.x);
+    const viewport = measured?.horizontalViewport;
+    const boxes = viewport && measured?.boxes
+      ? measured.boxes.map((box) => Object.freeze({ ...box, x: box.x - viewport.offsetX }))
+      : measured?.boxes;
     const block = Object.freeze({
       id: value.id ?? createDocNodeIdFromPath([index]),
       index,
       lineStart: 0,
       lineEnd: 0,
-      rect: Object.freeze({ x: Number.isFinite(x) ? x : 0, y, width: value.width ?? this.width, height: value.height }),
+      rect: Object.freeze({ x: !viewport && Number.isFinite(x) ? x : 0, y, width: value.width ?? this.width, height: value.height }),
       flowHeight: value.flowHeight,
-      ...(measured?.boxes ? { boxes: measured.boxes } : {}),
+      ...(boxes ? { boxes: Object.freeze(boxes) } : {}),
+      ...(viewport ? { horizontalViewport: viewport } : {}),
     });
     this.#projected.set(index, block);
     return block;
@@ -173,6 +180,7 @@ function lockMetrics(value: DocBlockMetrics): DocBlockMetrics {
       blocks: [{ rect: { y: 0 }, ...(measured.boxes ? { boxes: measured.boxes } : {}) }],
     });
     Object.freeze(measured.lines);
+    if (measured.horizontalViewport) Object.freeze(measured.horizontalViewport);
     Object.freeze(measured);
   }
   return Object.freeze(value);

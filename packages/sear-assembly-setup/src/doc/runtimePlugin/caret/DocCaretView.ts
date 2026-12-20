@@ -2,6 +2,7 @@ import { type DocRenderLayoutState } from '@searsuite/sear-assembly-core';
 import { SearError } from '@searsuite/sear-foundation-error';
 
 import { MoveDocCursorCommand } from '@searsuite/sear-assembly-doc';
+import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { DocCursorDirection } from '@searsuite/sear-domain-commands';
 import { Inject, Injectable, Scope } from '@searsuite/sear-foundation-di';
 import {
@@ -55,6 +56,9 @@ export class DocCaretView extends DocView {
     const runtime = this.#requireRuntime();
     const cursor = runtime.layout.cursor.getCursor();
     if (!cursor) return null;
+    const head = runtime.queries.run(ReadDocSelectionQuery, undefined).head;
+    const localViewport = layout.layoutCache.getBlockByIndex(head.path[0])?.horizontalViewport;
+    if (localViewport && (cursor.x < layout.documentRect.x || cursor.x > layout.documentRect.x + localViewport.width)) return null;
     const scroll = runtime.scroll.manager.getState();
     const composition = runtime.extensions.get(DocViewRuntimeCapability.Composition) ?? null;
     const rect = createVisibleWorldRect(layout);

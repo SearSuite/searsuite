@@ -7,6 +7,7 @@ import {
   resolveDocNodeId,
   type RichDocNode,
   type RichTextBlockBox,
+  type DocBlockHorizontalViewport,
 } from '@searsuite/sear-domain-doc';
 import { DocBlockIndex } from './DocBlockIndex';
 import { ArrayIndexedSnapshot } from './ArrayIndexedSnapshot';
@@ -26,6 +27,8 @@ export interface DocLayoutRect {
 
 /** Cached layout metadata for one top-level document block. */
 export interface DocBlockLayout {
+  /** Local horizontal viewport of a block whose content exceeds its display width. */
+  readonly horizontalViewport?: DocBlockHorizontalViewport;
   /** Block-local decoration boxes contributed by optional compound-block views. */
   readonly boxes?: readonly RichTextBlockBox[];
   /** Stable block identity used by retained render nodes. */

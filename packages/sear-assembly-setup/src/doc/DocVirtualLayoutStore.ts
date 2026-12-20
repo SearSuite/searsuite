@@ -71,6 +71,8 @@ export class DocVirtualLayoutStore {
   #font: string | undefined;
   #paragraphLayoutDefaults: RichTextParagraphLayoutDefaults = defaultRichTextParagraphLayoutDefaults;
   #latestSummary: DocVirtualLayoutSummary | null = null;
+  readonly #horizontalOffsets = new Map<string, number>();
+  #lastViewportHead: string | undefined;
 
   public constructor(
     @Inject(DocLayoutEngine.symbol)
@@ -122,11 +124,60 @@ export class DocVirtualLayoutStore {
     this.#index = DocBlockIndex.from([], 0);
     this.#font = undefined;
     this.#latestSummary = null;
+    this.#horizontalOffsets.clear();
+    this.#lastViewportHead = undefined;
     this.#paragraphLayoutDefaults = defaultRichTextParagraphLayoutDefaults;
   }
 
   public getLatestSummary(): DocVirtualLayoutSummary | null {
     return this.#latestSummary;
+  }
+
+  /** Scrolls one measured compound block without repeating text measurement. */
+  public scrollBlockHorizontally(rank: number, id: string, offsetX: number): boolean {
+    this.#assertCommandWrite();
+    const block = this.#index.getByIndex(rank);
+    const value = this.#index.metrics(rank);
+    const viewport = value?.measurement?.horizontalViewport;
+    if (!block || block.id !== id || !value || !viewport) return false;
+    const offset = Math.min(viewport.contentWidth - viewport.width, Math.max(0, offsetX));
+    if (!Number.isFinite(offset) || offset === viewport.offsetX) return false;
+    if (offset) this.#horizontalOffsets.set(id, offset);
+    else this.#horizontalOffsets.delete(id);
+    this.#index = this.#index.set(rank, this.#withHorizontalOffset(value, offset));
+    return true;
+  }
+
+  /** Reports when a changed caret requires a local block viewport frame. */
+  public needsHorizontalReveal(position: DocCursorPos): boolean {
+    const value = this.#index.metrics(position.path[0]);
+    if (!value?.measurement?.horizontalViewport) {
+      this.#lastViewportHead = undefined;
+      return false;
+    }
+    const key = JSON.stringify(position);
+    if (key === this.#lastViewportHead) return false;
+    const offset = this.#revealOffset(value, position);
+    if (offset !== undefined && offset !== value?.measurement?.horizontalViewport?.offsetX) return true;
+    this.#lastViewportHead = key;
+    return false;
+  }
+
+  #withHorizontalOffset(value: DocBlockMetrics, offsetX: number): DocBlockMetrics {
+    const measurement = value.measurement!;
+    const viewport = measurement.horizontalViewport!;
+    return { ...value, measurement: { ...measurement, horizontalViewport: { ...viewport, offsetX } } };
+  }
+
+  #revealOffset(value: DocBlockMetrics, position: DocCursorPos): number | undefined {
+    const measurement = value.measurement;
+    const viewport = measurement?.horizontalViewport;
+    if (!measurement || !viewport) return undefined;
+    const caret = this.#layoutEngine.cursorToPoint(position, { lines: [...measurement.lines] });
+    const inset = Math.min(8, viewport.width / 2);
+    const offset = Math.min(viewport.contentWidth - viewport.width, Math.max(0,
+      Math.min(caret.x - inset, Math.max(viewport.offsetX, caret.x + inset - viewport.width))));
+    return offset;
   }
 
   /** Measures the IME overlay with the insertion run's resolved typography. */
@@ -153,6 +204,10 @@ export class DocVirtualLayoutStore {
       this.#index.width === contentWidth &&
       this.#font === input.font &&
       sameParagraphLayoutDefaults(this.#paragraphLayoutDefaults, defaults);
+    if (this.#document && this.#document !== input.document && (!input.editedIndexes?.length || input.reflowBlockIds === null)) {
+      this.#horizontalOffsets.clear();
+      this.#lastViewportHead = undefined;
+    }
     const reused = sameGeometry && this.#document === input.document;
     const defaultHeight = Math.max(1, this.#measurements.measureSpace(input.font ?? '16px sans-serif').height);
     let index = this.#prepareIndex(input, contentWidth, defaultHeight, sameGeometry);
@@ -175,13 +230,35 @@ export class DocVirtualLayoutStore {
       const measurement = value.measurement;
       if (measurement && (measurement.relativePaths || measurement.index === rank) && measurement.spacing === spacing)
         continue;
-      const next = this.#measureBlock(node, rank, input, spacing);
+      let next = this.#measureBlock(node, rank, input, spacing);
+      const horizontal = next.measurement?.horizontalViewport;
+      if (horizontal) {
+        const id = resolveDocNodeId(node, [rank]);
+        const offset = Math.min(horizontal.contentWidth - horizontal.width, this.#horizontalOffsets.get(id) ?? 0);
+        next = this.#withHorizontalOffset(next, offset);
+        if (offset) this.#horizontalOffsets.set(id, offset);
+        else this.#horizontalOffsets.delete(id);
+      }
       if (value.flowHeight !== next.flowHeight) heightChanged = true;
       updates.set(rank, next);
     }
     const materializeBlocksMs = this.#readElapsed(materializeBlocksStart);
     const heightCorrectionStart = this.#platform.now();
     for (const [rank, value] of updates) index = index.set(rank, value);
+    const cursorMetrics = cursorBlockIndex === null ? undefined : index.metrics(cursorBlockIndex);
+    if (cursorBlockIndex !== null && cursorMetrics?.measurement?.horizontalViewport) {
+      const headKey = JSON.stringify(input.selection.head);
+      if (headKey !== this.#lastViewportHead || !sameGeometry) {
+        const offset = this.#revealOffset(cursorMetrics, input.selection.head);
+        if (offset !== undefined && offset !== cursorMetrics.measurement.horizontalViewport.offsetX) {
+          const id = index.getByIndex(cursorBlockIndex)!.id;
+          if (offset) this.#horizontalOffsets.set(id, offset);
+          else this.#horizontalOffsets.delete(id);
+          index = index.set(cursorBlockIndex, this.#withHorizontalOffset(cursorMetrics, offset));
+        }
+      }
+      this.#lastViewportHead = headKey;
+    } else this.#lastViewportHead = undefined;
     const heightCorrectionMs = this.#readElapsed(heightCorrectionStart);
 
     const snapshotCacheStart = this.#platform.now();
@@ -222,13 +299,14 @@ export class DocVirtualLayoutStore {
     const cursorSelectionStart = this.#platform.now();
     if (this.#commands.has(UpdateDocNavigationSnapshotCommand))
       this.#commands.run(UpdateDocNavigationSnapshotCommand, snapshot);
+    const viewport = cursorBlockIndex === null ? undefined : index.metrics(cursorBlockIndex)?.measurement?.horizontalViewport;
     this.#cursorManager.setCursor({
       x: documentRect.x + cursorRelative.x,
       y: documentRect.y + cursorRelative.y,
       height: cursorRelative.height,
       ascent: cursorRelative.ascent,
       descent: cursorRelative.descent,
-      visible: input.cursorVisible,
+      visible: input.cursorVisible && (!viewport || (cursorRelative.x >= 0 && cursorRelative.x <= viewport.width)),
     });
     this.#cursorManager.setSelectionRects(
       this.#layoutEngine.getSelectionRects(input.selection, snapshot, documentRect.x, documentRect.y),
@@ -362,6 +440,7 @@ export class DocVirtualLayoutStore {
             }
           : { lines: measured.lines }),
         ...(measured.boxes ? { boxes: measured.boxes } : {}),
+        ...(measured.horizontalViewport ? { horizontalViewport: measured.horizontalViewport } : {}),
         ...(measured.canRefreshPaint === undefined ? {} : { canRefreshPaint: measured.canRefreshPaint }),
       },
     };
@@ -389,7 +468,7 @@ export class DocVirtualLayoutStore {
       const measurement = index.metrics(rank)!.measurement!;
       for (const line of measurement.lines) {
         const textNodePath = measurement.relativePaths ? [rank, ...line.textNodePath] : line.textNodePath;
-        lines.push({ ...line, textNodePath, y: top + line.y });
+        lines.push({ ...line, textNodePath, x: line.x - (measurement.horizontalViewport?.offsetX ?? 0), y: top + line.y });
       }
     }
     return new DocLayoutCache({ lines }, index);

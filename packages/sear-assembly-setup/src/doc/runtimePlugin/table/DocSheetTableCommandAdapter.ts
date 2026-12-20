@@ -21,7 +21,7 @@ type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
 /** Translates supported cell commands between the Doc table protocol and Sheet's business runtime. */
 export class DocSheetTableCommandAdapter {
   #editor: DocEmbeddedSearCoreEditor | undefined;
-  readonly #size: ReturnType<DocEmbeddedSearCoreEditor['getSize']>;
+  #viewportWidth = 0;
   readonly #sourceAddresses: ReturnType<typeof convertDocTableToSheet>['cellAddresses'];
   readonly #sheetAddresses = new Map<number, Map<number, Point>>();
   #view: MountedSheet | undefined;
@@ -40,7 +40,6 @@ export class DocSheetTableCommandAdapter {
   public constructor(table: DocTableViewNode, private readonly sheetHost: EmbeddedSheetHost) {
     const data = convertDocTableToSheet(table);
     this.#editor = createDocEmbeddedSearCoreEditor(data);
-    this.#size = this.#editor.getSize();
     this.#sourceAddresses = data.cellAddresses;
     for (const [row, columns] of data.cellAddresses) {
       const addresses = new Map<number, Point>();
@@ -49,19 +48,23 @@ export class DocSheetTableCommandAdapter {
     }
   }
 
-  public getSize() {
-    return this.#view?.getSize() ?? this.#size;
+  public getSize(availableWidth: number) {
+    if (this.#view) return this.#view.getSize(availableWidth);
+    if (!this.#editor) throw new SearError('The embedded table session has been disposed.');
+    return this.#editor.getSize(availableWidth);
   }
 
-  public bind(snapshot: DocTableViewSnapshot, host: DocTableViewHost): void {
+  public bind(snapshot: DocTableViewSnapshot, host: DocTableViewHost, viewportWidth: number): void {
     this.#snapshot = snapshot;
     this.#tableHost = host;
+    this.#viewportWidth = viewportWidth;
+    this.#view?.resizeViewport(viewportWidth);
   }
 
   public getView(): MountedSheet {
     if (this.#view) return this.#view;
     if (!this.#editor) throw new SearError('The embedded table session has been disposed.');
-    this.#view = this.#editor.mount(this.sheetHost);
+    this.#view = this.#editor.mount(this.sheetHost, this.#viewportWidth);
     this.#stopChanges = this.#view.observations.subscribe(SheetChangesObservation, (change) => {
       this.#pendingCommands.at(-1)?.changes.push(change);
     });

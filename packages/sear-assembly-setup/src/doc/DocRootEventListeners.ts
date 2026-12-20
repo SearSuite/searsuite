@@ -46,6 +46,26 @@ export function addDocEmbeddedPointerListeners(
   };
 }
 
+/** Gives an embedded viewport first refusal of horizontal wheel gestures. */
+export function addDocEmbeddedWheelListener(
+  platform: Platform,
+  root: unknown,
+  onScroll: (pointer: DocPointerInput, deltaX: number) => boolean,
+): () => void {
+  return platform.addEventListener(root, PlatformEventName.Wheel, (event) => {
+    const pointer = readDocPointerInput(event);
+    if (!pointer) return;
+    const wheel = event as { deltaX?: number; deltaY?: number };
+    const x = wheel.deltaX ?? 0;
+    const y = wheel.deltaY ?? 0;
+    const delta = pointer.shiftKey && x === 0 ? y : Math.abs(x) > Math.abs(y) ? x : 0;
+    if (delta && onScroll(pointer, delta)) {
+      pointer.preventDefault();
+      pointer.stopImmediatePropagation?.();
+    }
+  }, { capture: true });
+}
+
 /** Binds platform pointer-drag events for document interaction runtimes. */
 export function addDocPointerDragListeners(
   platform: Platform,

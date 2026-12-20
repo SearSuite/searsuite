@@ -144,6 +144,7 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SheetPresentatio
    * @returns Flat list of nodes to add into the stage for this frame.
    */
   public render(searCore: SheetPresentationContext, offset: { x: number; y: number } = { x: 0, y: 0 }): Node<CellProperties>[] {
+    if (searCore.isSelectionActive === false) return [];
     const dataEngine = searCore.getDataEngine();
 
     const selectionState = dataEngine.getDataType<[RectRange, RectRange]>(this.#sheetSelectionPlugin.pluginKey);

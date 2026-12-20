@@ -10,6 +10,7 @@ import {
 } from '@searsuite/sear-domain-doc';
 import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
 import { type DocBlockContentLayout, type DocBlockLayoutInput } from '../../DocBlockLayoutRegistry';
+import { horizontalScrollbarHeight } from '@searsuite/sear-render-node';
 
 interface ColumnRange {
   readonly start: number;
@@ -65,11 +66,20 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
   const columns = columnData ? logicalColumns : Math.max(1, logicalColumns);
   const defaultRowHeight = 32;
   const rowSizes = rowData && createTableAxisDimensions(rowData, placements.length, defaultRowHeight);
-  const columnWidth = Math.max(1, input.width) / Math.max(1, columns);
+  const availableWidth = Math.max(0, input.width);
+  const columnWidth = availableWidth / Math.max(1, columns);
   const columnSizes = columnData && createTableAxisDimensions(columnData, columns, columnWidth);
+  const intrinsicWidth = columnSizes
+    ? (columns ? columnSizes.getDimensionRightBoundaryByIndex(columns - 1) : 0)
+    : availableWidth;
+  const tableWidth = Math.min(availableWidth, intrinsicWidth);
+  const scrollable = input.path.length === 1 && intrinsicWidth > tableWidth;
+  const layoutWidth = scrollable ? intrinsicWidth : tableWidth;
+  const columnScale = intrinsicWidth > layoutWidth ? layoutWidth / intrinsicWidth : 1;
   const columnBoundary = (column: number): number => {
     if (column === 0) return 0;
-    return columnSizes ? columnSizes.getDimensionRightBoundaryByIndex(column - 1) : column * columnWidth;
+    if (column === columns) return layoutWidth;
+    return columnSizes ? columnSizes.getDimensionRightBoundaryByIndex(column - 1) * columnScale : column * columnWidth;
   };
   const lines: LayoutLine[] = [];
   const boxes: RichTextBlockBox[] = [];
@@ -134,11 +144,13 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
     }
   });
 
+  const contentHeight = placements.length ? rowTops[placements.length] : defaultRowHeight;
   return {
     lines,
     boxes,
-    height: placements.length ? rowTops[placements.length] : defaultRowHeight,
-    ...(columnSizes ? { width: columnBoundary(columns) } : {}),
+    height: contentHeight + (scrollable ? horizontalScrollbarHeight : 0),
+    ...(columnSizes ? { width: tableWidth } : {}),
+    ...(scrollable ? { horizontalViewport: { width: tableWidth, contentWidth: intrinsicWidth, contentHeight, offsetX: 0 } } : {}),
   };
 }
 

@@ -9,6 +9,9 @@ export function hasReusableContentLayout(previous: DocBlockLayout, current: DocB
     previous.rect.x === current.rect.x &&
     previous.rect.width === current.rect.width &&
     previous.rect.height === current.rect.height &&
+    previous.horizontalViewport?.offsetX === current.horizontalViewport?.offsetX &&
+    previous.horizontalViewport?.contentWidth === current.horizontalViewport?.contentWidth &&
+    previous.horizontalViewport?.contentHeight === current.horizontalViewport?.contentHeight &&
     previous.flowHeight === current.flowHeight
   );
 }

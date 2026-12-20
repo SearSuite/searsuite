@@ -67,6 +67,15 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     this.#view?.leavePointer();
   }
 
+  public scrollHorizontally(delta: number): boolean {
+    return this.adapter.getView().scrollHorizontally(delta);
+  }
+
+  public startScrollbarDrag(point: CoordinatePoint) {
+    const drag = this.adapter.getView().startScrollbarDrag(this.toSheetPoint(point));
+    return drag && { move: (next: CoordinatePoint) => drag.move(this.toSheetPoint(next)), end: drag.end };
+  }
+
   public hasViewRendering(): boolean {
     return this.adapter.getView().hasViewRendering;
   }
@@ -134,7 +143,7 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
 
   /** Paints transient Sheet interaction in the table's own coordinate space. */
   public paintInteraction(context: RenderContext, active: boolean): void {
-    this.#view?.paintViews(context);
+    this.#view?.paintViews(context, active);
     context.save();
     try {
       context.beginPath();

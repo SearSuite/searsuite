@@ -1,12 +1,24 @@
-import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocTableNodeType } from '@searsuite/sear-domain-doc';
+import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
+import { defineDocCommand, type DocCommandBus } from '@searsuite/sear-assembly-commands';
+import { DocTableNodeType, type DocNodeId } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
-import { DocView, type DocViewSetupContext } from '../../DocViewContracts';
+import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
+import { CoordinateTransformer, type CoordinatePoint } from '@searsuite/sear-render-context';
+import { beginHorizontalScrollbarDrag, HorizontalScrollbarPresentation, horizontalScrollbarHeight, paintHorizontalScrollbar, ViewportOverlayNode } from '@searsuite/sear-render-node';
+import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
+import { type DocPointerInput } from '../../DocInteractionRuntime';
+import { addDocEmbeddedPointerListeners, addDocEmbeddedWheelListener, addDocPointerStartCapture } from '../../DocRootEventListeners';
+import { PlatformEventName } from '@searsuite/sear-foundation-platform';
+import { DocVirtualLayoutStore } from '../../DocVirtualLayoutStore';
+import { DocContentViewKey } from '../../DocViewKeys';
 import { DocTableBlockRenderer } from './DocTableBlockRenderer';
 import { createDocTableViewHost } from './DocTableViewCommandAdapter';
 import { type DocTableViewSnapshot } from './DocTableViewProtocol';
 import { layoutDocTable, layoutDocTableCell, layoutDocTableRow } from './layoutDocTable';
+
+const scrollNativeTable = defineDocCommand<{ readonly rank: number; readonly id: string; readonly offsetX: number }>('doc.table.scroll');
+const refreshNativeScrollbar = defineDocCommand<void>('doc.table.refreshScrollbar');
 
 /** Contributes native table layout while leaving schema and editing ownership in TablePlugin. */
 @Injectable()
@@ -15,6 +27,13 @@ export class DocTableView extends DocView {
   #dispose: Array<() => void> = [];
   #revision = 0;
   #renderer: DocTableBlockRenderer | undefined;
+  #runtime: DocViewRuntime | undefined;
+  #coordinates: CoordinateTransformer | undefined;
+  #virtualLayouts: DocVirtualLayoutStore | undefined;
+  #stopDrag: (() => void) | undefined;
+  readonly #scrollbars = new Map<DocNodeId, HorizontalScrollbarPresentation>();
+  #hoveredId: DocNodeId | undefined;
+  #pointer: DocPointerInput | undefined;
 
   public constructor() {
     super(new PluginKey('DocTableView'));
@@ -27,11 +46,14 @@ export class DocTableView extends DocView {
       ? container.resolve<DocTableBlockRenderer>(DocTableBlockRenderer.symbol)
       : undefined;
     this.#renderer = renderer;
+    this.#runtime = runtime;
+    this.#coordinates = container.resolve(CoordinateTransformer.symbol);
+    this.#virtualLayouts = container.resolve(DocVirtualLayoutStore.symbol);
     this.#dispose = [
       layouts.register({
         nodeType: DocTableNodeType.Table,
         layout: (input) =>
-          renderer && input.path.length === 1 ? { lines: [], ...renderer.measure(input.node) } : layoutDocTable(input),
+          renderer && input.path.length === 1 ? { lines: [], ...renderer.measure(input.node, input.width) } : layoutDocTable(input),
         ...(renderer ? {
           updateDocument: renderer.updateDocument.bind(renderer),
           retainVisibleBlocks: renderer.retainVisibleTables.bind(renderer),
@@ -50,11 +72,169 @@ export class DocTableView extends DocView {
     ];
   }
 
+  public registerCommands(commands: DocCommandBus): void {
+    commands.register(scrollNativeTable, ({ rank, id, offsetX }) => ({
+      id: scrollNativeTable.id,
+      execute: () => ({ pipeline: Pipeline.fromInvalidation(scrollNativeTable.id, DocContentViewKey)
+        .addLocalAction(scrollNativeTable.id, () => this.#virtualLayouts?.scrollBlockHorizontally(rank, id, offsetX)) }),
+    }));
+    commands.register(refreshNativeScrollbar, () => ({
+      id: refreshNativeScrollbar.id,
+      execute: () => ({ pipeline: Pipeline.fromInvalidation(refreshNativeScrollbar.id, this.key) }),
+    }));
+  }
+
+  public start(): void {
+    const runtime = this.#runtime;
+    if (!runtime || this.#renderer) return;
+    const root = runtime.render.context.getRoot();
+    this.#dispose.push(
+      addDocEmbeddedWheelListener(runtime.platform, root, (pointer, delta) => {
+        this.#pointer = pointer;
+        this.#refreshHover();
+        const table = this.#tableAt(this.#worldPoint(pointer));
+        const viewport = table?.block.horizontalViewport;
+        return table && viewport ? this.#scroll(table.block, viewport.offsetX + delta / runtime.render.context.getViewScale()) : false;
+      }),
+      addDocPointerStartCapture(runtime.platform, root, (pointer) => this.#startScrollbarDrag(pointer)),
+      addDocEmbeddedPointerListeners(runtime.platform, root, (name, pointer) => {
+        if (name === PlatformEventName.MouseMove) {
+          this.#pointer = pointer;
+          this.#refreshHover();
+        }
+      }, () => {
+        this.#pointer = undefined;
+        this.#refreshHover();
+      }),
+    );
+  }
+
+  #scrollbar(id: DocNodeId): HorizontalScrollbarPresentation | undefined {
+    const runtime = this.#runtime;
+    if (!runtime) return undefined;
+    let scrollbar = this.#scrollbars.get(id);
+    if (!scrollbar) {
+      scrollbar = new HorizontalScrollbarPresentation(runtime.platform, () => {
+        if (!runtime.commands.isExecuting()) runtime.commands.run(refreshNativeScrollbar, undefined);
+      });
+      this.#scrollbars.set(id, scrollbar);
+    }
+    return scrollbar;
+  }
+
+  #refreshHover(): void {
+    const table = this.#pointer && this.#tableAt(this.#worldPoint(this.#pointer));
+    const id = table?.block.id;
+    if (id !== this.#hoveredId) {
+      const previous = this.#hoveredId;
+      this.#hoveredId = id;
+      if (previous) this.#scrollbars.get(previous)?.setHovered(false, false);
+    }
+    if (table?.block.horizontalViewport) this.#scrollbar(table.block.id)?.setHovered(true, table.y >= table.block.horizontalViewport.contentHeight);
+  }
+
+  public render(): ViewportOverlayNode[] {
+    const runtime = this.#runtime;
+    const layout = runtime?.layout.core.getDocRenderLayoutState();
+    if (!runtime || !layout || this.#renderer) return [];
+    if (this.#pointer || this.#hoveredId) this.#refreshHover();
+    if (!this.#scrollbars.size) return [];
+    const visible = new Set(layout.visibleBlocks.filter((block) => block.horizontalViewport).map((block) => block.id));
+    for (const [id, scrollbar] of this.#scrollbars) {
+      if (!visible.has(id)) {
+        scrollbar.dispose();
+        this.#scrollbars.delete(id);
+      }
+    }
+    return layout.visibleBlocks.flatMap((block) => {
+      const viewport = block.horizontalViewport;
+      const appearance = this.#scrollbars.get(block.id)?.appearance;
+      if (!viewport || !appearance?.opacity) return [];
+      const rect = { x: layout.documentRect.x, y: layout.documentRect.y + block.rect.y + viewport.contentHeight,
+        width: viewport.width, height: horizontalScrollbarHeight };
+      return [new ViewportOverlayNode({
+        nodeKey: `${this.key.key}:scrollbar:${block.id}`,
+        rect,
+        drawOverlay: (context) => {
+          const scroll = runtime.scroll.manager.getState();
+          paintHorizontalScrollbar(context, rect.x - scroll.x, rect.y - scroll.y, viewport.width, viewport.contentWidth, viewport.offsetX, appearance);
+        },
+      })];
+    });
+  }
+
+  #worldPoint(pointer: DocPointerInput): CoordinatePoint | undefined {
+    const runtime = this.#runtime;
+    if (!runtime || !this.#coordinates) return undefined;
+    const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
+    return this.#coordinates.viewToWorld({ x: pointer.viewX - offset.x, y: pointer.viewY - offset.y });
+  }
+
+  #tableAt(point: CoordinatePoint | undefined) {
+    const layout = this.#runtime?.layout.core.getDocRenderLayoutState();
+    if (!layout || !point) return undefined;
+    const localX = point.x - layout.documentRect.x;
+    const localY = point.y - layout.documentRect.y;
+    const index = layout.layoutCache.blockIndex;
+    const rank = index?.findIndexAt(localY);
+    const block = rank === undefined ? layout.visibleBlocks.find((candidate) => candidate.rect.y <= localY && localY < candidate.rect.y + candidate.rect.height)
+      : layout.layoutCache.getBlockByIndex(rank);
+    if (!block?.horizontalViewport || localX < 0 || localX >= block.rect.width ||
+      localY < block.rect.y || localY >= block.rect.y + block.rect.height) return undefined;
+    return { block, x: localX, y: localY - block.rect.y };
+  }
+
+  #scroll(block: DocBlockLayout, requested: number): boolean {
+    const viewport = block.horizontalViewport;
+    if (!viewport) return false;
+    const offsetX = Math.min(viewport.contentWidth - viewport.width, Math.max(0, requested));
+    if (offsetX === viewport.offsetX) return false;
+    this.#runtime?.commands.run(scrollNativeTable, { rank: block.index, id: block.id, offsetX });
+    this.#scrollbar(block.id)?.showForScroll();
+    return true;
+  }
+
+  #startScrollbarDrag(pointer: DocPointerInput): void {
+    const runtime = this.#runtime;
+    const table = this.#tableAt(this.#worldPoint(pointer));
+    const viewport = table?.block.horizontalViewport;
+    if (!runtime || !table || !viewport || table.y < viewport.contentHeight || (pointer.button ?? 0) !== 0) return;
+    pointer.preventDefault();
+    pointer.stopImmediatePropagation?.();
+    this.#stopDrag?.();
+    this.#pointer = pointer;
+    const scrollbar = this.#scrollbar(table.block.id);
+    scrollbar?.setHovered(true, true);
+    scrollbar?.setDragging(true);
+    const drag = beginHorizontalScrollbarDrag(viewport.width, viewport.contentWidth, viewport.offsetX, table.x);
+    this.#scroll(table.block, drag.offsetX);
+    const stop = runtime.input.pointer.start({
+      onMove: ({ view }) => {
+        const layout = runtime.layout.core.getDocRenderLayoutState();
+        const current = layout?.layoutCache.getBlockById(table.block.id);
+        if (!layout || !current?.horizontalViewport || !this.#coordinates) return;
+        const x = this.#coordinates.viewToWorld(view).x - layout.documentRect.x;
+        this.#scroll(current, drag.toOffset(x));
+      },
+      onRelease: () => { scrollbar?.setDragging(false); this.#stopDrag = undefined; },
+    });
+    this.#stopDrag = () => { stop(); scrollbar?.setDragging(false); };
+  }
+
   /** Releases the table presentation contribution during editor teardown. */
   public destroyView(): void {
+    this.#stopDrag?.();
+    this.#stopDrag = undefined;
     this.#dispose.forEach((dispose) => dispose());
     this.#dispose = [];
+    for (const scrollbar of this.#scrollbars.values()) scrollbar.dispose();
+    this.#scrollbars.clear();
+    this.#hoveredId = undefined;
+    this.#pointer = undefined;
     this.#renderer?.dispose();
     this.#renderer = undefined;
+    this.#runtime = undefined;
+    this.#virtualLayouts = undefined;
+    this.#coordinates = undefined;
   }
 }

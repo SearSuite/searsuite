@@ -58,6 +58,7 @@ export {
   type RichTextRunRenderContribution,
 } from './RichTextRunRenderRegistry';
 export { RichTextBlockNode } from './RichTextBlockNode';
+export { horizontalScrollbarHeight, horizontalScrollbarGeometry, beginHorizontalScrollbarDrag, paintHorizontalScrollbar, HorizontalScrollbarPresentation, type HorizontalScrollbarAppearance } from './HorizontalScrollbar';
 export { RichTextContentNode } from './RichTextContentNode';
 export { RichTextSelectionNode } from './RichTextSelectionNode';
 export { RichTextCaretNode, type RichTextCaretInfo } from './RichTextCaretNode';

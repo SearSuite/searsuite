@@ -3,7 +3,7 @@ import { type SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-a
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
-import { SheetCursorView, SheetResizeView } from '@searsuite/sear-render';
+import { SheetCursorView, SheetHeaderHighlightView, SheetResizeView } from '@searsuite/sear-render';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 
 /** A Sheet view that can use the shared presentation context in any host. */
@@ -21,7 +21,11 @@ export interface EmbeddedSheetViewImplementation {
 }
 
 /** The default optional view contributions installed by the embedded Sheet assembly. */
-export const DefaultEmbeddedSheetViews: readonly EmbeddedSheetViewImplementation[] = Object.freeze([SheetCursorView, SheetResizeView]);
+export const DefaultEmbeddedSheetViews: readonly EmbeddedSheetViewImplementation[] = Object.freeze([
+  SheetCursorView,
+  SheetResizeView,
+  SheetHeaderHighlightView,
+]);
 
 /** Allows a host to select the view implementations independently of its table renderer. */
 export const EmbeddedSheetViewExtensionsSymbol = Symbol('EmbeddedSheetViewExtensions');

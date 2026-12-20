@@ -3,6 +3,7 @@ import { DocEditingStatePlugin } from '@searsuite/sear-assembly-doc';
 import { ReadDocCommittedStateQuery, type DocKernel } from '@searsuite/sear-assembly-doc-kernel';
 import {
   type LayoutLine,
+  type DocBlockHorizontalViewport,
   type RichDocNode,
   type RichTextBlockBox,
   type RichTextChar,
@@ -18,6 +19,7 @@ import { layoutDocParagraph, layoutDocText } from './runtimePlugin/paragraph/lay
 
 /** Geometry local to the node being laid out. Inline leaves return chars for their parent paragraph. */
 export interface DocBlockContentLayout {
+  readonly horizontalViewport?: DocBlockHorizontalViewport;
   readonly lines: readonly LayoutLine[];
   readonly height: number;
   /** Intrinsic width supplied by a block that owns its own view. */

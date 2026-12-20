@@ -17,8 +17,8 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
     super();
   }
 
-  public measure(table: DocTableViewNode) {
-    return this.#getAdapter(table).getSize();
+  public measure(table: DocTableViewNode, availableWidth: number) {
+    return this.#getAdapter(table).getSize(availableWidth);
   }
 
   public createBlock(
@@ -28,7 +28,7 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
     tableHost: DocTableViewHost,
   ): DocSheetTableBlockNode {
     const adapter = this.#getAdapter(snapshot.table);
-    adapter.bind(snapshot, tableHost);
+    adapter.bind(snapshot, tableHost, rect.width);
     this.#mounted.set(snapshot.table, adapter);
     return new DocSheetTableBlockNode(block, rect, adapter);
   }

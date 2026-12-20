@@ -18,7 +18,7 @@ import { TextShaper } from '@searsuite/sear-render-metrics';
 import { FrameDirtyTracker, SceneGraph, ViewportOverlayNode, type NodeProperties } from '@searsuite/sear-render-node';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
-import { addDocEmbeddedPointerListeners, addDocPointerStartCapture } from '../../DocRootEventListeners';
+import { addDocEmbeddedPointerListeners, addDocEmbeddedWheelListener, addDocPointerStartCapture } from '../../DocRootEventListeners';
 import {
   DocView,
   type DocViewRuntime,
@@ -52,6 +52,7 @@ export class DocSheetTableView extends DocView {
   #active: DocSheetTableBlockNode | undefined;
   #stopPointerStart: (() => void) | undefined;
   #stopPointerEvents: (() => void) | undefined;
+  #stopWheel: (() => void) | undefined;
   #hovered: DocSheetTableBlockNode | undefined;
   #lastPointer: DocPointerInput | undefined;
   #hoverPoint: CoordinatePoint | undefined;
@@ -189,6 +190,10 @@ export class DocSheetTableView extends DocView {
       },
       () => this.#leavePointer(),
     );
+    this.#stopWheel = addDocEmbeddedWheelListener(runtime.platform, runtime.render.context.getRoot(), (pointer, delta) => {
+      const point = this.#coordinates?.viewToWorld(this.#readViewPoint(runtime, pointer));
+      return point ? this.#findTable(point)?.scrollHorizontally(delta) ?? false : false;
+    });
   }
 
   public render(): ViewportOverlayNode[] {
@@ -220,11 +225,13 @@ export class DocSheetTableView extends DocView {
     this.#stopPointerDrag?.();
     this.#stopPointerStart?.();
     this.#stopPointerEvents?.();
+    this.#stopWheel?.();
     this.#leavePointer();
     this.#releaseInputOwner?.();
     this.#stopPointerDrag = undefined;
     this.#stopPointerStart = undefined;
     this.#stopPointerEvents = undefined;
+    this.#stopWheel = undefined;
     this.#releaseInputOwner = undefined;
     this.#dirty = undefined;
     this.#active = undefined;
@@ -319,6 +326,17 @@ export class DocSheetTableView extends DocView {
     this.#stopPointerDrag = undefined;
     const point = this.#coordinates.viewToWorld(view);
     let table = this.#findTable(point);
+    const scrollbarDrag = table?.startScrollbarDrag(point);
+    if (scrollbarDrag) {
+      pointer.preventDefault();
+      pointer.stopImmediatePropagation?.();
+      const stop = runtime.input.pointer.start({
+        onMove: ({ view: next }) => { if (this.#coordinates) scrollbarDrag.move(this.#coordinates.viewToWorld(next)); },
+        onRelease: () => { scrollbarDrag.end(); this.#stopPointerDrag = undefined; },
+      });
+      this.#stopPointerDrag = () => { stop(); scrollbarDrag.end(); };
+      return;
+    }
     const active = this.#getActiveTable();
     const editingHere = active?.isEditing() && active === table && active.containsEditPoint(point);
     if (active?.isEditing() && !editingHere) {
@@ -383,8 +401,9 @@ export class DocSheetTableView extends DocView {
     if (!this.#coordinates) return true;
     const point = this.#coordinates.viewToWorld(view);
     const table = this.#findTable(point);
-    if (table?.adapter !== this.#hovered?.adapter) this.#hovered?.leavePointer();
+    const previous = this.#hovered;
     this.#hovered = table;
+    if (table?.adapter !== previous?.adapter) previous?.leavePointer();
     if (!table) return true;
     return table.dispatchPointer(name, point, this.#pointerOrigin(pointer), (hostView) => {
       const current = this.#scene?.getNodeByNodeKey(table.nodeKey);
@@ -414,10 +433,11 @@ export class DocSheetTableView extends DocView {
   }
 
   #leavePointer(): void {
-    this.#hovered?.leavePointer();
+    const previous = this.#hovered;
     this.#hovered = undefined;
     this.#hoverPoint = undefined;
     this.#lastPointer = undefined;
+    previous?.leavePointer();
   }
 
   #captureDrag(runtime: DocViewRuntime, table: DocSheetTableBlockNode, editing: boolean): void {

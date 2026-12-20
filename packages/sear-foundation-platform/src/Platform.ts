@@ -16,6 +16,7 @@ export const PlatformEventName = {
   MouseMove: 'mousemove',
   MouseLeave: 'mouseleave',
   MouseUp: 'mouseup',
+  Wheel: 'wheel',
 } as const;
 
 /** Event-routing options supported by host adapters. */

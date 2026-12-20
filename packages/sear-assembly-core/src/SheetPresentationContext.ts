@@ -8,6 +8,8 @@ import { type ScrollManager } from '@searsuite/sear-render-scroll';
 
 /** Presentation services available to both standalone and embedded Sheet views. */
 export interface SheetPresentationContext {
+  /** Whether this sheet's selection is active in its host. Standalone sheets are active by default. */
+  readonly isSelectionActive?: boolean;
   readonly configEngine: ConfigEngine;
   readonly dataEngine: SheetDataEngine;
   getDataEngine(): SheetDataEngine;

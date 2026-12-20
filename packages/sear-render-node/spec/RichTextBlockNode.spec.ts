@@ -48,6 +48,31 @@ it('preserves the complete rectangle stroke when edge ownership is omitted', () 
   expect(context.strokeRect).toHaveBeenCalledWith(10.75, 21.25, 49, 29);
 });
 
+it('clips overflowing text to its content box without clipping lines that already fit', () => {
+  const context = {
+    save: jest.fn(), restore: jest.fn(), beginPath: jest.fn(), rect: jest.fn(), clip: jest.fn(),
+  };
+  const paintLine = jest.fn();
+  const line = { charStartOffset: 0, y: 15, height: 20, fontAscent: 14 };
+  const overflowing = { ...line, textNodePath: [0, 0, 0, 0], x: 2, chars: [{ char: '宽', width: 16 }] };
+  const fitting = { ...line, textNodePath: [0, 0, 1, 0], x: 15, chars: [{ char: 'A', width: 8 }] };
+  new RichTextBlockNode({
+    block: { id: 'table', index: 0 },
+    lines: [overflowing, fitting],
+    font: '16px sans-serif',
+    rect: { x: 10, y: 20, width: 40, height: 30 },
+    lineRenderer: { paint: paintLine } as unknown as RichTextLineRenderer,
+    boxes: [
+      { contentPath: [0, 0, 0], x: 0, y: 0, width: 10, height: 30 },
+      { contentPath: [0, 0, 1], x: 10, y: 0, width: 30, height: 30 },
+    ],
+  }).drawScene(context as unknown as RenderContext);
+  expect(context.rect).toHaveBeenCalledTimes(1);
+  expect(context.rect).toHaveBeenCalledWith(10, 20, 10, 30);
+  expect(context.clip).toHaveBeenCalledTimes(1);
+  expect(paintLine).toHaveBeenCalledTimes(2);
+});
+
 it.each([0.75, 1, 2])('joins owned table edges without gaps or doubled lines at width %s', (borderWidth) => {
   const boxes = [
     { x: 0, y: 0, borderEdges: {} },

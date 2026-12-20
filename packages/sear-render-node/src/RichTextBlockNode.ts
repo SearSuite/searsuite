@@ -1,6 +1,6 @@
-import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
+import { PositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
-import { type RichTextBlockBox } from '@searsuite/sear-domain-doc';
+import { type DocBlockHorizontalViewport, type RichTextBlockBox } from '@searsuite/sear-domain-doc';
 
 import { type ClipRegion } from './Node';
 import {
@@ -18,6 +18,8 @@ export class RichTextBlockNode extends RichTextVisualNode {
   readonly #font: string;
   readonly #lineRenderer: RichTextLineRenderer;
   readonly #boxes: readonly RichTextBlockBox[];
+  readonly #contentBoxes: ReadonlyMap<string, RichTextBlockBox> | undefined;
+  readonly #horizontalViewport: DocBlockHorizontalViewport | undefined;
 
   /** Creates a block-level rich-text scene node. */
   public constructor(input: {
@@ -28,6 +30,7 @@ export class RichTextBlockNode extends RichTextVisualNode {
     readonly origin?: Pick<PositionRectProps, 'x' | 'y'>;
     readonly lineRenderer: RichTextLineRenderer;
     readonly boxes?: readonly RichTextBlockBox[];
+    readonly horizontalViewport?: DocBlockHorizontalViewport;
   }) {
     super({
       rect: input.rect,
@@ -45,6 +48,14 @@ export class RichTextBlockNode extends RichTextVisualNode {
     this.#font = input.font;
     this.#lineRenderer = input.lineRenderer;
     this.#boxes = input.boxes ?? [];
+    this.#horizontalViewport = input.horizontalViewport;
+    if (this.#boxes.length) {
+      const contentBoxes = new Map<string, RichTextBlockBox>();
+      for (const box of this.#boxes) {
+        if (box.contentPath) contentBoxes.set(box.contentPath.join('.'), box);
+      }
+      this.#contentBoxes = contentBoxes;
+    }
   }
 
   /** Draws all visible text runs inside this block. */
@@ -53,7 +64,13 @@ export class RichTextBlockNode extends RichTextVisualNode {
     context.save();
     applyClip(context, clipRegion);
     const origin = { x: this.positionRect.x, y: this.positionRect.y };
+    const viewport = this.#horizontalViewport;
+    if (viewport) {
+      context.save();
+      applyClip(context, new PositionRect(origin.x, origin.y, viewport.width, viewport.contentHeight));
+    }
     for (const box of this.#boxes) {
+      if (viewport && (box.x + box.width <= 0 || box.x >= viewport.width)) continue;
       if (box.backgroundColor) {
         context.setFillStyle(box.backgroundColor);
         context.beginPath();
@@ -63,8 +80,32 @@ export class RichTextBlockNode extends RichTextVisualNode {
       paintRichTextBoxBorder(context, box, origin);
     }
     for (const line of this.#lines) {
-      this.#lineRenderer.paint(context, { line, origin, font: this.#font });
+      const box = this.#findContentBox(line.textNodePath);
+      if (viewport && box && (box.x + box.width <= 0 || box.x >= viewport.width)) continue;
+      const clip = box && (line.x < box.x ||
+        line.x + line.chars.reduce((width, char) => width + char.width, 0) > box.x + box.width);
+      if (clip) {
+        context.save();
+        try {
+          applyClip(context, new PositionRect(origin.x + box.x, origin.y + box.y, box.width, box.height));
+          this.#lineRenderer.paint(context, { line, origin, font: this.#font });
+        } finally {
+          context.restore();
+        }
+      } else this.#lineRenderer.paint(context, { line, origin, font: this.#font });
+    }
+    if (viewport) {
+      context.restore();
     }
     context.restore();
+  }
+
+  #findContentBox(path: readonly number[]): RichTextBlockBox | undefined {
+    if (!this.#contentBoxes?.size) return undefined;
+    for (let length = path.length - 1; length > 0; length--) {
+      const box = this.#contentBoxes.get(path.slice(0, length).join('.'));
+      if (box) return box;
+    }
+    return undefined;
   }
 }

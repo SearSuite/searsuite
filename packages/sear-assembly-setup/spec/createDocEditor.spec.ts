@@ -110,7 +110,7 @@ import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import { DocRenderEngine, RenderEngine } from '@searsuite/sear-render-engine';
-import { SheetCellEditorView, SheetSelectionRenderSemantics, SheetSelectionView, SheetFocusCellView, SetSheetFocusHighlightCommand, ReadSheetFocusHighlightQuery } from '@searsuite/sear-render';
+import { SheetCellEditorView, SheetSelectionRenderSemantics, SheetSelectionView, SheetFocusCellView, SetSheetFocusHighlightCommand, ReadSheetFocusHighlightQuery, sheetHeaderHighlightPluginConfig } from '@searsuite/sear-render';
 import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 import {
   EventEngine,
@@ -564,6 +564,14 @@ describe('createDocEditor', () => {
   });
 
   it.each([false, true])('uses persisted native table sizes with merged cells enabled=%s', (merged) => {
+    const input = new EventTarget();
+    @Injectable()
+    class NativeTablePointerPlatform extends HeadlessPlatform {
+      public override addEventListener(_target: unknown, type: string, listener: (event: unknown) => void, options?: PlatformEventListenerOptions): () => void {
+        input.addEventListener(type, listener, options);
+        return () => input.removeEventListener(type, listener, options);
+      }
+    }
     const cell = (text: string, attrs?: Record<string, unknown>) => ({
       type: DocTableNodeType.Cell,
       ...(attrs ? { attrs } : {}),
@@ -591,28 +599,54 @@ describe('createDocEditor', () => {
       paragraphs: [],
       document: [table, createRichDocument('AFTER')[0]],
       renderContext: new FontAwareRecordingDocRenderContext(),
+      platform: NativeTablePointerPlatform,
     });
     try {
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
       const readLayout = () => core.getDocRenderLayoutState()!;
       const readBlock = () => readLayout().layoutCache.getBlockByIndex(0)!;
       const first = readBlock();
-      expect(first.rect).toMatchObject({ width: 400, height: 120 });
+      const before = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(first.rect).toMatchObject({ width: 250, height: 132 });
+      expect(first.horizontalViewport).toEqual({ width: 250, contentWidth: 400, contentHeight: 120, offsetX: 0 });
       const boxAt = (row: number, column: number) => readBlock().boxes!.find(
         (box) => box.contentPath?.join('.') === `0.${row}.${column}`,
       );
       expect(boxAt(0, 0)).toMatchObject({ x: 0, y: 0, width: merged ? 200 : 120, height: merged ? 72 : 32 });
       expect(boxAt(0, 1)).toMatchObject({ x: merged ? 200 : 120, y: 0, width: merged ? 200 : 80, height: 32 });
       expect(boxAt(2, merged ? 1 : 2)).toMatchObject({ x: 200, y: 72, width: 200, height: 48 });
-      expect(readLayout().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(120);
-      expect(readLayout().documentRect.width).toBe(400);
+      expect(readLayout().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(132);
+      expect(readLayout().documentRect.width).toBe(250);
+      expect(core.resolveCursorFromPoint(245, 115, readLayout().layoutCache.snapshot))
+        .toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
+      const wheel = new WheelEvent('wheel', { clientX: 140, clientY: 35, deltaX: 150, cancelable: true });
+      input.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(true);
+      expect(readBlock().horizontalViewport?.offsetX).toBe(150);
+      expect(boxAt(2, merged ? 1 : 2)).toMatchObject({ x: 50, width: 200 });
+      expect(core.resolveCursorFromPoint(245, 115, readLayout().layoutCache.snapshot))
+        .toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
+      expect(editor.observations.getSnapshot(DocViewportObservation)).toEqual({ x: 0, y: 0 });
+      const lastCell = { path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 };
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: { path: [0, 0, 0, 0, 0], offset: 0 }, head: lastCell } });
+      const rects = container.resolve<DocCursorManager>(DocCursorManager.symbol).getSelectionRects();
+      expect(rects.length).toBeGreaterThan(0);
+      expect(rects.every((rect) => rect.x >= 0 && rect.x + rect.width <= 250)).toBe(true);
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: lastCell, head: lastCell } });
+      editor.commands.run(ResizeDocViewportCommand, { width: 150, height: 550 });
+      const firstCell = { path: [0, 0, 0, 0, 0], offset: 0 };
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: firstCell, head: firstCell } });
+      expect(readBlock().horizontalViewport?.offsetX).toBe(0);
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: lastCell, head: lastCell } });
+      expect(readBlock().horizontalViewport?.offsetX).toBeGreaterThan(0);
+      expect(container.resolve<DocCursorManager>(DocCursorManager.symbol).getCursor()?.x).toBeLessThanOrEqual(150);
 
       editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 550 });
-      expect(readBlock().rect).toEqual(first.rect);
-      expect(readBlock().boxes).toEqual(first.boxes);
+      const wide = readBlock();
+      expect(wide.rect).toMatchObject({ width: 400, height: 120 });
+      expect(wide.boxes).toEqual(first.boxes);
       const cursor = core.resolveCursorFromPoint(390, 115, readLayout().layoutCache.snapshot);
       expect(cursor).toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
-      const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       // Oversized rich text can grow its row while the requested dimensions remain persisted.
       const anchor = { path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 };
       editor.commands.run(SetDocSelectionCommand, { selection: { anchor, head: anchor } });
@@ -620,6 +654,10 @@ describe('createDocEditor', () => {
       expect(readBlock().rect.height).toBeGreaterThan(120);
       expect(readBlock().rect.width).toBe(400);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].attrs).toEqual(before.document[0].attrs);
+      const wideHeight = readBlock().rect.height;
+      editor.commands.run(ResizeDocViewportCommand, { width: 250, height: 550 });
+      expect(readBlock().rect.width).toBe(250);
+      expect(readBlock().rect.height).toBe(wideHeight + 12);
       editor.commands.run(UndoDocCommand, undefined);
       expect(readBlock().rect).toEqual(first.rect);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
@@ -893,11 +931,11 @@ describe('createDocEditor', () => {
       const read = () => core.getDocRenderLayoutState()!;
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const block = read().layoutCache.getBlockByIndex(0)!;
-      expect(block.rect).toEqual({ x: 0, y: 0, width: 350, height: 72 });
+      expect(block.rect).toEqual({ x: 0, y: 0, width: 200, height: 84 });
       expect(block.boxes).toBeUndefined();
       expect(read().layoutCache.getBlockByIndex(1)!.rect).toMatchObject({ width: 200 });
-      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(72);
-      expect(read().documentRect.width).toBe(350);
+      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(84);
+      expect(read().documentRect.width).toBe(200);
       expect(renderContext.calls).toContainEqual({ name: 'fillText', args: ['MERGED', 54, expect.any(Number)] });
       for (const args of [
         [0, 0, 50, 24],
@@ -912,11 +950,17 @@ describe('createDocEditor', () => {
         expect(renderContext.calls).toContainEqual({ name: 'fillText', args: [label, expect.any(Number), expect.any(Number)] });
       }
 
-      editor.commands.run(ScrollDocViewportToCommand, { x: 150, y: 0 });
-      editor.commands.run(RenderDocViewportCommand, undefined);
-      expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'RIGHT')).toBe(true);
+      const narrowOrigin = read().documentRect;
+      const wheel = new WheelEvent('wheel', { clientX: narrowOrigin.x + 100, clientY: narrowOrigin.y + 35, deltaX: 150, cancelable: true });
+      input.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(true);
+      const scrolledPaint = renderContext.calls.length;
+      editor.commands.run(RenderDocCommand, undefined);
+      expect(renderContext.calls.slice(scrolledPaint).some((call) => call.name === 'fillText' && call.args[0] === 'RIGHT')).toBe(true);
+      expect(read().documentRect.width).toBe(200);
+      expect(editor.observations.getSnapshot(DocViewportObservation)).toEqual({ x: 0, y: 0 });
       editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 250 });
-      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual(block.rect);
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 350, height: 72 });
       expect(read().documentRect.width).toBe(600);
       for (const label of ['A', 'B', 'C', '1', '2']) {
         expect(renderContext.calls).toContainEqual({ name: 'fillText', args: [label, expect.any(Number), expect.any(Number)] });
@@ -966,11 +1010,30 @@ describe('createDocEditor', () => {
         }
       };
       select(215, 24, [51, 25, 198, 22]); // The first body pixel selects the merged cell.
+      const expectHeaderHighlight = (since: number, labels: string[]): void => {
+        const calls = renderContext.calls.slice(since);
+        const background = calls.map((call) => call.name === 'setFillStyle' &&
+          call.args[0] === sheetHeaderHighlightPluginConfig.headerHighlightBackgroundColor).lastIndexOf(true);
+        expect(background).toBeGreaterThanOrEqual(0);
+        expect(calls).toContainEqual({ name: 'setFillStyle', args: [sheetHeaderHighlightPluginConfig.headerHighlightActiveBorderColor] });
+        for (const label of labels) {
+          expect(calls.slice(background + 1)).toContainEqual({ name: 'fillText', args: [label, expect.any(Number), expect.any(Number)] });
+        }
+      };
+      let headerPaintStart = renderContext.calls.length;
       select(315, 9, [251, 25, 98, 46]);
+      expectHeaderHighlight(headerPaintStart, ['C', '1', '2']);
+      headerPaintStart = renderContext.calls.length;
       select(9, 60, [51, 49, 298, 22]);
+      expectHeaderHighlight(headerPaintStart, ['A', 'B', 'C', '2']);
       select(9, 9, [51, 25, 298, 46]);
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      headerPaintStart = renderContext.calls.length;
+      input.dispatchEvent(new MouseEvent('mousedown', { clientX: origin.x + 25, clientY: origin.y + 90 }));
+      expect(renderContext.calls.slice(headerPaintStart)).not.toContainEqual({
+        name: 'setFillStyle', args: [sheetHeaderHighlightPluginConfig.headerHighlightBackgroundColor],
+      });
 
       const bindings = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
       const keyboard = bindings.createKeyboardHandlers();

@@ -259,9 +259,11 @@ export class DocRenderLayoutService {
     this.#assertCommandWrite();
     const cursor = this.#cursorManager.getCursor();
     if (!cursor) return false;
+    const selection = this.#queries.run(ReadDocSelectionQuery, undefined);
+    const localViewport = this.#latestRenderLayout?.layoutCache.getBlockByIndex(selection.head.path[0])?.horizontalViewport;
     const key = JSON.stringify([
-      this.#queries.run(ReadDocSelectionQuery, undefined),
-      cursor.x,
+      selection,
+      cursor.x + (localViewport?.offsetX ?? 0),
       cursor.y,
       cursor.height,
     ]);
@@ -305,7 +307,9 @@ export class DocRenderLayoutService {
     const latest = this.#latestRenderLayout;
     if (!latest || !isSameContentRect(latest, contentRect)) return null;
     const selection = this.#queries.run(ReadDocSelectionQuery, undefined);
+    if (this.#virtualLayouts.needsHorizontalReveal(selection.head)) return null;
     const cursorRelative = this.#layoutEngine.cursorToPoint(selection.head, latest.layoutCache.snapshot);
+    const localViewport = latest.layoutCache.getBlockByIndex(selection.head.path[0])?.horizontalViewport;
     const composingCaretPixelOffset = this.#virtualLayouts.measureComposition(
       createDocFontDescriptor(this.#configEngine.getDefaultConfig()),
       selection.head,
@@ -316,7 +320,8 @@ export class DocRenderLayoutService {
       height: cursorRelative.height,
       ascent: cursorRelative.ascent,
       descent: cursorRelative.descent,
-      visible: this.#extensions.get(DocViewRuntimeCapability.CaretState)?.isVisible() ?? true,
+      visible: (this.#extensions.get(DocViewRuntimeCapability.CaretState)?.isVisible() ?? true) &&
+        (!localViewport || (cursorRelative.x >= 0 && cursorRelative.x <= localViewport.width)),
     });
     this.#cursorManager.setSelectionRects(
       this.#layoutEngine.getSelectionRects(

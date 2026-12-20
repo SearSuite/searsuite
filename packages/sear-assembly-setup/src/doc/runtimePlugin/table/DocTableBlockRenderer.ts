@@ -9,7 +9,7 @@ import { type DocTableViewNode, type DocTableViewSnapshot, type DocTableViewHost
 export abstract class DocTableBlockRenderer {
   public static readonly symbol = Symbol.for('DocTableBlockRenderer');
 
-  public abstract measure(table: DocTableViewNode): { readonly width: number; readonly height: number };
+  public abstract measure(table: DocTableViewNode, availableWidth: number): { readonly width: number; readonly height: number };
 
   /** Synchronizes committed source operations before layout. */
   public abstract updateDocument(previous: readonly RichDocNode[], document: readonly RichDocNode[], operations: readonly RichDocOTOperation[]): void;

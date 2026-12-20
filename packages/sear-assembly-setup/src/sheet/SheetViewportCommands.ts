@@ -34,6 +34,17 @@ export function registerSheetViewportCommands(
   scrollManager: ScrollManager,
   resizeController: SheetViewportResizeController,
 ): void {
+  registerSheetScrollCommands(commands, scrollManager);
+  commands.register(ResizeSheetViewportCommand, function createResizeSheetViewportCommand({ width, height }) {
+    return new LocalActionCommand(ResizeSheetViewportCommand.id, () =>
+      resizeController.applyViewportResize(width, height),
+    );
+  });
+  resizeController.setResizeExecutor((size) => commands.run(ResizeSheetViewportCommand, size));
+}
+
+/** Registers the common Sheet viewport scroll commands for any visual host. */
+export function registerSheetScrollCommands(commands: SheetCommandBus, scrollManager: ScrollManager): void {
   commands.register(ScrollViewportToCommand, function createScrollViewportToCommand({ x, y }) {
     return new LocalActionCommand(ScrollViewportToCommand.id, function scrollViewportToPosition(): void {
       scrollManager.scrollTo(x, y);
@@ -42,12 +53,6 @@ export function registerSheetViewportCommands(
   commands.register(ApplyViewportScrollCommand, function createApplyViewportScrollCommand(update) {
     return new LocalActionCommand(ApplyViewportScrollCommand.id, () => scrollManager.applyInputScroll(update));
   });
-  commands.register(ResizeSheetViewportCommand, function createResizeSheetViewportCommand({ width, height }) {
-    return new LocalActionCommand(ResizeSheetViewportCommand.id, () =>
-      resizeController.applyViewportResize(width, height),
-    );
-  });
-  resizeController.setResizeExecutor((size) => commands.run(ResizeSheetViewportCommand, size));
   scrollManager.setScrollToExecutor((x, y) => commands.run(ScrollViewportToCommand, { x, y }));
   scrollManager.setInputUpdateExecutor(function runApplyViewportScrollCommand(update): void {
     commands.run(ApplyViewportScrollCommand, update);

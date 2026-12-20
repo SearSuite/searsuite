@@ -2,6 +2,7 @@ import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { GetActiveCell, GetSelection } from '@searsuite/sear-plugin-selection';
 import { type SheetSelectionView } from '@searsuite/sear-render';
+import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry';
 import { type CoordinatePoint, type RenderContext } from '@searsuite/sear-render-context';
 import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
@@ -45,7 +46,16 @@ export function mountEmbeddedSheetSelection(
     },
     paint(context: RenderContext): void {
       if (!selected) return;
-      for (const node of view.render(runtime, offset)) node.drawScene(context);
+      context.save();
+      try {
+        context.translate(-runtime.renderEngine.scrollManager.getState().x, 0);
+        for (const node of view.render(runtime, offset)) {
+          const clip = node.properties.overlayClipRect;
+          node.drawScene(context, clip && new PositionRect(clip.x, clip.y, clip.width, clip.height));
+        }
+      } finally {
+        context.restore();
+      }
     },
   };
 }

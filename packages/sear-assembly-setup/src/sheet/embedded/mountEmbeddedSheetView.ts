@@ -7,7 +7,7 @@ import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/se
 import { createEmbeddedSheetKernel, type EmbeddedSheetState, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { readSheetRowSizes, readSheetColumnSizes } from '@searsuite/sear-domain-sheet';
-import { measureEmbeddedSheet } from './measureEmbeddedSheet';
+import { constrainEmbeddedSheetSize, measureEmbeddedSheet } from './measureEmbeddedSheet';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
 import { RichTextCellCommitStrategy, SheetCellStyleRegistry, sealCellExtensionWrites } from '@searsuite/sear-domain-cell-types';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
@@ -41,6 +41,10 @@ import { KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
   applyClip,
+  beginHorizontalScrollbarDrag,
+  HorizontalScrollbarPresentation,
+  horizontalScrollbarHeight,
+  paintHorizontalScrollbar,
   HitColorRegistry,
   QuadTreeFactory,
   SceneGraph,
@@ -63,6 +67,7 @@ import { EmbeddedSheetCursorEngine } from './EmbeddedSheetCursorEngine';
 import { DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation } from './EmbeddedSheetViewExtensions';
 import { sealSheetViewWrites } from '../sealSheetViewWrites';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
+import { registerSheetScrollCommands } from '../SheetViewportCommands';
 
 export interface EmbeddedSheetHost {
   readonly renderContext: RenderContext;
@@ -82,12 +87,13 @@ export function mountEmbeddedSheetView(
   size: { readonly width: number; readonly height: number },
   projection: EmbeddedSheetState,
   headerOffset: Readonly<{ x: number; y: number }>,
+  viewportWidth = size.width,
 ) {
   const container = new Container();
   const lifecycle = new EditorLifecycleStack();
   lifecycle.add(() => container.reset());
   try {
-    return assembleEmbeddedSheetView(container, lifecycle, host, size, projection, headerOffset);
+    return assembleEmbeddedSheetView(container, lifecycle, host, size, projection, headerOffset, viewportWidth);
   } catch (error) {
     lifecycle.dispose();
     throw error;
@@ -101,6 +107,7 @@ function assembleEmbeddedSheetView(
   size: { readonly width: number; readonly height: number },
   projection: EmbeddedSheetState,
   headerOffset: Readonly<{ x: number; y: number }>,
+  viewportWidth: number,
 ) {
   let surface = new PositionRect(0, 0, size.width, size.height);
   container.registerBorrowedInstance(RenderContext.symbol, host.renderContext);
@@ -170,22 +177,52 @@ function assembleEmbeddedSheetView(
   const merges = container.resolve<SheetCellMergeRender>(SheetCellMergeRender.symbol);
   let previous: PositionRectProps | undefined;
   let contentDirty = false;
+  let hostRenderPending = false;
   let contentFrame: number | undefined;
   function invalidateContent(): void {
     contentDirty = true;
+    hostRenderPending = true;
     if (contentFrame !== undefined) return;
     contentFrame = host.platform.requestAnimationFrame(() => {
       contentFrame = undefined;
-      if (contentDirty) host.requestContentRender();
+      if (hostRenderPending) {
+        hostRenderPending = false;
+        host.requestContentRender();
+      }
     });
   }
   lifecycle.add(() => {
     if (contentFrame !== undefined) host.platform.cancelAnimationFrame(contentFrame);
   });
-  // The editing view sees the Sheet's intrinsic viewport. The grid's visible slice
-  // is independently culled against Doc's viewport while this editor remains stationary.
-  const editorViewport = new ScrollManager(size.width, size.height);
+  // The Sheet owns its horizontal viewport; the parent Doc clips the visible vertical slice.
+  const editorViewport = new ScrollManager(Math.min(size.width, viewportWidth), size.height);
+  editorViewport.setContentBoundary(size.width - viewportWidth, 0);
+  registerSheetScrollCommands(commands, editorViewport);
+  const scrollbar = new HorizontalScrollbarPresentation(host.platform, host.requestInteractionRender);
   lifecycle.add(() => editorViewport.destroy());
+  lifecycle.add(() => scrollbar.dispose());
+  lifecycle.add(editorViewport.subscribeScroll(() => {
+    scrollbar.showForScroll();
+    invalidateContent();
+  }));
+  function viewportRect(): PositionRect {
+    const [width, height] = editorViewport.getShape();
+    return new PositionRect(0, 0, width, height);
+  }
+  function resizeViewport(width: number): void {
+    viewportWidth = width;
+    const next = constrainEmbeddedSheetSize(surface, width);
+    editorViewport.resize(next.width, surface.height);
+    editorViewport.setContentBoundary(surface.width - next.width, 0);
+  }
+  function toWorldPoint(point: CoordinatePoint): CoordinatePoint {
+    return { x: point.x + editorViewport.getState().x, y: point.y };
+  }
+  function scrollToHorizontal(offset: number): boolean {
+    const before = editorViewport.getState().x;
+    editorViewport.requestScrollTo(offset, 0);
+    return editorViewport.getState().x !== before;
+  }
   const coordinates = new CoordinateTransformer(editorViewport, host.renderContext, host.renderContext);
   const editorRuntime: SheetCellEditorViewRuntime & SheetPresentationContext = {
     configEngine,
@@ -256,7 +293,7 @@ function assembleEmbeddedSheetView(
       if (nextSize.width !== surface.width || nextSize.height !== surface.height) {
         surface = new PositionRect(0, 0, nextSize.width, nextSize.height);
         tree.updateBoundary(surface);
-        editorViewport.resize(surface.width, surface.height);
+        resizeViewport(viewportWidth);
       }
     }
     if ([...publication.changes.keys()].some((owner) => (owner as SheetPlugin<unknown>).interactionOnly !== true) ||
@@ -278,24 +315,27 @@ function assembleEmbeddedSheetView(
     readAnchor: () => owner.isEditing() ? owner.getState()[0].getPoint(0) : undefined,
     contains(point: { x: number; y: number }): boolean {
       const rect = editingView.getEditRect();
-      return !!rect && point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
+      return !!rect && point.x >= headerOffset.x && contains(rect, toWorldPoint(point));
     },
     open(cell: readonly [number, number], pointer?: SheetCellEditorPointerInput): boolean {
       if (!owner.isEditing()) commands.run(OpenCellEditorCommand, { row: cell[0], column: cell[1] });
-      if (pointer && owner.isEditing()) commands.run(HandleCellEditorPointerCommand, pointer);
+      if (pointer && owner.isEditing()) commands.run(HandleCellEditorPointerCommand, { ...pointer, point: toWorldPoint(pointer.point) });
       return owner.isEditing();
     },
     input(input: SheetDocumentInputCommandInput): void {
       editingView.handleDocumentInput(input);
     },
     pointer(input: SheetCellEditorPointerInput): void {
-      commands.run(HandleCellEditorPointerCommand, input);
+      commands.run(HandleCellEditorPointerCommand, { ...input, point: toWorldPoint(input.point) });
     },
-    getCaret: () => editingView.getEditCaret(),
+    getCaret: () => {
+      const caret = editingView.getEditCaret();
+      return caret && { x: caret.x - editorViewport.getState().x, y: caret.y };
+    },
     readSelectedText: () => owner.readSelectedCellEditText(),
     paint(context: RenderContext): void {
       scene.addPluginNode(editingView.key.key, editingView.render(editorRuntime), { markDirty: false });
-      for (const node of scene.query(surface)) if (node.properties.isEdit === true) node.drawScene(context);
+      paintSceneNodes(context, scene.query(surface).filter((node) => node.properties.isEdit === true), viewportRect());
     },
   };
 
@@ -324,7 +364,7 @@ function assembleEmbeddedSheetView(
     if (!contentDirty && previous && previous.x === rect.x && previous.y === rect.y &&
       previous.width === rect.width && previous.height === rect.height) return;
     scrollManager.resize(rect.width, rect.height);
-    scrollManager.setPosition(rect.x, rect.y);
+    scrollManager.setPosition(rect.x + editorViewport.getState().x, rect.y);
     if (contentDirty) {
       scene.markRemovePluginNode(grid.key.key, { markDirty: false });
       scene.markRemovePluginNode(merges.key.key, { markDirty: false });
@@ -342,10 +382,14 @@ function assembleEmbeddedSheetView(
   }
 
   function hit(point: CoordinatePoint): Node<CellProperties> | null {
-    if (!contains(surface, point)) return null;
-    if (!previous || contentDirty || !contains(previous, point)) prepareContent({ ...point, width: 1, height: 1 });
-    return scene.query(new PositionRect(point.x, point.y, 1, 1)).reverse().find(
-      (node) => node.properties.type !== undefined && !node.properties.skipHit && contains(node.positionRect, point),
+    if (!contains(viewportRect(), point)) return null;
+    if (!previous || !contains(previous, point)) prepareContent({ ...point, width: 1, height: 1 });
+    else if (contentDirty) prepareContent(previous);
+    const fixed = point.x < headerOffset.x;
+    const world = fixed ? point : toWorldPoint(point);
+    return scene.query(new PositionRect(world.x, world.y, 1, 1)).reverse().find(
+      (node) => node.properties.type !== undefined && !node.properties.skipHit &&
+        isFixedHorizontal(node) === fixed && contains(node.positionRect, world),
     ) ?? null;
   }
 
@@ -353,15 +397,16 @@ function assembleEmbeddedSheetView(
   const selection = mountEmbeddedSheetSelection(selectionView, editorRuntime, queries, (point, clamp) => {
     const local = clamp
       ? {
-          x: Math.max(headerOffset.x, Math.min(surface.width - 1, point.x)),
+          x: Math.max(headerOffset.x, Math.min(viewportRect().width - 1, point.x)),
           y: Math.max(headerOffset.y, Math.min(surface.height - 1, point.y)),
         }
       : point;
-    const view = coordinates.worldToView(local);
+    const view = coordinates.worldToView(local, { x: 0, y: 0 });
     return { origin: { ...lastPointer?.origin, offsetX: view.x, offsetY: view.y }, target: hit(local) } as EventWithOffsetAndTarget<CellProperties>;
   }, headerOffset);
 
   function leavePointer(): void {
+    scrollbar.setHovered(false, false);
     if (!lastPointer) return;
     const event = { ...lastPointer, target: null };
     lastPointer = undefined;
@@ -387,11 +432,68 @@ function assembleEmbeddedSheetView(
     return false;
   }
 
+  function isFixedHorizontal(node: Node<CellProperties>): boolean {
+    return node.sticky && node.left !== undefined;
+  }
+
+  function queryVisible(rect: PositionRectProps): Node<CellProperties>[] {
+    const x = editorViewport.getState().x;
+    const moving = scene.query(new PositionRect(rect.x + x, rect.y, rect.width, rect.height));
+    if (x === 0) return moving;
+    const fixed = scene.query(new PositionRect(rect.x, rect.y, rect.width, rect.height))
+      .filter(isFixedHorizontal);
+    return [...moving.filter((node) => !isFixedHorizontal(node)), ...fixed].sort((a, b) => a.depth - b.depth);
+  }
+
+  function paintSceneNodes(context: RenderContext, nodes: readonly Node<CellProperties>[], clip: PositionRectProps): void {
+    const x = editorViewport.getState().x;
+    const paintNode = (node: Node<CellProperties>): void => {
+      const nodeClip = node.properties.overlayClipRect;
+      node.drawScene(context, nodeClip && new PositionRect(nodeClip.x, nodeClip.y, nodeClip.width, nodeClip.height));
+    };
+    context.save();
+    try {
+      applyClip(context, new PositionRect(clip.x, clip.y, clip.width, clip.height));
+      if (x === 0) {
+        for (const node of nodes) paintNode(node);
+        return;
+      }
+      context.save();
+      try {
+        const viewport = viewportRect();
+        applyClip(context, new PositionRect(headerOffset.x, clip.y, Math.max(0, viewport.width - headerOffset.x), clip.height));
+        context.translate(-x, 0);
+        for (const node of nodes) if (!isFixedHorizontal(node)) paintNode(node);
+      } finally {
+        context.restore();
+      }
+      for (const node of nodes) if (isFixedHorizontal(node)) paintNode(node);
+    } finally {
+      context.restore();
+    }
+  }
+
 
   return {
     selection,
     editing,
-    getSize: () => ({ width: surface.width, height: surface.height }),
+    getSize: (availableWidth = Infinity) => constrainEmbeddedSheetSize(surface, availableWidth),
+    resizeViewport,
+    scrollHorizontally(delta: number): boolean {
+      return scrollToHorizontal(editorViewport.getState().x + delta / host.renderContext.getViewScale());
+    },
+    startScrollbarDrag(point: CoordinatePoint) {
+      const viewport = viewportRect();
+      if (viewport.width >= surface.width || point.y < surface.height || point.y >= surface.height + horizontalScrollbarHeight) return undefined;
+      const drag = beginHorizontalScrollbarDrag(viewport.width, surface.width, editorViewport.getState().x, point.x);
+      scrollbar.setHovered(true, true);
+      scrollbar.setDragging(true);
+      scrollToHorizontal(drag.offsetX);
+      return {
+        move: (next: CoordinatePoint) => { scrollToHorizontal(drag.toOffset(next.x)); },
+        end: () => scrollbar.setDragging(false),
+      };
+    },
     ...client,
     /** Translates a host pointer event and dispatches it to registered Sheet views. */
     dispatchPointer(
@@ -402,9 +504,13 @@ function assembleEmbeddedSheetView(
     ): boolean {
       capture.bindCoordinates((hostView) => {
         const localWorld = mapHostViewToWorld(hostView);
-        return localWorld && coordinates.worldToView(localWorld);
+        return localWorld && coordinates.worldToView(localWorld, { x: 0, y: 0 });
       });
-      const view = coordinates.worldToView(point);
+      const view = coordinates.worldToView(point, { x: 0, y: 0 });
+      const viewport = viewportRect();
+      const hover = viewport.width < surface.width && point.x >= 0 && point.x < viewport.width &&
+        point.y >= 0 && point.y < surface.height + horizontalScrollbarHeight;
+      scrollbar.setHovered(hover, hover && point.y >= surface.height);
       const event = { origin: { ...origin, offsetX: view.x, offsetY: view.y }, target: hit(point) };
       const entered = !lastPointer;
       lastPointer = event;
@@ -415,47 +521,63 @@ function assembleEmbeddedSheetView(
       return views.dispatchInput(name, editorRuntime, event);
     },
     leavePointer,
-    get hasViewRendering() { return renderingViews().length > 0; },
+    get hasViewRendering() { return renderingViews().length > 0 || scrollbar.appearance.opacity > 0; },
     /** Paints additional view contributions over the content scene. */
-    paintViews(context: RenderContext): void {
+    paintViews(context: RenderContext, active: boolean): void {
+      const paintScrollbar = () => paintHorizontalScrollbar(context, 0, surface.height, viewportRect().width,
+        surface.width, editorViewport.getState().x, scrollbar.appearance);
       const contributions = renderingViews();
-      if (!contributions.length) return;
+      if (!contributions.length) {
+        paintScrollbar();
+        return;
+      }
+      const renderRuntime: SheetPresentationContext = {
+        ...editorRuntime,
+        isSelectionActive: active,
+        renderEngine: { ...editorRuntime.renderEngine, scrollManager },
+      };
       const keys = new Set<RenderNodeKey>();
       for (const view of contributions) {
-        scene.addPluginNode(view.key.key, view.render?.(editorRuntime) ?? [], { markDirty: false });
+        scene.addPluginNode(view.key.key, view.render?.(renderRuntime) ?? [], { markDirty: false });
         for (const node of scene.getPluginNodes(view.key.key)) keys.add(node.nodeKey);
       }
-      const nodes = scene.query(surface).filter((node) => isViewNode(node, keys));
+      const sceneNodes = scene.query(surface);
+      const nodes = sceneNodes.filter((node) => isViewNode(node, keys));
+      const paintStickyLayer = nodes.some((node) => node.sticky && node.properties.isEdit !== true);
+      const viewNodes = new Set(nodes);
       const overlays = new Set(nodes.filter((node) => node.properties.isEdit === true));
       // Interaction overlays can extend beyond the current Sheet geometry during a gesture.
       for (const key of keys) {
         const node = scene.getNodeByNodeKey(key);
         if (node?.properties.isEdit === true) overlays.add(node);
       }
-      context.save();
-      try {
-        applyClip(context, surface);
-        for (const node of nodes) if (!overlays.has(node)) node.drawScene(context);
-      } finally {
-        context.restore();
-      }
-      for (const node of [...overlays].sort((a, b) => a.depth - b.depth)) {
-        context.save();
-        try {
-          const clip = node.properties.overlayClipRect;
-          if (clip) applyClip(context, new PositionRect(clip.x, clip.y, clip.width, clip.height));
-          node.drawScene(context);
-        } finally {
-          context.restore();
+      // Sticky decorations and retained headers share one depth-ordered layer.
+      paintSceneNodes(context, sceneNodes.filter((node) => node.properties.isEdit !== true &&
+        (viewNodes.has(node) || (paintStickyLayer && node.sticky))), viewportRect());
+      if (overlays.size) {
+        const viewport = viewportRect();
+        let top = viewport.y;
+        let bottom = viewport.height;
+        for (const node of overlays) {
+          top = Math.min(top, node.y - node.strokeWidth);
+          bottom = Math.max(bottom, node.y + node.height + node.strokeWidth);
         }
+        // Allow vertical resize guides to extend past the table while retaining its width constraint.
+        paintSceneNodes(context, [...overlays].sort((a, b) => a.depth - b.depth),
+          new PositionRect(0, top, viewport.width, bottom - top));
       }
+      paintScrollbar();
     },
     paint(context: RenderContext, visible: PositionRectProps): void {
-      const rect = new PositionRect(visible.x, visible.y, visible.width, visible.height);
-      prepareContent(rect);
-      const overlayKeys = new Set(renderingViews().flatMap((view) => scene.getPluginNodes(view.key.key).map((node) => node.nodeKey)));
-      for (const node of scene.query(rect)) {
-        if (node.properties.isEdit !== true && (!overlayKeys.size || !isViewNode(node, overlayKeys))) node.drawScene(context);
+      hostRenderPending = false;
+      const contentHeight = Math.min(visible.height, surface.height - visible.y);
+      if (contentHeight > 0) {
+        const content = { ...visible, height: contentHeight };
+        prepareContent(content);
+        const overlayKeys = new Set(renderingViews().flatMap((view) => scene.getPluginNodes(view.key.key).map((node) => node.nodeKey)));
+        const nodes = queryVisible(content).filter((node) => node.properties.isEdit !== true &&
+          (!overlayKeys.size || !isViewNode(node, overlayKeys)));
+        paintSceneNodes(context, nodes, content);
       }
     },
     dispose: () => lifecycle.dispose(),
