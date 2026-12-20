@@ -18,7 +18,7 @@ import { type DataEngine } from '@searsuite/sear-domain-state';
 import { readSheetCellAlignments } from '@searsuite/sear-plugin-alignment';
 import { type CellFormatMatrix, readSheetCellFormats } from '@searsuite/sear-plugin-cell-format';
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
-import { SheetResizeAxis as ResizeAxis, type SheetResizeDimensions } from '@searsuite/sear-plugin-resize';
+import { SheetResizeAxis as ResizeAxis, getSelectedAxisIndices, type SheetResizeDimensions } from '@searsuite/sear-plugin-resize';
 
 export interface ResizeSheetFields {
   sheetData: SheetMatrix;
@@ -115,21 +115,7 @@ export function getSelectedIndices(
   const sheetFields = readResizeSheetFields(searCore, dimensions);
   if (!sheetFields) return null;
 
-  if (type === ResizeAxis.Row) {
-    const lastCol = sheetFields.columnSizes.shape[1] - 1;
-    if (start[1] !== 0 || end[1] !== lastCol) return null;
-    if (draggedIndex < start[0] || draggedIndex > end[0]) return null;
-    const indices: number[] = [];
-    for (let r = start[0]; r <= end[0]; r++) indices.push(r);
-    return indices;
-  }
-
-  const lastRow = sheetFields.rowSizes.shape[1] - 1;
-  if (start[0] !== 0 || end[0] !== lastRow) return null;
-  if (draggedIndex < start[1] || draggedIndex > end[1]) return null;
-  const indices: number[] = [];
-  for (let c = start[1]; c <= end[1]; c++) indices.push(c);
-  return indices;
+  return getSelectedAxisIndices(type, draggedIndex, start, end, [sheetFields.rowSizes.shape[1], sheetFields.columnSizes.shape[1]]);
 }
 
 export function detectResizeHandle(

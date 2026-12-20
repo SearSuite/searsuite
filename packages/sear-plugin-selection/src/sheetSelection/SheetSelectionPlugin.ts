@@ -33,7 +33,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { readSheetCellMerges, SheetCellMergePlugin, type SheetCellMerge } from '@searsuite/sear-plugin-cell-merge';
 import { SheetCellInputValidationRegistry } from '@searsuite/sear-domain-cell-types';
 
-import { Rect as RectRange, Point, createEmptyRect } from '@searsuite/sear-foundation-rect';
+import { expandGridSelection, Rect as RectRange, Point, createEmptyRect } from '@searsuite/sear-foundation-rect';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { Transaction } from '@searsuite/sear-domain-transaction';
 
@@ -113,22 +113,6 @@ function selectionContainsPoint(selection: RectRange, point: Point): boolean {
   const start = selection.getPoint(0);
   const end = selection.getPoint(1);
   return point[0] >= start[0] && point[0] <= end[0] && point[1] >= start[1] && point[1] <= end[1];
-}
-
-/** Include every intersecting merge, including those reached by a previous expansion. */
-function expandSelection(range: RectRange, merges: readonly RectRange[]): RectRange {
-  let result = range;
-  let previous: RectRange;
-  do {
-    previous = result;
-    for (const merge of merges) {
-      const [start, end] = result.shape;
-      const [first, last] = merge.shape;
-      if (first[0] > end[0] || first[1] > end[1] || last[0] < start[0] || last[1] < start[1]) continue;
-      if (!RectRange.contains(result, merge)) result = RectRange.findBoundingRectangle([result, merge]);
-    }
-  } while (previous !== result);
-  return result;
 }
 
 @Injectable()
@@ -595,13 +579,13 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
       if (anchor[0] !== active[0] || anchor[1] !== active[1])
         operations.push(createUpdateRectOTOperation([0], anchor, anchor));
     }
-    const expanded = expandSelection(state[1], added);
+    const expanded = expandGridSelection(state[1], added);
     if (expanded !== state[1]) {
       // Project before publication: exclude old merges replaced or removed by this transaction.
       const touched = new Set(updates.map(({ p }) => p.join(':')));
       const existing = readSheetCellMerges(this.#data)?.getRanges() ?? [];
       const retained = existing.filter((merge) => !touched.has(merge.getPoint(0).join(':')));
-      const range = expandSelection(expanded, [...retained, ...added]);
+      const range = expandGridSelection(expanded, [...retained, ...added]);
       operations.push(createUpdateRectOTOperation([1], range.getPoint(0), range.getPoint(1)));
     }
     return operations.length ? [createSheetTransaction(this.pluginKey, operations)] : [];

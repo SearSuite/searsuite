@@ -33,6 +33,7 @@ import {
   HideSheetRowsCommand,
   UnhideSheetColumnsCommand,
   UnhideSheetRowsCommand,
+  planAxisResize,
   type SheetDimensionResizeInput,
 } from '@searsuite/sear-plugin-resize';
 import { isResizeColOperation, isResizeRowOperation } from '@searsuite/sear-domain-ot';
@@ -377,14 +378,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     const { type, primaryIndex, initialSizes } = dragTarget;
     const delta = type === ResizeAxis.Row ? currentWorld.y - dragStartWorld.y : currentWorld.x - dragStartWorld.x;
     const minSize = this.#minimumSize(searCore, type);
-    const primarySize = initialSizes.get(primaryIndex);
-    if (primarySize === undefined) return;
-    const newSize = Math.max(minSize, primarySize + delta);
-
-    const sizes: SheetDimensionResizeInput[] = [];
-    for (const [idx, initial] of initialSizes) {
-      sizes.push({ index: idx, size: newSize, previousSize: initial });
-    }
+    const sizes = planAxisResize(primaryIndex, initialSizes, delta, minSize);
 
     if (sizes.length === 0) return;
     this.#runCommand(searCore, type === ResizeAxis.Row ? ResizeSheetRowsCommand : ResizeSheetColumnsCommand, { sizes });

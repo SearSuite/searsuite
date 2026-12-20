@@ -20,6 +20,8 @@ import { layoutDocParagraph, layoutDocText } from './runtimePlugin/paragraph/lay
 /** Geometry local to the node being laid out. Inline leaves return chars for their parent paragraph. */
 export interface DocBlockContentLayout {
   readonly horizontalViewport?: DocBlockHorizontalViewport;
+  /** Immutable geometry owned by the contributing block view. */
+  readonly viewGeometry?: Readonly<Record<string, unknown>>;
   readonly lines: readonly LayoutLine[];
   readonly height: number;
   /** Intrinsic width supplied by a block that owns its own view. */

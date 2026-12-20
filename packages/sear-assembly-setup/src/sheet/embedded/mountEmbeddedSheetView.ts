@@ -63,7 +63,7 @@ import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 import { registerSheetGridViews } from '../runtimePlugin/render/registerSheetViews';
 import { EmbeddedSheetPointerCapture } from './EmbeddedSheetPointerCapture';
-import { EmbeddedSheetCursorEngine } from './EmbeddedSheetCursorEngine';
+import { ScopedCursorEngine } from '@searsuite/sear-render-cursor';
 import { DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation } from './EmbeddedSheetViewExtensions';
 import { sealSheetViewWrites } from '../sealSheetViewWrites';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
@@ -247,7 +247,7 @@ function assembleEmbeddedSheetView(
   const capture = new EmbeddedSheetPointerCapture(host.pointerCapture);
   container.registerInstance(PointerCapture.symbol, capture);
   lifecycle.add(() => capture.stop());
-  const cursor = new EmbeddedSheetCursorEngine(host.cursorEngine);
+  const cursor = new ScopedCursorEngine(host.cursorEngine);
   container.registerInstance(CursorEngine.symbol, cursor);
   lifecycle.add(() => cursor.unmount());
   container.registerInstance(CoordinateTransformer.symbol, coordinates);

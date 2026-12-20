@@ -1,10 +1,10 @@
 import {
   DocTableAttribute,
-  DocTableCellAttribute,
-  readTableCellSpan,
+  resolveDocTableGrid,
+  type DocTableGrid,
+  type DocTableColumnRange,
   parseRichTextParagraphSpacing,
   type LayoutLine,
-  type RichDocNode,
   type RichTextBlockBox,
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
@@ -12,59 +12,32 @@ import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
 import { type DocBlockContentLayout, type DocBlockLayoutInput } from '../../DocBlockLayoutRegistry';
 import { horizontalScrollbarHeight } from '@searsuite/sear-render-node';
 
-interface ColumnRange {
-  readonly start: number;
-  readonly end: number;
-}
+/** Reserved native table chrome height, outside the rich-text cells. */
+export const nativeDocTableHeaderHeight = 20;
+/** Minimum row height when the native table has no explicit row size. */
+export const nativeDocTableDefaultRowHeight = 32;
+/** Default text inset used by native table cells. */
+export const nativeDocTableCellPadding = 8;
 
-interface CellPlacement extends ColumnRange {
-  readonly node: RichDocNode;
-  readonly childIndex: number;
-  readonly endRow: number;
-}
-
-function placeCells(rows: readonly RichDocNode[]) {
-  let columns = 0;
-  let hasSpans = false;
-  let occupied: readonly CellPlacement[] = [];
-  const placements = rows.map((row, rowIndex) => {
-    const carried = occupied.filter((cell) => cell.endRow > rowIndex);
-    let column = 0;
-    let next = 0;
-    const cells = row.content.map((node, childIndex): CellPlacement => {
-      const { [DocTableCellAttribute.ColumnSpan]: width, [DocTableCellAttribute.RowSpan]: height } = readTableCellSpan(
-        node.attrs,
-      );
-      hasSpans ||= width > 1 || height > 1;
-      // Advance over occupied column ranges without expanding a span into individual slots.
-      while (next < carried.length && carried[next].start < column + width) {
-        column = carried[next++].end;
-      }
-      const start = column;
-      column += width;
-      return { node, childIndex, start, end: column, endRow: Math.min(rows.length, rowIndex + height) };
-    });
-    occupied = [...carried, ...cells].sort((left, right) => left.start - right.start);
-    const gaps: ColumnRange[] = [];
-    let end = 0;
-    for (const range of occupied) {
-      if (end < range.start) gaps.push({ start: end, end: range.start });
-      end = range.end;
-    }
-    columns = Math.max(columns, end);
-    return { cells, gaps, end };
-  });
-  return { placements, columns, hasSpans };
+/** The native table's logical axes measured by its own rich-text layout. */
+export interface NativeDocTableGeometry extends Readonly<Record<string, unknown>> {
+  readonly grid: DocTableGrid;
+  readonly rowBoundaries: readonly number[];
+  readonly columnBoundaries: readonly number[];
+  readonly contentTop: number;
+  readonly contentWidth: number;
+  readonly contentHeight: number;
 }
 
 /** Measures native table anchors using shared geometry for ordinary and merged cells. */
 export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayout {
-  const { placements, columns: logicalColumns, hasSpans } = placeCells(input.node.content);
+  const grid = resolveDocTableGrid(input.node);
+  const { rows: placements, columns: logicalColumns, hasSpans } = grid;
   const attrs = input.node.attrs as TableAttrs;
   const rowData = attrs[DocTableAttribute.RowHeights];
   const columnData = attrs[DocTableAttribute.ColumnWidths];
   const columns = columnData ? logicalColumns : Math.max(1, logicalColumns);
-  const defaultRowHeight = 32;
+  const defaultRowHeight = nativeDocTableDefaultRowHeight;
   const rowSizes = rowData && createTableAxisDimensions(rowData, placements.length, defaultRowHeight);
   const availableWidth = Math.max(0, input.width);
   const columnWidth = availableWidth / Math.max(1, columns);
@@ -83,7 +56,8 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
   };
   const lines: LayoutLine[] = [];
   const boxes: RichTextBlockBox[] = [];
-  const rowTops = new Array<number>(placements.length + 1).fill(0);
+  const contentTop = input.path.length === 1 ? nativeDocTableHeaderHeight : 0;
+  const rowTops = new Array<number>(placements.length + 1).fill(contentTop);
   const measuredRows = placements.map(({ cells }, rowIndex) => {
     const top = rowTops[rowIndex];
     const measured = cells.map((cell) => {
@@ -92,7 +66,7 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
         ? rowSizes.getDimensionRightBoundaryByIndex(cell.endRow - 1) - rowSizes.getDimensionLeftBoundaryByIndex(rowIndex)
         : undefined;
       const layout = input.layoutChild(
-        cell.node,
+        input.node.content[rowIndex].content[cell.childIndex],
         path,
         columnBoundary(cell.end) - columnBoundary(cell.start),
         undefined,
@@ -106,7 +80,7 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
     return measured;
   });
 
-  const cellBox = (range: ColumnRange, row: number, endRow: number): RichTextBlockBox => ({
+  const cellBox = (range: DocTableColumnRange, row: number, endRow: number): RichTextBlockBox => ({
     x: columnBoundary(range.start),
     y: rowTops[row],
     width: columnBoundary(range.end) - columnBoundary(range.start),
@@ -120,7 +94,7 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
   measuredRows.forEach((measured, rowIndex) => {
     for (const { cell, path, layout } of measured) {
       const box = cellBox(cell, rowIndex, cell.endRow);
-      const backgroundColor = cell.node.attrs['backgroundColor'];
+      const backgroundColor = input.node.content[rowIndex].content[cell.childIndex].attrs['backgroundColor'];
       boxes.push({
         ...box,
         contentPath: [...input.path, ...path],
@@ -144,11 +118,12 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
     }
   });
 
-  const contentHeight = placements.length ? rowTops[placements.length] : defaultRowHeight;
+  const contentHeight = placements.length ? rowTops[placements.length] : contentTop + defaultRowHeight;
   return {
     lines,
     boxes,
     height: contentHeight + (scrollable ? horizontalScrollbarHeight : 0),
+    ...(input.path.length === 1 ? { viewGeometry: Object.freeze({ grid, rowBoundaries: Object.freeze(rowTops.map((top) => top - contentTop)), columnBoundaries: Object.freeze(Array.from({ length: columns + 1 }, (_, column) => columnBoundary(column))), contentTop, contentWidth: layoutWidth, contentHeight: contentHeight - contentTop }) satisfies NativeDocTableGeometry } : {}),
     ...(columnSizes ? { width: tableWidth } : {}),
     ...(scrollable ? { horizontalViewport: { width: tableWidth, contentWidth: intrinsicWidth, contentHeight, offsetX: 0 } } : {}),
   };
@@ -159,7 +134,7 @@ export function layoutDocTableRow(input: DocBlockLayoutInput): DocBlockContentLa
   const columns = input.columns ?? Math.max(1, input.node.content.length);
   const columnWidth = Math.max(1, input.width) / columns;
   const cells = input.node.content.map((cell, index) => input.layoutChild(cell, index, columnWidth));
-  const height = cells.reduce((max, cell) => Math.max(max, cell.height), 32);
+  const height = cells.reduce((max, cell) => Math.max(max, cell.height), nativeDocTableDefaultRowHeight);
   const lines: LayoutLine[] = [];
   const boxes: RichTextBlockBox[] = [];
   for (let column = 0; column < columns; column++) {
@@ -187,7 +162,7 @@ export function layoutDocTableRow(input: DocBlockLayoutInput): DocBlockContentLa
 
 /** A cell stacks its child blocks with padding; child dispatch selects their own layout policy. */
 export function layoutDocTableCell(input: DocBlockLayoutInput): DocBlockContentLayout {
-  const padding = Math.min(8, input.width / 4);
+  const padding = Math.min(nativeDocTableCellPadding, input.width / 4);
   const lines: LayoutLine[] = [];
   const boxes: RichTextBlockBox[] = [];
   let top = padding;

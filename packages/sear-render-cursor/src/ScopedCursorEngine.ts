@@ -1,7 +1,8 @@
-import { CursorEngine, type CursorToken } from '@searsuite/sear-render-cursor';
+import { CursorEngine } from './CursorEngine';
+import { type CursorToken } from './CursorToken';
 
-/** Scopes cursor presentation on a shared host surface to one hovered Sheet. */
-export class EmbeddedSheetCursorEngine extends CursorEngine {
+/** Scopes cursor presentation on a shared host surface to one hovered presentation. */
+export class ScopedCursorEngine extends CursorEngine {
   #target: unknown;
   #mounted = false;
   #active = false;

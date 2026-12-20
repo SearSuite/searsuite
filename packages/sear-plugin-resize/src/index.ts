@@ -45,3 +45,5 @@ export {
 
 export { SheetResizeAxis } from './SheetResizeAxis';
 export { ReadSheetAxisDimensionsQuery, type SheetAxisDimensions } from './ReadSheetAxisDimensionsQuery';
+
+export { planAxisResize, getSelectedAxisIndices } from './planAxisResize';

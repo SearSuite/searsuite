@@ -1,6 +1,6 @@
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { defineDocCommand, type DocCommandBus } from '@searsuite/sear-assembly-commands';
-import { DocTableNodeType, type DocNodeId } from '@searsuite/sear-domain-doc';
+import { defineDocCommand, type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { DocTableNodeType, DocNodeRegistry, type DocNodeId } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
@@ -11,14 +11,20 @@ import { type DocPointerInput } from '../../DocInteractionRuntime';
 import { addDocEmbeddedPointerListeners, addDocEmbeddedWheelListener, addDocPointerStartCapture } from '../../DocRootEventListeners';
 import { PlatformEventName } from '@searsuite/sear-foundation-platform';
 import { DocVirtualLayoutStore } from '../../DocVirtualLayoutStore';
-import { DocContentViewKey } from '../../DocViewKeys';
+import { DocCaretViewKey, DocContentViewKey, DocSelectionViewKey } from '../../DocViewKeys';
+import { CursorEngine } from '@searsuite/sear-render-cursor';
+import { ConfigEngine } from '@searsuite/sear-assembly-config';
+import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
+import { DocTextLayoutMeasurer } from '../../DocTextLayoutMeasurer';
+import { NativeDocTableInteraction } from './NativeDocTableInteraction';
+import { measureNativeTableAutoFit } from './measureNativeTableAutoFit';
 import { DocTableBlockRenderer } from './DocTableBlockRenderer';
 import { createDocTableViewHost } from './DocTableViewCommandAdapter';
 import { type DocTableViewSnapshot } from './DocTableViewProtocol';
 import { layoutDocTable, layoutDocTableCell, layoutDocTableRow } from './layoutDocTable';
 
 const scrollNativeTable = defineDocCommand<{ readonly rank: number; readonly id: string; readonly offsetX: number }>('doc.table.scroll');
-const refreshNativeScrollbar = defineDocCommand<void>('doc.table.refreshScrollbar');
+const refreshNativeTableChrome = defineDocCommand<void>('doc.table.refreshChrome');
 
 /** Contributes native table layout while leaving schema and editing ownership in TablePlugin. */
 @Injectable()
@@ -27,6 +33,7 @@ export class DocTableView extends DocView {
   #dispose: Array<() => void> = [];
   #revision = 0;
   #renderer: DocTableBlockRenderer | undefined;
+  #nativeInteraction: NativeDocTableInteraction | undefined;
   #runtime: DocViewRuntime | undefined;
   #coordinates: CoordinateTransformer | undefined;
   #virtualLayouts: DocVirtualLayoutStore | undefined;
@@ -47,13 +54,15 @@ export class DocTableView extends DocView {
       : undefined;
     this.#renderer = renderer;
     this.#runtime = runtime;
-    this.#coordinates = container.resolve(CoordinateTransformer.symbol);
+    this.#coordinates = container.resolve<CoordinateTransformer>(CoordinateTransformer.symbol);
     this.#virtualLayouts = container.resolve(DocVirtualLayoutStore.symbol);
     this.#dispose = [
       layouts.register({
         nodeType: DocTableNodeType.Table,
-        layout: (input) =>
-          renderer && input.path.length === 1 ? { lines: [], ...renderer.measure(input.node, input.width) } : layoutDocTable(input),
+        layout: (input) => {
+          if (renderer && input.path.length === 1) return { lines: [], ...renderer.measure(input.node, input.width) };
+          return layoutDocTable(input);
+        },
         ...(renderer ? {
           updateDocument: renderer.updateDocument.bind(renderer),
           retainVisibleBlocks: renderer.retainVisibleTables.bind(renderer),
@@ -70,18 +79,45 @@ export class DocTableView extends DocView {
       layouts.register({ nodeType: DocTableNodeType.HeaderRow, layout: layoutDocTableRow }),
       layouts.register({ nodeType: DocTableNodeType.Cell, layout: layoutDocTableCell }),
     ];
+    if (!renderer) {
+      const textLayouts = container.resolve<DocTextLayoutMeasurer>(DocTextLayoutMeasurer.symbol);
+      const config = container.resolve<ConfigEngine>(ConfigEngine.symbol);
+      this.#nativeInteraction = new NativeDocTableInteraction(
+        runtime,
+        this.#coordinates,
+        (frame, axis, indices) => measureNativeTableAutoFit(frame, axis, indices, layouts, textLayouts, config),
+        () => { if (!runtime.commands.isExecuting()) runtime.commands.run(refreshNativeTableChrome, undefined); },
+        (name) => this.#interactionPipeline(name),
+        container.resolve(DocInputBindingRegistry.symbol),
+        container.resolve(DocNodeRegistry.symbol),
+        container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
+      );
+    }
+
   }
 
   public registerCommands(commands: DocCommandBus): void {
+    this.#nativeInteraction?.registerCommands(commands);
     commands.register(scrollNativeTable, ({ rank, id, offsetX }) => ({
       id: scrollNativeTable.id,
       execute: () => ({ pipeline: Pipeline.fromInvalidation(scrollNativeTable.id, DocContentViewKey)
         .addLocalAction(scrollNativeTable.id, () => this.#virtualLayouts?.scrollBlockHorizontally(rank, id, offsetX)) }),
     }));
-    commands.register(refreshNativeScrollbar, () => ({
-      id: refreshNativeScrollbar.id,
-      execute: () => ({ pipeline: Pipeline.fromInvalidation(refreshNativeScrollbar.id, this.key) }),
+    commands.register(refreshNativeTableChrome, () => ({
+      id: refreshNativeTableChrome.id,
+      execute: () => ({ pipeline: Pipeline.fromInvalidation(refreshNativeTableChrome.id, this.key) }),
     }));
+  }
+
+  public registerQueries(queries: DocQueryRegistry): void {
+    this.#nativeInteraction?.registerQueries(queries);
+  }
+
+  #interactionPipeline(name: string): Pipeline {
+    const pipeline = Pipeline.fromInvalidation(name, this.key);
+    const views = this.#runtime?.layout.core.getViewExtensions();
+    for (const key of [DocCaretViewKey, DocSelectionViewKey]) if (views?.get(key)) pipeline.invalidate(name, key);
+    return pipeline;
   }
 
   public start(): void {
@@ -96,15 +132,19 @@ export class DocTableView extends DocView {
         const viewport = table?.block.horizontalViewport;
         return table && viewport ? this.#scroll(table.block, viewport.offsetX + delta / runtime.render.context.getViewScale()) : false;
       }),
-      addDocPointerStartCapture(runtime.platform, root, (pointer) => this.#startScrollbarDrag(pointer)),
+      addDocPointerStartCapture(runtime.platform, root, (pointer) => {
+        if (!this.#startScrollbarDrag(pointer)) this.#nativeInteraction?.start(pointer);
+      }),
       addDocEmbeddedPointerListeners(runtime.platform, root, (name, pointer) => {
         if (name === PlatformEventName.MouseMove) {
           this.#pointer = pointer;
           this.#refreshHover();
+          this.#nativeInteraction?.move(pointer);
         }
       }, () => {
         this.#pointer = undefined;
         this.#refreshHover();
+        this.#nativeInteraction?.leave();
       }),
     );
   }
@@ -115,7 +155,7 @@ export class DocTableView extends DocView {
     let scrollbar = this.#scrollbars.get(id);
     if (!scrollbar) {
       scrollbar = new HorizontalScrollbarPresentation(runtime.platform, () => {
-        if (!runtime.commands.isExecuting()) runtime.commands.run(refreshNativeScrollbar, undefined);
+        if (!runtime.commands.isExecuting()) runtime.commands.run(refreshNativeTableChrome, undefined);
       });
       this.#scrollbars.set(id, scrollbar);
     }
@@ -138,7 +178,8 @@ export class DocTableView extends DocView {
     const layout = runtime?.layout.core.getDocRenderLayoutState();
     if (!runtime || !layout || this.#renderer) return [];
     if (this.#pointer || this.#hoveredId) this.#refreshHover();
-    if (!this.#scrollbars.size) return [];
+    const interaction = this.#nativeInteraction?.render() ?? [];
+    if (!this.#scrollbars.size) return interaction;
     const visible = new Set(layout.visibleBlocks.filter((block) => block.horizontalViewport).map((block) => block.id));
     for (const [id, scrollbar] of this.#scrollbars) {
       if (!visible.has(id)) {
@@ -146,7 +187,7 @@ export class DocTableView extends DocView {
         this.#scrollbars.delete(id);
       }
     }
-    return layout.visibleBlocks.flatMap((block) => {
+    return [...interaction, ...layout.visibleBlocks.flatMap((block) => {
       const viewport = block.horizontalViewport;
       const appearance = this.#scrollbars.get(block.id)?.appearance;
       if (!viewport || !appearance?.opacity) return [];
@@ -160,7 +201,7 @@ export class DocTableView extends DocView {
           paintHorizontalScrollbar(context, rect.x - scroll.x, rect.y - scroll.y, viewport.width, viewport.contentWidth, viewport.offsetX, appearance);
         },
       })];
-    });
+    })];
   }
 
   #worldPoint(pointer: DocPointerInput): CoordinatePoint | undefined {
@@ -194,11 +235,11 @@ export class DocTableView extends DocView {
     return true;
   }
 
-  #startScrollbarDrag(pointer: DocPointerInput): void {
+  #startScrollbarDrag(pointer: DocPointerInput): boolean {
     const runtime = this.#runtime;
     const table = this.#tableAt(this.#worldPoint(pointer));
     const viewport = table?.block.horizontalViewport;
-    if (!runtime || !table || !viewport || table.y < viewport.contentHeight || (pointer.button ?? 0) !== 0) return;
+    if (!runtime || !table || !viewport || table.y < viewport.contentHeight || (pointer.button ?? 0) !== 0) return false;
     pointer.preventDefault();
     pointer.stopImmediatePropagation?.();
     this.#stopDrag?.();
@@ -219,10 +260,13 @@ export class DocTableView extends DocView {
       onRelease: () => { scrollbar?.setDragging(false); this.#stopDrag = undefined; },
     });
     this.#stopDrag = () => { stop(); scrollbar?.setDragging(false); };
+    return true;
   }
 
   /** Releases the table presentation contribution during editor teardown. */
   public destroyView(): void {
+    this.#nativeInteraction?.destroy();
+    this.#nativeInteraction = undefined;
     this.#stopDrag?.();
     this.#stopDrag = undefined;
     this.#dispose.forEach((dispose) => dispose());

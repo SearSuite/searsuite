@@ -248,6 +248,7 @@ export type {
   DocTableViewNode,
   DocTableViewSnapshot,
 } from './doc/runtimePlugin/table/DocTableViewProtocol';
+export { NativeDocTableSelectionKind, ReadNativeDocTableSelectionQuery, type NativeDocTableSelection } from './doc/runtimePlugin/table/NativeDocTableInteraction';
 
 export {
   SheetView,

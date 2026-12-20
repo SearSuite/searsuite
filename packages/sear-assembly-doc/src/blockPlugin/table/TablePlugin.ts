@@ -1,7 +1,13 @@
-import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
-import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { DocCommandBus, defineDocCommand, type DocCommandResult } from '@searsuite/sear-assembly-commands';
+import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   DocNodeRegistry,
+  DocTableAttribute,
+  DocTableNodeType,
+  resolveDocTableGrid,
+  type TableAttrs,
+  type TableAxisCSR,
+  type ReadonlyDocNodeSchema,
   TableCellNode,
   TableNode,
   TableRowNode,
@@ -9,6 +15,7 @@ import {
   registerTableDocNodes,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
+import { RichDocOTActionName } from '@searsuite/sear-domain-ot';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 
@@ -20,6 +27,25 @@ import {
 } from '../../plugin/DocPluginContracts';
 
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
+
+/** Immutable table address shared by table mutation commands. */
+export interface DocTableCommandSource {
+  /** Exact immutable source node supplied by the committed document query. */
+  readonly table: ReadonlyDocNodeSchema;
+  /** Last observed top-level table index. */
+  readonly tableIndex: number;
+}
+
+/** Sets one sparse dimension attribute on an existing table. */
+export interface ResizeDocTableInput extends DocTableCommandSource {
+  readonly attribute: DocTableAttribute.RowHeights | DocTableAttribute.ColumnWidths;
+  readonly sizes: TableAxisCSR;
+}
+
+/** Persists a table resize using Doc's attribute transaction. */
+export const ResizeDocTableCommand = defineDocCommand<ResizeDocTableInput, DocCommandResult & { readonly applied: boolean }>(
+  'doc.resizeTable',
+);
 
 /** Input accepted by InsertDocTableCommand. */
 export interface InsertDocTableInput {
@@ -70,6 +96,49 @@ export class TablePlugin extends DocPlugin<null> {
 
   public registerCommands(commands: DocCommandBus): void {
     commands.register(InsertDocTableCommand, this.#createInsertTableCommand.bind(this));
+    commands.register(ResizeDocTableCommand, (input) => ({
+      id: ResizeDocTableCommand.id,
+      execute: () => this.#resizeTable(input),
+    }));
+  }
+
+  #resizeTable(input: ResizeDocTableInput): DocCommandResult & { readonly applied: boolean } {
+    const pipeline = new Pipeline(ResizeDocTableCommand.id);
+    const runtime = this.#requireRuntime();
+    const document = runtime.document.input.session.pendingDoc;
+    const tableIndex = document[input.tableIndex] === input.table
+      ? input.tableIndex
+      : document.indexOf(input.table as RichDocNode);
+    const table = document[tableIndex];
+    if (table?.type !== DocTableNodeType.Table) return { pipeline, applied: false };
+    const { attribute, sizes } = input;
+    if (attribute !== DocTableAttribute.RowHeights && attribute !== DocTableAttribute.ColumnWidths) {
+      return { pipeline, applied: false };
+    }
+    const previous = (table.attrs as TableAttrs | undefined)?.[attribute];
+    const count = previous?.shape[1] ?? (attribute === DocTableAttribute.RowHeights
+      ? table.content.length : resolveDocTableGrid(table).columns);
+    if (sizes.shape[0] !== 1 || sizes.shape[1] !== count ||
+      !Number.isFinite(sizes.defaultValue) || sizes.defaultValue < 0 ||
+      sizes.indices.length !== 2 || sizes.indices[0] !== 0 || sizes.indices[1] !== sizes.data.length ||
+      sizes.indptr.length !== sizes.data.length ||
+      sizes.data.some((size) => !Number.isFinite(size) || size < 0) ||
+      sizes.indptr.some((index, position) => !Number.isSafeInteger(index) || index < 0 || index >= count ||
+        (position > 0 && index <= sizes.indptr[position - 1]))) {
+      return { pipeline, applied: false };
+    }
+    if (JSON.stringify(previous) === JSON.stringify(sizes)) return { pipeline, applied: true };
+    const transaction = runtime.document.input.createTransaction((transaction) =>
+      transaction.addStep({
+        ops: [{
+          p: [tableIndex, attribute],
+          [RichDocOTActionName.UpdateAttrs]: { prev: previous, value: sizes },
+        }],
+        mapSelection: (selection) => selection,
+      }),
+    );
+    pipeline.addTransaction(ResizeDocTableCommand.id, transaction);
+    return { pipeline, applied: true };
   }
 
   #createInsertTableCommand(input: InsertDocTableInput) {

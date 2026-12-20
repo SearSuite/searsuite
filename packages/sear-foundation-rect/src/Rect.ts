@@ -234,3 +234,19 @@ export class Rect {
     ]);
   }
 }
+
+/** Include every intersecting merge, including those reached by a previous expansion. */
+export function expandGridSelection(range: Rect, merges: readonly Rect[]): Rect {
+  let result = range;
+  let previous: Rect;
+  do {
+    previous = result;
+    for (const merge of merges) {
+      const [start, end] = result.shape;
+      const [first, last] = merge.shape;
+      if (first[0] > end[0] || first[1] > end[1] || last[0] < start[0] || last[1] < start[1]) continue;
+      if (!Rect.contains(result, merge)) result = Rect.findBoundingRectangle([result, merge]);
+    }
+  } while (previous !== result);
+  return result;
+}

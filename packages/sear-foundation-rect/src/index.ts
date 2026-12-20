@@ -11,7 +11,7 @@
  * packages to describe rectangular selections, layout bounds, and range-based
  * value lookup.
  */
-export { Rect, createEmptyRect, createEmptyRectShape, type Point } from './Rect';
+export { Rect, expandGridSelection, createEmptyRect, createEmptyRectShape, type Point } from './Rect';
 
 export { RangeRect } from './RangeRect';
 export { RangeRectManager } from './RangeRectManager';

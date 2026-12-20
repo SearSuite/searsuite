@@ -21,6 +21,7 @@ export interface DocBlockMetrics {
     readonly lines: readonly LayoutLine[];
     readonly boxes?: readonly RichTextBlockBox[];
     readonly horizontalViewport?: DocBlockHorizontalViewport;
+    readonly viewGeometry?: Readonly<Record<string, unknown>>;
     readonly canRefreshPaint?: boolean;
     /** Line paths omit the document rank and are projected when building the navigation window. */
     readonly relativePaths?: boolean;
@@ -166,6 +167,7 @@ export class DocBlockIndex {
       flowHeight: value.flowHeight,
       ...(boxes ? { boxes: Object.freeze(boxes) } : {}),
       ...(viewport ? { horizontalViewport: viewport } : {}),
+      ...(measured?.viewGeometry ? { viewGeometry: measured.viewGeometry } : {}),
     });
     this.#projected.set(index, block);
     return block;
@@ -181,6 +183,7 @@ function lockMetrics(value: DocBlockMetrics): DocBlockMetrics {
     });
     Object.freeze(measured.lines);
     if (measured.horizontalViewport) Object.freeze(measured.horizontalViewport);
+    if (measured.viewGeometry) Object.freeze(measured.viewGeometry);
     Object.freeze(measured);
   }
   return Object.freeze(value);

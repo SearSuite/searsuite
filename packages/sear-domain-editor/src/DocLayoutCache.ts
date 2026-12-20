@@ -29,6 +29,8 @@ export interface DocLayoutRect {
 export interface DocBlockLayout {
   /** Local horizontal viewport of a block whose content exceeds its display width. */
   readonly horizontalViewport?: DocBlockHorizontalViewport;
+  /** Immutable, block-local geometry contributed by the presentation owner. */
+  readonly viewGeometry?: Readonly<Record<string, unknown>>;
   /** Block-local decoration boxes contributed by optional compound-block views. */
   readonly boxes?: readonly RichTextBlockBox[];
   /** Stable block identity used by retained render nodes. */
