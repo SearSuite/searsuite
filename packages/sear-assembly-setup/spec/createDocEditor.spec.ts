@@ -722,6 +722,61 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: 60, clientY: 35, cancelable: true }));
       expect(editor.queries.run(ReadNativeDocTableSelectionQuery, undefined)).toBeNull();
+      input.dispatchEvent(new MouseEvent('mouseup', { clientX: 60, clientY: 35 }));
+
+      const pointer = (type: string, x: number, y: number, init: MouseEventInit = {}) =>
+        input.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, cancelable: true, ...init }));
+      const readSelection = () => editor.queries.run(ReadNativeDocTableSelectionQuery, undefined);
+      const textStart = { path: [0, 0, 0, 0, 0], offset: 0 };
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: textStart, head: textStart } });
+      // A drag inside the same source cell stays a text selection, even across a merged logical boundary.
+      pointer('mousedown', 6.5, 40);
+      pointer('mousemove', merged ? 150 : 45, 40);
+      pointer('mouseup', merged ? 150 : 45, 40);
+      expect(readSelection()).toBeNull();
+      const textSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
+      expect(textSelection.anchor).not.toEqual(textSelection.head);
+      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: textStart, head: textStart } });
+
+      // An ordinary drag enters cell selection when it first crosses a source-cell boundary.
+      pointer('mousedown', 30, 40);
+      pointer('mousemove', 220, 65);
+      expect(readSelection()).toMatchObject({ kind: NativeDocTableSelectionKind.Cell, start: [0, 0], end: [1, 2] });
+      pointer('mousemove', 30, 40);
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: merged ? [1, 1] : [0, 0] });
+      pointer('mousemove', 220, 65);
+      pointer('mouseup', 220, 65);
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
+      pointer('mousemove', 30, 40);
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
+
+      // Moving out of the table keeps the last valid range of a cell-selection gesture.
+      pointer('mousedown', 30, 40);
+      pointer('mousemove', 220, 65);
+      const paragraphY = readLayout().layoutCache.getBlockByIndex(1)!.rect.y + 12;
+      pointer('mousemove', 60, paragraphY);
+      pointer('mouseup', 60, paragraphY);
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
+      // Selection initiated outside the table is an ordinary document text selection.
+      pointer('mousedown', 60, paragraphY);
+      pointer('mousemove', 30, 40);
+      pointer('mouseup', 30, 40);
+      expect(readSelection()).toBeNull();
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).anchor.path[0]).toBe(1);
+
+      // Return to text editing, then use Shift-click from the text anchor to select cells.
+      pointer('mousedown', 30, 40);
+      pointer('mouseup', 30, 40);
+      expect(readSelection()).toBeNull();
+      pointer('mousedown', 220, 65, { shiftKey: true });
+      pointer('mouseup', 220, 65);
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
+
+      // ProseMirror's triple-click selects the entire source cell.
+      pointer('mousedown', 30, 40, { detail: 3 });
+      pointer('mouseup', 30, 40);
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: merged ? [1, 1] : [0, 0] });
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
     } finally {
       editor.destroy();
     }

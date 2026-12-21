@@ -8,7 +8,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { SelectAllDocCommand, SelectDocTextUnitCommand, SetDocSelectionCommand } from '@searsuite/sear-assembly-doc';
 import { RichTextSelectionNode, type Node, type NodeProperties } from '@searsuite/sear-render-node';
 import { type DocInteractionRuntime, type DocPointerInput } from '../../DocInteractionRuntime';
-import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
+import { DocInputBindingRegistry, type DocSelectionDragHandler } from '../../DocInputBindingRegistry';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import {
   DocView,
@@ -33,6 +33,7 @@ export class DocSelectionView extends DocView {
   #inputBindings: DocInputBindingRegistry | undefined;
   #interaction: DocInteractionRuntime | null = null;
   #pointerSelecting = false;
+  #selectionDrag: DocSelectionDragHandler | undefined;
   #disposePointerCapture: (() => void) | null = null;
   #pendingPointerMove: DocPointerInput | null = null;
   #pointerMoveFrame: number | null = null;
@@ -84,6 +85,7 @@ export class DocSelectionView extends DocView {
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
     this.#pointerSelecting = false;
+    this.#selectionDrag = undefined;
     this.#cancelScheduledPointerMove();
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
@@ -104,6 +106,8 @@ export class DocSelectionView extends DocView {
     }
     const interaction = this.#requireInteraction();
     pointer.preventDefault();
+    this.#cancelScheduledPointerMove();
+    const selectionDrag = this.#inputBindings?.beginSelectionDrag(pointer);
     const cursor = interaction.resolveCursorFromPointer(pointer);
     if ((pointer.clickCount ?? 1) >= 2) {
       runtime.commands.run(SelectDocTextUnitCommand, {
@@ -115,6 +119,7 @@ export class DocSelectionView extends DocView {
       runtime.commands.run(SetDocSelectionCommand, { selection: { anchor, head: cursor } });
     }
     this.#pointerSelecting = true;
+    this.#selectionDrag = selectionDrag;
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = runtime.input.pointer.start({ onRelease: this.#stopPointerSelecting.bind(this) });
     runtime.input.text.refocus();
@@ -123,6 +128,10 @@ export class DocSelectionView extends DocView {
   #handlePointerMove(pointer: DocPointerInput): void {
     if (!this.#pointerSelecting) return;
     pointer.preventDefault();
+    if (this.#selectionDrag?.(pointer)) {
+      this.#cancelScheduledPointerMove();
+      return;
+    }
     this.#pendingPointerMove = createDeferredPointerInput(pointer);
     if (this.#pointerMoveFrame !== null) return;
     this.#pointerMoveFrame = this.#requireRuntime().platform.requestAnimationFrame(
@@ -153,6 +162,7 @@ export class DocSelectionView extends DocView {
   #handlePointerEnd(): void {
     this.#flushScheduledPointerMove();
     this.#pointerSelecting = false;
+    this.#selectionDrag = undefined;
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
   }
@@ -160,6 +170,7 @@ export class DocSelectionView extends DocView {
   #stopPointerSelecting(): void {
     this.#cancelScheduledPointerMove();
     this.#pointerSelecting = false;
+    this.#selectionDrag = undefined;
     this.#disposePointerCapture = null;
   }
 

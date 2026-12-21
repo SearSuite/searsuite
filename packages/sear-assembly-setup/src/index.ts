@@ -197,7 +197,7 @@ export {
   type DocSessionState,
 } from './doc/createDocEditor';
 export { DocCaretState } from './doc/DocCaretState';
-export { DocInputBindingRegistry } from './doc/DocInputBindingRegistry';
+export { DocInputBindingRegistry, type DocSelectionDragContribution, type DocSelectionDragHandler } from './doc/DocInputBindingRegistry';
 export {
   DocRenderLayoutService,
   type DocRenderLayout,

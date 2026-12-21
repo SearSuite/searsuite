@@ -11,11 +11,12 @@ import {
   type DocQueryRegistry,
 } from '@searsuite/sear-assembly-commands';
 import { type Pipeline } from '@searsuite/sear-assembly-plugin';
-import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel';
+import { ReadDocCommittedStateQuery, ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import {
   DocTableAttribute,
   DocTableNodeType,
   computeFirstBaselineY,
+  isCollapsed,
   type DocNodeRegistry,
   type DocNodeId,
   type RichDocNode,
@@ -50,7 +51,7 @@ import {
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { type TextShaper } from '@searsuite/sear-render-metrics';
 import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
-import { type DocInputBindingRegistry } from '../../DocInputBindingRegistry';
+import { type DocInputBindingRegistry, type DocSelectionDragHandler } from '../../DocInputBindingRegistry';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
 import { type DocViewRuntime } from '../../DocViewContracts';
 import {
@@ -161,6 +162,7 @@ function clip(context: RenderContext, rect: PositionRectProps): void {
 export class NativeDocTableInteraction {
   readonly #cursor: ScopedCursorEngine;
   readonly #releaseInput: () => void;
+  readonly #releaseSelectionDrag: () => void;
   #hovered: DocNodeId | undefined;
   #selected: GridSelection | undefined;
   #drag: (() => void) | undefined;
@@ -183,6 +185,7 @@ export class NativeDocTableInteraction {
   ) {
     this.#cursor = new ScopedCursorEngine(cursor);
     this.#cursor.mount(runtime.render.context.getRoot());
+    this.#releaseSelectionDrag = input.registerSelectionDrag((pointer) => this.#beginTextSelectionDrag(pointer));
     this.#releaseInput = input.registerEmbeddedInputOwner({
       isActive: () => !!this.#activeSelection(),
       text: {
@@ -252,6 +255,7 @@ export class NativeDocTableInteraction {
   public destroy(): void {
     this.#drag?.();
     this.#releaseInput();
+    this.#releaseSelectionDrag();
     this.#cursor.unmount();
     this.#selected = undefined;
     this.#hovered = undefined;
@@ -404,7 +408,7 @@ export class NativeDocTableInteraction {
     if ((pointer.button ?? 0) !== 0) return;
     const point = this.#world(pointer);
     const frame = this.#hit(point);
-    if (!frame) {
+    if (!frame || !frame.geometry.grid.rows.length || !frame.geometry.grid.columns) {
       this.clear();
       return;
     }
@@ -419,17 +423,33 @@ export class NativeDocTableInteraction {
       return;
     }
     const existing = this.#activeSelection(frame);
-    if (kind !== undefined || pointer.metaKey || pointer.ctrlKey || (pointer.shiftKey && existing)) {
+    const focus = this.#indices(frame, point);
+    const tripleClick = (pointer.clickCount ?? 1) >= 3;
+    if (kind === undefined && !pointer.metaKey && !pointer.ctrlKey && (pointer.shiftKey || tripleClick)) {
+      // A Shift-click can extend an ordinary text anchor into another cell without a prior grid selection.
+      const textAnchor = pointer.shiftKey && !existing ? this.#textAnchorCell(frame) : undefined;
+      const anchor = textAnchor && this.#selectionRect(frame, NativeDocTableSelectionKind.Cell, textAnchor);
+      const focusRect = this.#selectionRect(frame, NativeDocTableSelectionKind.Cell, focus);
+      const crossesCell = anchor && !Rect.contains(this.#expand(frame, anchor), focusRect);
+      if (crossesCell || tripleClick) {
+        this.#claim(pointer);
+        this.#hovered = frame.block.id;
+        this.#activateCellSelection(frame, crossesCell ? anchor : focusRect, focusRect);
+        this.#captureSelection(frame);
+        this.runtime.input.text.refocus();
+        return;
+      }
+    }
+    if (kind !== undefined || (pointer.shiftKey && existing && !pointer.metaKey && !pointer.ctrlKey)) {
       this.#claim(pointer);
       const mode = kind ?? NativeDocTableSelectionKind.Cell;
       this.#hovered = frame.block.id;
       if (pointer.shiftKey && existing?.kind === mode) {
-        const focus = this.#selectionRect(frame, mode, this.#indices(frame, point));
-        this.#setSelection({
-          ...existing,
-          range: this.#expand(frame, Rect.findBoundingRectangle([existing.anchor, focus])),
-        });
-      } else this.#select(frame, mode, this.#indices(frame, point));
+        this.#extendSelection(frame, existing, this.#selectionRect(frame, mode, focus));
+      } else if (pointer.shiftKey && existing && mode === NativeDocTableSelectionKind.Cell) {
+        const anchor = this.#selectionRect(frame, mode, existing.anchor.getPoint(0));
+        this.#activateCellSelection(frame, anchor, this.#selectionRect(frame, mode, focus));
+      } else this.#select(frame, mode, focus);
       this.#captureSelection(frame);
       this.runtime.input.text.refocus();
       return;
@@ -459,6 +479,7 @@ export class NativeDocTableInteraction {
   }
 
   #expand(frame: NativeDocTableFrame, range: Rect): Rect {
+    if (!frame.geometry.grid.hasSpans) return range;
     const merges = frame.geometry.grid.rows.flatMap(({ cells }) =>
       cells
         .filter((cell) => cell.endRow > cell.row + 1 || cell.end > cell.start + 1)
@@ -479,6 +500,66 @@ export class NativeDocTableInteraction {
     this.#setSelection({ tableId: frame.block.id, kind, anchor, range: this.#expand(frame, anchor) });
   }
 
+  /** Resolves the text anchor to its logical cell, including a merged cell's source coordinates. */
+  #textAnchorCell(frame: NativeDocTableFrame): Point | undefined {
+    const { path } = this.runtime.queries.run(ReadDocSelectionQuery, undefined).anchor;
+    if (path[0] !== frame.block.index || path.length < 4) return undefined;
+    const cell = frame.geometry.grid.rows[path[1]]?.cells[path[2]];
+    return cell && [cell.row, cell.start];
+  }
+
+  /** Transfers an ordinary text-selection gesture to the native table's local cell selection. */
+  #activateCellSelection(frame: NativeDocTableFrame, anchor: Rect, focus: Rect): void {
+    const textSelection = this.runtime.queries.run(ReadDocSelectionQuery, undefined);
+    if (!isCollapsed(textSelection)) {
+      const { anchor: textAnchor } = textSelection;
+      this.runtime.commands.run(SetDocSelectionCommand, { selection: { anchor: textAnchor, head: textAnchor } });
+    }
+    this.#setSelection({
+      tableId: frame.block.id,
+      kind: NativeDocTableSelectionKind.Cell,
+      anchor,
+      range: this.#expand(frame, Rect.findBoundingRectangle([anchor, focus])),
+    });
+  }
+
+  #beginTextSelectionDrag(pointer: DocPointerInput): DocSelectionDragHandler | undefined {
+    if (pointer.metaKey || pointer.ctrlKey) return undefined;
+    const point = this.#world(pointer);
+    const frame = this.#hit(point);
+    if (!frame || !contains(this.#body(frame), point) || !frame.geometry.grid.rows.length || !frame.geometry.grid.columns) {
+      return undefined;
+    }
+    const anchor = this.#selectionRect(frame, NativeDocTableSelectionKind.Cell, this.#indices(frame, point));
+    const source = this.#expand(frame, anchor);
+    let activated = false;
+    return (move) => {
+      const current = this.#frame(frame.block.id);
+      if (!current) return activated;
+      const target = this.#world(move);
+      const focus = contains(this.#body(current), target)
+        ? this.#selectionRect(current, NativeDocTableSelectionKind.Cell, this.#indices(current, target))
+        : undefined;
+      if (!activated) {
+        // Logical coordinates within one merged anchor are still a single rich-text cell.
+        if (focus && Rect.contains(source, focus)) return false;
+        activated = true;
+        this.#activateCellSelection(current, anchor, focus ?? anchor);
+      } else if (focus) {
+        const selection = this.#activeSelection(current);
+        if (selection) this.#extendSelection(current, selection, focus);
+      }
+      // Once claimed, this gesture stays a cell selection, including when it returns to its anchor.
+      return true;
+    };
+  }
+
+  #extendSelection(frame: NativeDocTableFrame, selection: GridSelection, focus: Rect): void {
+    const range = this.#expand(frame, Rect.findBoundingRectangle([selection.anchor, focus]));
+    if (!Rect.contains(range, selection.range) || !Rect.contains(selection.range, range))
+      this.#setSelection({ ...selection, range });
+  }
+
   #captureSelection(frame: NativeDocTableFrame): void {
     this.#drag?.();
     const stop = this.runtime.input.pointer.start({
@@ -486,14 +567,10 @@ export class NativeDocTableInteraction {
         const selection = this.#selected;
         const current = this.#frame(frame.block.id);
         if (!selection || !current) return;
-        const focus = this.#selectionRect(
-          current,
-          selection.kind,
-          this.#indices(current, this.coordinates.viewToWorld(view)),
-        );
-        const range = this.#expand(current, Rect.findBoundingRectangle([selection.anchor, focus]));
-        if (!Rect.contains(range, selection.range) || !Rect.contains(selection.range, range))
-          this.#setSelection({ ...selection, range });
+        const point = this.coordinates.viewToWorld(view);
+        if (selection.kind === NativeDocTableSelectionKind.Cell && !contains(this.#body(current), point)) return;
+        const focus = this.#selectionRect(current, selection.kind, this.#indices(current, point));
+        this.#extendSelection(current, selection, focus);
       },
       onRelease: () => {
         this.#drag = undefined;

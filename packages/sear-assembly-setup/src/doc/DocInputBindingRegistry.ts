@@ -7,7 +7,7 @@ import {
 } from '@searsuite/sear-render-input';
 import { type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
-import { DocKeyboardHandlerScope } from './DocViewCapabilities';
+import { DocKeyboardHandlerScope, type DocPointerInput } from './DocViewCapabilities';
 
 /** Native input contributions owned by an embedded presentation. */
 export interface DocEmbeddedInputOwner {
@@ -17,6 +17,12 @@ export interface DocEmbeddedInputOwner {
   readonly clipboard?: TextClipboardHandlers;
   readonly getCaret?: () => CoordinatePoint | undefined;
 }
+
+/** Returns true for every move after the contribution claims the current text-selection gesture. */
+export type DocSelectionDragHandler = (pointer: DocPointerInput) => boolean;
+
+/** Chooses the optional selection behavior for a new document pointer gesture. */
+export type DocSelectionDragContribution = (pointer: DocPointerInput) => DocSelectionDragHandler | undefined;
 
 /** Registry that lets multiple document plugins contribute handlers to single-subscription input adapters. */
 @Injectable()
@@ -28,6 +34,7 @@ export class DocInputBindingRegistry {
   readonly #keyboardHandlers = new Map<KeyboardRouterHandlers, DocKeyboardHandlerScope>();
   readonly #keyboardChanges = new Set<() => void>();
   readonly #embeddedInputOwners = new Set<DocEmbeddedInputOwner>();
+  readonly #selectionDrags = new Set<DocSelectionDragContribution>();
   #isCommandExecuting: (() => boolean) | null = null;
   #isTearingDown: (() => boolean) | null = null;
   #destroyed = false;
@@ -84,6 +91,26 @@ export class DocInputBindingRegistry {
       this.#embeddedInputOwners.delete(registered);
       this.#publishKeyboardChanges();
     };
+  }
+
+  /** Registers a container-specific selection drag contribution and returns its disposer. */
+  public registerSelectionDrag(contribution: DocSelectionDragContribution): () => void {
+    this.#assertWritable();
+    this.#selectionDrags.add(contribution);
+    return () => {
+      if (!this.#selectionDrags.has(contribution)) return;
+      this.#assertWritable(true);
+      this.#selectionDrags.delete(contribution);
+    };
+  }
+
+  /** Resolves a contribution for this gesture, allowing ordinary text selection until it claims a move. */
+  public beginSelectionDrag(pointer: DocPointerInput): DocSelectionDragHandler | undefined {
+    for (const contribution of this.#selectionDrags) {
+      const handler = contribution(pointer);
+      if (handler) return handler;
+    }
+    return undefined;
   }
 
   /** Returns the active embedded input contribution, if any. */
@@ -155,6 +182,7 @@ export class DocInputBindingRegistry {
     this.#textHandlers.clear();
     this.#keyboardHandlers.clear();
     this.#embeddedInputOwners.clear();
+    this.#selectionDrags.clear();
     this.#publishKeyboardChanges();
     this.#keyboardChanges.clear();
     this.#destroyed = true;
