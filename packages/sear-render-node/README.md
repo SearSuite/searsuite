@@ -8,6 +8,10 @@ Provides retained scene nodes, rich-text render registries, and spatial indexes.
 
 `FixBoxNode` accepts `strokeInside` to keep rectangular strokes within the node bounds while preserving the logical scene geometry and fill area. The Sheet selection view uses this option so the full outline remains visible at grid and viewport boundaries.
 
+`FixBoxNode` also accepts `borderEdges` and `borderWidthInViewUnits` for owned interior grid borders through the same painter used by `RichTextBlockNode`. Embedded Sheet tables use this policy to keep shared cell edges one view unit wide at every Doc zoom.
+
+Rich-text blocks can contribute `getSelectionMaskGaps()` from their visible grid geometry. Structural selection highlights marked `preserveGridLines` retain their fill and exclude these grid-line regions in the selection overlay. The exposed grid lines receive a lightening pass after the selected content is painted.
+
 [API reference](https://searsuite.com/docs/ref/#sear-render-node)
 
 ## Repository

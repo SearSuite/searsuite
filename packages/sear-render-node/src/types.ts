@@ -2,6 +2,7 @@ import { type SheetCellTextStyle, type CellVisualIconShape } from '@searsuite/se
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { type SheetHorizontalAlignment, type SheetVerticalAlignment } from '@searsuite/sear-domain-cell-types';
+import { type RichTextBlockBox } from '@searsuite/sear-domain-doc';
 
 /** Stable key used by SceneGraph, Tree and DataStorage to identify render nodes. */
 export type RenderNodeKey = string;
@@ -77,6 +78,10 @@ export type NodeProperties = {
   fitNumberValue?: number | undefined;
   stroke?: string | undefined;
   strokeWidth?: number | undefined;
+  /** Paints only the owned interior border edges of a shared grid. */
+  borderEdges?: RichTextBlockBox['borderEdges'];
+  /** Keeps an owned border's width constant in view units when zooming. */
+  borderWidthInViewUnits?: boolean | undefined;
   /** Keeps a rectangular stroke fully inside the node's bounds. */
   strokeInside?: boolean | undefined;
   lineDash?: number[] | undefined;

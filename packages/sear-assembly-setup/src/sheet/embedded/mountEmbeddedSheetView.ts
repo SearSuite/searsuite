@@ -45,6 +45,8 @@ import {
   HorizontalScrollbarPresentation,
   horizontalScrollbarHeight,
   paintHorizontalScrollbar,
+  FixBoxNode,
+  getSelectionGridLineGaps,
   HitColorRegistry,
   QuadTreeFactory,
   SceneGraph,
@@ -53,6 +55,7 @@ import {
   type RenderNodeKey,
 } from '@searsuite/sear-render-node';
 import {
+  CellRegion,
   SheetCellVisualReaderRegistry,
   SheetNodeFactory,
   SheetRenderCoordinatorManager,
@@ -177,6 +180,14 @@ function assembleEmbeddedSheetView(
   container.registerInstance(SheetCellVisualReaderRegistry.symbol, visuals);
   container.registerInstance(SheetRenderCoordinatorManager.symbol, coordinator);
   lifecycle.add(registerSheetCellStyleView(visuals, container.resolve(SheetCellStyleRegistry.symbol)));
+  lifecycle.add(visuals.register({
+    id: 'embedded-sheet.grid-borders',
+    properties: ['borderEdges', 'borderWidthInViewUnits'],
+    read: ({ rowIndex, columnIndex }) => ({
+      borderEdges: { left: columnIndex === 0, top: rowIndex === 0 },
+      borderWidthInViewUnits: true,
+    }),
+  }));
   registerSheetGridViews(container);
   const grid = container.resolve<SheetGridView>(SheetGridView.symbol);
   const merges = container.resolve<SheetCellMergeRender>(SheetCellMergeRender.symbol);
@@ -597,6 +608,25 @@ function assembleEmbeddedSheetView(
           (!overlayKeys.size || !isViewNode(node, overlayKeys)));
         paintSceneNodes(context, nodes, content);
       }
+    },
+    /** Projects grid lines from the same visible Sheet cell scene used for painting. */
+    getSelectionMaskGaps(visible: PositionRectProps, pixel: number): readonly PositionRectProps[] {
+      const viewport = viewportRect();
+      const x = Math.max(headerOffset.x, visible.x);
+      const y = Math.max(headerOffset.y, visible.y);
+      const width = Math.min(viewport.width, visible.x + visible.width) - x;
+      const height = Math.min(surface.height, visible.y + visible.height) - y;
+      if (width <= 0 || height <= 0) return [];
+      const clip = { x, y, width, height };
+      prepareContent({ ...visible, height: Math.min(visible.height, surface.height - visible.y) });
+      const offsetX = editorViewport.getState().x;
+      return queryVisible(clip).flatMap((node) => {
+        const properties = node.properties;
+        if (properties.region !== CellRegion.Grid || properties.isEdit || !(node instanceof FixBoxNode) || !node.stroke) return [];
+        const rect = { x: node.x - (isFixedHorizontal(node) ? 0 : offsetX), y: node.y, width: node.width, height: node.height };
+        const border = (properties.strokeWidth ?? 1) * (properties.borderWidthInViewUnits ? pixel : 1);
+        return getSelectionGridLineGaps(rect, clip, border, properties.borderEdges);
+      });
     },
     dispose: () => lifecycle.dispose(),
   };

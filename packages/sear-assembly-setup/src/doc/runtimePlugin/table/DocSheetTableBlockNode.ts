@@ -51,6 +51,18 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     }
   }
 
+  /** Uses the mounted Sheet's visible cell borders without calculating its grid in Doc. */
+  public override getSelectionMaskGaps(viewport: PositionRectProps, pixel: number): readonly PositionRectProps[] {
+    const x = Math.max(0, viewport.x - this.x);
+    const y = Math.max(0, viewport.y - this.y);
+    const width = Math.min(this.width, viewport.x + viewport.width - this.x) - x;
+    const height = Math.min(this.height, viewport.y + viewport.height - this.y) - y;
+    if (width <= 0 || height <= 0) return [];
+    return this.adapter.getView().getSelectionMaskGaps({ x, y, width, height }, pixel).map((rect) => ({
+      ...rect, x: this.x + rect.x, y: this.y + rect.y,
+    }));
+  }
+
   /** Forwards a host event to the registered Sheet view extensions. */
   public dispatchPointer(
     name: string,

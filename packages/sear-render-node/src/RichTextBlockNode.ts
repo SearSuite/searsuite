@@ -11,6 +11,7 @@ import { RichTextLineRenderer } from './RichTextLinePainter';
 import { applyClip } from './RichTextRenderNodeUtils';
 import { RichTextVisualNode } from './RichTextVisualNode';
 import { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
+import { getSelectionGridLineGaps } from './SelectionGridLineGaps';
 
 /** Scene node that indexes and draws one top-level rich-text block. */
 export class RichTextBlockNode extends RichTextVisualNode {
@@ -56,6 +57,22 @@ export class RichTextBlockNode extends RichTextVisualNode {
       }
       this.#contentBoxes = contentBoxes;
     }
+  }
+
+  /** Projects the existing painted box borders into the structural selection mask. */
+  public override getSelectionMaskGaps(viewport: PositionRectProps, pixel: number): readonly PositionRectProps[] {
+    const x = Math.max(this.x, viewport.x);
+    const y = Math.max(this.y, viewport.y);
+    const width = Math.min(this.x + this.width, viewport.x + viewport.width) - x;
+    const height = Math.min(this.y + (this.#horizontalViewport?.contentHeight ?? this.height), viewport.y + viewport.height) - y;
+    if (width <= 0 || height <= 0) return [];
+    const clip = { x, y, width, height };
+    return this.#boxes.flatMap((box) => {
+      if (!box.borderColor || !box.borderEdges) return [];
+      const rect = { x: this.x + box.x, y: this.y + box.y, width: box.width, height: box.height };
+      const border = (box.borderWidth ?? 1) * (box.borderWidthInViewUnits ? pixel : 1);
+      return getSelectionGridLineGaps(rect, clip, border, box.borderEdges);
+    });
   }
 
   /** Draws all visible text runs inside this block. */

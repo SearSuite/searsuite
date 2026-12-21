@@ -45,6 +45,7 @@ export function measureDocSelectionRects(
             width: block.rect.width,
             height: block.rect.height,
             fillColor: 'rgba(56, 110, 246, 0.22)',
+            preserveGridLines: true,
           },
         ];
       return (block.boxes ?? []).flatMap((box) => {
@@ -63,6 +64,7 @@ export function measureDocSelectionRects(
                 width: box.width,
                 height: box.height,
                 fillColor: 'rgba(56, 110, 246, 0.22)',
+                preserveGridLines: true,
               },
             ]
           : [];

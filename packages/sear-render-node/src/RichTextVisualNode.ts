@@ -39,6 +39,9 @@ export abstract class RichTextVisualNode extends Node<RichTextRenderNodeProperti
   /** Rich-text visual nodes are ignored by hit testing unless a subclass opts in. */
   public drawHit(_context: RenderContext): void {}
 
+  /** Optionally supplies visible grid-line gaps for structural selection highlights. */
+  public getSelectionMaskGaps?(viewport: PositionRectProps, pixel: number): readonly PositionRectProps[];
+
   /** Rich-text visual node pixels are cleared by strategy-owned dirty rectangles. */
   public clear(_context: RenderContext): void {}
 

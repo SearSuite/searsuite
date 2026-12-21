@@ -4,7 +4,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
 import { HexColor } from '@searsuite/sear-foundation-utils';
-import { Node, NodeProperties } from '@searsuite/sear-render-node';
+import { Node, NodeProperties, RichTextVisualNode, type RichTextSelectionRect, RichTextSelectionNode } from '@searsuite/sear-render-node';
 
 import { RenderStrategy } from './RenderStrategy';
 
@@ -35,7 +35,8 @@ export class OverlayRenderStrategy<
 
     const overlayNodes: Node<NodeTypeProperties>[] = [];
     const textBlocks: Node<NodeTypeProperties>[] = [];
-    for (const candidate of node.query(visibleRect)) {
+    const visibleNodes = node.query(visibleRect);
+    for (const candidate of visibleNodes) {
       if (candidate.properties.isEdit && !candidate.sticky) overlayNodes.push(candidate);
       else if (isRichTextNode(candidate, 'block')) textBlocks.push(candidate);
     }
@@ -52,13 +53,23 @@ export class OverlayRenderStrategy<
           role: overlayNode.properties.semanticRole,
         });
         try {
-          overlayNode.drawScene(
-            this.renderContext,
-            clip ? new PositionRect<HexColor>(clip.x, clip.y, clip.width, clip.height) : visibleRect,
-          );
+          const overlayClip = clip ? new PositionRect<HexColor>(clip.x, clip.y, clip.width, clip.height) : visibleRect;
           if (isRichTextSelection(overlayNode)) {
+            const rects = overlayNode.getSelectionRects();
+            let gaps: readonly PositionRectProps[] | undefined;
+            if (rects.some((rect) => rect.preserveGridLines)) {
+              const blockSelections = rects.filter((rect) => rect.preserveGridLines)
+                .map((rect) => new PositionRect(rect.x, rect.y, rect.width, rect.height));
+              gaps = visibleNodes.flatMap((block) => block instanceof RichTextVisualNode && block.getSelectionMaskGaps &&
+                blockSelections.some((selection) => PositionRect.intersection(selection, block.positionRect))
+                ? block.getSelectionMaskGaps(visibleRect, 1 / this.renderContext.getViewScale()) : []);
+            }
+            overlayNode.drawScene(this.renderContext, overlayClip, gaps);
             this.#paintSelectedText(overlayNode, textBlocks, visibleRect);
-          }
+            if (gaps?.length && overlayNode instanceof RichTextSelectionNode) {
+              overlayNode.drawGridLineHighlight(this.renderContext, overlayClip, gaps);
+            }
+          } else overlayNode.drawScene(this.renderContext, overlayClip);
         } finally {
           this.renderContext.endNodeSemantics();
         }
@@ -153,6 +164,6 @@ function isRichTextNode<T extends NodeProperties>(node: Node<T>, role: string): 
 
 function isRichTextSelection<T extends NodeProperties>(
   node: Node<T>,
-): node is Node<T> & { getSelectionRects(): readonly Readonly<PositionRectProps>[] } {
+): node is Node<T> & Pick<RichTextSelectionNode, 'drawScene'> & { getSelectionRects(): readonly Readonly<RichTextSelectionRect>[] } {
   return isRichTextNode(node, 'selection') && 'getSelectionRects' in node && typeof node.getSelectionRects === 'function';
 }

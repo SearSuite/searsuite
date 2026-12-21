@@ -60,6 +60,7 @@ export {
 } from './RichTextRunRenderRegistry';
 export { RichTextBlockNode } from './RichTextBlockNode';
 export { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
+export { getSelectionGridLineGaps } from './SelectionGridLineGaps';
 export { horizontalScrollbarHeight, horizontalScrollbarGeometry, beginHorizontalScrollbarDrag, paintHorizontalScrollbar, HorizontalScrollbarPresentation, type HorizontalScrollbarAppearance } from './HorizontalScrollbar';
 export { RichTextContentNode } from './RichTextContentNode';
 export { RichTextSelectionNode, type RichTextSelectionRect } from './RichTextSelectionNode';

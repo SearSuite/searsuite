@@ -4,6 +4,7 @@ import { RenderContext } from '@searsuite/sear-render-context';
 
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { NodeProperties } from './types';
+import { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
 
 /** Scene node that renders a rectangular box with optional fill, stroke, and clipping. */
 export class FixBoxNode<T extends NodeProperties> extends RenderNode<T> {
@@ -30,6 +31,24 @@ export class FixBoxNode<T extends NodeProperties> extends RenderNode<T> {
         context.rect(clipRegion.x, clipRegion.y, clipRegion.width, clipRegion.height);
         context.clip();
       }
+    }
+
+    if (this.properties.borderEdges) {
+      if (this.fill) {
+        context.beginPath();
+        context.rect(this.x, this.y, this.width, this.height);
+        context.setFillStyle(this.fill);
+        context.fill();
+      }
+      paintRichTextBoxBorder(context, {
+        x: this.x, y: this.y, width: this.width, height: this.height,
+        borderColor: this.stroke,
+        borderWidth: this.properties.strokeWidth ?? 1,
+        borderWidthInViewUnits: this.properties.borderWidthInViewUnits === true,
+        borderEdges: this.properties.borderEdges,
+      });
+      context.restore();
+      return;
     }
 
     const lineWidth = Math.max(0, this.strokeWidth ?? 0);
