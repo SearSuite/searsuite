@@ -1,5 +1,5 @@
 import { type LayoutLine, type LayoutSnapshot } from './DocNavigationSnapshot';
-import { docPathsEqual, type DocCursorPos } from './DocSelection';
+import { docPathsEqual, type DocCursorPos } from './DocTextRange';
 
 /** Resolves navigation against host-supplied measured data. */
 export function docCursorToPoint(

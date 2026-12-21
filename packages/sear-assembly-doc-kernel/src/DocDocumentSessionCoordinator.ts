@@ -23,10 +23,7 @@ export class DocDocumentSessionCoordinator {
   /** Replaces the active document and resets transient cursor/session state. */
   public loadDocument(document: RichDocNode[]): void {
     const nextDocument = createDocument(document);
-    this.#inputPlugin.resetSession(nextDocument, {
-      anchor: { path: [0, 0], offset: 0 },
-      head: { path: [0, 0], offset: 0 },
-    });
+    this.#inputPlugin.resetSession(nextDocument);
   }
 
   /** Returns a detached host-facing snapshot from the committed document state. */

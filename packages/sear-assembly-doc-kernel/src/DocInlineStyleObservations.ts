@@ -52,8 +52,9 @@ function readDocInlineStyleState(
   input: DocEditingStatePlugin,
   inlineStyles: RichTextInlineStyleRegistry,
 ): InlineStyleState {
-  const { pendingDoc, docSelection } = input.session;
-  const patches = buildInlineTextRangePatchPlan(pendingDoc, docSelection, () => ({}));
+  const { pendingDoc } = input.session;
+  const docSelection = input.readTextRange();
+  const patches = input.readSelectedTextPatches();
   const insertionNode = input.readInsertionTextNode();
   const styles =
     insertionNode && typeof Reflect.get(insertionNode, 'text') === 'string'

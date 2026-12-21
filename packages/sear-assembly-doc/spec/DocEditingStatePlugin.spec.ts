@@ -3,11 +3,12 @@ import { type DocCommand } from '@searsuite/sear-domain-commands';
 import { createTransaction, Transaction } from '@searsuite/sear-domain-transaction';
 
 import { isInsideCommandExecution, runInsideCommandExecution } from '@searsuite/sear-assembly-plugin';
-import { DocNodeRegistry } from '@searsuite/sear-domain-doc';
+import { DocNodeRegistry, DocSelectionRegistry, createDocTextSelectionState, getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
 import { RichDocOT } from '@searsuite/sear-domain-ot';
 
 // Mock dependencies
 jest.mock('@searsuite/sear-domain-commands', () => ({
+  ...jest.requireActual('@searsuite/sear-domain-commands'),
   DocTransaction: class {},
   inputCommand: jest.fn(() => (tr: any, state: any) => ({ steps: [], getMeta: () => undefined })),
   deleteBackwardCommand: jest.fn(() => (tr: any, state: any) => ({ steps: [], getMeta: () => undefined })),
@@ -17,6 +18,7 @@ jest.mock('@searsuite/sear-domain-commands', () => ({
 }));
 
 jest.mock('@searsuite/sear-domain-ot', () => ({
+  ...jest.requireActual('@searsuite/sear-domain-ot'),
   RichDocOT: {
     applyCopyOnWrite: jest.fn((root, ops) => ({
       ...root,
@@ -33,7 +35,7 @@ describe('DocEditingStatePlugin', () => {
   let plugin: DocEditingStatePlugin;
 
   beforeEach(() => {
-    plugin = new DocEditingStatePlugin(new DocNodeRegistry());
+    plugin = new DocEditingStatePlugin(new DocNodeRegistry(), new DocSelectionRegistry());
   });
 
   it('does not let document or selection listeners mutate an assembled session', () => {
@@ -104,7 +106,7 @@ describe('DocEditingStatePlugin', () => {
     // Without selection
     plugin.resetSession(doc);
     expect(plugin.session.pendingDoc).toBe(doc);
-    expect(plugin.session.docSelection).toEqual({
+    expect(getPrimaryDocTextRange(plugin.session.docSelection)).toEqual({
       anchor: { path: [0, 0], offset: 0 },
       head: { path: [0, 0], offset: 0 },
     });
@@ -114,15 +116,16 @@ describe('DocEditingStatePlugin', () => {
       anchor: { path: [0, 0], offset: 1 },
       head: { path: [0, 0], offset: 2 },
     };
-    plugin.resetSession(doc, customSelection);
-    expect(plugin.session.docSelection).toBe(customSelection);
+    const selection = createDocTextSelectionState(customSelection);
+    plugin.resetSession(doc, selection);
+    expect(plugin.session.docSelection).toBe(selection);
   });
 
   it('should clear session', () => {
     plugin.resetSession([{ type: 'paragraph' }] as any);
     plugin.clearSession();
     expect(plugin.session.pendingDoc).toEqual([]);
-    expect(plugin.session.docSelection).toEqual({
+    expect(getPrimaryDocTextRange(plugin.session.docSelection)).toEqual({
       anchor: { path: [0, 0], offset: 0 },
       head: { path: [0, 0], offset: 0 },
     });
@@ -138,8 +141,8 @@ describe('DocEditingStatePlugin', () => {
 
   it('creates and applies a transaction with ops and selection mapping', () => {
     const mockStep = {
-      ops: [{ type: 'mockOp' }],
-      mapSelection: jest.fn((sel) => ({ ...sel, mapped: true })),
+      ops: [{ type: 'mockOp', p: [] }],
+      mapTextRange: jest.fn((sel) => sel),
     };
     const mockCommand = jest.fn(() => ({
       steps: [mockStep],
@@ -152,8 +155,8 @@ describe('DocEditingStatePlugin', () => {
     plugin.setState(nextState!);
 
     expect(plugin.session.pendingDoc.length).toBeGreaterThan(0);
-    expect((plugin.session.docSelection as any).mapped).toBe(true);
-    expect(transaction.operations).toEqual([{ type: 'mockOp' }]);
+    expect(mockStep.mapTextRange).toHaveBeenCalled();
+    expect(transaction.operations).toEqual([{ type: 'mockOp', p: [] }]);
   });
 
   it('creates transactions with preferredX metadata', () => {
@@ -214,8 +217,8 @@ describe('DocEditingStatePlugin', () => {
 
   it('should handle non-array content returned from OT', () => {
     const mockStep = {
-      ops: [{ type: 'mockOp' }],
-      mapSelection: jest.fn((sel) => ({ ...sel, mapped: true })),
+      ops: [{ type: 'mockOp', p: [] }],
+      mapTextRange: jest.fn((sel) => sel),
     };
     const mockCommand = jest.fn(() => ({
       steps: [mockStep],

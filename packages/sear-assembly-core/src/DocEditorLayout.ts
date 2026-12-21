@@ -3,7 +3,7 @@ import {
   DocNodeRegistry,
   lockLayoutSnapshot,
   type DocCursorPos,
-  type DocSelection,
+  type DocTextRange,
   type LayoutSnapshot,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
@@ -32,7 +32,7 @@ export interface DocEditorRenderLayoutInput {
   /** Rich-document content to lay out and render. */
   readonly document: RichDocNode[];
   /** Current document selection. */
-  readonly selection: DocSelection;
+  readonly selection: DocTextRange;
   /** Editor origin in world coordinates. */
   readonly origin: Pick<PositionRectProps, 'x' | 'y'>;
   /** Minimum editor width supplied by the host surface. */

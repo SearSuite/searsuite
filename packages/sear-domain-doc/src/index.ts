@@ -17,14 +17,13 @@
  */
 
 /**
- * @referenceChapter 1 selections Address text in the tree
+ * @referenceChapter 1 selections Address document selections
  * @referenceBody
- * `DocCursorPos` identifies a text node with a path from the document root and an offset inside that node.
- * `DocSelection` holds an anchor and a head; when they point to the same position, the selection is a cursor.
- * Commands use these positions to target edits, and OT paths follow the same tree structure.
- *
- * Start with `DocSelection` when moving a caret or selecting text. Use the layout contracts only when a host needs
- * geometry for rendering or hit testing.
+ * `DocSelectionState` holds typed selection contributions, their gesture groups and a primary logical anchor and head.
+ * Text ranges use `DocCursorPos` paths and UTF-16 offsets. Block intervals and logical table rectangles address
+ * other document regions through the same collection. Commands consume selections through the editor-local
+ * `DocSelectionRegistry`, which maps selections through document transactions and resolves semantic edit targets.
+ * `DocTextRange` is the local coordinate pair for text operations. Renderers use the layout contracts for geometry.
  */
 
 export * from './ApplyInlineTextStylePropertyMutation';
@@ -33,7 +32,8 @@ export * from './BuiltinDocNodes';
 export * from './cloneRichDocument';
 export * from './DocNodeId';
 export * from './DocNodeRegistry';
-export * from './DocSelection';
+export * from './DocTextRange';
+export * from './DocSelectionState';
 export * from './DocTextFlow';
 export * from './LayoutUtils';
 export * from './ParagraphNode';
@@ -73,3 +73,8 @@ export * from './TextWordRange';
 export * from './DocClipboardFragment';
 
 export * from './InlineStyleState';
+export * from './DocSelectionRegistry';
+export * from './resolveDocSelectionGesture';
+export * from './DocSelectionTargets';
+
+export * from './readDocTextClipboardSelection';

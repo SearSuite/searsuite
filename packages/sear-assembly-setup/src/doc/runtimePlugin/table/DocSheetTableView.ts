@@ -1,3 +1,7 @@
+import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
+import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
+import { CutDocSelectionCommand, ReadDocClipboardSelectionQuery, SelectDocSelectionGroupCommand, UpdateDocSelectionGestureCommand, SelectAllDocCommand, PasteDocClipboardCommand, MoveDocCursorCommand, DeleteDocBackwardCommand, DeleteDocContentCommand, ClearDocSelectionCommand, ToggleDocBoldCommand, ToggleDocItalicCommand, ToggleDocUnderlineCommand, ToggleDocStrikethroughCommand } from '@searsuite/sear-assembly-doc';
+import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { RenderDocCommand } from '../../DocViewCommands';
 import { type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
@@ -58,6 +62,8 @@ export class DocSheetTableView extends DocView {
   #hoverPoint: CoordinatePoint | undefined;
   #stopPointerDrag: (() => void) | undefined;
   #releaseInputOwner: (() => void) | undefined;
+  #releasePoint: (() => void) | undefined;
+  #input: DocInputBindingRegistry | undefined;
 
   public constructor() {
     super(new PluginKey('DocSheetTableView'));
@@ -99,24 +105,33 @@ export class DocSheetTableView extends DocView {
     this.#scene = container.resolve(SceneGraph.symbol);
     this.#dirty = container.resolve(FrameDirtyTracker.symbol);
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
+    this.#input = input;
+    this.#releasePoint = input.registerSelectionPoint((pointer) => {
+      const point = this.#coordinates?.viewToWorld(this.#readViewPoint(runtime, pointer));
+      return point && this.#findTable(point)?.selectionPoint(point);
+    });
     this.#releaseInputOwner = input.registerEmbeddedInputOwner({
       isActive: () => this.#getActiveTable() !== undefined,
       getCaret: () => this.#getActiveTable()?.getEditCaret(),
       text: {
         onTextInput: (event) => this.#handleTextInput(event),
-        onDelete: () => this.#sendInput({ kind: 'delete', direction: 'backward' }),
+        onDelete: () => { if (this.#getActiveTable()?.isEditing()) this.#sendInput({ kind: 'delete', direction: 'backward' }); else runtime.commands.run(DeleteDocBackwardCommand, undefined); },
       },
       keyboard: {
         onEdit: () => this.#runEdit({ type: 'open' }),
-        onEnter: () => this.#finishEdit(true),
+        onEnter: () => { if (this.#getActiveTable()?.isEditing()) return this.#finishEdit(true); this.#runEdit({ type: 'open' }); return true; },
         onEscape: () => {
-          if (!this.#getActiveTable()?.isEditing()) return this.#getActiveTable()?.adapter.readView()?.cancelCut() ?? false;
+          if (!this.#getActiveTable()?.isEditing()) {
+            if (this.#getActiveTable()?.adapter.readView()?.cancelCut()) return true;
+            runtime.commands.run(ClearDocSelectionCommand, undefined); return true;
+          }
           this.#finishEdit(false);
           return true;
         },
         onTextLineBreak: () => this.#sendInput({ kind: 'softEnter' }),
         onSoftEnter: () => this.#sendInput({ kind: 'softEnter' }),
         onTextNavigation: (intent) => {
+          if (!this.#getActiveTable()?.isEditing()) { runtime.commands.run(MoveDocCursorCommand, intent); return; }
           const shiftKey = intent.shiftKey ?? false;
           if (intent.granularity === DocNavigationGranularity.Word) {
             this.#sendInput({ kind: 'wordBoundary', boundary: intent.direction === DocCursorDirection.Left ? 'previous' : 'next', shiftKey });
@@ -124,8 +139,14 @@ export class DocSheetTableView extends DocView {
             this.#sendInput({ kind: 'lineBoundary', boundary: intent.direction === DocCursorDirection.Left ? 'start' : 'end', shiftKey });
           } else this.#sendInput({ kind: 'arrow', direction: intent.direction, shiftKey });
         },
-        onTextDelete: (intent) => this.#sendInput({ kind: 'delete', direction: intent.direction, byWord: intent.granularity === DocNavigationGranularity.Word }),
-        onSelectAll: () => this.#sendInput({ kind: 'selectAll' }),
+        onTextDelete: (intent) => {
+          if (this.#getActiveTable()?.isEditing()) this.#sendInput({ kind: 'delete', direction: intent.direction, byWord: intent.granularity === DocNavigationGranularity.Word });
+          else runtime.commands.run(DeleteDocContentCommand, intent);
+        },
+        onSelectAll: () => {
+          if (this.#getActiveTable()?.isEditing()) { this.#sendInput({ kind: 'selectAll' }); return; }
+          runtime.commands.run(SelectAllDocCommand, undefined);
+        },
         onUndo: () => {
           if (this.#getActiveTable()?.isEditing()) this.#sendKey('z', true);
           else if (runtime.commands.has(UndoDocCommand)) runtime.commands.run(UndoDocCommand, undefined);
@@ -134,15 +155,36 @@ export class DocSheetTableView extends DocView {
           if (this.#getActiveTable()?.isEditing()) this.#sendKey('z', true, true);
           else if (runtime.commands.has(RedoDocCommand)) runtime.commands.run(RedoDocCommand, undefined);
         },
-        onToggleBold: () => this.#sendKey('b', true),
-        onToggleItalic: () => this.#sendKey('i', true),
-        onToggleUnderline: () => this.#sendKey('u', true),
-        onToggleStrikethrough: () => this.#sendKey('x', true, true),
+        onToggleBold: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('b', true); else runtime.commands.run(ToggleDocBoldCommand, undefined); },
+        onToggleItalic: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('i', true); else runtime.commands.run(ToggleDocItalicCommand, undefined); },
+        onToggleUnderline: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('u', true); else runtime.commands.run(ToggleDocUnderlineCommand, undefined); },
+        onToggleStrikethrough: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('x', true, true); else runtime.commands.run(ToggleDocStrikethroughCommand, undefined); },
       },
       clipboard: {
-        onCopy: () => this.#getActiveTable()?.adapter.readView()?.clipboard.onCopy?.() ?? null,
-        onCut: () => this.#getActiveTable()?.adapter.readView()?.clipboard.onCut?.() ?? null,
-        onPaste: (data) => this.#getActiveTable()?.adapter.readView()?.clipboard.onPaste?.(data),
+        onCopy: () => {
+          const table = this.#getActiveTable();
+          const sheet = table?.adapter.readView()?.clipboard.onCopy?.();
+          if (table?.isEditing() || !runtime.queries.has(ReadDocClipboardSelectionQuery)) return sheet ?? null;
+          const capture = runtime.queries.run(ReadDocClipboardSelectionQuery, undefined);
+          return capture ? { formats: { ...sheet?.formats, ...capture.data.formats } } : sheet ?? null;
+        },
+        onCut: () => {
+          const table = this.#getActiveTable();
+          if (table?.isEditing()) return table.adapter.readView()?.clipboard.onCut?.() ?? null;
+          if (!runtime.queries.has(ReadDocClipboardSelectionQuery) || !runtime.commands.has(CutDocSelectionCommand)) return null;
+          const capture = runtime.queries.run(ReadDocClipboardSelectionQuery, undefined);
+          if (!capture) return null;
+          const sheet = table?.adapter.readView()?.clipboard.onCopy?.();
+          return {
+            data: { formats: { ...sheet?.formats, ...capture.data.formats } },
+            commit: () => runtime.commands.run(CutDocSelectionCommand, { selection: capture.selection, signature: capture.signature }),
+          };
+        },
+        onPaste: (data) => {
+          if (!this.#getActiveTable()?.isEditing() && data.formats[DocClipboardMime.Fragment] && runtime.commands.has(PasteDocClipboardCommand))
+            runtime.commands.run(PasteDocClipboardCommand, { data });
+          else this.#getActiveTable()?.adapter.readView()?.clipboard.onPaste?.(data);
+        },
       },
     });
   }
@@ -204,7 +246,7 @@ export class DocSheetTableView extends DocView {
       drawOverlay: (context) => {
         const scroll = runtime.scroll.manager.getState();
         context.translate(table.x - scroll.x, table.y - scroll.y);
-        table.paintInteraction(context, table === active);
+        table.paintInteraction(context, table === active || (table.adapter.readView()?.selection.hasSelection() ?? false));
       },
     }));
   }
@@ -217,6 +259,9 @@ export class DocSheetTableView extends DocView {
     this.#stopWheel?.();
     this.#leavePointer();
     this.#releaseInputOwner?.();
+    this.#releasePoint?.();
+    this.#releasePoint = undefined;
+    this.#input = undefined;
     this.#stopPointerDrag = undefined;
     this.#stopPointerStart = undefined;
     this.#stopPointerEvents = undefined;
@@ -240,9 +285,18 @@ export class DocSheetTableView extends DocView {
 
   #getActiveTable(): DocSheetTableBlockNode | undefined {
     const table = this.#active;
-    if (!table) return undefined;
-    const current = this.#scene?.getNodeByNodeKey(table.nodeKey);
-    return current instanceof DocSheetTableBlockNode && current.adapter === table.adapter ? current : undefined;
+    const current = table && this.#scene?.getNodeByNodeKey(table.nodeKey);
+    if (current instanceof DocSheetTableBlockNode && current.adapter === table?.adapter && current.isEditing()) return current;
+    if (table?.adapter.readView()?.editing.isEditing()) return table;
+    const runtime = this.#runtime, coordinates = this.#coordinates;
+    if (!runtime || !coordinates) return undefined;
+    const state = runtime.queries.run(ReadDocSelectionQuery, undefined);
+    const primary = getPrimaryDocSelection(state);
+    if (!primary || !isDocTableSelection(primary) || state.selections.length !== 1) return undefined;
+    const visible = coordinates.getVisibleWorldRect();
+    return this.#scene?.query(new PositionRect(visible.x, visible.y, visible.width, visible.height))
+      .find((node): node is DocSheetTableBlockNode => node instanceof DocSheetTableBlockNode &&
+        docPathsEqual(primary.tablePath, node.adapter.tablePath));
   }
 
   #runEdit(action: SheetTableEditAction): void {
@@ -265,6 +319,7 @@ export class DocSheetTableView extends DocView {
   #applyEditAction(action: SheetTableEditAction): void {
     const table = this.#getActiveTable();
     if (!table) return;
+    this.#active = table;
     switch (action.type) {
       case 'open':
         table.openEdit(action.point);
@@ -276,6 +331,8 @@ export class DocSheetTableView extends DocView {
         table.editPointer(action.input);
         break;
     }
+    if (table.isEditing()) table.adapter.publishDraftSelection();
+    else table.adapter.finishDraftSelection();
   }
 
   #finishEdit(commit: boolean): boolean {
@@ -283,7 +340,9 @@ export class DocSheetTableView extends DocView {
     const runtime = this.#runtime;
     if (!table || !runtime) return true;
     try {
-      return table.finishEdit(commit);
+      const finished = table.finishEdit(commit);
+      if (finished) table.adapter.finishDraftSelection();
+      return finished;
     } finally {
       // The render node may change, while the mounted adapter retains the selection.
       const next = this.#getActiveTable();
@@ -345,20 +404,20 @@ export class DocSheetTableView extends DocView {
       this.#captureDrag(runtime, active, true);
       return;
     }
-    if (!table?.startSelection(point)) {
-      if (this.#active) {
-        this.#active = undefined;
-        runtime.commands.run(refreshSheetTableSelection, undefined);
-      }
-      return;
-    }
+    const hit = table?.selectionPoint(point);
+    if (!table || !hit || hit.mode !== DocTableSelectionMode.Cells || (pointer.clickCount ?? 1) < 2 ||
+      pointer.shiftKey || pointer.metaKey || pointer.ctrlKey) return;
+    // Double click enters the existing lightweight Sheet text editor; ordinary selection uses Doc's gesture owner.
     pointer.preventDefault();
     pointer.stopImmediatePropagation?.();
+    const selection: DocTableSelection = { id: '', groupId: '', type: DocSelectionType.Table, tablePath: hit.tablePath,
+      mode: DocTableSelectionMode.Cells, anchor: { row: hit.row, column: hit.column }, head: { row: hit.row, column: hit.column } };
+    runtime.commands.run(SelectDocSelectionGroupCommand, { selections: [selection], anchor: hit, head: hit, mode: DocSelectionUpdateMode.Replace });
     this.#active = table;
-    if ((pointer.clickCount ?? 1) >= 2) this.#runEdit({ type: 'open', point });
-    else runtime.commands.run(refreshSheetTableSelection, undefined);
+    this.#runEdit({ type: 'open', point });
     runtime.input.text.refocus();
-    this.#captureDrag(runtime, table, table.isEditing());
+    this.#captureDrag(runtime, table, true);
+
   }
 
   #findTable(point: CoordinatePoint): DocSheetTableBlockNode | undefined {
@@ -424,23 +483,33 @@ export class DocSheetTableView extends DocView {
     previous?.leavePointer();
   }
 
-  #captureDrag(runtime: DocViewRuntime, table: DocSheetTableBlockNode, editing: boolean): void {
+  #captureDrag(runtime: DocViewRuntime, table: DocSheetTableBlockNode, _editing: boolean): void {
+    const primary = getPrimaryDocSelection(runtime.queries.run(ReadDocSelectionQuery, undefined));
+    const anchor: DocSelectionPoint | undefined = primary && isDocTableSelection(primary)
+      ? { type: DocSelectionPointType.Cell, tablePath: primary.tablePath, ...primary.anchor }
+      : primary && isDocTextSelection(primary) && primary.draft ? { type: DocSelectionPointType.Cell,
+        tablePath: primary.draft.tablePath, row: primary.draft.row, column: primary.draft.column } : undefined;
+    let promoted = false;
     const extend = (view: CoordinatePoint, release: boolean): void => {
-      if (this.#scene?.getNodeByNodeKey(table.nodeKey) !== table || !this.#coordinates) return;
+      if (!this.#coordinates) return;
       const point = this.#coordinates.viewToWorld(view);
-      if (editing) {
-        this.#runEdit({ type: 'pointer', input: { type: release ? 'pointerUp' : 'pointerMove', point } });
-      } else {
-        if (table.extendSelection(point)) runtime.commands.run(refreshSheetTableSelection, undefined);
-        if (release) table.endSelection(point);
+      if (!promoted && anchor && !table.containsEditPoint(point)) {
+        if (!this.#finishEdit(true)) return;
+        promoted = true;
       }
+      if (promoted && anchor) {
+        const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
+        const pointer: DocPointerInput = { viewX: view.x + offset.x, viewY: view.y + offset.y, preventDefault() {} };
+        const fallback = runtime.extensions.get(DocViewRuntimeCapability.Interaction);
+        const head = this.#input?.resolveSelectionPoint(pointer) ??
+          (fallback ? docTextPoint(fallback.resolveCursorFromPointer(pointer)) : undefined);
+        if (head) runtime.commands.run(UpdateDocSelectionGestureCommand, { anchor, head, mode: DocSelectionUpdateMode.Extend });
+      } else this.#runEdit({ type: 'pointer', input: { type: release ? 'pointerUp' : 'pointerMove', point } });
     };
     this.#stopPointerDrag = runtime.input.pointer.start({
       onMove: ({ view }) => extend(view, false),
-      onRelease: ({ view }) => {
-        this.#stopPointerDrag = undefined;
-        extend(view, true);
-      },
+      onRelease: ({ view }) => { this.#stopPointerDrag = undefined; extend(view, true); },
     });
   }
+
 }

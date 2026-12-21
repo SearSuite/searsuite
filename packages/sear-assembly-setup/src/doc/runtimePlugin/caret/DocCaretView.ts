@@ -1,3 +1,4 @@
+import { getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
 import { type DocRenderLayoutState } from '@searsuite/sear-assembly-core';
 import { SearError } from '@searsuite/sear-foundation-error';
 
@@ -56,7 +57,9 @@ export class DocCaretView extends DocView {
     const runtime = this.#requireRuntime();
     const cursor = runtime.layout.cursor.getCursor();
     if (!cursor) return null;
-    const head = runtime.queries.run(ReadDocSelectionQuery, undefined).head;
+    const range = getPrimaryDocTextRange(runtime.queries.run(ReadDocSelectionQuery, undefined));
+    if (!range) return null;
+    const head = range.head;
     const localViewport = layout.layoutCache.getBlockByIndex(head.path[0])?.horizontalViewport;
     if (localViewport && (cursor.x < layout.documentRect.x || cursor.x > layout.documentRect.x + localViewport.width)) return null;
     const scroll = runtime.scroll.manager.getState();

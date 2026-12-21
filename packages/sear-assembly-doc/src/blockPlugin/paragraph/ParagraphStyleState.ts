@@ -6,7 +6,7 @@ import {
   readSelectedDocTextBlocks,
   RichTextParagraphAttribute,
   type DocNodeRegistry,
-  type DocSelection,
+  type DocTextRange,
   type RichDocNode,
   type RichTextLineSpacing,
 } from '@searsuite/sear-domain-doc';
@@ -27,10 +27,10 @@ export const DocParagraphStyleObservation = defineStateObservation<DocParagraphS
 /** Projects registered selected text blocks using the same range rule as paragraph commands. */
 export function readDocParagraphStyleState(
   document: RichDocNode[],
-  selection: DocSelection,
+  selections: readonly DocTextRange[],
   nodes: DocNodeRegistry,
 ): DocParagraphStyleState {
-  const blocks = readSelectedDocTextBlocks(document, selection, nodes);
+  const blocks = selections.flatMap((selection) => readSelectedDocTextBlocks(document, selection, nodes));
   const lines = blocks.map(({ node }) => parseRichTextLineSpacing(node.attrs[RichTextParagraphAttribute.LineSpacing]));
   const after = blocks.map(({ node }) =>
     parseRichTextParagraphSpacing(node.attrs[RichTextParagraphAttribute.SpacingAfter]),

@@ -58,7 +58,7 @@ export class TextInputPlugin extends DocPlugin<null> {
     commands.register(DeleteDocContentCommand, (intent: DocDeleteIntent) =>
       createDocCommand(
         DeleteDocContentCommand.id,
-        () => this.#requireRuntime().document.input.createTransaction(deleteContentCommand(intent)),
+        () => this.#requireRuntime().document.input.createDeleteContentTransaction(intent),
         [{ type: 'reset-caret-blink' }],
       ),
     );

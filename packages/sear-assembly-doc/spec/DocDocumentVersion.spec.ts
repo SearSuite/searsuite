@@ -1,3 +1,4 @@
+import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { RichDocOT, type NodeSchema, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { captureDocument, createDocumentDraft, documentsEqual, exportDocument } from '../src/input/DocDocumentVersion';
@@ -12,7 +13,7 @@ const paragraph = (id: string) => ({
 function commit(nodes: NodeSchema[]) {
   return adoptCommittedDocEditingState({
     pendingDoc: nodes as RichDocNode[],
-    docSelection: { anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } },
+    docSelection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } }),
     preferredX: null,
   }).pendingDoc;
 }

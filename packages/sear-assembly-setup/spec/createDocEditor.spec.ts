@@ -1,3 +1,6 @@
+import { getPrimaryDocSelection, isDocTableSelection, DocTableSelectionMode } from '@searsuite/sear-domain-doc';
+import { resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
+import { createDocTextSelectionState, getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
 import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
 import { SHEET_CLIPBOARD_MIME_TYPE, PasteRangeCommand, SheetPasteMode, decodeSheetClipboardFormats } from '@searsuite/sear-plugin-clipboard';
 import { ReadSheetCellDataQuery } from '@searsuite/sear-domain-sheet';
@@ -81,8 +84,6 @@ import {
   DocContentViewKey,
   DocSheetTableView,
   DocZoomView,
-  ReadNativeDocTableSelectionQuery,
-  NativeDocTableSelectionKind,
   DefaultEmbeddedSheetViews,
   DefaultEmbeddedSheetPlugins,
   EmbeddedSheetViewExtensionsSymbol,
@@ -466,10 +467,10 @@ function createRecordingDocEditor(input: {
 
 function setCollapsedDocSelection(commands: DocCommandBus, index: number, offset: number): void {
   commands.run(SetDocSelectionCommand, {
-    selection: {
+    selection: createDocTextSelectionState({
       anchor: { path: [index, 0], offset },
       head: { path: [index, 0], offset },
-    },
+    }),
   });
 }
 
@@ -552,7 +553,7 @@ describe('createDocEditor', () => {
       const wideLeft = wideSnapshot.lines.find((line) => line.textNodePath.join('.') === '1.1.0.0.0')!;
       const cursor = core.resolveCursorFromPoint(155, wideLeft.y, wideSnapshot);
       expect(cursor).toEqual({ path: [1, 1, 0, 0, 0], offset: 1 });
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: cursor, head: cursor } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: cursor, head: cursor }) });
       editor.commands.run(InsertDocTextCommand, { text: 'X' });
       expect(
         editor.queries.run(ReadDocDocumentQuery, undefined).document[1].content[1].content[0].content[0].content[0],
@@ -657,16 +658,16 @@ describe('createDocEditor', () => {
         .toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
       expect(editor.observations.getSnapshot(DocViewportObservation)).toEqual({ x: 0, y: 0 });
       const lastCell = { path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 };
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: { path: [0, 0, 0, 0, 0], offset: 0 }, head: lastCell } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: { path: [0, 0, 0, 0, 0], offset: 0 }, head: lastCell }) });
       const rects = container.resolve<DocCursorManager>(DocCursorManager.symbol).getSelectionRects();
       expect(rects.length).toBeGreaterThan(0);
       expect(rects.every((rect) => rect.x >= 0 && rect.x + rect.width <= 250)).toBe(true);
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: lastCell, head: lastCell } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: lastCell, head: lastCell }) });
       editor.commands.run(ResizeDocViewportCommand, { width: 150, height: 550 });
       const firstCell = { path: [0, 0, 0, 0, 0], offset: 0 };
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: firstCell, head: firstCell } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: firstCell, head: firstCell }) });
       expect(readBlock().horizontalViewport?.offsetX).toBe(0);
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: lastCell, head: lastCell } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: lastCell, head: lastCell }) });
       expect(readBlock().horizontalViewport?.offsetX).toBeGreaterThan(0);
       expect(container.resolve<DocCursorManager>(DocCursorManager.symbol).getCursor()?.x).toBeLessThanOrEqual(150);
 
@@ -678,7 +679,7 @@ describe('createDocEditor', () => {
       expect(cursor).toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
       // Oversized rich text can grow its row while the requested dimensions remain persisted.
       const anchor = { path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 };
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor, head: anchor } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor, head: anchor }) });
       editor.commands.run(InsertDocTextCommand, { text: ' wrapped content'.repeat(30) });
       expect(readBlock().rect.height).toBeGreaterThan(144);
       expect(readBlock().rect.width).toBe(400);
@@ -692,7 +693,7 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
 
       // Reveal the first column before testing hover chrome. Row selection expands across merged anchors.
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: firstCell, head: firstCell } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: firstCell, head: firstCell }) });
       expect(readBlock().horizontalViewport?.offsetX).toBe(0);
       const paintStart = renderContext.calls.length;
       input.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 35 }));
@@ -703,8 +704,14 @@ describe('createDocEditor', () => {
       expect(headerPaint).not.toContainEqual({ name: 'strokeRect', args: [0, 0, 120, 24] });
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: 3, clientY: 35, cancelable: true }));
       captured?.onRelease({ view: { x: 3, y: 35 } });
-      expect(editor.queries.run(ReadNativeDocTableSelectionQuery, undefined)).toMatchObject({
-        kind: NativeDocTableSelectionKind.Row, start: [0, 0], end: [merged ? 1 : 0, 2],
+      expect((() => {
+        const item = getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined));
+        if (!item || !isDocTableSelection(item)) return null;
+        const table = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[item.tablePath[0]];
+        const range = resolveDocTableSelectionRange(item, table)!;
+        return { mode: item.mode, start: range.getPoint(0), end: range.getPoint(1) };
+      })()).toMatchObject({
+        mode: DocTableSelectionMode.Rows, start: [0, 0], end: [merged ? 1 : 0, 2],
       });
       // Drag a column header edge, then verify the Doc-owned attributes and undo.
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: 120, clientY: 10, cancelable: true }));
@@ -724,27 +731,39 @@ describe('createDocEditor', () => {
       editor.commands.run(UndoDocCommand, undefined);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: 60, clientY: 35, cancelable: true }));
-      expect(editor.queries.run(ReadNativeDocTableSelectionQuery, undefined)).toBeNull();
+      expect((() => {
+        const item = getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined));
+        if (!item || !isDocTableSelection(item)) return null;
+        const table = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[item.tablePath[0]];
+        const range = resolveDocTableSelectionRange(item, table)!;
+        return { mode: item.mode, start: range.getPoint(0), end: range.getPoint(1) };
+      })()).toBeNull();
       input.dispatchEvent(new MouseEvent('mouseup', { clientX: 60, clientY: 35 }));
 
       const pointer = (type: string, x: number, y: number, init: MouseEventInit = {}) =>
         input.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, cancelable: true, ...init }));
-      const readSelection = () => editor.queries.run(ReadNativeDocTableSelectionQuery, undefined);
+      const readSelection = () => (() => {
+        const item = editor.queries.run(ReadDocSelectionQuery, undefined).selections.find(isDocTableSelection);
+        if (!item || !isDocTableSelection(item)) return null;
+        const table = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[item.tablePath[0]];
+        const range = resolveDocTableSelectionRange(item, table)!;
+        return { mode: item.mode, start: range.getPoint(0), end: range.getPoint(1) };
+      })();
       const textStart = { path: [0, 0, 0, 0, 0], offset: 0 };
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: textStart, head: textStart } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: textStart, head: textStart }) });
       // A drag inside the same source cell stays a text selection, even across a merged logical boundary.
       pointer('mousedown', 6.5, 40);
       pointer('mousemove', merged ? 150 : 45, 40);
       pointer('mouseup', merged ? 150 : 45, 40);
       expect(readSelection()).toBeNull();
-      const textSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
+      const textSelection = getPrimaryDocTextRange(editor.queries.run(ReadDocSelectionQuery, undefined))!;
       expect(textSelection.anchor).not.toEqual(textSelection.head);
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: textStart, head: textStart } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: textStart, head: textStart }) });
 
       // An ordinary drag enters cell selection when it first crosses a source-cell boundary.
       pointer('mousedown', 30, 40);
       pointer('mousemove', 220, 65);
-      expect(readSelection()).toMatchObject({ kind: NativeDocTableSelectionKind.Cell, start: [0, 0], end: [1, 2] });
+      expect(readSelection()).toMatchObject({ mode: DocTableSelectionMode.Cells, start: [0, 0], end: [1, 2] });
       pointer('mousemove', 30, 40);
       expect(readSelection()).toMatchObject({ start: [0, 0], end: merged ? [1, 1] : [0, 0] });
       pointer('mousemove', 220, 65);
@@ -753,19 +772,20 @@ describe('createDocEditor', () => {
       pointer('mousemove', 30, 40);
       expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
 
-      // Moving out of the table keeps the last valid range of a cell-selection gesture.
+      // Moving across the table boundary creates one group containing table and document text.
       pointer('mousedown', 30, 40);
       pointer('mousemove', 220, 65);
       const paragraphY = readLayout().layoutCache.getBlockByIndex(1)!.rect.y + 12;
       pointer('mousemove', 60, paragraphY);
       pointer('mouseup', 60, paragraphY);
-      expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
-      // Selection initiated outside the table is an ordinary document text selection.
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: [2, 2] });
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections.map((item) => item.type)).toEqual(['table', 'text']);
+      // Reversing direction produces the same coverage.
       pointer('mousedown', 60, paragraphY);
       pointer('mousemove', 30, 40);
       pointer('mouseup', 30, 40);
-      expect(readSelection()).toBeNull();
-      expect(editor.queries.run(ReadDocSelectionQuery, undefined).anchor.path[0]).toBe(1);
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: [2, 2] });
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections.map((item) => item.type)).toEqual(['text', 'table']);
 
       // Return to text editing, then use Shift-click from the text anchor to select cells.
       pointer('mousedown', 30, 40);
@@ -895,7 +915,7 @@ describe('createDocEditor', () => {
         path: [0, 2, 0, 0, 0],
         offset: 1,
       });
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: cursor, head: cursor } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: cursor, head: cursor }) });
       editor.commands.run(InsertDocTextCommand, { text: 'X' });
       expect(
         editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].content[0].content[0].content[0],
@@ -1023,7 +1043,7 @@ describe('createDocEditor', () => {
       expect(committed).toHaveBeenCalled();
       disposeCommit();
       expect(renderContext.calls.slice(since)).toContainEqual({ name: 'rect', args: [17, 18, 7, 8] });
-      expect(node.adapter.getView().selection.readActiveCell()).toBeUndefined();
+      expect(node.adapter.getView().selection.readActiveCell()).toEqual([0, 0]);
       captured?.onMove?.({ view: { x: node.x + 45, y: node.y + 15 } });
       expect(capturedMove).toHaveBeenCalledWith({ view: { x: 45, y: 15 } });
       captured?.onRelease({ view: { x: node.x + 55, y: node.y + 25 } });
@@ -1194,7 +1214,7 @@ describe('createDocEditor', () => {
       select(9, 60, [51, 49, 298, 22]);
       expectHeaderHighlight(headerPaintStart, ['A', 'B', 'C', '2']);
       select(9, 9, [51, 25, 298, 46]);
-      expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
+      expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined))).toMatchObject({ type: "table", mode: DocTableSelectionMode.All });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       headerPaintStart = renderContext.calls.length;
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: origin.x + 25, clientY: origin.y + 90 }));
@@ -1262,18 +1282,18 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       expectRetained();
 
-      // Cut is deferred until paste, and the successful move is one undoable Doc transaction.
+      // Cut commits the same Doc selection transaction after a successful clipboard write.
       select(65, 60, [51, 49, 98, 22]);
       const cancelledCut = clipboard.onCut?.();
+      expect(cancelledCut?.data.formats['text/plain']).toBe('A2');
       cancelledCut?.cancel?.();
-      select(165, 60, [151, 49, 98, 22]);
-      clipboard.onPaste?.(cancelledCut!.data);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       select(65, 60, [51, 49, 98, 22]);
       const cut = clipboard.onCut?.();
       expect(cut?.data.formats['text/plain']).toBe('A2');
       cut?.commit();
-      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      const cleared = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(cleared.document[0].content[1].content[0]).toMatchObject({ content: [{ content: [{ text: '' }] }] });
       select(165, 60, [151, 49, 98, 22]);
       clipboard.onPaste?.(cut!.data);
       const moved = editor.queries.run(ReadDocDocumentQuery, undefined);
@@ -1281,6 +1301,8 @@ describe('createDocEditor', () => {
         { content: [{ content: [{ text: '' }] }] },
         { content: [{ content: [{ text: 'A2' }] }] },
       ]);
+      keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(cleared);
       keyboard.onUndo?.();
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       expectRetained();
@@ -1576,10 +1598,10 @@ describe('createDocEditor', () => {
     });
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 0], offset: 4 },
-      },
+      }),
     });
     expect(states.at(-1)?.['bold']).toEqual({ enabled: true, active: true, value: true });
     expect(states.at(-1)?.['italic']).toEqual({ enabled: true, active: false, value: null });
@@ -1588,10 +1610,10 @@ describe('createDocEditor', () => {
     expect(states.at(-1)?.['bold']).toEqual({ enabled: true, active: false, value: null });
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 1], offset: 5 },
-      },
+      }),
     });
     expect(states.at(-1)?.['bold']).toEqual({ enabled: true, active: false, value: null });
 
@@ -1671,10 +1693,10 @@ describe('createDocEditor', () => {
     }).editor;
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [1, 0], offset: 6 },
-      },
+      }),
     });
     editor.commands.run(SetDocLineSpacingCommand, { lineSpacing: { mode: 'multiple', value: 1.5 } });
     editor.commands.run(SetDocParagraphSpacingAfterCommand, { spacingAfter: 12 });
@@ -2208,10 +2230,10 @@ describe('createDocEditor', () => {
     visibleContext.calls.length = 0;
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 3 },
         head: { path: [0, 0], offset: 3 },
-      },
+      }),
     });
     editor.commands.run(InsertDocTextCommand, { text: ' defghijklmnopqrstuvwxyz defghijklmnopqrstuvwxyz' });
 
@@ -2552,7 +2574,7 @@ describe('createDocEditor', () => {
                 (transaction, state) =>
                   transaction.setInlineTextStyle(
                     state.pendingDoc,
-                    state.docSelection,
+                    state.textRange,
                     'highlight',
                     input.color,
                     (attrs) => mutation.apply({ attrs, value: input.color }),
@@ -2630,10 +2652,10 @@ describe('createDocEditor', () => {
     core.clearDocRenderRequests();
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 3 },
         head: { path: [0, 0], offset: 3 },
-      },
+      }),
     });
     editor.commands.run(InsertDocTextCommand, { text: 'defghijklmnopqrstuvwxyz' });
 
@@ -2691,10 +2713,10 @@ describe('createDocEditor', () => {
       .find((node) => node.properties.blockIndex === 0);
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 0], offset: 5 },
-      },
+      }),
     });
     renderContext.calls.length = 0;
     editor.commands.run(SetDocFontFamilyCommand, { fontFamily: 'Noto Sans' });
@@ -2720,10 +2742,10 @@ describe('createDocEditor', () => {
     });
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 0], offset: 5 },
-      },
+      }),
     });
     renderContext.calls.length = 0;
     editor.commands.run(SetDocFontFamilyCommand, { fontFamily: 'Noto Sans' });
@@ -2744,10 +2766,10 @@ describe('createDocEditor', () => {
     });
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 0], offset: 5 },
-      },
+      }),
     });
     renderContext.calls.length = 0;
     editor.commands.run(SetDocBoldCommand, { bold: true });
@@ -2791,10 +2813,10 @@ describe('createDocEditor', () => {
     core.clearDocRenderRequests();
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 0], offset: 5 },
-      },
+      }),
     });
     editor.commands.run(SetDocFontSizeCommand, { fontSize: 48 });
 
@@ -2885,10 +2907,10 @@ describe('createDocEditor', () => {
     });
 
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 3 },
         head: { path: [0, 0], offset: longParagraph.length },
-      },
+      }),
     });
     editor.commands.run(DeleteDocBackwardCommand, void 0);
 
@@ -3122,10 +3144,10 @@ describe('createDocEditor', () => {
 
     expect(() => core.requestDocRender(DocCaretViewKey)).toThrow('editor.commands.run');
     editor.commands.run(SetDocSelectionCommand, {
-      selection: {
+      selection: createDocTextSelectionState({
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 0], offset: 0 },
-      },
+      }),
     });
 
     expect(core.getDocRenderRequests().at(-1)?.projectionKey).toBeUndefined();
@@ -3883,7 +3905,7 @@ describe('createDocEditor', () => {
         (retainedState.pendingDoc[0]!.content[0] as TextNode).text = 'changed';
       }).toThrow();
       expect(() => {
-        retainedState.docSelection.anchor.offset = 4;
+        getPrimaryDocTextRange(retainedState.docSelection)!.anchor.offset = 4;
       }).toThrow();
       expect(() => input!.resetSession([])).toThrow('editor.commands.run');
       expect(() => input!.setLastSnapshot({ lines: [] })).toThrow('editor.commands.run');
@@ -3920,10 +3942,10 @@ describe('createDocEditor', () => {
         throw new Error('listener failed');
       });
       editor.commands.run(SetDocSelectionCommand, {
-        selection: {
+        selection: createDocTextSelectionState({
           anchor: { path: [0, 0], offset: 0 },
           head: { path: [0, 0], offset: 0 },
-        },
+        }),
       });
       expect(input!.session.pendingDoc).toBe(documentBeforeSelection);
       editor.commands.run(InsertDocTextCommand, { text: '!' });

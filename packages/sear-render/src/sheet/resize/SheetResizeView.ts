@@ -18,13 +18,12 @@ import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 
-import { DataEngine } from '@searsuite/sear-domain-state';
 import { CellProperties } from '@searsuite/sear-render-registry';
 import { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { SheetCommandBus, type SheetCommandDefinition } from '@searsuite/sear-assembly-commands';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
 import { createDragGuideNode, type Node } from '@searsuite/sear-render-node';
-import { PositionRect, Rect as RectRange } from '@searsuite/sear-foundation-rect';
+import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { registerSheetResizeDragCommands } from './SheetResizeCommandRegistration';
 import {
   ResizeSheetColumnsCommand,
@@ -118,7 +117,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
   readonly #pointerCapture: PointerCapture;
   readonly #commands: SheetCommandBus | undefined;
   readonly #platform: Platform | undefined;
-  readonly #commandDataEngine: DataEngine | undefined;
+  readonly #selectionOwner: SheetSelectionPlugin | undefined;
   readonly #embeddedEditor: SheetEmbeddedEditor | undefined;
   readonly #keyboardRouter: KeyboardRouter | undefined;
   /** @inheritdoc */
@@ -158,8 +157,8 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     platform?: Platform,
     @Inject(CursorRegistry.symbol)
     cursorRegistry?: CursorRegistry,
-    @Inject(DataEngine.symbol)
-    commandDataEngine?: DataEngine,
+    @Inject(SheetSelectionPlugin.symbol)
+    selectionOwner?: SheetSelectionPlugin,
     @Inject(SheetEmbeddedEditor.symbol)
     embeddedEditor?: SheetEmbeddedEditor,
     @Inject(KeyboardRouter.symbol)
@@ -174,7 +173,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     this.#pointerCapture = pointerCapture;
     this.#commands = commands;
     this.#platform = platform;
-    this.#commandDataEngine = commandDataEngine;
+    this.#selectionOwner = selectionOwner;
     this.#embeddedEditor = embeddedEditor;
     this.#keyboardRouter = keyboardRouter;
     this.#unregisterCursorPositionRules = this.#registerCursorPositionRules(cursorRegistry);
@@ -204,7 +203,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
   }
 
   #hideSelectedAxis(axis: 'row' | 'column'): void {
-    const range = this.#commandDataEngine?.getDataType<[RectRange, RectRange]>(SheetSelectionPlugin.pluginKey)?.[1];
+    const range = this.#selectionOwner?.readSelectionState()[1];
     if (!range || !this.#registeredCommandBus) return;
     const start = range.getPoint(0)[axis === 'row' ? 0 : 1];
     const end = range.getPoint(1)[axis === 'row' ? 0 : 1];
@@ -318,6 +317,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
         handle.type,
         handle.primaryIndex,
         this.#stateOwner.getState().dimensions,
+        this.#selectionOwner?.readSelectionState(),
       );
       const initialSizes = new Map<number, number>();
       const sheetFields = readResizeSheetFields(searCore, this.#stateOwner.getState().dimensions);
@@ -515,6 +515,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
       handle.type,
       handle.primaryIndex,
       this.#stateOwner.getState().dimensions,
+      this.#selectionOwner?.readSelectionState(),
     );
     const indices = selectedIndices ?? [handle.primaryIndex];
     if (indices.length === 0) return;

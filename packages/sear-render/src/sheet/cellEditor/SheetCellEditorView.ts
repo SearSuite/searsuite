@@ -177,7 +177,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
       onUnhandledEscape: () => this.#cancelPendingReferencePick(),
       onEscape: () => !this.#isEditing && this.#cancelPendingReferencePick(),
       onEdit: () =>
-        this.#openCellEditor(this.#resolveCore(), ...this.#native!.selection.getState()[0].getPoint(0), false),
+        this.#openCellEditor(this.#resolveCore(), ...this.#native!.selection.readSelectionState()[0].getPoint(0), false),
       onInsertCurrentDate: () => this.#insertCurrentDateTime('date'),
       onInsertCurrentTime: () => this.#insertCurrentDateTime('time'),
     });

@@ -35,11 +35,11 @@ export interface DocCursorPos {
 }
 
 /**
- * Anchor + head selection model.
- * Collapsed selection (cursor only): anchor === head.
+ * Directed text range used by local text editing and navigation.
+ * Collapsed range (cursor only): anchor === head.
  * `head` moves freely; `anchor` is fixed until a non-Shift action resets it.
  */
-export interface DocSelection {
+export interface DocTextRange {
   anchor: DocCursorPos;
   head: DocCursorPos;
 }
@@ -67,7 +67,7 @@ export interface RichNodeFactory {
 // ---------------------------------------------------------------------------
 
 /** Runs the is collapsed helper. */
-export function isCollapsed(sel: DocSelection): boolean {
+export function isCollapsed(sel: DocTextRange): boolean {
   return compareCursor(sel.anchor, sel.head) === 0;
 }
 
@@ -88,8 +88,8 @@ export function compareCursor(a: DocCursorPos, b: DocCursorPos): -1 | 0 | 1 {
   return 0;
 }
 
-/** Normalize selection so `start` ≤ `end` regardless of direction. */
-export function normalizeSelection(sel: DocSelection): {
+/** Normalize text range so `start` ≤ `end` regardless of direction. */
+export function normalizeSelection(sel: DocTextRange): {
   start: DocCursorPos;
   end: DocCursorPos;
 } {

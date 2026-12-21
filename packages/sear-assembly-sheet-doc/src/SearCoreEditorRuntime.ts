@@ -21,7 +21,7 @@ import {
   RichTextBlockFlowRegistry,
   RichTextInlineStyleRegistry,
   RichTextLineBoxRegistry,
-  type DocSelection,
+  type DocTextRange,
   type RichTextInlineStyle,
 } from '@searsuite/sear-domain-doc';
 import { DocLayoutEngine } from '@searsuite/sear-domain-editor';
@@ -187,7 +187,7 @@ export class SearCoreEditorRuntime {
   public prepare(
     context: SheetEmbeddedEditorContext,
     document: SheetDocument,
-    selection: DocSelection,
+    selection: DocTextRange,
     cursorVisible: boolean,
     renderContext = context.renderContext,
     font = this.fontDescriptor,
@@ -227,7 +227,7 @@ export class SearCoreEditorRuntime {
   public draw(
     context: SheetEmbeddedEditorContext,
     document: SheetDocument,
-    selection: DocSelection,
+    selection: DocTextRange,
     renderContext: RenderContext,
     clipRect?: SheetEditorRect,
     cursorVisible = false,
@@ -258,7 +258,7 @@ export class SearCoreEditorRuntime {
   public drawEditor(
     context: SheetEmbeddedEditorContext,
     document: SheetDocument,
-    selection: DocSelection,
+    selection: DocTextRange,
     renderContext: RenderContext,
     cursorVisible = true,
     typingStyle?: RichTextInlineStyle,

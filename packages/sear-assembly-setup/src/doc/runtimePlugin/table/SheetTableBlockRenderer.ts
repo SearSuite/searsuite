@@ -36,7 +36,16 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
   public updateDocument(previous: readonly RichDocNode[], document: readonly RichDocNode[], operations: readonly RichDocOTOperation[]): void {
     if (!operations.length || !this.#mounted.size) return;
     // Root structure changes have their own node lifecycle. Cell and dimension commands retain the root rank.
-    if (operations.some((operation) => operation.p.length <= 1)) return;
+    if (operations.some((operation) => operation.p.length <= 1)) {
+      const retained = new Set(document);
+      for (const [table, adapter] of this.#mounted) {
+        if (retained.has(table as RichDocNode)) continue;
+        adapter.dispose();
+        this.#mounted.delete(table);
+        this.#projections.delete(table);
+      }
+      return;
+    }
     const affected = new Map<number, RichDocOTOperation[]>();
     for (const operation of operations) {
       const index = operation.p[0];
@@ -49,7 +58,13 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
       const before = previous[index];
       const next = document[index];
       const adapter = this.#mounted.get(before);
-      if (!adapter || !next || before === next || !adapter.translateDocCommands(before, next, group)) continue;
+      if (!adapter || before === next) continue;
+      if (!next || !adapter.translateDocCommands(before, next, group)) {
+        adapter.dispose();
+        this.#mounted.delete(before);
+        this.#projections.delete(before);
+        continue;
+      }
       this.#mounted.delete(before);
       this.#projections.delete(before);
       this.#mounted.set(next, adapter);
@@ -60,7 +75,7 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
   public retainVisibleTables(tables: readonly DocTableViewNode[]): void {
     const visible = new Set(tables);
     for (const [table, adapter] of this.#mounted) {
-      if (visible.has(table)) continue;
+      if (visible.has(table) || adapter.readView()?.editing.isEditing()) continue;
       adapter.dispose();
       this.#mounted.delete(table);
       this.#projections.delete(table);
@@ -68,7 +83,8 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
   }
 
   public dispose(): void {
-    this.retainVisibleTables([]);
+    for (const adapter of this.#mounted.values()) adapter.dispose();
+    this.#mounted.clear();
   }
 
   #getAdapter(table: DocTableViewNode): DocSheetTableCommandAdapter {

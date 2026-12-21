@@ -40,6 +40,6 @@ export function joinDocTextBlocks(
   current.content.forEach((node, index) => {
     transaction.insertNode([...previousPath, previous.content.length + index], node);
   });
-  transaction.setSelection({ anchor: cursor, head: cursor });
+  transaction.setTextSelection({ anchor: cursor, head: cursor });
   return true;
 }

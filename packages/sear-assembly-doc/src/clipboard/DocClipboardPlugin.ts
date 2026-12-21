@@ -3,10 +3,11 @@ import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   deleteBackwardCommand,
   insertDocFragmentCommand,
+  editDocSelection,
   type TextClipboardData,
 } from '@searsuite/sear-domain-commands';
 import {
-  compareCursor,
+  equalDocSelectionState, normalizeDocForEdit, resolveNode, isDocTableSelection,
   DocClipboardMime,
   type DocClipboardFragment,
   type DocClipboardCodecContext,
@@ -71,7 +72,7 @@ export class DocClipboardPlugin extends DocPlugin<null> {
   public registerQueries(queries: DocQueryRegistry): void {
     queries.register(ReadDocClipboardSelectionQuery, () => {
       const { input, nodes } = this.#requireRuntime().document;
-      const capture = readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes);
+      const capture = readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes, input.selectionRegistry);
       return capture ? { ...capture, data: this.#codecs.encode(capture.fragment, this.#codecContext()) } : null;
     });
   }
@@ -81,16 +82,15 @@ export class DocClipboardPlugin extends DocPlugin<null> {
         CutDocSelectionCommand.id,
         () => {
           const { input, nodes } = this.#requireRuntime().document;
-          const capture = readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes);
+          const capture = readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes, input.selectionRegistry);
           if (
             !capture ||
-            compareCursor(capture.selection.anchor, expected.selection.anchor) !== 0 ||
-            compareCursor(capture.selection.head, expected.selection.head) !== 0 ||
+            !equalDocSelectionState(capture.selection, expected.selection) ||
             capture.signature !== expected.signature
           ) {
             throw new SearError('Doc cut selection changed before the clipboard write completed.');
           }
-          return input.createTransaction(deleteBackwardCommand());
+          return input.createDeleteTransaction();
         },
         [{ type: 'reset-caret-blink' }],
       ),
@@ -103,9 +103,25 @@ export class DocClipboardPlugin extends DocPlugin<null> {
             ? { formats: { [DocClipboardMime.Text]: input.data.formats[DocClipboardMime.Text] ?? '' } }
             : input.data;
           const fragment = this.#codecs.decode(data, this.#codecContext(), (value) => this.#acceptFragment(value));
-          return this.#requireRuntime().document.input.createTransaction(
-            fragment ? insertDocFragmentCommand(fragment) : (transaction) => transaction,
-          );
+          const { input: owner, nodes } = this.#requireRuntime().document;
+          return owner.createTransaction((transaction, state) => {
+            if (!fragment) return transaction;
+            const updates = owner.selectionRegistry.paste(owner.session.docSelection, fragment,
+              { document: owner.session.pendingDoc, nodes });
+            if (updates) {
+              for (const update of updates) {
+                const path = [...update.path], node = resolveNode(state.pendingDoc, path);
+                if (!node) return transaction;
+                for (let index = node.content.length - 1; index >= 0; index--)
+                  transaction.deleteNode([...path, index], node.content[index]);
+                normalizeDocForEdit(update.content.map((block) => nodes.create(block))).forEach((block, index) =>
+                  transaction.insertNode([...path, index], block));
+              }
+              return transaction;
+            }
+            if (owner.session.docSelection.selections.length && owner.session.docSelection.selections.every(isDocTableSelection)) return transaction;
+            return editDocSelection(insertDocFragmentCommand(fragment), deleteBackwardCommand(), '')(transaction, state);
+          });
         },
         [{ type: 'reset-caret-blink' }],
       ),
@@ -122,25 +138,19 @@ export class DocClipboardPlugin extends DocPlugin<null> {
   #acceptFragment(fragment: DocClipboardFragment): boolean {
     if (!Array.isArray(fragment.blocks) || !fragment.blocks.length) return false;
     const nodes = this.#requireRuntime().document.nodes;
-    return fragment.blocks.every((block: unknown) => {
-      if (!block || typeof block !== 'object') return false;
-      const type: unknown = Reflect.get(block, 'type'),
-        content: unknown = Reflect.get(block, 'content');
-      if (typeof type !== 'string' || !nodes.isBlockType(type) || !Array.isArray(content)) return false;
-      return content.every((child: unknown) => {
-        if (!child || typeof child !== 'object') return false;
-        const childType: unknown = Reflect.get(child, 'type'),
-          children: unknown = Reflect.get(child, 'content');
-        return (
-          typeof childType === 'string' &&
-          nodes.isTextType(childType) &&
-          typeof Reflect.get(child, 'text') === 'string' &&
-          (!nodes.isInlineBreakType(childType) || Reflect.get(child, 'text') === '\n') &&
-          (children === undefined || (Array.isArray(children) && children.length === 0))
-        );
-      });
-    });
+    const valid = (node: unknown): boolean => {
+      if (!node || typeof node !== 'object') return false;
+      const type = Reflect.get(node, 'type'), content = Reflect.get(node, 'content');
+      if (typeof type !== 'string') return false;
+      if (nodes.isTextType(type)) return typeof Reflect.get(node, 'text') === 'string' &&
+        (!nodes.isInlineBreakType(type) || Reflect.get(node, 'text') === '\n') &&
+        (content === undefined || Array.isArray(content) && !content.length);
+      if (!Array.isArray(content) || !content.every(valid)) return false;
+      try { nodes.createShallow(node as never); return true; } catch { return false; }
+    };
+    return fragment.blocks.every((block) => nodes.isBlockType(block.type) && valid(block));
   }
+
   #requireRuntime(): DocPluginSetupRuntime {
     if (!this.#runtime) throw new SearError('DocClipboardPlugin is not configured.');
     return this.#runtime;

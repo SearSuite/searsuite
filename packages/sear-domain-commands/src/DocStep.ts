@@ -1,5 +1,5 @@
 import { RichDocOTOperation } from '@searsuite/sear-domain-ot';
-import { DocSelection, RichDocNode } from '@searsuite/sear-domain-doc';
+import { DocTextRange, DocSelectionState, RichDocNode, DocCursorPos } from '@searsuite/sear-domain-doc';
 
 /** One atomic document transaction step with its selection mapping logic. */
 export interface DocStep {
@@ -11,5 +11,11 @@ export interface DocStep {
    * @param newDoc - Document state after this step.
    * @returns Selection rebased onto newDoc.
    */
-  mapSelection(sel: DocSelection, newDoc: RichDocNode[]): DocSelection;
+  mapTextRange(sel: DocTextRange, newDoc: RichDocNode[]): DocTextRange;
+  /** Maps a raw text endpoint, reporting when its source leaf was removed. */
+  readonly mapTextPosition?: (position: DocCursorPos, newDoc: RichDocNode[]) => DocCursorPos | undefined;
+  /** The text mapper also owns structural path changes for a specialized text rewrite. */
+  readonly mapsTextPaths?: boolean;
+  /** A command may replace the complete selection after this step. */
+  readonly selection?: DocSelectionState;
 }

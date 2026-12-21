@@ -6,9 +6,14 @@ import { type ClipRegion } from './Node';
 import { applyClip } from './RichTextRenderNodeUtils';
 import { RichTextVisualNode } from './RichTextVisualNode';
 
+/** Selection rectangle with an optional presentation color. */
+export interface RichTextSelectionRect extends PositionRectProps {
+  readonly fillColor?: string;
+}
+
 /** Scene node that draws rich-text selection rectangles. */
 export class RichTextSelectionNode extends RichTextVisualNode {
-  readonly #rects: readonly Readonly<PositionRectProps>[];
+  readonly #rects: readonly Readonly<RichTextSelectionRect>[];
   readonly #offset: { readonly x: number; readonly y: number };
   readonly #viewportOverlay: boolean;
 
@@ -16,7 +21,7 @@ export class RichTextSelectionNode extends RichTextVisualNode {
   public constructor(input: {
     readonly nodeKey: string;
     readonly rect: PositionRectProps;
-    readonly rects: readonly Readonly<PositionRectProps>[];
+    readonly rects: readonly Readonly<RichTextSelectionRect>[];
     readonly offset?: { readonly x: number; readonly y: number };
     readonly viewportOverlay?: boolean | undefined;
     readonly depth?: number | undefined;
@@ -39,13 +44,15 @@ export class RichTextSelectionNode extends RichTextVisualNode {
     if (this.#rects.length === 0) return;
     this.beginScene(context, this.#viewportOverlay);
     applyClip(context, this.#resolveClipRegion(clipRegion));
-    context.setFillStyle('rgba(173, 214, 255, 0.8)');
-    for (const rect of this.#rects) this.#drawRect(context, rect);
+    for (const rect of this.#rects) {
+      context.setFillStyle(rect.fillColor ?? 'rgba(173, 214, 255, 0.8)');
+      this.#drawRect(context, rect);
+    }
     this.endScene(context);
   }
 
   /** World-space regions where text should be painted above the highlight. */
-  public getSelectionRects(): readonly Readonly<PositionRectProps>[] {
+  public getSelectionRects(): readonly Readonly<RichTextSelectionRect>[] {
     return this.#rects;
   }
 

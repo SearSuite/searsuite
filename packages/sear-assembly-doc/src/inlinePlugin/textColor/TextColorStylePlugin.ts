@@ -1,3 +1,4 @@
+import { styleDocSelectionCommand } from '@searsuite/sear-domain-commands';
 import { SearError } from '@searsuite/sear-foundation-error';
 
 import { DocCommandBus, defineDocCommand } from '@searsuite/sear-assembly-commands';
@@ -48,15 +49,8 @@ export class TextColorStylePlugin extends InlineTextStylePluginBase {
     return createDocCommand(SetDocTextColorCommand.id, () => {
       const runtime = this.requireRuntime();
       const mutation = runtime.document.inlineStyles.requireMutation(TextColorStyleKey.Color);
-      return runtime.document.input.createTransaction((transaction, currentState) =>
-        transaction.setInlineTextStyle(
-          currentState.pendingDoc,
-          currentState.docSelection,
-          TextColorStyleKey.Color,
-          color,
-          (attrs) => mutation.apply({ attrs, value: color }),
-        ),
-      );
+      return runtime.document.input.createTransaction(styleDocSelectionCommand(TextColorStyleKey.Color, color,
+        (attrs) => mutation.apply({ attrs, value: color })));
     });
   }
 }

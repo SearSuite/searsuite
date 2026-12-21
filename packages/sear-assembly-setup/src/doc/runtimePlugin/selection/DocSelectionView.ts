@@ -1,3 +1,4 @@
+import { DocSelectionPointType, DocSelectionUpdateMode, docTextPoint, isDocTextSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
 import { type DocRenderLayoutState } from '@searsuite/sear-assembly-core';
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -5,10 +6,10 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { DocNavigationGranularity } from '@searsuite/sear-domain-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
 
-import { SelectAllDocCommand, SelectDocTextUnitCommand, SetDocSelectionCommand } from '@searsuite/sear-assembly-doc';
+import { SelectAllDocCommand, SelectDocTextUnitCommand, UpdateDocSelectionGestureCommand, ClearDocSelectionCommand } from '@searsuite/sear-assembly-doc';
 import { RichTextSelectionNode, type Node, type NodeProperties } from '@searsuite/sear-render-node';
 import { type DocInteractionRuntime, type DocPointerInput } from '../../DocInteractionRuntime';
-import { DocInputBindingRegistry, type DocSelectionDragHandler } from '../../DocInputBindingRegistry';
+import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import {
   DocView,
@@ -18,10 +19,6 @@ import {
 } from '../../DocViewContracts';
 
 import { DocSelectionViewKey } from '../../DocViewKeys';
-
-/** Stable identity for local document selection retained during remounts. */
-
-/** Current document selection exposed as an editor-local typed observation. */
 
 /** Owns document selection commands, select-all shortcut, and pointer drag selection. */
 @Injectable()
@@ -33,7 +30,10 @@ export class DocSelectionView extends DocView {
   #inputBindings: DocInputBindingRegistry | undefined;
   #interaction: DocInteractionRuntime | null = null;
   #pointerSelecting = false;
-  #selectionDrag: DocSelectionDragHandler | undefined;
+  #anchor: DocSelectionPoint | undefined;
+  #pendingAdd = false;
+  #containerGesture = false;
+  #contextMenuPending = false;
   #disposePointerCapture: (() => void) | null = null;
   #pendingPointerMove: DocPointerInput | null = null;
   #pointerMoveFrame: number | null = null;
@@ -43,7 +43,6 @@ export class DocSelectionView extends DocView {
     super(DocSelectionViewKey);
   }
   public render(): Node<NodeProperties>[] | null {
-    if (this.#inputBindings?.hasEmbeddedInputOwner()) return null;
     const layout = this.#runtime?.layout.core.getDocRenderLayoutState();
     if (!layout) return null;
     const scroll = this.#runtime?.scroll.manager.getState() ?? { x: 0, y: 0 };
@@ -68,6 +67,17 @@ export class DocSelectionView extends DocView {
   public registerKeyboardHandlers({ bindings, commands }: DocKeyboardHandlerRegistrationContext): void {
     bindings.registerKeyboardHandlers({
       onSelectAll: () => void commands.run(SelectAllDocCommand, void 0),
+      onEscape: () => {
+        if (this.#contextMenuPending) {
+          this.#contextMenuPending = false;
+          return true;
+        }
+        const state = this.#runtime?.queries.run(ReadDocSelectionQuery, undefined);
+        // Escape dismisses structural or multiple selections without losing an ordinary text range.
+        if (!state?.selections.length || state.selections.length === 1 && isDocTextSelection(state.selections[0])) return false;
+        commands.run(ClearDocSelectionCommand, undefined);
+        return true;
+      },
     });
   }
 
@@ -85,7 +95,7 @@ export class DocSelectionView extends DocView {
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
     this.#pointerSelecting = false;
-    this.#selectionDrag = undefined;
+    this.#anchor = undefined;
     this.#cancelScheduledPointerMove();
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
@@ -99,27 +109,33 @@ export class DocSelectionView extends DocView {
     const runtime = this.#requireRuntime();
     if (pointer.button !== undefined && pointer.button !== 0) {
       if (pointer.button === 2) {
+        this.#contextMenuPending = true;
         pointer.preventDefault();
         runtime.input.text.refocus();
       }
       return;
     }
-    const interaction = this.#requireInteraction();
+    this.#contextMenuPending = false;
     pointer.preventDefault();
     this.#cancelScheduledPointerMove();
-    const selectionDrag = this.#inputBindings?.beginSelectionDrag(pointer);
-    const cursor = interaction.resolveCursorFromPointer(pointer);
-    if ((pointer.clickCount ?? 1) >= 2) {
+    const contributed = this.#inputBindings?.resolveSelectionPoint(pointer);
+    const point = contributed ?? this.#point(pointer);
+    this.#containerGesture = !!contributed;
+    const state = runtime.queries.run(ReadDocSelectionQuery, undefined);
+    const mode = pointer.shiftKey ? DocSelectionUpdateMode.Extend
+      : pointer.metaKey || pointer.ctrlKey ? DocSelectionUpdateMode.Add : DocSelectionUpdateMode.Replace;
+    const anchor = pointer.shiftKey ? state.primary?.anchor ?? point : point;
+    if ((pointer.clickCount ?? 1) >= 2 && point.type === DocSelectionPointType.Text && mode === DocSelectionUpdateMode.Replace) {
       runtime.commands.run(SelectDocTextUnitCommand, {
-        position: cursor,
+        position: point,
         granularity: pointer.clickCount! >= 3 ? DocNavigationGranularity.Paragraph : DocNavigationGranularity.Word,
       });
-    } else {
-      const anchor = pointer.shiftKey ? runtime.queries.run(ReadDocSelectionQuery, undefined).anchor : cursor;
-      runtime.commands.run(SetDocSelectionCommand, { selection: { anchor, head: cursor } });
+    } else if (mode !== DocSelectionUpdateMode.Add) {
+      runtime.commands.run(UpdateDocSelectionGestureCommand, { anchor, head: point, mode });
     }
+    this.#pendingAdd = mode === DocSelectionUpdateMode.Add;
     this.#pointerSelecting = true;
-    this.#selectionDrag = selectionDrag;
+    this.#anchor = anchor;
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = runtime.input.pointer.start({ onRelease: this.#stopPointerSelecting.bind(this) });
     runtime.input.text.refocus();
@@ -128,11 +144,11 @@ export class DocSelectionView extends DocView {
   #handlePointerMove(pointer: DocPointerInput): void {
     if (!this.#pointerSelecting) return;
     pointer.preventDefault();
-    if (this.#selectionDrag?.(pointer)) {
-      this.#cancelScheduledPointerMove();
+    this.#pendingPointerMove = createDeferredPointerInput(pointer);
+    if (this.#containerGesture || this.#inputBindings?.resolveSelectionPoint(pointer)) {
+      this.#flushScheduledPointerMove();
       return;
     }
-    this.#pendingPointerMove = createDeferredPointerInput(pointer);
     if (this.#pointerMoveFrame !== null) return;
     this.#pointerMoveFrame = this.#requireRuntime().platform.requestAnimationFrame(
       this.#runScheduledPointerMove.bind(this),
@@ -149,29 +165,41 @@ export class DocSelectionView extends DocView {
     this.#pendingPointerMove = null;
     if (!this.#pointerSelecting || !pointer) return;
     const runtime = this.#requireRuntime();
-    const interaction = this.#requireInteraction();
-    const cursor = interaction.resolveCursorFromPointer(pointer);
-    runtime.commands.run(SetDocSelectionCommand, {
-      selection: {
-        anchor: runtime.queries.run(ReadDocSelectionQuery, undefined).anchor,
-        head: cursor,
-      },
+    const head = this.#point(pointer);
+    if (this.#anchor) runtime.commands.run(UpdateDocSelectionGestureCommand, {
+      anchor: this.#anchor, head, mode: this.#pendingAdd ? DocSelectionUpdateMode.Add : DocSelectionUpdateMode.Extend,
     });
+    this.#pendingAdd = false;
+    this.#anchor = runtime.queries.run(ReadDocSelectionQuery, undefined).primary?.anchor ?? this.#anchor;
+
   }
 
   #handlePointerEnd(): void {
     this.#flushScheduledPointerMove();
+    if (this.#pendingAdd && this.#anchor) this.#requireRuntime().commands.run(UpdateDocSelectionGestureCommand, {
+      anchor: this.#anchor, head: this.#anchor, mode: DocSelectionUpdateMode.Toggle,
+    });
+    this.#pendingAdd = false;
     this.#pointerSelecting = false;
-    this.#selectionDrag = undefined;
+    this.#anchor = undefined;
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
   }
 
   #stopPointerSelecting(): void {
-    this.#cancelScheduledPointerMove();
+    this.#flushScheduledPointerMove();
+    if (this.#pendingAdd && this.#anchor) this.#requireRuntime().commands.run(UpdateDocSelectionGestureCommand, {
+      anchor: this.#anchor, head: this.#anchor, mode: DocSelectionUpdateMode.Toggle,
+    });
+    this.#pendingAdd = false;
     this.#pointerSelecting = false;
-    this.#selectionDrag = undefined;
+    this.#anchor = undefined;
     this.#disposePointerCapture = null;
+  }
+
+  #point(pointer: DocPointerInput): DocSelectionPoint {
+    return this.#inputBindings?.resolveSelectionPoint(pointer) ??
+      docTextPoint(this.#requireInteraction().resolveCursorFromPointer(pointer));
   }
 
   #requireRuntime(): DocViewRuntime {

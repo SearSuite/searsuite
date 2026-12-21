@@ -41,6 +41,6 @@ export function splitDocTextBlock(
     transaction.insertNode([...parent, index + i], { ...block, id: createNodeId?.(), content });
   }
   const cursor = { path: [...parent, index + last, 0], offset: lines[last].length };
-  transaction.setSelection({ anchor: cursor, head: cursor });
+  transaction.setTextSelection({ anchor: cursor, head: cursor });
   return true;
 }

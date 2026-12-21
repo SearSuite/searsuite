@@ -240,6 +240,9 @@ importers:
       '@searsuite/sear-foundation-platform':
         specifier: workspace:*
         version: link:../sear-foundation-platform
+      '@searsuite/sear-foundation-rect':
+        specifier: workspace:*
+        version: link:../sear-foundation-rect
       '@searsuite/sear-foundation-subscription':
         specifier: workspace:*
         version: link:../sear-foundation-subscription

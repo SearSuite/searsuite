@@ -4,7 +4,7 @@ import {
   type DocNavigationIntent,
   type DocNavigationGranularity,
 } from '@searsuite/sear-domain-commands';
-import { type DocSelection, type DocCursorPos, type RichDocNode } from '@searsuite/sear-domain-doc';
+import { type DocSelectionState, type BaseDocSelection, type DocSelectionPoint, type DocSelectionUpdateMode, type DocCursorPos, type RichDocNode } from '@searsuite/sear-domain-doc';
 
 /** Input accepted by LoadDocumentCommand. */
 export interface LoadDocumentInput {
@@ -24,7 +24,7 @@ export interface MoveDocCursorInput extends DocNavigationIntent {}
 /** Input accepted by SetDocSelectionCommand. */
 export interface SetDocSelectionInput {
   /** Selection to make active in the document editor. */
-  readonly selection: DocSelection;
+  readonly selection: DocSelectionState;
 }
 
 /** Input accepted by SetDocCompositionCommand. */
@@ -60,3 +60,41 @@ export const SetDocSelectionCommand = defineDocCommand<SetDocSelectionInput>('do
 export const SetDocCompositionCommand = defineDocCommand<SetDocCompositionInput>('doc.composition.set');
 /** Clears the active IME composition preview text. */
 export const ClearDocCompositionCommand = defineDocCommand<void>('doc.composition.clear');
+
+/** Changes a logical selection gesture using editor-owned selection contributions. */
+export const UpdateDocSelectionGestureCommand = defineDocCommand<{
+  readonly anchor: DocSelectionPoint;
+  readonly head: DocSelectionPoint;
+  readonly mode: DocSelectionUpdateMode;
+}>('doc.selection.updateGesture');
+
+/** Adds contributed selection fragments under a new group. */
+export const AddDocSelectionCommand = defineDocCommand<{
+  readonly selections: readonly BaseDocSelection[];
+  readonly anchor: DocSelectionPoint;
+  readonly head: DocSelectionPoint;
+}>('doc.selection.add');
+
+/** Removes all fragments belonging to a selection group. */
+export const RemoveDocSelectionCommand = defineDocCommand<{ readonly groupId: string }>('doc.selection.remove');
+
+/** Toggles the contributed selection group at the supplied logical position. */
+export const ToggleDocSelectionCommand = defineDocCommand<{
+  readonly selections: readonly BaseDocSelection[];
+  readonly anchor: DocSelectionPoint;
+  readonly head: DocSelectionPoint;
+}>('doc.selection.toggle');
+
+/** Extends the primary group from its retained logical anchor. */
+export const ExtendDocSelectionCommand = defineDocCommand<{ readonly head: DocSelectionPoint }>('doc.selection.extend');
+
+/** Clears all ranges and their active point. */
+export const ClearDocSelectionCommand = defineDocCommand<void>('doc.selection.clear');
+
+/** Selects contributed fragments such as a complete table row or column. */
+export const SelectDocSelectionGroupCommand = defineDocCommand<{
+  readonly selections: readonly BaseDocSelection[];
+  readonly anchor: DocSelectionPoint;
+  readonly head: DocSelectionPoint;
+  readonly mode: DocSelectionUpdateMode;
+}>('doc.selection.selectGroup');

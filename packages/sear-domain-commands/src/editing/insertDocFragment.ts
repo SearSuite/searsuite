@@ -9,6 +9,7 @@ import {
 import { type NodeSchema } from '@searsuite/sear-domain-ot';
 import { deleteBackwardCommand, type DocCommand } from '../DocCommand';
 import { DocTransaction } from '../DocTransaction';
+import { insertDocStructuredFragment } from './insertDocStructuredFragment';
 import { previewDocSelectionDeletion } from './previewDocSelectionDeletion';
 
 /** Inserts portable text blocks with one reversible OT plan, retaining destination suffix data. */
@@ -16,14 +17,19 @@ export function insertDocFragmentCommand(fragment: DocClipboardFragment): DocCom
   return function applyDocFragment(transaction, state) {
     if (!fragment.blocks.length) return transaction;
     let document = state.pendingDoc,
-      position = state.docSelection.head;
+      position = state.textRange.head;
     let deletion: DocTransaction | undefined;
-    if (!isCollapsed(state.docSelection)) {
+    if (!isCollapsed(state.textRange)) {
       deletion = deleteBackwardCommand()(new DocTransaction(), state);
       if (!deletion.steps.some((step) => step.ops.length)) return transaction;
-      const preview = previewDocSelectionDeletion(document, state.docSelection, deletion);
+      const preview = previewDocSelectionDeletion(document, state.textRange, deletion);
       document = preview.document;
       position = preview.selection.head;
+    }
+    const nodeRegistry = state.nodes ?? DocNodeRegistry;
+    if (fragment.blocks.some((block) => block.content?.some((node) => !nodeRegistry.isTextType(node.type)))) {
+      deletion?.steps.forEach((step) => transaction.addStep(step));
+      return insertDocStructuredFragment(transaction, { ...state, pendingDoc: document }, fragment, position);
     }
     const blockPath = position.path.slice(0, -1);
     const block = resolveNode(document, blockPath),
@@ -83,7 +89,7 @@ export function insertDocFragmentCommand(fragment: DocClipboardFragment): DocCom
       cursorOffset = 'text' in last ? last.text?.length ?? 0 : 0;
     }
     const cursor = { path: cursorPath, offset: cursorOffset };
-    transaction.setSelection({ anchor: cursor, head: cursor });
+    transaction.setTextSelection({ anchor: cursor, head: cursor });
     return transaction;
   };
 }

@@ -78,7 +78,7 @@ describe('rich document editing boundaries', () => {
       pendingDoc: source,
       nodes,
       createNodeId: () => `fresh-${++id}`,
-      docSelection: { anchor: { path: [0, 0, 0, 0, 0], offset: 1 }, head: { path: [0, 0, 0, 0, 1], offset: 1 } },
+      textRange: { anchor: { path: [0, 0, 0, 0, 0], offset: 1 }, head: { path: [0, 0, 0, 0, 1], offset: 1 } },
       preferredX: null,
       lastSnapshot: null,
     };
@@ -115,7 +115,7 @@ describe('rich document editing boundaries', () => {
     const position = { path: [0, 0, 1, 0, 0], offset: 0 };
     const transaction = deleteBackwardCommand()(new DocTransaction(), {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     });
@@ -133,7 +133,7 @@ describe('rich document editing boundaries', () => {
     const lastText = Reflect.get(document[lastIndex].content[lastChildIndex], 'text') as string;
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: {
+      textRange: {
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [lastIndex, lastChildIndex], offset: lastText.length },
       },
@@ -160,7 +160,7 @@ describe('rich document editing boundaries', () => {
     const position = { path: [0, 0], offset: 2 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };
@@ -178,7 +178,7 @@ describe('rich document editing boundaries', () => {
     const position = { path: [0, 2], offset: 2 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };
@@ -200,7 +200,7 @@ describe('rich document editing boundaries', () => {
     const position = { path: [1, 0], offset: 0 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };
@@ -221,7 +221,7 @@ describe('rich document editing boundaries', () => {
     const position = { path: [1, 0], offset: 0 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };
@@ -246,7 +246,7 @@ describe('rich document editing boundaries', () => {
     const position = { path: [1, 0], offset: 0 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };
@@ -268,7 +268,7 @@ describe('rich document editing boundaries', () => {
     const position: DocCursorPos = { path: [1, 1], offset: 0 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };
@@ -287,7 +287,7 @@ describe('rich document editing boundaries', () => {
     const position: DocCursorPos = { path: [0, 1], offset: 0 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };

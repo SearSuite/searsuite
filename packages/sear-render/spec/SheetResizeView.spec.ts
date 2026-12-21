@@ -1,3 +1,4 @@
+import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { RichTextCell, type CellProperties, type CellContentMetrics, type CellMeasurementContext } from '@searsuite/sear-render-registry';
 import { CellType } from '@searsuite/sear-domain-cell-types';
 
@@ -135,7 +136,9 @@ interface ResizePluginInternals {
 
 const readResizeSheetFields =
   geometry.readResizeSheetFields as unknown as ResizePluginInternals['readResizeSheetFields'];
-const getSelectedIndices = geometry.getSelectedIndices as unknown as ResizePluginInternals['getSelectedIndices'];
+const getSelectedIndices: ResizePluginInternals['getSelectedIndices'] = (core, type, draggedIndex) =>
+  geometry.getSelectedIndices(core as never, type as never, draggedIndex, null,
+    (core as any).getDataEngine?.()?.getDataType(SheetSelectionPlugin.pluginKey));
 const detectResizeHandle = geometry.detectResizeHandle as unknown as ResizePluginInternals['detectResizeHandle'];
 const detectHiddenMarkerClick =
   geometry.detectHiddenMarkerClick as unknown as ResizePluginInternals['detectHiddenMarkerClick'];
@@ -284,6 +287,7 @@ function createPlugin(
     commands ?? void 0,
     platform as never,
     cursorRegistry,
+    { readSelectionState: () => (currentCore as any)?.getDataEngine?.()?.getDataType(SheetSelectionPlugin.pluginKey) } as never,
   );
   if (commands) plugin.registerCommands(commands);
   return plugin;

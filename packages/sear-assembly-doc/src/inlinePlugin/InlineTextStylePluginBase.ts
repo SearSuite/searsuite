@@ -1,4 +1,4 @@
-import { DocTransaction } from '@searsuite/sear-domain-commands';
+import { DocTransaction, styleDocSelectionCommand } from '@searsuite/sear-domain-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { buildInlineTextRangePatchPlan, readTextStyleAttrs, type RichTextInlineStyleContribution, type RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -43,18 +43,14 @@ export abstract class InlineTextStylePluginBase extends DocPlugin<null> {
   protected createStyleTransaction(styleKey: string, value: unknown | null) {
     const runtime = this.requireRuntime();
     const mutation = runtime.document.inlineStyles.requireMutation(styleKey);
-    return runtime.document.input.createTransaction(
-      (transaction, currentState) => transaction.setInlineTextStyle(
-        currentState.pendingDoc, currentState.docSelection, styleKey, value,
-        (attrs) => mutation.apply({ attrs, value }),
-      ), new DocTransaction(),
-    );
+    return runtime.document.input.createTransaction(styleDocSelectionCommand(styleKey, value,
+      (attrs) => mutation.apply({ attrs, value })), new DocTransaction());
   }
   /** Toggles a Boolean style across the current selection or insertion point. */
   protected toggleStyleTransaction(styleKey: string) {
     const runtime = this.requireRuntime();
     const state = runtime.document.input.getState();
-    const patches = buildInlineTextRangePatchPlan(state.pendingDoc, state.docSelection, () => ({}));
+    const patches = runtime.document.input.readSelectedTextPatches();
     const insertion = runtime.document.input.readInsertionTextNode();
     const active = patches.length > 0
       ? patches.every((patch) => readTextStyleAttrs(patch.oldNode.attrs)[styleKey] === true)

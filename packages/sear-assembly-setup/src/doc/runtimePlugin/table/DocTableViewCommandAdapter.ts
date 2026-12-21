@@ -1,14 +1,27 @@
-import { type DocCommandBus, type DocCommandDefinition, type DocCommandInput, type DocCommandResult } from '@searsuite/sear-assembly-commands';
+import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
+import { SelectDocSelectionGroupCommand, SetDocSelectionCommand } from '@searsuite/sear-assembly-doc';
+import { DocSelectionPointType, type DocSelectionUpdateMode, type DocTableSelection } from '@searsuite/sear-domain-doc';
+import { type DocCommandBus, type DocQueryRegistry, type DocCommandDefinition, type DocCommandInput, type DocCommandResult } from '@searsuite/sear-assembly-commands';
 import { type DocTableCommandSource } from '@searsuite/sear-assembly-doc';
 import { type DocTableViewHost, type DocTableViewSnapshot } from './DocTableViewProtocol';
 
 /** Binds the generic table command protocol to the source snapshot and owning Doc dispatcher. */
 export function createDocTableViewHost(
   commands: DocCommandBus,
+  queries: DocQueryRegistry,
   snapshot: DocTableViewSnapshot,
   tableIndex: number,
 ): DocTableViewHost {
+  const tablePath = [tableIndex];
   return {
+    tablePath,
+    readSelection: () => queries.run(ReadDocSelectionQuery, undefined),
+    setSelection: (selection) => { commands.run(SetDocSelectionCommand, { selection }); },
+    select(selection: DocTableSelection, mode: DocSelectionUpdateMode): void {
+      commands.run(SelectDocSelectionGroupCommand, { selections: [selection], mode,
+        anchor: { type: DocSelectionPointType.Cell, tablePath, ...selection.anchor },
+        head: { type: DocSelectionPointType.Cell, tablePath, ...selection.head } });
+    },
     runCommand<Input extends DocTableCommandSource, Result extends DocCommandResult>(
       revision: number,
       definition: DocCommandDefinition<Input, Result>,

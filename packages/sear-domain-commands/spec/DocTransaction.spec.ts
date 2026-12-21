@@ -15,25 +15,25 @@ describe('DocTransaction', () => {
     const step = tr.steps[0];
 
     // Path matches, offset >= insertOffset
-    expect(step.mapSelection({ anchor: { path: [0], offset: 5 }, head: { path: [0], offset: 6 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [0], offset: 5 }, head: { path: [0], offset: 6 } }, [])).toEqual({
       anchor: { path: [0], offset: 10 },
       head: { path: [0], offset: 11 },
     });
 
     // Path matches, offset < insertOffset
-    expect(step.mapSelection({ anchor: { path: [0], offset: 2 }, head: { path: [0], offset: 2 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [0], offset: 2 }, head: { path: [0], offset: 2 } }, [])).toEqual({
       anchor: { path: [0], offset: 2 },
       head: { path: [0], offset: 2 },
     });
 
     // Path doesn't match (different length - covers line 6 branch)
-    expect(step.mapSelection({ anchor: { path: [0, 1], offset: 5 }, head: { path: [0, 1], offset: 6 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [0, 1], offset: 5 }, head: { path: [0, 1], offset: 6 } }, [])).toEqual({
       anchor: { path: [0, 1], offset: 5 },
       head: { path: [0, 1], offset: 6 },
     });
 
     // Path doesn't match (same length)
-    expect(step.mapSelection({ anchor: { path: [1], offset: 5 }, head: { path: [1], offset: 6 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [1], offset: 5 }, head: { path: [1], offset: 6 } }, [])).toEqual({
       anchor: { path: [1], offset: 5 },
       head: { path: [1], offset: 6 },
     });
@@ -45,25 +45,25 @@ describe('DocTransaction', () => {
     const step = tr.steps[0];
 
     // Path matches, offset >= deleteOffset + deleteLen
-    expect(step.mapSelection({ anchor: { path: [0], offset: 10 }, head: { path: [0], offset: 10 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [0], offset: 10 }, head: { path: [0], offset: 10 } }, [])).toEqual({
       anchor: { path: [0], offset: 5 },
       head: { path: [0], offset: 5 },
     });
 
     // Path matches, inside deleted region
-    expect(step.mapSelection({ anchor: { path: [0], offset: 7 }, head: { path: [0], offset: 7 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [0], offset: 7 }, head: { path: [0], offset: 7 } }, [])).toEqual({
       anchor: { path: [0], offset: 5 },
       head: { path: [0], offset: 5 },
     });
 
     // Path matches, offset <= deleteOffset
-    expect(step.mapSelection({ anchor: { path: [0], offset: 2 }, head: { path: [0], offset: 2 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [0], offset: 2 }, head: { path: [0], offset: 2 } }, [])).toEqual({
       anchor: { path: [0], offset: 2 },
       head: { path: [0], offset: 2 },
     });
 
     // Path doesn't match (covers line 31 false branch)
-    expect(step.mapSelection({ anchor: { path: [1], offset: 10 }, head: { path: [1], offset: 10 } }, [])).toEqual({
+    expect(step.mapTextRange({ anchor: { path: [1], offset: 10 }, head: { path: [1], offset: 10 } }, [])).toEqual({
       anchor: { path: [1], offset: 10 },
       head: { path: [1], offset: 10 },
     });
@@ -74,12 +74,12 @@ describe('DocTransaction', () => {
     tr.insertNode([1], { type: 'paragraph' } as any);
     tr.deleteNode([2], { type: 'paragraph' } as any);
 
-    expect(tr.steps[0].mapSelection({ anchor: { path: [0], offset: 0 }, head: { path: [0], offset: 0 } }, [])).toEqual({
+    expect(tr.steps[0].mapTextRange({ anchor: { path: [0], offset: 0 }, head: { path: [0], offset: 0 } }, [])).toEqual({
       anchor: { path: [0], offset: 0 },
       head: { path: [0], offset: 0 },
     });
 
-    expect(tr.steps[1].mapSelection({ anchor: { path: [0], offset: 0 }, head: { path: [0], offset: 0 } }, [])).toEqual({
+    expect(tr.steps[1].mapTextRange({ anchor: { path: [0], offset: 0 }, head: { path: [0], offset: 0 } }, [])).toEqual({
       anchor: { path: [0], offset: 0 },
       head: { path: [0], offset: 0 },
     });
@@ -166,7 +166,7 @@ describe('DocTransaction', () => {
   it('sets selection', () => {
     const tr = new DocTransaction();
     const sel = { anchor: { path: [0], offset: 0 }, head: { path: [0], offset: 0 } };
-    tr.setSelection(sel);
-    expect(tr.steps[0].mapSelection(sel, [])).toBe(sel);
+    tr.setTextSelection(sel);
+    expect(tr.steps[0].mapTextRange(sel, [])).toEqual(sel);
   });
 });

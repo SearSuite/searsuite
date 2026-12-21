@@ -133,7 +133,19 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     if (options.interactionReducers) registerSheetSelectionInteractionReducers(options.interactionReducers);
   }
 
+  /** Reads the range used by views and commands, supplied by the owning editor when embedded. */
+  public readSelectionState(): [RectRange, RectRange] {
+    const projection = this.#options.projection?.read();
+    if (!projection) return this.getState();
+    const active = projection.active;
+    const range = projection.ranges.at(-1);
+    return [active ? new RectRange([[...active], [...active]]) : createEmptyRect(),
+      range ? new RectRange([[...range.start], [...range.end]]) : createEmptyRect()];
+  }
+
   public getNavigation(): { readonly origin: Point | null; readonly cursor: Point | null } {
+    const projection = this.#options.projection?.read();
+    if (projection) return projection.navigation ?? { origin: null, cursor: null };
     return {
       origin: this.#selectionOrigin ? [...this.#selectionOrigin] : null,
       cursor: this.#selectionCursor ? [...this.#selectionCursor] : null,
@@ -141,6 +153,8 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
   }
 
   public getAdditionalSelections(): readonly SheetRangeBounds[] {
+    const projection = this.#options.projection?.read();
+    if (projection) return projection.ranges.slice(0, -1);
     return this.#additionalRanges.map((range) => ({
       start: [...range.getPoint(0)] as Point,
       end: [...range.getPoint(1)] as Point,
@@ -208,17 +222,19 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
       });
     }
     queries.register(GetActiveCell, () => {
-      const point = this.getState()[0].getPoint(0);
+      const point = this.readSelectionState()[0].getPoint(0);
       return point[0] < 0 || point[1] < 0 ? null : ([...point] as Point);
     });
     registerSelectionQueries(queries, () => {
-      const selection = this.getState();
+      const selection = this.readSelectionState();
       const start = selection[1].getPoint(0);
       const end = selection[1].getPoint(1);
       if (start[0] < 0 || start[1] < 0 || end[0] < 0 || end[1] < 0) return null;
       return { start: [...start], end: [...end] } satisfies SheetRangeBounds;
     });
     queries.register(GetSelections, () => {
+      const projection = this.#options.projection?.read();
+      if (projection) return projection.ranges;
       const ranges = [...this.#additionalRanges, this.getState()[1]];
       return ranges
         .filter((range) => range.getPoint(0)[0] >= 0)
@@ -227,13 +243,11 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
           end: [...range.getPoint(1)] as Point,
         }));
     });
-    queries.register(GetSelectionNavigation, () => ({
-      origin: this.#selectionOrigin ? ([...this.#selectionOrigin] as Point) : null,
-      cursor: this.#selectionCursor ? ([...this.#selectionCursor] as Point) : null,
-    }));
+    queries.register(GetSelectionNavigation, () => this.getNavigation());
   }
 
   public registerSessionState(registry: SessionStateRegistry): void {
+    if (this.#options.projection) return;
     this.registerOwnedSessionState(registry, () => {
       registry.register(SheetSelectionSessionStateDefinition, {
         restorePhase: SessionStateRestorePhase.BeforeInitialize,
@@ -334,7 +348,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
 
   public getDownwardEntryExtensionIndex(): number | null {
     const geometry = readSheetGeometry(this.#data);
-    const row = this.getState()[0].getPoint(0)[0];
+    const row = this.readSelectionState()[0].getPoint(0)[0];
     const lastRow = (geometry?.rowSizes.shape[1] ?? 0) - 1;
     return row >= 0 && row === lastRow && this.#commands?.has(InsertRowCommand) ? lastRow + 1 : null;
   }
@@ -346,7 +360,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
 
   public getRightwardEntryExtensionIndex(): number | null {
     const geometry = readSheetGeometry(this.#data);
-    const col = this.getState()[0].getPoint(0)[1];
+    const col = this.readSelectionState()[0].getPoint(0)[1];
     const lastCol = (geometry?.columnSizes.shape[1] ?? 0) - 1;
     return col >= 0 && col === lastCol && this.#commands?.has(InsertColumnCommand) ? lastCol + 1 : null;
   }
@@ -362,7 +376,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     metaKey: boolean = false,
   ): void {
     const dataEngine = this.#data;
-    const selectionState = this.getState();
+    const selectionState = this.readSelectionState();
     const dataState = readSheetGeometry(dataEngine);
     if (!selectionState || !dataState) return;
 
@@ -484,7 +498,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     if (!commands) return;
     const dataEngine = this.#data;
     const visibility = readSheetRowVisibility(dataEngine);
-    const active = this.getState()[0].getPoint(0);
+    const active = this.readSelectionState()[0].getPoint(0);
     if (!visibility?.active || active[0] < 0 || !visibility.isRowFiltered(active[0])) return;
     const rowCount = readSheetRowSizes(dataEngine)?.shape[1] ?? 0;
     let target = -1;
@@ -566,6 +580,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
 
   /** Stage the local selection adjustment in the same commit as the merge. */
   public override projectTransaction(state: [RectRange, RectRange], transaction: Transaction): readonly Transaction[] {
+    if (this.#options.projection) return [];
     if (transaction.pluginKey !== SheetCellMergePlugin.pluginKey || state[1].getPoint(0)[0] < 0) return [];
     const updates = transaction.operations.filter(isUpdateCellOperation<SheetCellMerge>);
     const added = updates.flatMap(({ p, uc }) =>
@@ -592,6 +607,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
   }
 
   public apply(pluginState: [RectRange, RectRange], transaction: Transaction) {
+    if (this.#options.projection) return null;
     let changed = false;
     const geometry = readSheetGeometry(this.#data);
     let lastRow = geometry ? geometry.rowSizes.shape[1] - 1 : Infinity;
@@ -623,6 +639,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
   }
 
   public onTransactionCommitted(transaction: Transaction): void {
+    if (this.#options.projection) return;
     if (this.#commands && !this.#commands.isExecuting()) {
       throw new SearError('Sheet selection changes must run through editor.commands.run(...).');
     }
@@ -656,7 +673,25 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     RectOT.apply(rect, [operation]);
     return [...rect.getPoint(0)];
   }
+  /** Adds a selection transition to an existing Sheet operation without creating a second state owner. */
+  public appendSelection(pipeline: Pipeline, input: SheetSelectRangeInput, name: string): void {
+    if (this.#options.projection) {
+      pipeline.addPostCommit(name, () => this.#options.projection?.request(input));
+      return;
+    }
+    const active = input.activeAnchor ?? input.anchor, focus = input.activeFocus ?? input.focus;
+    pipeline.add(name, createSheetTransaction(this.pluginKey, [
+      createUpdateRectOTOperation([0], active, focus),
+      createUpdateRectOTOperation([1], input.anchor, input.focus),
+    ]));
+  }
+
   public planSelection(input: SheetSelectRangeInput): SheetCommandResult {
+    if (this.#options.projection) {
+      const pipeline = new Pipeline(SelectRangeCommand.id);
+      pipeline.addPostCommit('request-host-selection', () => this.#options.projection?.request(input));
+      return { pipeline };
+    }
     const dataState = readSheetGeometry(this.#data);
     const hasActiveRange = input.activeAnchor !== void 0 || input.activeFocus !== void 0;
     const anchor = [...input.anchor] as Point;
@@ -794,13 +829,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
           this.#selectionOrigin = [...start];
           this.#selectionCursor = [...start];
         });
-        pipeline.add(
-          'move-selection',
-          createSheetTransaction(this.key, [
-            createUpdateRectOTOperation([0], [...start], [...start]),
-            createUpdateRectOTOperation([1], [...start], [...end]),
-          ]),
-        );
+        this.appendSelection(pipeline, { anchor: [...start], focus: [...end], activeAnchor: [...start], activeFocus: [...start] }, 'move-selection');
         pipeline.addInteraction('move-selection-changed', {
           type: SheetSelectionInteractionName.Changed,
           anchor: start,

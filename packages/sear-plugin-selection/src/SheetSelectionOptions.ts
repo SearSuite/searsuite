@@ -25,4 +25,18 @@ export interface SheetSelectionOptions {
   readonly ownerData?: SheetClipboardTransferRegistry;
   readonly interactionReducers?: SheetInteractionReducerRegistry;
   readonly platform?: Platform;
+  readonly projection?: SheetSelectionProjection;
 }
+
+/** Read-only projection of a selection owned by a containing editor. */
+export interface SheetSelectionProjection {
+  read(): {
+    readonly active: import('@searsuite/sear-foundation-rect').Point | null;
+    readonly navigation?: { readonly origin: import('@searsuite/sear-foundation-rect').Point; readonly cursor: import('@searsuite/sear-foundation-rect').Point };
+    readonly ranges: readonly import('@searsuite/sear-assembly-commands').SheetRangeBounds[];
+  };
+  request(input: import('./SheetSelectionCommands').SheetSelectRangeInput): void;
+}
+
+/** Optional editor-local injection for a Sheet rendered inside another editor. */
+export const SheetSelectionProjectionSymbol = Symbol('SheetSelectionProjection');

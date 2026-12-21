@@ -1,10 +1,10 @@
-import { type DocCursorPos, type DocSelection } from '@searsuite/sear-domain-doc';
-import { type DocClipboardSelection } from '../clipboard/readDocClipboardSelection';
+import { type DocCursorPos, type DocTextRange } from '@searsuite/sear-domain-doc';
+import { type DocTextClipboardSelection } from '@searsuite/sear-domain-doc';
 import { type DocTextDragProjection } from './DocTextDragContracts';
 
 export interface DragState extends DocTextDragProjection {
-  readonly source?: DocClipboardSelection;
-  readonly selection?: DocSelection;
+  readonly source?: DocTextClipboardSelection;
+  readonly selection?: DocTextRange;
   readonly position?: DocCursorPos;
   readonly origin?: { readonly x: number; readonly y: number };
 }

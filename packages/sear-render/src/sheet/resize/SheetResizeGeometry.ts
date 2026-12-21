@@ -17,7 +17,6 @@ import {
 import { type DataEngine } from '@searsuite/sear-domain-state';
 import { readSheetCellAlignments } from '@searsuite/sear-plugin-alignment';
 import { type CellFormatMatrix, readSheetCellFormats } from '@searsuite/sear-plugin-cell-format';
-import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 import { SheetResizeAxis as ResizeAxis, getSelectedAxisIndices, type SheetResizeDimensions } from '@searsuite/sear-plugin-resize';
 
 export interface ResizeSheetFields {
@@ -102,9 +101,9 @@ export function getSelectedIndices(
   searCore: SheetPresentationContext,
   type: ResizeAxis,
   draggedIndex: number,
-  dimensions: SheetResizeDimensions | null = null,
+  dimensions: SheetResizeDimensions | null,
+  selectionState: [RectRange, RectRange] | null | undefined,
 ): number[] | null {
-  const selectionState = (searCore.getDataEngine?.() ?? searCore.dataEngine)?.getDataType<[RectRange, RectRange]>(SheetSelectionPlugin.pluginKey);
   if (!selectionState) return null;
 
   const bounds = selectionState[1];

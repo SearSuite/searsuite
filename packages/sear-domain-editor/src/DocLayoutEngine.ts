@@ -5,7 +5,7 @@ import {
   docCursorToPoint,
   docPathsEqual,
   docPointToCursor,
-  DocSelection,
+  DocTextRange,
   findDocNavigationLine,
   getCursorXOffset,
   getCharTextOffset,
@@ -303,16 +303,16 @@ export class DocLayoutEngine {
   // -----------------------------------------------------------------------
 
   /**
-   * Compute canvas-space rectangles for a non-collapsed DocSelection.
+   * Compute canvas-space rectangles for a non-collapsed DocTextRange.
    *
-   * @param sel       The current DocSelection (anchor + head).
+   * @param sel       The current DocTextRange (anchor + head).
    * @param snapshot  Layout snapshot from buildSnapshot.
    * @param originX   Absolute canvas X of the editor box top-left.
    * @param originY   Absolute canvas Y of the editor box top-left.
    * @returns Array of {x,y,width,height} rectangles in canvas coordinates.
    */
   public getSelectionRects(
-    sel: DocSelection,
+    sel: DocTextRange,
     snapshot: LayoutSnapshot,
     originX: number,
     originY: number,

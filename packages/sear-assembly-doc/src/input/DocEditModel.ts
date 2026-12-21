@@ -14,7 +14,9 @@ import {
   registerTextDocNode,
   resolveNode,
   resolveTextContent,
-  type DocSelection,
+  type DocTextRange,
+  DocSelectionRegistry,
+  createDocTextSelectionState,
   type LayoutSnapshot,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
@@ -72,9 +74,9 @@ export class DocEditModel {
     const nodes = new DocNodeRegistry();
     registerParagraphDocNode(nodes);
     registerTextDocNode(nodes);
-    this.#input = new DocEditingStatePlugin(nodes);
+    this.#input = new DocEditingStatePlugin(nodes, new DocSelectionRegistry());
     this.#originalDocument = normalizeDocForEdit(cloneRichDocument(document));
-    this.#input.resetSession(this.#originalDocument, createDocumentEndSelection(this.#originalDocument));
+    this.#input.resetSession(this.#originalDocument, createDocTextSelectionState(createDocumentEndSelection(this.#originalDocument)));
 
     this.#history = new DocEditHistory(this.#input, (transaction) => this.#apply(transaction));
   }
@@ -86,7 +88,7 @@ export class DocEditModel {
   /** Returns detached anchor and head positions within the editable document. */
   public getSelection(): SheetTextSelection {
     this.#assertLive();
-    return toSheetSelection(this.#input.session.docSelection);
+    return toSheetSelection(this.#input.readTextRange());
   }
   /** Returns the transient composition text, or null outside composition. */
   public getComposition(): { active: boolean; text: string } | null {
@@ -131,14 +133,14 @@ export class DocEditModel {
         if (!line && lines.length > 1) continue;
         this.#executeTransaction('sheet.embedded.insertText', () => this.#input.createInputTransaction(line));
         if (Object.keys(this.#typingStyle).length && line.length) {
-          const after = this.#input.session.docSelection.head;
+          const after = this.#input.readTextRange().head;
           const caretOffset = getDocumentOffset(this.#input.session.pendingDoc, after);
-          this.#input.restoreSelection({
+          this.#input.restoreSelection(createDocTextSelectionState({
             anchor: { path: [...after.path], offset: after.offset - line.length },
             head: { path: [...after.path], offset: after.offset },
-          });
+          }));
           this.setInlineStyle({ attrs: this.#typingStyle });
-          this.#input.restoreSelection(this.#selectionAtOffset(caretOffset));
+          this.#input.restoreSelection(createDocTextSelectionState(this.#selectionAtOffset(caretOffset)));
           this.#history.mergeLastTwo();
         }
         if (recorded) this.#history.mergeLastTwo();
@@ -150,7 +152,7 @@ export class DocEditModel {
       this.#composition = '';
       const count = Math.max(1, input.count ?? 1);
       for (let index = 0; index < count; index += 1) {
-        if (input.direction === 'forward' && isCollapsed(this.#input.session.docSelection)) {
+        if (input.direction === 'forward' && isCollapsed(this.#input.readTextRange())) {
           this.#executeTransaction('sheet.embedded.moveRight', () =>
             this.#input.createArrowTransaction(DocCursorDirection.Right, false),
           );
@@ -206,9 +208,9 @@ export class DocEditModel {
 
   #toggleInlineStyle(styleKey: string): DocEditModelUpdate {
     const state = this.#input.getState();
-    const patches = buildInlineTextRangePatchPlan(state.pendingDoc, state.docSelection, () => ({}));
+    const patches = buildInlineTextRangePatchPlan(state.pendingDoc, this.#input.readTextRange(), () => ({}));
     const styles = patches.map((patch) => this.#inlineStyles.readTextNodeStyle(patch.oldNode));
-    const currentNode = resolveNode(state.pendingDoc, state.docSelection.head.path);
+    const currentNode = resolveNode(state.pendingDoc, this.#input.readTextRange().head.path);
     const currentStyle = currentNode ? this.#inlineStyles.readTextNodeStyle(currentNode) : undefined;
     const allStyled =
       patches.length > 0
@@ -222,7 +224,7 @@ export class DocEditModel {
   public setSelection(selection: SheetTextSelection): DocEditModelUpdate {
     this.#assertLive();
     this.#assertCommand();
-    this.#input.restoreSelection(toDocSelection(selection));
+    this.#input.restoreSelection(createDocTextSelectionState(toDocSelection(selection)));
     return this.#update('selection');
   }
 
@@ -232,7 +234,7 @@ export class DocEditModel {
     this.#assertCommand();
     const entries = Object.entries(update.attrs);
     if (entries.length === 0) return this.#update('selection');
-    if (isCollapsed(this.#input.session.docSelection)) {
+    if (isCollapsed(this.#input.readTextRange())) {
       entries.forEach(([property, value]) => {
         this.#typingStyle[property] = value === undefined ? undefined : JSON.parse(JSON.stringify(value));
       });
@@ -244,7 +246,7 @@ export class DocEditModel {
           const mutation = this.#inlineStyles.getMutation(property);
           transaction.setInlineTextStyle(
             state.pendingDoc,
-            state.docSelection,
+            state.textRange,
             property,
             value ?? null,
             mutation ? (attrs) => mutation.apply({ attrs, value: value ?? null }) : undefined,
@@ -256,7 +258,7 @@ export class DocEditModel {
     return this.#update('content');
   }
 
-  #selectionAtOffset(offset: number): DocSelection {
+  #selectionAtOffset(offset: number): DocTextRange {
     const doc = this.#input.session.pendingDoc as RichDocNode[];
     let remaining = offset;
     for (let paragraph = 0; paragraph < doc.length; paragraph += 1) {
@@ -338,27 +340,27 @@ function keyDirection(key: string): DocCursorDirection | null {
   return null;
 }
 
-function isCollapsed(selection: DocSelection): boolean {
+function isCollapsed(selection: DocTextRange): boolean {
   return (
     selection.anchor.offset === selection.head.offset &&
     selection.anchor.path.join('/') === selection.head.path.join('/')
   );
 }
 
-function toSheetSelection(selection: DocSelection): SheetTextSelection {
+function toSheetSelection(selection: DocTextRange): SheetTextSelection {
   return {
     anchor: { ...selection.anchor, path: [...selection.anchor.path] },
     head: { ...selection.head, path: [...selection.head.path] },
   };
 }
 
-function toDocSelection(selection: SheetTextSelection): DocSelection {
+function toDocSelection(selection: SheetTextSelection): DocTextRange {
   return {
     anchor: { path: selection.anchor.path.map(Number), offset: selection.anchor.offset },
     head: { path: selection.head.path.map(Number), offset: selection.head.offset },
   };
 }
-function createDocumentEndSelection(document: readonly RichDocNode[]): DocSelection {
+function createDocumentEndSelection(document: readonly RichDocNode[]): DocTextRange {
   const p = Math.max(0, document.length - 1),
     c = Math.max(0, (document[p]?.content?.length ?? 1) - 1),
     position = { path: [p, c], offset: resolveTextContent(document as RichDocNode[], [p, c]).length };

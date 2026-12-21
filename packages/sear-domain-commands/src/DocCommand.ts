@@ -13,7 +13,9 @@ import {
   segmentTextGraphemes,
   segmentTextWords,
   type DocCursorPos,
-  type DocSelection,
+  type DocTextRange,
+  type DocSelectionState,
+  type DocSelectionRegistry,
   type LayoutSnapshot,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
@@ -38,7 +40,10 @@ export interface DocCommandContext {
   /** Editor-local schema definitions used when creating new blocks and text. */
   nodes?: DocNodeRegistry;
   /** Current document selection before the command applies. */
-  docSelection: DocSelection;
+  textRange: DocTextRange;
+  /** Full selection state for commands that operate across containers. */
+  selectionState?: DocSelectionState;
+  selectionRegistry?: DocSelectionRegistry;
   /** Preferred horizontal position used by repeated vertical cursor navigation. */
   preferredX: number | null;
   /** Last measured layout snapshot, required for vertical cursor movement. */
@@ -124,7 +129,7 @@ function replaceAcrossTextNodes(
     tr.insertNode([...startBlockPath, startNodeIndex + 1 + index], node);
   });
   const cursor = { path: [...start.path], offset: start.offset + replacement.length };
-  tr.setSelection({ anchor: cursor, head: cursor });
+  tr.setTextSelection({ anchor: cursor, head: cursor });
   return true;
 }
 
@@ -153,10 +158,10 @@ function getTextNodeLength(doc: RichDocNode[], path: number[]): number {
  */
 export function inputCommand(text: string): DocCommand {
   return function applyTextInputCommand(tr, state) {
-    const { docSelection, pendingDoc } = state;
-    let insertionPoint = docSelection.head;
-    if (!isCollapsed(docSelection)) {
-      const { start, end } = normalizeSelection(docSelection);
+    const { textRange, pendingDoc } = state;
+    let insertionPoint = textRange.head;
+    if (!isCollapsed(textRange)) {
+      const { start, end } = normalizeSelection(textRange);
       const sameNode =
         start.path.length === end.path.length && start.path.every((value, index) => value === end.path[index]);
       if (sameNode) {
@@ -172,7 +177,7 @@ export function inputCommand(text: string): DocCommand {
       path: insertionPoint.path,
       offset: insertionPoint.offset + text.length,
     };
-    tr.setSelection({ anchor: newCursor, head: newCursor });
+    tr.setTextSelection({ anchor: newCursor, head: newCursor });
     return tr;
   };
 }
@@ -183,11 +188,11 @@ export function inputCommand(text: string): DocCommand {
  */
 export function deleteBackwardCommand(): DocCommand {
   return function applyDeleteBackwardCommand(tr, state) {
-    const { docSelection, pendingDoc } = state;
-    const { head } = docSelection;
+    const { textRange, pendingDoc } = state;
+    const { head } = textRange;
 
-    if (!isCollapsed(docSelection)) {
-      const { start, end } = normalizeSelection(docSelection);
+    if (!isCollapsed(textRange)) {
+      const { start, end } = normalizeSelection(textRange);
       const sameNode =
         start.path.length === end.path.length && start.path.every((v: number, i: number) => v === end.path[i]);
 
@@ -200,7 +205,7 @@ export function deleteBackwardCommand(): DocCommand {
       } else if (replaceAcrossTextNodes(tr, pendingDoc, start, end, '', state.nodes)) {
         return tr;
       }
-      tr.setSelection({ anchor: start, head: start });
+      tr.setTextSelection({ anchor: start, head: start });
       return tr;
     }
 
@@ -218,7 +223,7 @@ export function deleteBackwardCommand(): DocCommand {
               start.offset,
               resolveTextContent(pendingDoc, start.path).slice(start.offset, end.offset),
             );
-            tr.setSelection({ anchor: start, head: start });
+            tr.setTextSelection({ anchor: start, head: start });
           } else {
             replaceAcrossTextNodes(tr, pendingDoc, start, end, '', state.nodes);
           }
@@ -236,7 +241,7 @@ export function deleteBackwardCommand(): DocCommand {
 /** Deletes an existing selection or the semantic range in the requested logical direction. */
 export function deleteContentCommand(intent: DocDeleteIntent): DocCommand {
   return function applyDeleteContentCommand(transaction, state) {
-    if (!isCollapsed(state.docSelection)) return deleteBackwardCommand()(transaction, state);
+    if (!isCollapsed(state.textRange)) return deleteBackwardCommand()(transaction, state);
     if (
       intent.direction === DocDeleteDirection.Backward &&
       (!intent.granularity || intent.granularity === DocNavigationGranularity.Grapheme)
@@ -250,7 +255,7 @@ export function deleteContentCommand(intent: DocDeleteIntent): DocCommand {
       computeArrowMove(direction, state);
     return deleteBackwardCommand()(transaction, {
       ...state,
-      docSelection: { anchor: state.docSelection.head, head: target },
+      textRange: { anchor: state.textRange.head, head: target },
     });
   };
 }
@@ -264,10 +269,10 @@ export function splitParagraphCommand(lines?: readonly string[]): DocCommand {
   if (lines && lines.length < 2) return inputCommand(lines[0] ?? '');
   return function applySplitParagraphCommand(tr, state) {
     let document = state.pendingDoc;
-    let position = state.docSelection.head;
-    if (!isCollapsed(state.docSelection)) {
+    let position = state.textRange.head;
+    if (!isCollapsed(state.textRange)) {
       const deletion = deleteBackwardCommand()(new DocTransaction(), state);
-      const preview = previewDocSelectionDeletion(document, state.docSelection, deletion);
+      const preview = previewDocSelectionDeletion(document, state.textRange, deletion);
       deletion.steps.forEach((step) => tr.addStep(step));
       document = preview.document;
       position = preview.selection.head;
@@ -293,7 +298,7 @@ export function selectAllCommand(): DocCommand {
     const lastOffset = getTextNodeLength(doc, lastPath);
     const head: DocCursorPos = { path: lastPath, offset: lastOffset };
 
-    tr.setSelection({ anchor, head });
+    tr.setTextSelection({ anchor, head });
     tr.setMeta('selectionOnly', true);
 
     return tr;
@@ -313,7 +318,7 @@ export function selectTextUnitCommand(
     const word = words.find((range) => range.start <= offset && offset < range.end) ?? words.at(-1);
     const anchor = docTextFlowPosition(flow, word?.start ?? 0, 'forward');
     const head = docTextFlowPosition(flow, word?.end ?? flow.text.length, 'backward');
-    if (anchor && head) transaction.setSelection({ anchor, head });
+    if (anchor && head) transaction.setTextSelection({ anchor, head });
     transaction.setMeta('selectionOnly', true);
     return transaction;
   };
@@ -332,17 +337,17 @@ export function moveCursorCommand(
   options: Pick<DocNavigationIntent, 'granularity' | 'pageHeight'> = {},
 ): DocCommand {
   return function applyMoveCursorCommand(tr, state) {
-    const range = normalizeSelection(state.docSelection);
+    const range = normalizeSelection(state.textRange);
     const collapse =
       (options.granularity === undefined || options.granularity === DocNavigationGranularity.Grapheme) &&
       !shiftKey &&
-      !isCollapsed(state.docSelection) &&
+      !isCollapsed(state.textRange) &&
       (direction === DocCursorDirection.Left || direction === DocCursorDirection.Right);
     const newHead = collapse
       ? collapseVisualSelection(state, direction) ?? (direction === DocCursorDirection.Left ? range.start : range.end)
       : resolveDocBoundary(state, { direction, ...options }) ?? computeArrowMove(direction, state);
-    const newSel: DocSelection = shiftKey
-      ? { anchor: state.docSelection.anchor, head: newHead }
+    const newSel: DocTextRange = shiftKey
+      ? { anchor: state.textRange.anchor, head: newHead }
       : { anchor: newHead, head: newHead };
 
     if (
@@ -353,13 +358,13 @@ export function moveCursorCommand(
     ) {
       const snapshot = state.lastSnapshot;
       if (snapshot && snapshot.lines.length > 0) {
-        const cursorPt = docCursorToPoint(state.docSelection.head, snapshot);
+        const cursorPt = docCursorToPoint(state.textRange.head, snapshot);
         const preferredX = state.preferredX ?? cursorPt.x;
         tr.setMeta('preferredX', preferredX);
       }
     }
 
-    tr.setSelection(newSel);
+    tr.setTextSelection(newSel);
     tr.setMeta('selectionOnly', true);
 
     return tr;
@@ -370,7 +375,7 @@ export function moveCursorCommand(
 function collapseVisualSelection(state: DocCommandContext, direction: DocCursorDirection): DocCursorPos | null {
   const snapshot = state.lastSnapshot;
   if (!snapshot) return null;
-  const { anchor, head } = state.docSelection;
+  const { anchor, head } = state.textRange;
   const lines = [anchor, head].map((pos) => snapshot.lines[findDocNavigationLine(pos, snapshot)]);
   if (!lines.some((line) => line?.chars.some((char) => char.bidiLevel !== undefined))) return null;
   const a = docCursorToPoint(anchor, snapshot),
@@ -381,7 +386,7 @@ function collapseVisualSelection(state: DocCommandContext, direction: DocCursorD
 
 /** Computes the next cursor position for one arrow-key navigation step. */
 function computeArrowMove(direction: DocCursorDirection, state: DocCommandContext): DocCursorPos {
-  const { head } = state.docSelection;
+  const { head } = state.textRange;
   const doc = state.pendingDoc;
 
   if (direction === DocCursorDirection.Left || direction === DocCursorDirection.Right) {

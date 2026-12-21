@@ -6,7 +6,7 @@ import {
   resolveNode,
   type DocClipboardFragment,
   type DocCursorPos,
-  type DocSelection,
+  type DocTextRange,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
 import { deleteBackwardCommand, type DocCommand } from '../DocCommand';
@@ -16,7 +16,7 @@ import { previewDocSelectionDeletion } from './previewDocSelectionDeletion';
 
 /** Moves a captured text range within one text-block container as a single reversible edit. */
 export function moveDocFragmentCommand(
-  source: DocSelection,
+  source: DocTextRange,
   fragment: DocClipboardFragment,
   target: DocCursorPos,
 ): DocCommand {
@@ -49,7 +49,7 @@ export function moveDocFragmentCommand(
       to = offsetOf(end),
       destination = offsetOf(target);
     if (from === null || to === null || destination === null) return transaction;
-    const deletion = deleteBackwardCommand()(new DocTransaction(), { ...state, docSelection: source });
+    const deletion = deleteBackwardCommand()(new DocTransaction(), { ...state, textRange: source });
     if (!deletion.steps.some((step) => step.ops.length)) return transaction;
     const preview = previewDocSelectionDeletion(state.pendingDoc, source, deletion);
     const after = siblings(preview.document);
@@ -74,7 +74,7 @@ export function moveDocFragmentCommand(
     const insertion = insertDocFragmentCommand(fragment)(new DocTransaction(), {
       ...state,
       pendingDoc: preview.document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
     });
     if (!insertion.steps.some((step) => step.ops.length)) return transaction;
     deletion.steps.forEach((step) => transaction.addStep(step));

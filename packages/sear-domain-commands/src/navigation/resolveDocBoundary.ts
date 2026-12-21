@@ -16,7 +16,7 @@ import { findDocTextPath, findAdjacentDocTextPath } from '../editing/findDocText
 
 /** Resolves semantic boundaries using logical text or optional host-supplied geometry. */
 export function resolveDocBoundary(state: DocCommandContext, intent: DocNavigationIntent): DocCursorPos | null {
-  const { head } = state.docSelection;
+  const { head } = state.textRange;
   const backward = intent.direction === DocCursorDirection.Left || intent.direction === DocCursorDirection.Up;
   const granularity = intent.granularity ?? DocNavigationGranularity.Grapheme;
   if (granularity === DocNavigationGranularity.Grapheme) return null;

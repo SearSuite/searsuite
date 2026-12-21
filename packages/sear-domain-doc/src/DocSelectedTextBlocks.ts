@@ -1,5 +1,5 @@
 import { DocNodeRegistry } from './DocNodeRegistry';
-import { compareCursor, isCollapsed, normalizeSelection, type DocSelection } from './DocSelection';
+import { compareCursor, isCollapsed, normalizeSelection, type DocTextRange } from './DocTextRange';
 import { docTextFlowOffset, readDocTextFlow } from './DocTextFlow';
 import { type RichDocNode } from './RichDocNode';
 
@@ -12,7 +12,7 @@ export interface DocSelectedTextBlock {
 /** Reads covered text blocks; an end cursor at the next block start excludes that block. */
 export function readSelectedDocTextBlocks(
   document: RichDocNode[],
-  selection: DocSelection,
+  selection: DocTextRange,
   nodes?: DocNodeRegistry,
 ): DocSelectedTextBlock[] {
   const { start, end } = normalizeSelection(selection);

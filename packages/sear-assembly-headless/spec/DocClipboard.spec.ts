@@ -1,3 +1,4 @@
+import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 import { createDocKernelEditor } from '@searsuite/sear-assembly-doc-kernel';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
 import { DocClipboardCodecRegistry } from '@searsuite/sear-assembly-doc';
@@ -54,7 +55,7 @@ it('DOC-056 inline paste preserves an occupied destination paragraph formatting'
   const editor = createHeadlessDocEditor({ documentState: { document: documentOf('ORIGINAL') } });
   try {
     const position = { path: [0, 0], offset: 3 };
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: position, head: position } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: position, head: position }) });
     editor.commands.run(PasteDocClipboardCommand, { data: { formats: {
       [DocClipboardMime.Fragment]: JSON.stringify({ kind: 'searsuite.doc-fragment', version: 1,
         blocks: [{ type: 'paragraph', attrs: { spacingAfter: 24 }, content: [{ type: 'text', text: 'X' }] }],
@@ -69,7 +70,7 @@ it('DOC-009 reads detached clipboard formats without mutating the document', () 
   const editor = createHeadlessDocEditor({ documentState: { document: documentOf('ABCDE') } });
   try {
     editor.commands.run(SetDocSelectionCommand, {
-      selection: { anchor: { path: [0, 0], offset: 1 }, head: { path: [0, 0], offset: 3 } },
+      selection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 1 }, head: { path: [0, 0], offset: 3 } }),
     });
     const capture = editor.queries.run(ReadDocClipboardSelectionQuery, undefined)!;
     expect(capture.data.formats[DocClipboardMime.Text]).toBe('BC');
@@ -85,7 +86,7 @@ it('DOC-010 cuts only the captured selection and restores every attribute and id
   const editor = createHeadlessDocEditor({ documentState: { document } });
   try {
     editor.commands.run(SetDocSelectionCommand, {
-      selection: { anchor: { path: [0, 0], offset: 1 }, head: { path: [0, 0], offset: 3 } },
+      selection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 1 }, head: { path: [0, 0], offset: 3 } }),
     });
     const capture = editor.queries.run(ReadDocClipboardSelectionQuery, undefined)!;
     editor.commands.run(CutDocSelectionCommand, capture);
@@ -93,7 +94,7 @@ it('DOC-010 cuts only the captured selection and restores every attribute and id
     editor.commands.run(UndoDocCommand, undefined);
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(document);
     editor.commands.run(SetDocSelectionCommand, {
-      selection: { anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 1 } },
+      selection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 1 } }),
     });
     expect(() => editor.commands.run(CutDocSelectionCommand, capture)).toThrow('selection changed');
     expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('ABCDE');
@@ -147,7 +148,7 @@ it('DOC-028 structured paste preserves rich runs, retains the suffix and allocat
     editor.commands.run(SelectAllDocCommand, undefined);
     const capture = editor.queries.run(ReadDocClipboardSelectionQuery, undefined)!;
     const position = { path: [0, 1], offset: 1 };
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: position, head: position } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: position, head: position }) });
     editor.commands.run(PasteDocClipboardCommand, { data: capture.data });
     expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('ABCABCDD');
     const result = editor.queries.run(ReadDocDocumentQuery, undefined).document;

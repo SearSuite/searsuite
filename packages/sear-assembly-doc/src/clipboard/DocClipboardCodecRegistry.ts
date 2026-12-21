@@ -21,7 +21,7 @@ export class DocClipboardCodecRegistry {
       mimeType: DocClipboardMime.Text,
       priority: 0,
       encode: (fragment) =>
-        fragment.blocks
+        fragment.plainText ?? fragment.blocks
           .map((block) => block.content?.map((node) => ('text' in node ? node.text ?? '' : '')).join('') ?? '')
           .join('\n'),
       decode: (text, context) =>

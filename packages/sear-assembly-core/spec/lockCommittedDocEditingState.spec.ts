@@ -1,3 +1,4 @@
+import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 import { RichDocNode } from '@searsuite/sear-domain-doc';
 import { adoptCommittedDocEditingState, lockCommittedDocEditingState } from '@searsuite/sear-assembly-doc';
 import { type DocEditingState } from '@searsuite/sear-assembly-doc';
@@ -6,10 +7,10 @@ it('revalidates a document after a rejected lock attempt', () => {
   const attrs: Record<string, unknown> = { invalid: () => void 0 };
   const state = {
     pendingDoc: [{ type: 'paragraph', attrs, content: [] }],
-    docSelection: {
+    docSelection: createDocTextSelectionState({
       anchor: { path: [0, 0], offset: 0 },
       head: { path: [0, 0], offset: 0 },
-    },
+    }),
     preferredX: null,
   } as unknown as DocEditingState;
 
@@ -39,10 +40,10 @@ it('detaches retained node-private data and reuses the document for selection ch
   const node = new OpaqueNode();
   const state: DocEditingState = {
     pendingDoc: [node],
-    docSelection: {
+    docSelection: createDocTextSelectionState({
       anchor: { path: [0, 0], offset: 0 },
       head: { path: [0, 0], offset: 0 },
-    },
+    }),
     preferredX: null,
   };
 
@@ -61,7 +62,7 @@ it('detaches retained node-private data and reuses the document for selection ch
 it('rejects opaque mutable values in document attributes', () => {
   const state = {
     pendingDoc: [{ type: 'paragraph', attrs: { updatedAt: new Date() }, content: [] }],
-    docSelection: { anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } },
+    docSelection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } }),
     preferredX: null,
   } as unknown as DocEditingState;
 
@@ -86,7 +87,7 @@ it('does not retain virtual attributes backed by plugin-owned mutable data', () 
   );
   const state: DocEditingState = {
     pendingDoc: [node],
-    docSelection: { anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } },
+    docSelection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } }),
     preferredX: null,
   };
 

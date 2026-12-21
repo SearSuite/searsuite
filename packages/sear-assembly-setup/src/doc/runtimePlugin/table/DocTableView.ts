@@ -72,7 +72,7 @@ export class DocTableView extends DocView {
               revision: ++this.#revision,
               table: table as DocTableViewSnapshot['table'],
             };
-            return renderer.createBlock(snapshot, block, rect, createDocTableViewHost(runtime.commands, snapshot, block.index));
+            return renderer.createBlock(snapshot, block, rect, createDocTableViewHost(runtime.commands, runtime.queries, snapshot, block.index));
           },
         } : {}),
       }),
@@ -88,9 +88,7 @@ export class DocTableView extends DocView {
         this.#coordinates,
         (frame, axis, indices) => measureNativeTableAutoFit(frame, axis, indices, layouts, textLayouts, config),
         () => { if (!runtime.commands.isExecuting()) runtime.commands.run(refreshNativeTableChrome, undefined); },
-        (name) => this.#interactionPipeline(name),
         container.resolve(DocInputBindingRegistry.symbol),
-        container.resolve(DocNodeRegistry.symbol),
         container.resolve(TextShaper.symbol),
         container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
       );
@@ -99,7 +97,6 @@ export class DocTableView extends DocView {
   }
 
   public registerCommands(commands: DocCommandBus): void {
-    this.#nativeInteraction?.registerCommands(commands);
     commands.register(scrollNativeTable, ({ rank, id, offsetX }) => ({
       id: scrollNativeTable.id,
       execute: () => ({ pipeline: Pipeline.fromInvalidation(scrollNativeTable.id, DocContentViewKey)
@@ -109,10 +106,6 @@ export class DocTableView extends DocView {
       id: refreshNativeTableChrome.id,
       execute: () => ({ pipeline: Pipeline.fromInvalidation(refreshNativeTableChrome.id, this.key) }),
     }));
-  }
-
-  public registerQueries(queries: DocQueryRegistry): void {
-    this.#nativeInteraction?.registerQueries(queries);
   }
 
   #interactionPipeline(name: string): Pipeline {

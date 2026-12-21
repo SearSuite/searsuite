@@ -1,4 +1,4 @@
-import type { DocSelection, RichDocNode } from '@searsuite/sear-domain-doc';
+import type { DocTextRange, RichDocNode } from '@searsuite/sear-domain-doc';
 import type { DeleteStringOTOperation, InsertStringOTOperation, NodeSchema } from '@searsuite/sear-domain-ot';
 import { RichDocOT, RichDocOTActionName } from '@searsuite/sear-domain-ot';
 import {
@@ -27,7 +27,7 @@ function makeState(
 ): DocCommandContext {
   return {
     pendingDoc: makeDoc(...paragraphs),
-    docSelection: {
+    textRange: {
       anchor: { path: anchorPath, offset: anchorOffset },
       head: { path: headPath, offset: headOffset },
     },
@@ -36,7 +36,7 @@ function makeState(
   };
 }
 
-function applyTransaction(state: DocCommandContext, tr: DocTransaction): { doc: RichDocNode[]; sel: DocSelection } {
+function applyTransaction(state: DocCommandContext, tr: DocTransaction): { doc: RichDocNode[]; sel: DocTextRange } {
   const allOps = tr.steps.flatMap((s) => s.ops);
   let doc = state.pendingDoc;
   if (allOps.length > 0) {
@@ -44,9 +44,9 @@ function applyTransaction(state: DocCommandContext, tr: DocTransaction): { doc: 
     const newRoot = RichDocOT.apply(root, allOps);
     doc = (newRoot as unknown as { content: RichDocNode[] }).content;
   }
-  let sel = state.docSelection;
+  let sel = state.textRange;
   for (const step of tr.steps) {
-    sel = step.mapSelection(sel, doc);
+    sel = step.mapTextRange(sel, doc);
   }
   return { doc, sel };
 }
@@ -72,7 +72,7 @@ describe('DocTransaction', () => {
     expect(op.p).toEqual([0, 0, 5]);
     expect(op[RichDocOTActionName.StringInsert]).toBe('hello');
 
-    const sel = tr.steps[0].mapSelection(
+    const sel = tr.steps[0].mapTextRange(
       {
         anchor: { path: [0, 0], offset: 5 },
         head: { path: [0, 0], offset: 5 },
@@ -92,7 +92,7 @@ describe('DocTransaction', () => {
     expect(op[RichDocOTActionName.StringDelete]).toBe('lo');
 
     // cursor inside deleted range collapses to start
-    const sel1 = tr.steps[0].mapSelection(
+    const sel1 = tr.steps[0].mapTextRange(
       {
         anchor: { path: [0, 0], offset: 4 },
         head: { path: [0, 0], offset: 4 },
@@ -102,7 +102,7 @@ describe('DocTransaction', () => {
     expect(sel1.anchor.offset).toBe(3);
 
     // cursor after deleted range shifts back
-    const sel2 = tr.steps[0].mapSelection(
+    const sel2 = tr.steps[0].mapTextRange(
       {
         anchor: { path: [0, 0], offset: 10 },
         head: { path: [0, 0], offset: 10 },
@@ -114,16 +114,16 @@ describe('DocTransaction', () => {
 
   it('setSelection replaces selection with no ops', () => {
     const tr = new DocTransaction();
-    const newSel: DocSelection = {
+    const newSel: DocTextRange = {
       anchor: { path: [1, 0], offset: 3 },
       head: { path: [2, 0], offset: 7 },
     };
-    tr.setSelection(newSel);
+    tr.setTextSelection(newSel);
 
     expect(tr.steps).toHaveLength(1);
     expect(tr.steps[0].ops).toHaveLength(0);
     expect(
-      tr.steps[0].mapSelection(
+      tr.steps[0].mapTextRange(
         {
           anchor: { path: [0, 0], offset: 0 },
           head: { path: [0, 0], offset: 0 },
@@ -145,7 +145,7 @@ describe('DocTransaction', () => {
     tr.insertText([0], 5, 'hello');
 
     // mapCursorForInsertText when path is different
-    const sel = tr.steps[0].mapSelection(
+    const sel = tr.steps[0].mapTextRange(
       { anchor: { path: [0, 0], offset: 5 }, head: { path: [0, 1], offset: 5 } },
       [],
     );
@@ -156,7 +156,7 @@ describe('DocTransaction', () => {
     const tr = new DocTransaction();
     tr.deleteText([0], 3, 'lo');
 
-    const sel = tr.steps[0].mapSelection(
+    const sel = tr.steps[0].mapTextRange(
       { anchor: { path: [0, 0], offset: 5 }, head: { path: [0, 0], offset: 5 } },
       [],
     );
@@ -248,8 +248,8 @@ describe('inputCommand', () => {
     // 6. Delete range where selected text is empty string
     const state6 = makeState([''], [0, 0], 0, [0, 0], 0);
     // make it different so isCollapsed is false, but text resolves to empty
-    state6.docSelection.anchor.offset = 0;
-    state6.docSelection.head.offset = 1;
+    state6.textRange.anchor.offset = 0;
+    state6.textRange.head.offset = 1;
     inputCommand('F')(new DocTransaction(), state6);
 
     // 7. Test missing node
@@ -488,7 +488,7 @@ describe('selectAllCommand', () => {
   it('does nothing for empty document', () => {
     const state: DocCommandContext = {
       pendingDoc: [],
-      docSelection: {
+      textRange: {
         anchor: { path: [0, 0], offset: 0 },
         head: { path: [0, 0], offset: 0 },
       },
@@ -511,46 +511,46 @@ describe('moveCursorCommand', () => {
 
     // Left
     let tr = moveCursorCommand('left', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head).toEqual({ path: [0, 0], offset: 0 });
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head).toEqual({ path: [0, 0], offset: 0 });
 
     // Left across paragraph
-    state.docSelection.head = { path: [1, 0], offset: 0 };
-    state.docSelection.anchor = state.docSelection.head;
+    state.textRange.head = { path: [1, 0], offset: 0 };
+    state.textRange.anchor = state.textRange.head;
     tr = moveCursorCommand('left', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head).toEqual({ path: [0, 0], offset: 5 });
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head).toEqual({ path: [0, 0], offset: 5 });
 
     // Left at start
-    state.docSelection.head = { path: [0, 0], offset: 0 };
-    state.docSelection.anchor = state.docSelection.head;
+    state.textRange.head = { path: [0, 0], offset: 0 };
+    state.textRange.anchor = state.textRange.head;
     tr = moveCursorCommand('left', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head).toEqual({ path: [0, 0], offset: 0 });
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head).toEqual({ path: [0, 0], offset: 0 });
 
     // Right
-    state.docSelection.head = { path: [0, 0], offset: 1 };
-    state.docSelection.anchor = state.docSelection.head;
+    state.textRange.head = { path: [0, 0], offset: 1 };
+    state.textRange.anchor = state.textRange.head;
     tr = moveCursorCommand('right', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head).toEqual({ path: [0, 0], offset: 2 });
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head).toEqual({ path: [0, 0], offset: 2 });
 
     // Right across paragraph
-    state.docSelection.head = { path: [0, 0], offset: 5 };
-    state.docSelection.anchor = state.docSelection.head;
+    state.textRange.head = { path: [0, 0], offset: 5 };
+    state.textRange.anchor = state.textRange.head;
     tr = moveCursorCommand('right', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head).toEqual({ path: [1, 0], offset: 0 });
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head).toEqual({ path: [1, 0], offset: 0 });
 
     // Right at end
-    state.docSelection.head = { path: [1, 0], offset: 5 };
-    state.docSelection.anchor = state.docSelection.head;
+    state.textRange.head = { path: [1, 0], offset: 5 };
+    state.textRange.anchor = state.textRange.head;
     tr = moveCursorCommand('right', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head).toEqual({ path: [1, 0], offset: 5 });
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head).toEqual({ path: [1, 0], offset: 5 });
   });
 
   it.each(['a😀b', 'ae\u0301b', 'a👩‍💻b'])('BUG-977 moves across complete graphemes in %s', (text) => {
     const state = makeState([text], [0, 0], text.length, [0, 0], text.length);
     const move = (direction: 'left' | 'right', offset: number) => {
-      state.docSelection.head = { path: [0, 0], offset };
-      state.docSelection.anchor = state.docSelection.head;
+      state.textRange.head = { path: [0, 0], offset };
+      state.textRange.anchor = state.textRange.head;
       const tr = moveCursorCommand(direction, false)(new DocTransaction(), state);
-      return tr.steps[0].mapSelection(state.docSelection, []).head.offset;
+      return tr.steps[0].mapTextRange(state.textRange, []).head.offset;
     };
     const beforeLast = move('left', text.length);
     const beforeGrapheme = move('left', beforeLast);
@@ -572,22 +572,22 @@ describe('moveCursorCommand', () => {
     });
     state.lastSnapshot = { lines: [line('Hello', 0, 0), line('World', 5, 20)] };
     let tr = moveCursorCommand('up', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head.offset).toBe(0);
-    state.docSelection.head.offset = 6;
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head.offset).toBe(0);
+    state.textRange.head.offset = 6;
     tr = moveCursorCommand('up', true)(new DocTransaction(), state);
-    const extended = tr.steps[0].mapSelection(state.docSelection, []);
+    const extended = tr.steps[0].mapTextRange(state.textRange, []);
     expect(extended.anchor.offset).toBe(1);
     expect(extended.head.offset).toBe(1);
     expect(tr.getMeta('preferredX')).toBe(10);
-    state.docSelection.head.offset = 1;
+    state.textRange.head.offset = 1;
     tr = moveCursorCommand('down', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head.offset).toBe(6);
-    state.docSelection.head.offset = 6;
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head.offset).toBe(6);
+    state.textRange.head.offset = 6;
     tr = moveCursorCommand('down', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head.offset).toBe(6);
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head.offset).toBe(6);
     state.lastSnapshot = null;
     tr = moveCursorCommand('up', false)(new DocTransaction(), state);
-    expect(tr.steps[0].mapSelection(state.docSelection, []).head.offset).toBe(6);
+    expect(tr.steps[0].mapTextRange(state.textRange, []).head.offset).toBe(6);
   });
 
   it('moveCursorCommand branches: layout snapshot empty, right at end of doc, left at start', () => {

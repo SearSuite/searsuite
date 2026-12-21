@@ -9,6 +9,7 @@ import { DocEditingStatePlugin, DocRuntimeExtensionRegistry } from '@searsuite/s
 import { PipelineStepExecutorRegistry, PluginManager, SessionStateRegistry } from '@searsuite/sear-assembly-plugin';
 import {
   DocNodeRegistry,
+  DocSelectionRegistry,
   RichTextBlockFlowRegistry,
   RichTextInlineStyleRegistry,
   RichTextLineBoxRegistry,
@@ -39,6 +40,7 @@ export function registerDocKernelServices(
   container.register(SessionStateRegistry.symbol, SessionStateRegistry, Scope.Singleton);
   container.register(DocRuntimeExtensionRegistry.symbol, DocRuntimeExtensionRegistry, Scope.Singleton);
   container.register(DocNodeRegistry.symbol, DocNodeRegistry, Scope.Singleton);
+  container.register(DocSelectionRegistry.symbol, DocSelectionRegistry, Scope.Singleton);
   container.register(RichTextInlineStyleRegistry.symbol, RichTextInlineStyleRegistry, Scope.Singleton);
   container.register(RichTextLineBoxRegistry.symbol, RichTextLineBoxRegistry, Scope.Singleton);
   container.registerFactory(

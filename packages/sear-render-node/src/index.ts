@@ -62,7 +62,7 @@ export { RichTextBlockNode } from './RichTextBlockNode';
 export { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
 export { horizontalScrollbarHeight, horizontalScrollbarGeometry, beginHorizontalScrollbarDrag, paintHorizontalScrollbar, HorizontalScrollbarPresentation, type HorizontalScrollbarAppearance } from './HorizontalScrollbar';
 export { RichTextContentNode } from './RichTextContentNode';
-export { RichTextSelectionNode } from './RichTextSelectionNode';
+export { RichTextSelectionNode, type RichTextSelectionRect } from './RichTextSelectionNode';
 export { RichTextCaretNode, type RichTextCaretInfo } from './RichTextCaretNode';
 export { RichTextCompositionNode } from './RichTextCompositionNode';
 export { RichTextRunNode } from './RichTextRunNode';

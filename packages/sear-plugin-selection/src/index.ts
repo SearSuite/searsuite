@@ -70,3 +70,5 @@ export { SheetDragAxis } from './SheetDragAxis';
 
 export { type SheetSelectionOptions } from './SheetSelectionOptions';
 export { type SheetAxisDragDestination, commitAxisDrag } from './SheetAxisDrag';
+
+export { SheetSelectionProjectionSymbol, type SheetSelectionProjection } from './SheetSelectionOptions';

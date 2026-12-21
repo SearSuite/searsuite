@@ -4,7 +4,7 @@ import {
   buildInlineTextRangePatchPlan,
   resolveNode,
   type RichDocNode,
-  type DocSelection,
+  type DocTextRange,
   readInlineStyleState, sameInlineStyleState,
   type RichTextInlineStyleRegistry,
 } from '@searsuite/sear-domain-doc';
@@ -21,7 +21,7 @@ export function registerSheetEmbeddedInlineStyleObservation(
   observations: ObservationRegistry,
   readSession: () => {
     readonly document: readonly RichDocNode[];
-    readonly selection: DocSelection;
+    readonly selection: DocTextRange;
     readonly typingStyle: Readonly<Record<string, unknown>>;
   } | null,
   inlineStyles: RichTextInlineStyleRegistry,
@@ -34,7 +34,7 @@ export function registerSheetEmbeddedInlineStyleObservation(
 function createSheetEmbeddedInlineStyleObservationSource(
   readSession: () => {
     readonly document: readonly RichDocNode[];
-    readonly selection: DocSelection;
+    readonly selection: DocTextRange;
     readonly typingStyle: Readonly<Record<string, unknown>>;
   } | null,
   inlineStyles: RichTextInlineStyleRegistry,

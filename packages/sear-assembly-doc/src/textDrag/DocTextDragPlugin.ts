@@ -6,7 +6,7 @@ import { createTransaction, type Transaction } from '@searsuite/sear-domain-tran
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
-import { readDocClipboardSelection } from '../clipboard/readDocClipboardSelection';
+import { readDocTextClipboardSelection } from '@searsuite/sear-domain-doc';
 import { DocEditingStatePlugin } from '../input/DocEditingStatePlugin';
 import { DocPlugin, type DocPluginSetupContext, type DocPluginSetupRuntime } from '../plugin/DocPluginContracts';
 import { createDocCommand } from '../plugin/DocPluginCommandUtils';
@@ -79,7 +79,7 @@ export class DocTextDragPlugin extends DocPlugin<DragState> {
   }
   #capture() {
     const { input, nodes } = this.#requireRuntime().document;
-    return readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes);
+    return readDocTextClipboardSelection(input.session.pendingDoc, input.readTextRange(), nodes);
   }
   #stateTransaction(state: DragState): Transaction {
     const transaction = createTransaction(this.key);
@@ -89,7 +89,7 @@ export class DocTextDragPlugin extends DocPlugin<DragState> {
   public registerCommands(commands: DocCommandBus): void {
     commands.register(BeginDocTextDragCommand, ({ position, pointer, operation = 'move' }) =>
       createDocCommand(BeginDocTextDragCommand.id, () => {
-        const selection = this.#requireRuntime().document.input.session.docSelection;
+        const selection = this.#requireRuntime().document.input.readTextRange();
         if (isCollapsed(selection)) return this.#stateTransaction(idle);
         const { start, end } = normalizeSelection(selection);
         return this.#stateTransaction(
@@ -138,7 +138,7 @@ export class DocTextDragPlugin extends DocPlugin<DragState> {
             pipeline.addTransaction(
               'place-caret',
               runtime.document.input.createTransaction((transaction) =>
-                transaction.setSelection({ anchor: state.position!, head: state.position! }),
+                transaction.setTextSelection({ anchor: state.position!, head: state.position! }),
               ),
             );
           } else if (capture && capture.signature === state.source?.signature) {
@@ -149,7 +149,7 @@ export class DocTextDragPlugin extends DocPlugin<DragState> {
                   if (state.operation === 'copy')
                     return insertDocFragmentCommand(capture.fragment)(transaction, {
                       ...context,
-                      docSelection: { anchor: state.target, head: state.target },
+                      textRange: { anchor: state.target, head: state.target },
                     });
                   return moveDocFragmentCommand(
                     capture.selection,
@@ -158,7 +158,7 @@ export class DocTextDragPlugin extends DocPlugin<DragState> {
                   )(transaction, context);
                 }
                 return state.position
-                  ? transaction.setSelection({ anchor: state.position, head: state.position })
+                  ? transaction.setTextSelection({ anchor: state.position, head: state.position })
                   : transaction;
               }),
             );

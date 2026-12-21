@@ -217,7 +217,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   public initializeView(core: SheetPresentationContext): void {
     this.#bindCoreReference(core);
     this.#restartNavigation();
-    this.#rangeDrag?.bind(core, () => this.#owner.getState()[1], this.#rangeDragOwnerToken);
+    this.#rangeDrag?.bind(core, () => this.#owner.readSelectionState()[1], this.#rangeDragOwnerToken);
     if (this.#highlights && !this.#disposeAdditionalHighlight) {
       this.#disposeAdditionalHighlight = this.#highlights.register({
         key: 'sheet.selection.additional',
@@ -270,7 +270,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     if (event.target?.properties.region === CellRegion.Corner && (event.origin?.button ?? 0) !== 0) return;
     if (event.origin?.button === 2 && event.target) {
       const { region, startRowIndex, startColIndex } = event.target.properties;
-      const range = this.#owner.getState()[1];
+      const range = this.#owner.readSelectionState()[1];
       const start = range.getPoint(0);
       const end = range.getPoint(1);
       const insideRows = startRowIndex !== void 0 && startRowIndex >= start[0] && startRowIndex <= end[0];
@@ -484,7 +484,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       return null;
     }
     const dataEngine = searCore.getDataEngine();
-    const state = dataEngine.getDataType<[RectRange, RectRange]>(SheetSelectionPlugin.pluginKey);
+    const state = this.#owner.readSelectionState();
     if (!state) {
       this.#platform?.warn('SheetSelectionPlugin onMouseMove selection state is not found');
       return null;
@@ -611,7 +611,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
         geometry.columnSizes.shape[1] - 1,
         geometry.columnSizes.getLeftBoundaryColIndexByDimension(colPosition),
       );
-      const anchor = this.#selectionOrigin ?? this.#owner.getState()[0].getPoint(0);
+      const anchor = this.#selectionOrigin ?? this.#owner.readSelectionState()[0].getPoint(0);
       const end: Point =
         this.#headerDragMode === 'row'
           ? [row, geometry.columnSizes.shape[1] - 1]
@@ -661,7 +661,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   #fillSelectionFromEdge(direction: 'down' | 'right'): void {
     if (this.#additionalRanges.length) return;
-    const range = this.#owner.getState()[1];
+    const range = this.#owner.readSelectionState()[1];
     const anchor = range.getPoint(0);
     const focus = range.getPoint(1);
     if (anchor[0] < 0 || anchor[1] < 0) return;
@@ -680,7 +680,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   #copyFormulaFromAbove(): void {
     if (this.#additionalRanges.length) return;
-    const range = this.#owner.getState()[1];
+    const range = this.#owner.readSelectionState()[1];
     const cell = range.getPoint(0);
     if (cell[0] <= 0 || cell[1] < 0 || cell.some((value, index) => value !== range.getPoint(1)[index])) return;
     if (this.#readCells()?.getItem(cell[0] - 1, cell[1])?.type !== CellType.Formula) return;
@@ -697,7 +697,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       this.#commands?.run(ClearSelectedContentsCommand, void 0);
       return;
     }
-    const range = this.#owner.getState()[1];
+    const range = this.#owner.readSelectionState()[1];
     const anchor = range.getPoint(0);
     const focus = range.getPoint(1);
     if (anchor[0] < 0 || focus[0] < 0) return;
@@ -708,7 +708,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     const core = this.#requireCore();
     const geometry = readSheetGeometry(core.getDataEngine());
     if (!geometry || geometry.rowSizes.shape[1] === 0 || geometry.columnSizes.shape[1] === 0) return;
-    const current = this.#owner.getState();
+    const current = this.#owner.readSelectionState();
     const active = current[0].getPoint(0);
     const cells = this.#readCells();
     const occupied = (row: number, col: number): boolean => {
@@ -767,8 +767,8 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   #handleSelectionHomeKey(primaryModifier: boolean, shiftKey: boolean): void {
     const cell = shiftKey
-      ? this.#selectionCursor ?? this.#owner.getState()[0].getPoint(0)
-      : this.#owner.getState()[0].getPoint(0);
+      ? this.#selectionCursor ?? this.#owner.readSelectionState()[0].getPoint(0)
+      : this.#owner.readSelectionState()[0].getPoint(0);
     if (cell[0] < 0) return;
     const target: Point = [primaryModifier ? 0 : cell[0], 0];
     this.#selectNavigationTarget(target, shiftKey);
@@ -801,8 +801,8 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     const core = this.#requireCore();
     const geometry = readSheetGeometry(core.getDataEngine());
     const cell = shiftKey
-      ? this.#selectionCursor ?? this.#owner.getState()[0].getPoint(0)
-      : this.#owner.getState()[0].getPoint(0);
+      ? this.#selectionCursor ?? this.#owner.readSelectionState()[0].getPoint(0)
+      : this.#owner.readSelectionState()[0].getPoint(0);
     if (!geometry || cell[0] < 0) return;
     const rows = geometry.rowSizes;
     const scrollManager = core.renderEngine.scrollManager;
@@ -822,8 +822,8 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     const core = this.#requireCore();
     const geometry = readSheetGeometry(core.getDataEngine());
     const cell = shiftKey
-      ? this.#selectionCursor ?? this.#owner.getState()[0].getPoint(0)
-      : this.#owner.getState()[0].getPoint(0);
+      ? this.#selectionCursor ?? this.#owner.readSelectionState()[0].getPoint(0)
+      : this.#owner.readSelectionState()[0].getPoint(0);
     if (!geometry || cell[1] < 0) return;
     const scrollManager = core.renderEngine.scrollManager;
     const scroll = scrollManager.getState();
@@ -843,7 +843,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       this.#executeSelectionCommand(target, target, SheetSelectionSource.Keyboard, true);
       return;
     }
-    const origin = this.#selectionOrigin ?? this.#owner.getState()[0].getPoint(0);
+    const origin = this.#selectionOrigin ?? this.#owner.readSelectionState()[0].getPoint(0);
     const anchor: Point = [Math.min(origin[0], target[0]), Math.min(origin[1], target[1])];
     const focus: Point = [Math.max(origin[0], target[0]), Math.max(origin[1], target[1])];
     this.#executeSelectionCommand(anchor, focus, SheetSelectionSource.Keyboard, true, anchor, anchor, void 0, {
@@ -854,7 +854,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   #handleSelectionSelectRowKey(): void {
     const core = this.#requireCore();
-    const range = this.#owner.getState()[1];
+    const range = this.#owner.readSelectionState()[1];
     const start = range.getPoint(0);
     const end = range.getPoint(1);
     const geometry = readSheetGeometry(core.getDataEngine());
@@ -868,7 +868,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   #handleSelectionSelectColumnKey(): void {
     const core = this.#requireCore();
-    const cell = this.#owner.getState()[0].getPoint(0);
+    const cell = this.#owner.readSelectionState()[0].getPoint(0);
     const geometry = readSheetGeometry(core.getDataEngine());
     if (cell[1] < 0 || !geometry) return;
     this.#executeSelectionCommand(
@@ -879,7 +879,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   }
 
   #handleSelectionEnterKey(shiftKey: boolean): void {
-    const state = this.#owner.getState();
+    const state = this.#owner.readSelectionState();
     const start = state[1].getPoint(0);
     const end = state[1].getPoint(1);
     if (start[0] >= 0 && (start[0] !== end[0] || start[1] !== end[1])) {
@@ -918,7 +918,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   }
 
   #handleSelectionTabKey(shiftKey: boolean): void {
-    const state = this.#owner.getState();
+    const state = this.#owner.readSelectionState();
     const start = state[1].getPoint(0);
     const end = state[1].getPoint(1);
     if (start[0] < 0) return;
@@ -1037,7 +1037,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   ): Node<CellProperties>[] {
     const dataEngine = searCore.getDataEngine();
 
-    const selectionState = dataEngine.getDataType<[RectRange, RectRange]>(SheetSelectionPlugin.pluginKey);
+    const selectionState = this.#owner.readSelectionState();
     if (!selectionState) return [];
     if (selectionState[1].shape.join('') === RectRange.Empty.join('')) return [];
 

@@ -8,7 +8,7 @@ function state(text: string, position: DocCursorPos): commands.DocCommandContext
     pendingDoc: paragraphs.map((text) =>
       DocNodeRegistry.create({ type: 'paragraph', content: [{ type: 'text', text }] }),
     ),
-    docSelection: { anchor: position, head: position },
+    textRange: { anchor: position, head: position },
     preferredX: null,
     lastSnapshot: {
       lines: paragraphs.map((text, index) => ({
@@ -54,7 +54,7 @@ it('DOC-053 document-start navigation resets the preferred column and Down skips
     ['down', {}],
   ] as const) {
     const movement = commands.moveCursorCommand(direction, false, options)(new commands.DocTransaction(), context);
-    for (const step of movement.steps) context.docSelection = step.mapSelection(context.docSelection, context.pendingDoc);
+    for (const step of movement.steps) context.textRange = step.mapTextRange(context.textRange, context.pendingDoc);
     context.preferredX = movement.getMeta<number | null>('preferredX') ?? null;
   }
   const input = commands.inputCommand('X')(new commands.DocTransaction(), context);
@@ -79,7 +79,7 @@ it.each([
       context,
     );
     for (const step of transaction.steps)
-      context.docSelection = step.mapSelection(context.docSelection, context.pendingDoc);
+      context.textRange = step.mapTextRange(context.textRange, context.pendingDoc);
     const input = commands.inputCommand('X')(new commands.DocTransaction(), context);
     const operations = input.steps.flatMap((step) => step.ops);
     const next = apply(context, input);

@@ -121,7 +121,7 @@ export class ParagraphPlugin extends DocPlugin<null> {
 
   #readStyle(): DocParagraphStyleState {
     const { input, nodes } = this.#requireRuntime().document;
-    return readDocParagraphStyleState(input.session.pendingDoc, input.session.docSelection, nodes);
+    return readDocParagraphStyleState(input.session.pendingDoc, input.readSelectedTextRanges(), nodes);
   }
 
   #createLoadDocumentCommand(input: LoadDocumentInput) {
@@ -155,13 +155,12 @@ export class ParagraphPlugin extends DocPlugin<null> {
   #createParagraphAttributeTransaction(key: string, value: unknown | undefined) {
     const runtime = this.#requireRuntime();
     return runtime.document.input.createTransaction((transaction, currentState) => {
-      for (const { path, node } of readSelectedDocTextBlocks(
-        currentState.pendingDoc,
-        currentState.docSelection,
-        currentState.nodes,
-      )) {
-        transaction.updateAttrs(path, key, value, node.attrs[key]);
+      const blocks = new Map<string, ReturnType<typeof readSelectedDocTextBlocks>[number]>();
+      for (const range of runtime.document.input.readSelectedTextRanges()) {
+        for (const block of readSelectedDocTextBlocks(currentState.pendingDoc, range, currentState.nodes))
+          blocks.set(block.path.join('.'), block);
       }
+      for (const { path, node } of blocks.values()) transaction.updateAttrs(path, key, value, node.attrs[key]);
       return transaction;
     }, new DocTransaction());
   }

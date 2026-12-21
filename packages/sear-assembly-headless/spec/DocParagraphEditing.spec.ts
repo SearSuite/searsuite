@@ -1,3 +1,4 @@
+import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 /** @jest-environment node */
 import {
   SetDocSelectionCommand,
@@ -47,7 +48,7 @@ it.each([false, true])(
       end = { path: [1, 0], offset: 0 };
     try {
       editor.commands.run(SetDocSelectionCommand, {
-        selection: reverse ? { anchor: end, head: start } : { anchor: start, head: end },
+        selection: createDocTextSelectionState(reverse ? { anchor: end, head: start } : { anchor: start, head: end }),
       });
       editor.commands.run(SetDocParagraphSpacingAfterCommand, { spacingAfter: 24 });
       expect(
@@ -79,14 +80,14 @@ it('DOC-029 projects paragraph values, mixed selections and undo through headles
       spacingAfterMixed: false,
     });
     const next = { path: [1, 0], offset: 1 };
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: { path: [0, 0], offset: 0 }, head: next } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 0 }, head: next }) });
     expect(editor.queries.run(ReadDocParagraphStyleQuery, undefined)).toMatchObject({
       lineSpacing: null,
       spacingAfter: null,
       lineSpacingMixed: true,
       spacingAfterMixed: true,
     });
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: next, head: next } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: next, head: next }) });
     expect(editor.queries.run(ReadDocParagraphStyleQuery, undefined)).toMatchObject({
       lineSpacing: null,
       spacingAfter: null,

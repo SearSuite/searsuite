@@ -1,3 +1,4 @@
+import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 import { DocCursorManager, SearCoreDoc } from '@searsuite/sear-assembly-core';
 import { InsertDocTextCommand, SetDocSelectionCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
 import { CaptureDocSessionStateCommand, ExportDocStateCommand } from '@searsuite/sear-assembly-doc-kernel';
@@ -146,7 +147,7 @@ describe('DocZoomView', () => {
       const position = view.mapper.resolveCursorFromPointer(input);
       const expected = view.core.resolveCursorFromPoint(line.x, line.y, layout.layoutCache.snapshot);
       expect(position).toEqual(expected);
-      view.editor.commands.run(SetDocSelectionCommand, { selection: { anchor: position, head: position } });
+      view.editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: position, head: position }) });
       const current = view.cursor.getCursor()!;
       const currentScroll = view.scroll.getState();
       expect(view.positions.at(-1)).toEqual([

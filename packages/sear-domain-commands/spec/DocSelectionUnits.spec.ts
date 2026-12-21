@@ -17,12 +17,12 @@ it.each(['word', 'paragraph'] as const)(
     const position = { path: [0, 1], offset: 2 };
     const state: DocCommandContext = {
       pendingDoc: document,
-      docSelection: { anchor: position, head: position },
+      textRange: { anchor: position, head: position },
       preferredX: null,
       lastSnapshot: null,
     };
     const selection = selectTextUnitCommand(position, granularity)(new DocTransaction(), state);
-    for (const step of selection.steps) state.docSelection = step.mapSelection(state.docSelection, document);
+    for (const step of selection.steps) state.textRange = step.mapTextRange(state.textRange, document);
     const transaction = inputCommand('X')(new DocTransaction(), state);
     const operations = transaction.steps.flatMap((step) => step.ops);
     const before = { type: 'doc', content: document };

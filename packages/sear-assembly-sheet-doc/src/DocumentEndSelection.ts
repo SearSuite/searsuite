@@ -1,8 +1,8 @@
-import type { DocSelection } from '@searsuite/sear-domain-doc';
+import type { DocTextRange } from '@searsuite/sear-domain-doc';
 import type { Schema } from '@searsuite/sear-domain-doc-schema';
 
 /** Creates the initial caret at the end of the last text leaf. */
-export function createDocumentEndSelection(document: readonly Schema[]): DocSelection {
+export function createDocumentEndSelection(document: readonly Schema[]): DocTextRange {
   let last: { path: number[]; offset: number } | null = null;
 
   function visit(nodes: readonly Schema[], parentPath: number[]): void {

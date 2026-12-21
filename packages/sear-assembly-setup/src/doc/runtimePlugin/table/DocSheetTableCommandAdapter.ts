@@ -1,3 +1,6 @@
+import { DocSelectionType, DocSelectionUpdateMode, createDocTextSelectionState, getPrimaryDocSelection, isDocTextSelection, DocTableSelectionMode, docPathsEqual, isDocTableSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
+import { resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
+import { SheetAdditionalSelectionMode, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand, ReadSheetAxisDimensionsQuery, SheetResizeAxis } from '@searsuite/sear-plugin-resize';
@@ -29,6 +32,7 @@ export class DocSheetTableCommandAdapter {
   #stopCommands: (() => void) | undefined;
   #stopChanges: (() => void) | undefined;
   #applyingDocChange = false;
+  #draftSessionId: string | undefined;
   readonly #pendingCommands: { id: string; changes: SheetChangesEvent[] }[] = [];
   readonly #translations = new Map<string, (changes: readonly SheetChangesEvent[]) => void>([
     [CommitCellEditCommand.id, (changes) => this.#translateCellChanges(changes)],
@@ -66,7 +70,7 @@ export class DocSheetTableCommandAdapter {
   public getView(): MountedSheet {
     if (this.#view) return this.#view;
     if (!this.#editor) throw new SearError('The embedded table session has been disposed.');
-    this.#view = this.#editor.mount(this.sheetHost, this.#viewportWidth);
+    this.#view = this.#editor.mount({ ...this.sheetHost, selectionProjection: this.#selectionProjection() }, this.#viewportWidth);
     this.#stopChanges = this.#view.observations.subscribe(SheetChangesObservation, (change) => {
       this.#pendingCommands.at(-1)?.changes.push(change);
     });
@@ -85,6 +89,72 @@ export class DocSheetTableCommandAdapter {
     // The mounted Sheet kernel now owns the cells; release the initial projection.
     this.#editor = undefined;
     return this.#view;
+  }
+
+  /** Publishes the shared text selection of the live cell document in its draft scope. */
+  public publishDraftSelection(): void {
+    const host = this.#tableHost, editing = this.#view?.editing;
+    const cell = editing?.readAnchor(), selection = editing?.readSelection();
+    if (!host || !cell || !selection) return;
+    const source = this.#sourceAddresses.get(cell[0])?.get(cell[1]);
+    if (!source) return;
+    this.#draftSessionId ??= this.sheetHost.platform.createId('doc-table-cell-draft');
+    host.setSelection(createDocTextSelectionState({
+      anchor: { path: selection.anchor.path.map(Number), offset: selection.anchor.offset },
+      head: { path: selection.head.path.map(Number), offset: selection.head.offset },
+    }, { tablePath: host.tablePath, cellPath: [...host.tablePath, source.row, source.column],
+      row: cell[0], column: cell[1], sessionId: this.#draftSessionId }));
+  }
+
+  /** Converts a completed draft to the committed table's cell selection. */
+  public finishDraftSelection(): void {
+    const host = this.#tableHost;
+    if (!host) return;
+    const primary = getPrimaryDocSelection(host.readSelection());
+    if (primary && isDocTextSelection(primary) && primary.draft?.sessionId === this.#draftSessionId) {
+      const point = { row: primary.draft!.row, column: primary.draft!.column };
+      host.select({ id: '', groupId: '', type: DocSelectionType.Table, tablePath: host.tablePath,
+        mode: DocTableSelectionMode.Cells, anchor: point, head: point }, DocSelectionUpdateMode.Replace);
+    }
+    this.#draftSessionId = undefined;
+  }
+
+  public get tablePath(): readonly number[] { return this.#tableHost?.tablePath ?? []; }
+
+  #selectionProjection(): SheetSelectionProjection {
+    return {
+      read: () => {
+        const host = this.#tableHost, table = this.#snapshot?.table;
+        if (!host || !table) return { active: null, ranges: [] };
+        const state = host.readSelection();
+        const focus = getPrimaryDocSelection(state);
+        if (focus && isDocTextSelection(focus) && focus.draft && docPathsEqual(focus.draft.tablePath, host.tablePath)) {
+          const point: Point = [focus.draft.row, focus.draft.column];
+          return { active: point, navigation: { origin: point, cursor: point }, ranges: [{ start: point, end: point }] };
+        }
+        const selected = state.selections.filter(isDocTableSelection).filter((item) => docPathsEqual(item.tablePath, host.tablePath));
+        const primary = selected.find((item) => item.id === state.primary?.selectionId);
+        const ordered = primary ? [...selected.filter((item) => item !== primary), primary] : selected;
+        return {
+          active: primary?.mode === DocTableSelectionMode.Cells ? [primary.head.row, primary.head.column] : null,
+          ...(primary ? { navigation: { origin: [primary.anchor.row, primary.anchor.column] as Point,
+            cursor: [primary.head.row, primary.head.column] as Point } } : {}),
+          ranges: ordered.flatMap((item) => {
+            const range = resolveDocTableSelectionRange(item, table as RichDocNode);
+            return range ? [{ start: [...range.getPoint(0)], end: [...range.getPoint(1)] }] : [];
+          }),
+        };
+      },
+      request: (input) => {
+        const host = this.#tableHost;
+        if (!host) return;
+        const mode = input.additionalSelectionMode === SheetAdditionalSelectionMode.AppendCurrent
+          ? DocSelectionUpdateMode.Add : DocSelectionUpdateMode.Replace;
+        host.select({ id: '', groupId: '', type: DocSelectionType.Table, tablePath: host.tablePath,
+          mode: DocTableSelectionMode.Cells, anchor: { row: input.anchor[0], column: input.anchor[1] },
+          head: { row: input.focus[0], column: input.focus[1] } }, mode);
+      },
+    };
   }
 
   public readView(): MountedSheet | undefined {

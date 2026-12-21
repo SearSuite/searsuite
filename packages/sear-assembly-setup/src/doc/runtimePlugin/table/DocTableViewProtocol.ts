@@ -1,3 +1,4 @@
+import { type DocSelectionState, type DocTableSelection, type DocSelectionUpdateMode } from '@searsuite/sear-domain-doc';
 import { type DocCommandDefinition, type DocCommandResult } from '@searsuite/sear-assembly-commands';
 import { type DocTableCommandSource } from '@searsuite/sear-assembly-doc';
 import { type ReadonlyDocNodeSchema, type TableNode } from '@searsuite/sear-domain-doc';
@@ -15,6 +16,10 @@ export interface DocTableViewSnapshot {
 
 /** Doc-owned, revision-bound mutation endpoint for any registered table command. */
 export interface DocTableViewHost {
+  readonly tablePath: readonly number[];
+  readSelection(): DocSelectionState;
+  setSelection(selection: DocSelectionState): void;
+  select(selection: DocTableSelection, mode: DocSelectionUpdateMode): void;
   /** Injects the immutable source and rejects requests using a stale revision. */
   runCommand<Input extends DocTableCommandSource, Result extends DocCommandResult>(
     revision: number,

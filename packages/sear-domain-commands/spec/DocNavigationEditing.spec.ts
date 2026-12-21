@@ -1,8 +1,8 @@
-import { DocNodeRegistry, type DocSelection, type LayoutSnapshot } from '@searsuite/sear-domain-doc';
+import { DocNodeRegistry, type DocTextRange, type LayoutSnapshot } from '@searsuite/sear-domain-doc';
 import { DocTransaction, inputCommand, moveCursorCommand, deleteBackwardCommand, type DocCommandContext } from '../src';
 import { RichDocOT, type NodeSchema } from '@searsuite/sear-domain-ot';
 
-function context(parts = ['ABCDE'], selection?: DocSelection): DocCommandContext {
+function context(parts = ['ABCDE'], selection?: DocTextRange): DocCommandContext {
   const head = { path: [0, 0], offset: 0 };
   return {
     pendingDoc: [
@@ -16,14 +16,14 @@ function context(parts = ['ABCDE'], selection?: DocSelection): DocCommandContext
         })),
       }),
     ],
-    docSelection: selection ?? { anchor: head, head },
+    textRange: selection ?? { anchor: head, head },
     preferredX: null,
     lastSnapshot: null,
   };
 }
 function move(state: DocCommandContext, direction: 'left' | 'right' | 'up', shift = false): void {
   const transaction = moveCursorCommand(direction, shift)(new DocTransaction(), state);
-  for (const step of transaction.steps) state.docSelection = step.mapSelection(state.docSelection, state.pendingDoc);
+  for (const step of transaction.steps) state.textRange = step.mapTextRange(state.textRange, state.pendingDoc);
 }
 function insert(state: DocCommandContext, text = 'X'): string {
   const operations = inputCommand(text)(new DocTransaction(), state).steps.flatMap((step) => step.ops);
@@ -59,10 +59,10 @@ describe('document navigation editing boundaries', () => {
     };
     move(state, 'right');
     expect(insert(state)).toBe('אבXג');
-    state.docSelection = { anchor: { path: [0, 0], offset: 0 }, head: end };
+    state.textRange = { anchor: { path: [0, 0], offset: 0 }, head: end };
     move(state, 'left');
     expect(insert(state)).toBe('אבגX');
-    state.docSelection = { anchor: { path: [0, 0], offset: 0 }, head: end };
+    state.textRange = { anchor: { path: [0, 0], offset: 0 }, head: end };
     move(state, 'right');
     expect(insert(state)).toBe('Xאבג');
   });
@@ -79,9 +79,9 @@ describe('document navigation editing boundaries', () => {
     const state = context(['ABCDE'], { anchor: end, head: start });
     move(state, 'right');
     expect(insert(state)).toBe('ABCXDE');
-    state.docSelection = { anchor: start, head: end };
+    state.textRange = { anchor: start, head: end };
     move(state, 'left', true);
-    expect(state.docSelection).toEqual({ anchor: start, head: { path: [0, 0], offset: 2 } });
+    expect(state.textRange).toEqual({ anchor: start, head: { path: [0, 0], offset: 2 } });
   });
   it('DOC-030 formatting boundaries consume no extra arrow step in either direction', () => {
     const state = context(['A', 'BC', 'DE']);

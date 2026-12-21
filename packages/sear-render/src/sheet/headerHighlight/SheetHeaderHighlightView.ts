@@ -147,7 +147,7 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SheetPresentatio
     if (searCore.isSelectionActive === false) return [];
     const dataEngine = searCore.getDataEngine();
 
-    const selectionState = dataEngine.getDataType<[RectRange, RectRange]>(this.#sheetSelectionPlugin.pluginKey);
+    const selectionState = this.#sheetSelectionPlugin.readSelectionState();
     if (!selectionState) return [];
     // Do not render when selection is empty ([-1,-1,-1,-1]).
     if (selectionState[1].shape.join('') === RectRange.Empty.join('')) return [];
@@ -221,53 +221,27 @@ export class SheetHeaderHighlightView extends ViewExtensionBase<SheetPresentatio
     cornerConfig: { width: number; height: number },
     viewport: ViewportRange,
   ): Node<CellProperties>[] {
-    // Use expanded bounding rect (already includes merged-cell expansion).
-    const bounding = selectionState[1];
-    const anchor = bounding.getPoint(0);
-    const focus = bounding.getPoint(1);
-
-    const rowStart = Math.min(anchor[0], focus[0]);
-    const rowEnd = Math.max(anchor[0], focus[0]);
-    const colStart = Math.min(anchor[1], focus[1]);
-    const colEnd = Math.max(anchor[1], focus[1]);
-
-    // Selection state can transiently contain header-space coordinates (for example -1).
-    // Clamp to data-space indices before querying row/column boundaries.
-    const safeRowStart = Math.max(0, rowStart);
-    const safeRowEnd = Math.max(0, rowEnd);
-    const safeColStart = Math.max(0, colStart);
-    const safeColEnd = Math.max(0, colEnd);
-
-    const nodes: Node<CellProperties>[] = [];
-    nodes.push(
-      ...this.#buildColumnHeaderHighlight(
-        searCore,
-        dataState,
-        pluginConfig,
-        offset,
-        cornerConfig,
-        safeColStart,
-        safeColEnd,
-        true,
-        void 0,
-        viewport,
-      ),
-    );
-    nodes.push(
-      ...this.#buildRowHeaderHighlight(
-        searCore,
-        dataState,
-        pluginConfig,
-        offset,
-        cornerConfig,
-        safeRowStart,
-        safeRowEnd,
-        true,
-        void 0,
-        viewport,
-      ),
-    );
-    return nodes;
+    const ranges = [selectionState[1], ...this.#sheetSelectionPlugin.getAdditionalSelections().map(
+      (range) => new RectRange([[...range.start], [...range.end]]))];
+    const spans = (axis: 0 | 1): [number, number][] => {
+      const intervals = ranges.map((range): [number, number] => {
+        const start = range.getPoint(0)[axis], end = range.getPoint(1)[axis];
+        return [Math.max(0, Math.min(start, end)), Math.max(0, Math.max(start, end))];
+      }).sort((a, b) => a[0] - b[0]);
+      const merged: [number, number][] = [];
+      for (const interval of intervals) {
+        const previous = merged.at(-1);
+        if (previous && interval[0] <= previous[1] + 1) previous[1] = Math.max(previous[1], interval[1]);
+        else merged.push(interval);
+      }
+      return merged;
+    };
+    return [
+      ...spans(1).flatMap(([start, end]) => this.#buildColumnHeaderHighlight(
+        searCore, dataState, pluginConfig, offset, cornerConfig, start, end, true, void 0, viewport)),
+      ...spans(0).flatMap(([start, end]) => this.#buildRowHeaderHighlight(
+        searCore, dataState, pluginConfig, offset, cornerConfig, start, end, true, void 0, viewport)),
+    ];
   }
 
   /**

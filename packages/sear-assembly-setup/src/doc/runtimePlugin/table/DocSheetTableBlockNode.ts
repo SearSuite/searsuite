@@ -1,3 +1,5 @@
+import { DocSelectionPointType, DocTableSelectionMode, type DocCellSelectionPoint } from '@searsuite/sear-domain-doc';
+import { CellRegion } from '@searsuite/sear-render-registry';
 import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
 import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
@@ -80,18 +82,14 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     return this.adapter.getView().hasViewRendering;
   }
 
-  /** Starts selection at a document-world point inside this table. */
-  public startSelection(point: CoordinatePoint): boolean {
-    return this.adapter.getView().selection.start({ x: point.x - this.x, y: point.y - this.y });
-  }
-
-  /** Extends selection from the pointer-down cell even when the pointer leaves the table. */
-  public extendSelection(point: CoordinatePoint): boolean {
-    return this.#view?.selection.extend({ x: point.x - this.x, y: point.y - this.y }) ?? false;
-  }
-
-  public endSelection(point: CoordinatePoint): void {
-    this.#view?.selection.end(this.toSheetPoint(point));
+  /** Maps Sheet grid and header hit geometry to the document selection protocol. */
+  public selectionPoint(point: CoordinatePoint): DocCellSelectionPoint | undefined {
+    const hit = this.adapter.getView().selectionPoint(this.toSheetPoint(point));
+    if (!hit) return undefined;
+    const mode = hit.region === CellRegion.RowHeader ? DocTableSelectionMode.Rows :
+      hit.region === CellRegion.ColumnHeader ? DocTableSelectionMode.Columns :
+      hit.region === CellRegion.Corner ? DocTableSelectionMode.All : DocTableSelectionMode.Cells;
+    return { type: DocSelectionPointType.Cell, tablePath: this.adapter.tablePath, row: hit.row, column: hit.column, mode };
   }
 
   /** Enters the selected cell's lightweight document editor. */
@@ -149,10 +147,8 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
       context.beginPath();
       context.rect(0, 0, this.width, this.height);
       context.clip();
-      if (active) {
-        if (this.isEditing()) this.#view?.editing.paint(context);
-        else this.#view?.selection.paint(context);
-      }
+      if (active && this.isEditing()) this.#view?.editing.paint(context);
+      else if (this.#view?.selection.hasSelection()) this.#view.selection.paint(context);
     } finally {
       context.restore();
     }

@@ -1,3 +1,4 @@
+import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 /** @jest-environment node */
 import {
   SetDocSelectionCommand,
@@ -28,7 +29,7 @@ it('DOC-008 publishes the insertion run style for collapsed selections, includin
   const dispose = editor.observations.subscribe(DocInlineStyleObservation, published);
   const move = (child: number, offset: number) => {
     const position = { path: [0, child], offset };
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: position, head: position } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: position, head: position }) });
   };
   try {
     move(0, 1);
@@ -63,7 +64,7 @@ it('DOC-049 toggles pending bold without changing existing text and clears it wh
   const editor = createHeadlessDocEditor({ documentState: { document } });
   const position = { path: [0, 0], offset: 5 };
   try {
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: position, head: position } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: position, head: position }) });
     editor.commands.run(ToggleDocBoldCommand, undefined);
     expect(editor.queries.run(ReadDocInlineStyleQuery, undefined)['bold'].active).toBe(true);
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(document);
@@ -77,7 +78,7 @@ it('DOC-049 toggles pending bold without changing existing text and clears it wh
     editor.commands.run(UndoDocCommand, undefined);
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(document);
     const start = { path: [0, 0], offset: 0 };
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: start, head: start } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: start, head: start }) });
     expect(editor.queries.run(ReadDocInlineStyleQuery, undefined)['bold'].active).toBe(false);
     editor.commands.run(InsertDocTextCommand, { text: 'X' });
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0]).toMatchObject({

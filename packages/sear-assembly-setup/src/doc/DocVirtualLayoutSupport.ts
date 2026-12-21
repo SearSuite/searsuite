@@ -1,7 +1,7 @@
 import { type collectDocBlockSplice } from '@searsuite/sear-assembly-core';
 import {
   type DocCursorPos,
-  type DocSelection,
+  type DocSelectionState,
   type RichDocNode,
   type RichTextParagraphLayoutDefaults,
 } from '@searsuite/sear-domain-doc';
@@ -35,7 +35,7 @@ export interface DocVirtualLayoutInput {
   readonly viewport: DocEditorViewport;
   readonly verticalAnchor?: DocVerticalBlockAnchor;
   readonly document: readonly RichDocNode[];
-  readonly selection: DocSelection;
+  readonly selection: DocSelectionState;
   readonly cursorVisible: boolean;
   readonly verticalAlign: DocVerticalAlign;
   /** Default text measurement font used for runs without an inline font override. */

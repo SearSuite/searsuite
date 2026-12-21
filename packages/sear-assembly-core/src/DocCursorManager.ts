@@ -1,5 +1,4 @@
-import { type RichTextCaretInfo } from '@searsuite/sear-render-node';
-import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
+import { type RichTextCaretInfo, type RichTextSelectionRect } from '@searsuite/sear-render-node';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 
@@ -17,7 +16,7 @@ export class DocCursorManager {
   public static readonly symbol: symbol = Symbol.for('DocCursorManager');
 
   #info: RichTextCaretInfo | null = null;
-  #selectionRects: PositionRectProps[] = [];
+  #selectionRects: RichTextSelectionRect[] = [];
   #isCommandExecuting: (() => boolean) | null = null;
   #teardownToken: object | null = null;
 
@@ -27,7 +26,7 @@ export class DocCursorManager {
     this.#info = this.#info ? Object.freeze({ ...this.#info }) : null;
     this.#selectionRects = Object.freeze(
       this.#selectionRects.map((rect) => Object.freeze({ ...rect })),
-    ) as PositionRectProps[];
+    ) as RichTextSelectionRect[];
     this.#isCommandExecuting = isCommandExecuting;
     this.#teardownToken = teardownToken;
     Object.freeze(this);
@@ -51,15 +50,15 @@ export class DocCursorManager {
   }
 
   /** Set selection highlight rectangles for the upcoming draw call. */
-  public setSelectionRects(rects: PositionRectProps[]): void {
+  public setSelectionRects(rects: RichTextSelectionRect[]): void {
     this.#assertWritable();
     this.#selectionRects = this.#isCommandExecuting
-      ? (Object.freeze(rects.map((rect) => Object.freeze({ ...rect }))) as PositionRectProps[])
+      ? (Object.freeze(rects.map((rect) => Object.freeze({ ...rect }))) as RichTextSelectionRect[])
       : rects;
   }
 
   /** Read the selection highlight rectangles. */
-  public getSelectionRects(): PositionRectProps[] {
+  public getSelectionRects(): RichTextSelectionRect[] {
     return this.#selectionRects;
   }
 
@@ -68,7 +67,7 @@ export class DocCursorManager {
     this.#assertWritable(teardownToken);
     this.#info = null;
     this.#selectionRects = this.#isCommandExecuting
-      ? (Object.freeze([] as PositionRectProps[]) as unknown as PositionRectProps[])
+      ? (Object.freeze([] as RichTextSelectionRect[]) as unknown as RichTextSelectionRect[])
       : [];
   }
 }

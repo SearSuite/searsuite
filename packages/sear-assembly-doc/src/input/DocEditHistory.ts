@@ -1,21 +1,16 @@
 import { DocEditingStatePlugin, DocEditingTransactionMeta } from './DocEditingStatePlugin';
 
-import type { DocSelection } from '@searsuite/sear-domain-doc';
+import { type DocSelectionState, cloneDocSelectionState } from '@searsuite/sear-domain-doc';
 import { OTClone, RichDocOT, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
 
 interface EditHistoryEntry {
   operations: RichDocOTOperation[];
-  before: DocSelection;
-  after: DocSelection;
+  before: DocSelectionState;
+  after: DocSelectionState;
 }
 
-function cloneSelection(selection: DocSelection): DocSelection {
-  return {
-    anchor: { ...selection.anchor, path: [...selection.anchor.path] },
-    head: { ...selection.head, path: [...selection.head.path] },
-  };
-}
+
 
 /** OT history scoped to one active Sheet embedded-document edit session. */
 export class DocEditHistory {
@@ -34,13 +29,13 @@ export class DocEditHistory {
     return { canUndo: this.#undoStack.length > 0, canRedo: this.#redoStack.length > 0 };
   }
 
-  public record(transaction: Transaction, before: DocSelection, after: DocSelection): void {
+  public record(transaction: Transaction, before: DocSelectionState, after: DocSelectionState): void {
     const operations = transaction.operations as RichDocOTOperation[];
     if (!operations.length || transaction.getMeta<boolean>(DocEditingTransactionMeta.SelectionOnly)) return;
     this.#undoStack.push({
       operations: OTClone(operations),
-      before: cloneSelection(before),
-      after: cloneSelection(after),
+      before: cloneDocSelectionState(before),
+      after: cloneDocSelectionState(after),
     });
     if (this.#undoStack.length > 100) this.#undoStack.shift();
     this.#redoStack.length = 0;
@@ -69,7 +64,7 @@ export class DocEditHistory {
     const operations = action === 'undo' ? RichDocOT.invert(OTClone(entry.operations)) : OTClone(entry.operations);
     const transaction = createTransaction(DocEditingStatePlugin.pluginKey, operations).setMeta(
       DocEditingTransactionMeta.ReplaceSelection,
-      cloneSelection(selection),
+      cloneDocSelectionState(selection),
     );
     this.#apply(transaction);
     source.pop();

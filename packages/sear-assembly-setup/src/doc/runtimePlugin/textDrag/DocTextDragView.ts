@@ -1,3 +1,4 @@
+import { getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
 import {
   BeginDocTextDragCommand,
   UpdateDocTextDragCommand,
@@ -42,7 +43,9 @@ export class DocTextDragView extends DocView {
           const runtime = this.#runtime!,
             interaction = this.#interaction!;
           if ((pointer.button ?? 0) !== 0 || pointer.shiftKey || (pointer.clickCount ?? 1) > 1) return;
-          const selection = runtime.queries.run(ReadDocSelectionQuery, undefined);
+          const state = runtime.queries.run(ReadDocSelectionQuery, undefined);
+          const selection = state.selections.length === 1 ? getPrimaryDocTextRange(state) : undefined;
+          if (!selection) return;
           if (isCollapsed(selection)) return;
           const position = interaction.resolveCursorFromPointer(pointer),
             { start, end } = normalizeSelection(selection);

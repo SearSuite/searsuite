@@ -41,12 +41,15 @@ function getSheetGeometryFields(searCore: SearCoreSheet): {
 }
 
 describe('SheetHeaderHighlightView', () => {
+  let selectionState: [RectRange, RectRange] | null | undefined;
   const makeSelectionPlugin = () =>
     ({
-      pluginKey: { key: 'SheetSelection' },
+      readSelectionState: () => selectionState,
+      getAdditionalSelections: () => [],
     } as unknown as ConstructorParameters<typeof SheetHeaderHighlightView>[0]);
 
   const makeSearCore = (selection: [RectRange, RectRange] | null, rowCount = 100, sheetOffsetX = 50, sheetOffsetY = 24) => {
+    selectionState = selection;
     const dataState = {
       rowSizes: {
         shape: [1, rowCount],
@@ -140,6 +143,7 @@ describe('SheetHeaderHighlightView', () => {
 
     const core1 = makeSearCore(empty).searCore;
     // mock missing selection
+    selectionState = undefined;
     jest.spyOn(core1.getDataEngine(), 'getDataType').mockImplementation((key: any) => {
       if (key?.key === 'SheetSelection') return undefined;
       if (key === SheetDataPlugin.pluginKey) return { sheetData: {} };

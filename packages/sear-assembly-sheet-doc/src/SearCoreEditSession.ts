@@ -5,7 +5,7 @@ import {
   type SheetTextSelection,
 } from '@searsuite/sear-assembly-doc';
 import {
-  type DocSelection,
+  type DocTextRange,
   getDocumentOffset,
   paraText,
   resolveTextContent,
@@ -36,7 +36,7 @@ export class SearCoreEditSession implements SheetEditSession {
   readonly #onStyleChange: () => void;
   readonly #onHistoryChange: () => void;
   readonly #ownerToken: object;
-  #pointerAnchor: DocSelection | null = null;
+  #pointerAnchor: DocTextRange | null = null;
   #cursor: SheetCursorState | null = null;
   #disposed = false;
   #finished = false;

@@ -1,3 +1,4 @@
+import { createDocTextSelectionState, getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
 import {
   ClearDocCompositionCommand,
   ConvertDocTableToSheetCommand,
@@ -332,14 +333,14 @@ describe('independent document business runtime', () => {
     const first = createHeadlessDocEditor({ documentState: { document: documentOf('Hello') } });
     first.commands.run(InsertDocTextCommand, { text: 'A' });
     first.commands.run(SetDocSelectionCommand, {
-      selection: { anchor: { path: [0, 0], offset: 2 }, head: { path: [0, 0], offset: 2 } },
+      selection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 2 }, head: { path: [0, 0], offset: 2 } }),
     });
     const document = first.queries.run(ReadDocDocumentQuery, undefined).document,
       sessionState = first.commands.run(CaptureDocSessionStateCommand, void 0).sessionState;
     first.destroy();
     const restored = createHeadlessDocEditor({ documentState: { document }, sessionState });
     try {
-      expect(restored.queries.run(ReadDocSelectionQuery, void 0).head.offset).toBe(2);
+      expect(getPrimaryDocTextRange(restored.queries.run(ReadDocSelectionQuery, void 0))!.head.offset).toBe(2);
       restored.commands.run(UndoDocCommand, void 0);
       expect(restored.queries.run(ReadDocTextQuery, undefined)).toBe('Hello');
     } finally {
@@ -355,7 +356,7 @@ describe('document business and presentation boundaries', () => {
     });
     try {
       const cursor = { path: [1, 0], offset: 5 };
-      editor.commands.run(SetDocSelectionCommand, { selection: { anchor: cursor, head: cursor } });
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: cursor, head: cursor }) });
       const before = editor.queries.run(ReadDocCommittedStateQuery, undefined).document;
 
       editor.commands.run(SplitDocParagraphCommand, undefined);
@@ -368,7 +369,7 @@ describe('document business and presentation boundaries', () => {
       expect(after[2].content[0]).toMatchObject({ text: ' world' });
       expect(before[1].content[0]).toMatchObject({ text: 'Hello world' });
       expect(Object.isFrozen(after[2].content[0])).toBe(true);
-      expect(editor.queries.run(ReadDocSelectionQuery, undefined).head).toEqual({ path: [2, 0], offset: 0 });
+      expect(getPrimaryDocTextRange(editor.queries.run(ReadDocSelectionQuery, undefined))!.head).toEqual({ path: [2, 0], offset: 0 });
     } finally {
       editor.destroy();
     }

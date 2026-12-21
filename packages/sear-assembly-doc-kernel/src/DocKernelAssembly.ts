@@ -165,6 +165,7 @@ export function prepareDocKernel(
       kernel.enforceTeardownBoundary(ownerToken);
       sealDocPluginTeardownWrites(plugins, assertWrite);
       DocNodeRegistry.prototype.enforceWriteBoundary.call(runtime.document.nodes, assertWrite);
+      runtime.document.input.selectionRegistry.enforceWriteBoundary(assertWrite);
       runtime.document.inlineStyles.enforceWriteBoundary(assertWrite);
       runtime.document.lineBoxes.enforceWriteBoundary(assertWrite);
       runtime.document.blockFlows.enforceWriteBoundary(assertWrite);

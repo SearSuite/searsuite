@@ -6,7 +6,10 @@ import {
   type UpdateAttrsOTOperation,
 } from '@searsuite/sear-domain-ot';
 import {
-  type DocSelection,
+  type DocTextRange,
+  type DocSelectionState,
+  createDocTextSelectionState,
+  getPrimaryDocTextRange,
   type DocCursorPos,
   type RichDocNode,
   type TextNode,
@@ -111,7 +114,7 @@ export class DocTransaction {
 
     this.addStep({
       ops: [op],
-      mapSelection(sel) {
+      mapTextRange(sel) {
         return {
           anchor: mapCursorForInsertText(sel.anchor, insertPath, insertOffset, textLen),
           head: mapCursorForInsertText(sel.head, insertPath, insertOffset, textLen),
@@ -140,7 +143,7 @@ export class DocTransaction {
 
     this.addStep({
       ops: [op],
-      mapSelection(sel) {
+      mapTextRange(sel) {
         return {
           anchor: mapCursorForDeleteText(sel.anchor, deletePath, deleteOffset, deleteLen),
           head: mapCursorForDeleteText(sel.head, deletePath, deleteOffset, deleteLen),
@@ -164,7 +167,7 @@ export class DocTransaction {
 
     this.addStep({
       ops: [op],
-      mapSelection(sel) {
+      mapTextRange(sel) {
         return sel;
       },
     });
@@ -185,7 +188,7 @@ export class DocTransaction {
 
     this.addStep({
       ops: [op],
-      mapSelection(sel) {
+      mapTextRange(sel) {
         return sel;
       },
     });
@@ -200,7 +203,7 @@ export class DocTransaction {
     };
     this.addStep({
       ops: [op],
-      mapSelection(sel) {
+      mapTextRange(sel) {
         return sel;
       },
     });
@@ -210,7 +213,7 @@ export class DocTransaction {
   /** Applies one inline text-style property to the selected range using RichDoc OT operations. */
   public setInlineTextStyle(
     doc: RichDocNode[],
-    selection: DocSelection,
+    selection: DocTextRange,
     property: string,
     value: unknown | null,
     patchAttrs: InlineTextRangeAttrsPatcher = createInlineTextStyleAttrsPatcher(property, value),
@@ -252,7 +255,7 @@ export class DocTransaction {
         hasOnlyTextStyleAttrChange(patch.oldNode.attrs, firstReplacement.attrs)
       ) {
         this.updateAttrs(
-          [patch.blockIndex, patch.childIndex],
+          patch.path,
           'textStyle',
           nextTextStyle,
           patch.oldNode.attrs['textStyle'],
@@ -261,13 +264,13 @@ export class DocTransaction {
       }
 
       operations.push({
-        p: [patch.blockIndex, patch.childIndex],
+        p: patch.path,
         [RichDocOTActionName.NodeDelete]: patch.oldNode,
         [RichDocOTActionName.NodeInsert]: firstReplacement,
       } as RichDocOTOperation);
       remainingReplacement.forEach((node, replacementIndex) => {
         operations.push({
-          p: [patch.blockIndex, patch.childIndex + replacementIndex + 1],
+          p: [...patch.path.slice(0, -1), patch.childIndex + replacementIndex + 1],
           [RichDocOTActionName.NodeInsert]: node,
         } as RichDocOTOperation);
       });
@@ -276,7 +279,8 @@ export class DocTransaction {
     if (operations.length > 0) {
       this.addStep({
         ops: operations,
-        mapSelection(sel) {
+        mapsTextPaths: true,
+        mapTextRange(sel) {
           return {
             anchor: mapInlineTextRangePatchCursor(sel.anchor, patches),
             head: mapInlineTextRangePatchCursor(sel.head, patches),
@@ -292,11 +296,17 @@ export class DocTransaction {
    * @param sel - Selection that should be active after this transaction.
    * @returns The current transaction for chaining.
    */
-  public setSelection(sel: DocSelection): this {
+  public setTextSelection(sel: DocTextRange): this {
+    return this.setSelection(createDocTextSelectionState(sel));
+  }
+
+  /** Replaces the complete selection collection. */
+  public setSelection(selection: DocSelectionState): this {
     this.addStep({
       ops: [],
-      mapSelection() {
-        return sel;
+      selection,
+      mapTextRange(range) {
+        return getPrimaryDocTextRange(selection) ?? range;
       },
     });
     return this;

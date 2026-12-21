@@ -197,7 +197,7 @@ export {
   type DocSessionState,
 } from './doc/createDocEditor';
 export { DocCaretState } from './doc/DocCaretState';
-export { DocInputBindingRegistry, type DocSelectionDragContribution, type DocSelectionDragHandler } from './doc/DocInputBindingRegistry';
+export { DocInputBindingRegistry, type DocSelectionPointResolver } from './doc/DocInputBindingRegistry';
 export {
   DocRenderLayoutService,
   type DocRenderLayout,
@@ -248,7 +248,6 @@ export type {
   DocTableViewNode,
   DocTableViewSnapshot,
 } from './doc/runtimePlugin/table/DocTableViewProtocol';
-export { NativeDocTableSelectionKind, ReadNativeDocTableSelectionQuery, type NativeDocTableSelection } from './doc/runtimePlugin/table/NativeDocTableInteraction';
 
 export {
   SheetView,

@@ -1,13 +1,13 @@
-import { cloneRichDocument, type DocSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
+import { cloneRichDocument, type DocTextRange, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { RichDocOT, type NodeSchema } from '@searsuite/sear-domain-ot';
 import { type DocTransaction } from '../DocTransaction';
 
 /** Continues planning after selection deletion without cloning untouched document blocks. */
 export function previewDocSelectionDeletion(
   document: RichDocNode[],
-  selection: DocSelection,
+  selection: DocTextRange,
   transaction: DocTransaction,
-): { document: RichDocNode[]; selection: DocSelection } {
+): { document: RichDocNode[]; selection: DocTextRange } {
   const working = [...document];
   const operations = transaction.steps.flatMap((step) => step.ops);
   const touched = new Set(operations.filter((operation) => operation.p.length > 1).map((operation) => operation.p[0]));
@@ -17,6 +17,6 @@ export function previewDocSelectionDeletion(
   const root = RichDocOT.apply({ type: 'doc', content: working } as NodeSchema, operations);
   const result = root.content as RichDocNode[];
   let nextSelection = selection;
-  for (const step of transaction.steps) nextSelection = step.mapSelection(nextSelection, result);
+  for (const step of transaction.steps) nextSelection = step.mapTextRange(nextSelection, result);
   return { document: result, selection: nextSelection };
 }

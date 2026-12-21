@@ -1,3 +1,4 @@
+import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 /** @jest-environment node */
 import {
   InsertDocSoftBreakCommand,
@@ -23,7 +24,7 @@ it('DOC-016 keeps inline breaks in one rich paragraph and supports atomic deleti
   const editor = createHeadlessDocEditor({ documentState: { document } });
   const at = (index: number, offset: number) => {
     const position = { path: [0, index], offset };
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: position, head: position } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: position, head: position }) });
   };
   try {
     at(0, 1);
@@ -42,7 +43,7 @@ it('DOC-016 keeps inline breaks in one rich paragraph and supports atomic deleti
     editor.commands.run(UndoDocCommand, undefined);
     const start = { path: [0, 0], offset: 0 },
       end = { path: [0, 3], offset: 1 };
-    editor.commands.run(SetDocSelectionCommand, { selection: { anchor: start, head: end } });
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: start, head: end }) });
     expect(editor.queries.run(ReadDocClipboardSelectionQuery, undefined)?.data.formats[DocClipboardMime.Text]).toBe(
       'A\nB',
     );

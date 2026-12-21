@@ -1,6 +1,6 @@
 import { defineDocImmutableQuery, defineDocQuery, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type DocEditingStatePlugin } from '@searsuite/sear-assembly-doc';
-import { type DocSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
+import { type DocSelectionState, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type DocDocumentSessionCoordinator } from './DocDocumentSessionCoordinator';
 import { type DocDocumentState } from './DocKernelContracts';
 
@@ -9,12 +9,12 @@ export const ReadDocDocumentQuery = defineDocQuery<void, DocDocumentState>('doc.
 /** Reads plain text from the committed document. */
 export const ReadDocTextQuery = defineDocQuery<void, string>('doc.readText');
 /** Reads detached document selection coordinates. */
-export const ReadDocSelectionQuery = defineDocQuery<void, DocSelection>('doc.readSelection');
+export const ReadDocSelectionQuery = defineDocQuery<void, DocSelectionState>('doc.readSelection');
 
 /** Retainable committed data for incremental presentation and other read-only consumers. */
 export interface DocCommittedState {
   readonly document: readonly RichDocNode[];
-  readonly selection: DocSelection;
+  readonly selection: DocSelectionState;
 }
 export const ReadDocCommittedStateQuery = defineDocImmutableQuery<void, DocCommittedState>('doc.readCommittedState');
 

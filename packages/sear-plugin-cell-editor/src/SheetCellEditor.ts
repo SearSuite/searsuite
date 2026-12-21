@@ -64,7 +64,7 @@ import { type ObservationRegistry } from '@searsuite/sear-foundation-subscriptio
 import { SheetFormulaBarObservation, type SheetFormulaBarState } from './SheetFormulaBarObservation';
 import {
   RichDocNode,
-  DocSelection,
+  DocTextRange,
   normalizeDocForEdit,
   stringToRichDoc,
   isDocSemanticallyEmpty,
@@ -224,7 +224,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   #initialEditSnapshot: string | null = null;
   #sessionState: {
     pendingDoc: RichDocNode[];
-    docSelection: DocSelection;
+    docSelection: DocTextRange;
     preferredX: number | null;
     lastSnapshot: null;
   } = {
@@ -239,7 +239,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   }
 
   /** Returns the active document selection for host diagnostics and adapters. */
-  public getDocumentSelection(): DocSelection {
+  public getDocumentSelection(): DocTextRange {
     const { anchor, head } = this.#session.docSelection;
     return {
       anchor: { path: [...anchor.path], offset: anchor.offset },
@@ -298,7 +298,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   }
 
   #readFormulaBarState(): SheetFormulaBarState {
-    const selection = this.#selectionPlugin.getState();
+    const selection = this.#selectionPlugin.readSelectionState();
     const activeCell = selection[0].getPoint(0);
     const merged =
       activeCell[0] >= 0 && activeCell[1] >= 0 ? this.#mergePlugin.isMergedCell(activeCell[0], activeCell[1]) : null;
@@ -325,10 +325,10 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
         text,
         editing: true,
         selectionStart: editSelection
-          ? getDocumentOffset(editDocument, editSelection.anchor as DocSelection['anchor'])
+          ? getDocumentOffset(editDocument, editSelection.anchor as DocTextRange['anchor'])
           : text.length,
         selectionEnd: editSelection
-          ? getDocumentOffset(editDocument, editSelection.head as DocSelection['head'])
+          ? getDocumentOffset(editDocument, editSelection.head as DocTextRange['head'])
           : text.length,
       };
     }
@@ -369,7 +369,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
 
   #handleStartEditingKey(): void {
     if (this.#isEditing) return;
-    const cell = this.#selectionPlugin.getState()[0].getPoint(0);
+    const cell = this.#selectionPlugin.readSelectionState()[0].getPoint(0);
     if (cell[0] < 0 || cell[1] < 0) return;
     this.#openCellEditor(cell[0], cell[1], false);
   }
@@ -510,10 +510,10 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     let update;
     if (input.kind === TextInputKind.Text) {
       const anchorOffset = selectionBefore
-        ? getDocumentOffset(documentBefore, selectionBefore.anchor as DocSelection['anchor'])
+        ? getDocumentOffset(documentBefore, selectionBefore.anchor as DocTextRange['anchor'])
         : before.length;
       const headOffset = selectionBefore
-        ? getDocumentOffset(documentBefore, selectionBefore.head as DocSelection['head'])
+        ? getDocumentOffset(documentBefore, selectionBefore.head as DocTextRange['head'])
         : before.length;
       const start = Math.min(anchorOffset, headOffset);
       const end = Math.max(anchorOffset, headOffset);
@@ -525,19 +525,19 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
         return;
       }
       const caret = selectionBefore
-        ? getDocumentOffset(documentBefore, selectionBefore.head as DocSelection['head'])
+        ? getDocumentOffset(documentBefore, selectionBefore.head as DocTextRange['head'])
         : null;
       const collapsed =
         selectionBefore &&
-        getDocumentOffset(documentBefore, selectionBefore.anchor as DocSelection['anchor']) === caret;
+        getDocumentOffset(documentBefore, selectionBefore.anchor as DocTextRange['anchor']) === caret;
       if (input.text === ')' && collapsed && caret !== null && this.#formulaAutoClose.consume(caret, before)) {
         const next = formulaDocumentPosition(documentBefore, caret + 1);
         update = session.setSelection({ anchor: next, head: next });
       } else update = session.handleInput({ type: 'insertText', text: input.text });
     } else if (input.kind === 'delete') {
       if (input.byWord && selectionBefore) {
-        const anchor = getDocumentOffset(documentBefore, selectionBefore.anchor as DocSelection['anchor']);
-        const head = getDocumentOffset(documentBefore, selectionBefore.head as DocSelection['head']);
+        const anchor = getDocumentOffset(documentBefore, selectionBefore.anchor as DocTextRange['anchor']);
+        const head = getDocumentOffset(documentBefore, selectionBefore.head as DocTextRange['head']);
         if (anchor === head) {
           const other =
             input.direction === 'forward' ? nextWordBoundary(before, head) : previousWordBoundary(before, head);
@@ -550,7 +550,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       update = session.handleInput({ type: 'deleteContent', direction: input.direction ?? 'backward' });
     } else if (input.kind === 'lineBoundary') {
       const head = selectionBefore
-        ? getDocumentOffset(documentBefore, selectionBefore.head as DocSelection['head'])
+        ? getDocumentOffset(documentBefore, selectionBefore.head as DocTextRange['head'])
         : before.length;
       const target =
         input.boundary === 'start'
@@ -565,7 +565,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       });
     } else if (input.kind === 'wordBoundary') {
       const head = selectionBefore
-        ? getDocumentOffset(documentBefore, selectionBefore.head as DocSelection['head'])
+        ? getDocumentOffset(documentBefore, selectionBefore.head as DocTextRange['head'])
         : before.length;
       const target =
         input.boundary === 'previous' ? previousWordBoundary(before, head) : nextWordBoundary(before, head);
@@ -634,8 +634,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const selection = session.getSelection();
     if (
       !selection ||
-      getDocumentOffset(document, selection.anchor as DocSelection['anchor']) !==
-        getDocumentOffset(document, selection.head as DocSelection['head'])
+      getDocumentOffset(document, selection.anchor as DocTextRange['anchor']) !==
+        getDocumentOffset(document, selection.head as DocTextRange['head'])
     ) {
       this.#formulaAnalysis = null;
       this.#publishFormulaAssist({
@@ -648,7 +648,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       return;
     }
     const text = document.map(paraText).join('\n');
-    const caret = getDocumentOffset(document, selection.head as DocSelection['head']);
+    const caret = getDocumentOffset(document, selection.head as DocTextRange['head']);
     this.#formulaAnalysis = analyzeFormulaInput(text, caret, registry);
     const diagnostic =
       this.#formulaParser && this.#formulaAnalysis.suggestions.length === 0
@@ -736,8 +736,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const selection = session.getSelection();
     if (!selection) return;
     const text = document.map(paraText).join('\n');
-    const anchor = getDocumentOffset(document, selection.anchor as DocSelection['anchor']);
-    const head = getDocumentOffset(document, selection.head as DocSelection['head']);
+    const anchor = getDocumentOffset(document, selection.anchor as DocTextRange['anchor']);
+    const head = getDocumentOffset(document, selection.head as DocTextRange['head']);
     const cycle = cycleFormulaReference(text, Math.min(anchor, head), Math.max(anchor, head));
     if (!cycle) return;
     session.setSelection({
@@ -1000,8 +1000,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const document = session.getDocument() as RichDocNode[];
     const selection = session.getSelection();
     if (!selection) return '';
-    const anchor = getDocumentOffset(document, selection.anchor as DocSelection['anchor']);
-    const head = getDocumentOffset(document, selection.head as DocSelection['head']);
+    const anchor = getDocumentOffset(document, selection.anchor as DocTextRange['anchor']);
+    const head = getDocumentOffset(document, selection.head as DocTextRange['head']);
     return document.map(paraText).join('\n').slice(Math.min(anchor, head), Math.max(anchor, head));
   }
 
@@ -1012,8 +1012,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const text = document.map(paraText).join('\n');
     const selection = session.getSelection();
     if (!selection) return null;
-    const start = getDocumentOffset(document, selection.anchor as DocSelection['anchor']);
-    const end = getDocumentOffset(document, selection.head as DocSelection['head']);
+    const start = getDocumentOffset(document, selection.anchor as DocTextRange['anchor']);
+    const end = getDocumentOffset(document, selection.head as DocTextRange['head']);
     if (!canPickFormulaReference(text, end)) return null;
     const cell = this.getState()[0].getPoint(0);
     return {
@@ -1121,7 +1121,9 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       ? this.#buildCancelPipeline(name)
       : this.#buildCommitPipeline(name, input?.fillSelection, input?.minimumRowHeight);
     if (nextSelection) {
-      pipeline.add(SheetCellEditorPipelineStepName.SelectCell, this.#createSelectionTransaction(nextSelection));
+      this.#selectionPlugin.appendSelection(pipeline, {
+        anchor: nextSelection.anchor, focus: nextSelection.focus,
+      }, SheetCellEditorPipelineStepName.SelectCell);
       pipeline.addInteraction(SheetSelectionPipelineStepName.RecordSelectionChange, {
         type: SheetSelectionInteractionName.Changed,
         anchor: nextSelection.anchor,
@@ -1465,18 +1467,6 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     pipeline.addPostCommit('finish-cell-edit', () => this.#finishEditSession('commit'));
 
     return pipeline;
-  }
-
-  #createSelectionTransaction(selection: {
-    readonly anchor: Point;
-    readonly focus: Point;
-    readonly active?: Point;
-  }): Transaction {
-    const operations = [
-      createUpdateRectOTOperation([0], selection.active ?? selection.anchor, selection.active ?? selection.focus),
-      createUpdateRectOTOperation([1], selection.anchor, selection.focus),
-    ];
-    return createSheetTransaction(this.#selectionPlugin.pluginKey, operations);
   }
 
   #appendEditExitInteraction(pipeline: Pipeline, reason: SheetCellEditorExitReason): void {

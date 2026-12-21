@@ -36,7 +36,7 @@ import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 
 import { FormulaSourceProviderRegistry } from '@searsuite/sear-plugin-formula';
 
-import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
+import { SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 
 /** Registers selection and document editing without native input or drawing services. */
 export function registerSheetEditingFeatures(container: Container, manager: PluginManager): void {
@@ -64,6 +64,7 @@ export function registerSheetCellEditingFeatures(container: Container, manager: 
         ownerData: container.resolve<SheetClipboardTransferRegistry>(SheetClipboardTransferRegistry.symbol),
         interactionReducers: container.resolve<SheetInteractionReducerRegistry>(SheetInteractionReducerRegistry.symbol),
         platform: container.resolve<Platform>(Platform.symbol),
+        ...(container.hasBinding(SheetSelectionProjectionSymbol) ? { projection: container.resolve<SheetSelectionProjection>(SheetSelectionProjectionSymbol) } : {}),
       }),
     Scope.Singleton,
   );

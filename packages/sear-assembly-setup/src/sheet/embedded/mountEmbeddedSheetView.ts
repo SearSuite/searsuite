@@ -1,4 +1,4 @@
-import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
+import { SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
@@ -74,6 +74,7 @@ import { createSheetTextClipboardHandlers } from '../runtimePlugin/clipboard/cre
 
 export interface EmbeddedSheetHost {
   readonly renderContext: RenderContext;
+  readonly selectionProjection?: SheetSelectionProjection;
   readonly textShaper: TextShaper;
   readonly platform: Platform;
   readonly requestInteractionRender: () => void;
@@ -116,6 +117,7 @@ function assembleEmbeddedSheetView(
   container.registerBorrowedInstance(RenderContext.symbol, host.renderContext);
   container.registerBorrowedInstance(TextShaper.symbol, host.textShaper);
   container.registerBorrowedInstance(Platform.symbol, host.platform);
+  if (host.selectionProjection) container.registerBorrowedInstance(SheetSelectionProjectionSymbol, host.selectionProjection);
   const business = createEmbeddedSheetKernel(container, projection, {
     sheetOffsetX: headerOffset.x,
     sheetOffsetY: headerOffset.y,
@@ -316,6 +318,7 @@ function assembleEmbeddedSheetView(
   const editing = {
     isEditing: () => owner.isEditing(),
     readAnchor: () => owner.isEditing() ? owner.getState()[0].getPoint(0) : undefined,
+    readSelection: () => owner.readEditModel()?.getSelection(),
     contains(point: { x: number; y: number }): boolean {
       const rect = editingView.getEditRect();
       return !!rect && point.x >= headerOffset.x && contains(rect, toWorldPoint(point));
@@ -402,16 +405,15 @@ function assembleEmbeddedSheetView(
   }
 
   let lastPointer: EventWithOffsetAndTarget<CellProperties> | undefined;
-  const selection = mountEmbeddedSheetSelection(selectionView, editorRuntime, queries, (point, clamp) => {
-    const local = clamp
-      ? {
-          x: Math.max(headerOffset.x, Math.min(viewportRect().width - 1, point.x)),
-          y: Math.max(headerOffset.y, Math.min(surface.height - 1, point.y)),
-        }
-      : point;
-    const view = coordinates.worldToView(local, { x: 0, y: 0 });
-    return { origin: { ...lastPointer?.origin, offsetX: view.x, offsetY: view.y }, target: hit(local) } as EventWithOffsetAndTarget<CellProperties>;
-  }, headerOffset);
+  const selection = mountEmbeddedSheetSelection(selectionView, editorRuntime, queries, headerOffset);
+
+  function selectionPoint(point: CoordinatePoint) {
+    const target = hit(point)?.properties;
+    if (!target) return undefined;
+    const region = target.region;
+    return { row: target.startRowIndex ?? 0, column: target.startColIndex ?? 0, region };
+  }
+
 
   function leavePointer(): void {
     scrollbar.setHovered(false, false);
@@ -484,6 +486,7 @@ function assembleEmbeddedSheetView(
 
   return {
     selection,
+    selectionPoint,
     editing,
     clipboard,
     cancelCut(): boolean {

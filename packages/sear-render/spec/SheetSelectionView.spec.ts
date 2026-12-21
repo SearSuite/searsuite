@@ -9,7 +9,7 @@ import { SheetSelectionRenderSemantics } from '../src/sheet/selection/SheetSelec
 
 function renderSelection(active: Point, start: Point, end: Point, merge?: Rect) {
   const view = new SheetSelectionView(
-    {} as never,
+    { readSelectionState: () => [new Rect([active, end]), new Rect([start, end])], getAdditionalSelections: () => [] } as never,
     {
       isMergedCell: (row: number, col: number) =>
         merge &&

@@ -1,7 +1,7 @@
-import type { DocSelection } from '@searsuite/sear-domain-doc';
+import type { DocTextRange } from '@searsuite/sear-domain-doc';
 
 /** Returns a detached copy of a runtime selection for boundary hand-off. */
-export function cloneSelection(selection: DocSelection): DocSelection {
+export function cloneSelection(selection: DocTextRange): DocTextRange {
   return {
     anchor: { path: [...selection.anchor.path], offset: selection.anchor.offset },
     head: { path: [...selection.head.path], offset: selection.head.offset },
@@ -12,7 +12,7 @@ export function cloneSelection(selection: DocSelection): DocSelection {
 export function toDocSelection(selection: {
   readonly anchor: { readonly path: readonly (number | string)[]; readonly offset: number };
   readonly head: { readonly path: readonly (number | string)[]; readonly offset: number };
-}): DocSelection {
+}): DocTextRange {
   return {
     anchor: { path: selection.anchor.path.map(toNumber), offset: selection.anchor.offset },
     head: { path: selection.head.path.map(toNumber), offset: selection.head.offset },

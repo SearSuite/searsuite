@@ -1,4 +1,4 @@
-import { compareCursor, type DocSelection } from './DocSelection';
+import { compareCursor, type DocTextRange } from './DocTextRange';
 import {
   applyInlineTextRangePatchPlan,
   buildInlineTextRangePatchPlan,
@@ -9,7 +9,7 @@ import { type RichDocNode } from './RichDocNode';
 /** Replaces one inline text-style property on the selected document range. */
 export function replaceInlineTextStyle(
   doc: RichDocNode[],
-  selection: DocSelection,
+  selection: DocTextRange,
   property: string,
   value: unknown | null,
   patchAttrs: InlineTextRangeAttrsPatcher = createInlineTextStyleAttrsPatcher(property, value),

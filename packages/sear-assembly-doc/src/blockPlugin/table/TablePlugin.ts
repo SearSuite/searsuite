@@ -2,6 +2,7 @@ import { DocCommandBus, defineDocCommand, type DocCommandResult } from '@searsui
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   DocNodeRegistry,
+  DocSelectionRegistry,
   DocTableAttribute,
   DocTableNodeType,
   resolveDocTableGrid,
@@ -26,6 +27,7 @@ import {
   type DocPluginSetupRuntime,
 } from '../../plugin/DocPluginContracts';
 
+import { docTableSelectionContainer, docTableSelectionDefinition } from './DocTableSelection';
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
 
 /** Immutable table address shared by table mutation commands. */
@@ -76,6 +78,9 @@ export class TablePlugin extends DocPlugin<null> {
   /** Registers table node model support owned by this plugin. */
   public static registerServices(context: DocPluginServiceContext): void {
     registerTableDocNodes(context.container.resolve<DocNodeRegistry>(DocNodeRegistry.symbol));
+    const selections = context.container.resolve<DocSelectionRegistry>(DocSelectionRegistry.symbol);
+    selections.register(docTableSelectionDefinition);
+    selections.registerContainer(docTableSelectionContainer);
   }
 
   public registerState() {
@@ -134,7 +139,7 @@ export class TablePlugin extends DocPlugin<null> {
           p: [tableIndex, attribute],
           [RichDocOTActionName.UpdateAttrs]: { prev: previous, value: sizes },
         }],
-        mapSelection: (selection) => selection,
+        mapTextRange: (selection) => selection,
       }),
     );
     pipeline.addTransaction(ResizeDocTableCommand.id, transaction);
@@ -157,12 +162,12 @@ export class TablePlugin extends DocPlugin<null> {
     const insertIndex = Math.min(state.pendingDoc.length, this.#currentBlockIndex() + 1);
     const table = createTableNode(rows, columns, runtime.document.nodes);
     return runtime.document.input.createTransaction((transaction, currentState) =>
-      transaction.insertNode([insertIndex], table).setSelection(currentState.docSelection),
+      transaction.insertNode([insertIndex], table).setTextSelection(currentState.textRange),
     );
   }
 
   #currentBlockIndex(): number {
-    const selection = this.#requireRuntime().document.input.session.docSelection;
+    const selection = this.#requireRuntime().document.input.readTextRange();
     return Math.max(0, selection.head.path[0] ?? 0);
   }
 

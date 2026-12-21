@@ -15,13 +15,35 @@ import {
   type DocCommand,
   type DocCursorDirection,
   type DocStep,
+  mapDocSelectionSteps,
+  createDocSelectionOTStep,
+  editDocSelection,
+  deleteContentCommand,
+  type DocDeleteIntent,
+  findDocTextPath,
 } from '@searsuite/sear-domain-commands';
 import {
   cloneRichDocument,
   DocNodeRegistry,
-  DocSelection,
+  DocSelectionRegistry,
+  type DocSelectionState,
+  type DocTextRange,
+  resolveDocSelectionTextRanges,
+  buildInlineTextRangePatchPlan,
+  cloneDocSelectionState,
+  captureDocSelectionState,
+  createDocTextSelectionState,
+  getPrimaryDocTextRange,
+  getPrimaryDocSelection,
+  isDocTextSelection,
+  DocSelectionUpdateMode,
+  DocSelectionType, DocTableSelectionMode, type DocTableSelection,
+  docTextPoint,
+  resolveDocSelectionGesture,
+  resolveSelectionCaret,
+  equalDocSelectionState,
+  isDocSelectionCaret,
   RichDocNode,
-  isCollapsed,
   resolveNode,
   type TextNode,
 } from '@searsuite/sear-domain-doc';
@@ -56,14 +78,14 @@ export const DocEditingTransactionMeta = {
   PreserveTypingAttrs: 'docInput.preserveTypingAttrs',
 } as const;
 
-type DocEditingTransactionStep = Pick<DocStep, 'mapSelection'>;
+type DocEditingTransactionStep = DocStep;
 
 /** Document content, selection and transient state owned by an active editing session. */
 export interface DocEditingState {
   /** Pending document content owned by the current edit session. */
   pendingDoc: RichDocNode[];
   /** Current rich-document selection. */
-  docSelection: DocSelection;
+  docSelection: DocSelectionState;
   /** Preferred x-position for repeated vertical cursor movement. */
   preferredX: number | null;
   /** Explicit next-input attrs; cleared by navigation or unrelated document changes. */
@@ -76,6 +98,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   public readonly repaint = true;
   public readonly reflow = true;
   readonly #nodes: DocNodeRegistry;
+  readonly #selections: DocSelectionRegistry;
   readonly #platform: Platform | undefined;
 
   /** DI token for resolving the document editing-state owner. */
@@ -100,6 +123,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   /** Constructs the document editing-state owner without presentation services. */
   constructor(
     @Inject(DocNodeRegistry.symbol) nodes: DocNodeRegistry,
+    @Inject(DocSelectionRegistry.symbol) selections: DocSelectionRegistry,
     @Inject(Platform.symbol)
     platform?: Platform,
   ) {
@@ -107,15 +131,13 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
       key: DocEditingStatePlugin.pluginKey,
       state: {
         pendingDoc: [],
-        docSelection: {
-          anchor: { path: [0, 0], offset: 0 },
-          head: { path: [0, 0], offset: 0 },
-        },
+        docSelection: createDocTextSelectionState({ anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } }),
         preferredX: null,
       },
     });
     this.#platform = platform;
     this.#nodes = nodes;
+    this.#selections = selections;
   }
 
   /** Binds the owning editor's command and commit boundary after initial state registration. */
@@ -162,14 +184,15 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
       nextState.pendingDoc = Array.isArray(newRoot.content) ? (newRoot.content as RichDocNode[]) : [];
     }
 
-    const steps = transaction.getMeta<DocEditingTransactionStep[]>(DocEditingTransactionMeta.Steps) ?? [];
-    let selection = nextState.docSelection;
-    for (const step of steps) {
-      selection = step.mapSelection(selection, nextState.pendingDoc);
+    const steps = transaction.getMeta<DocEditingTransactionStep[]>(DocEditingTransactionMeta.Steps) ??
+      (transaction.operations.length ? [createDocSelectionOTStep(transaction.operations as RichDocOTOperation[])] : []);
+    const explicitSelection = transaction.getMeta<DocSelectionState>(DocEditingTransactionMeta.ReplaceSelection);
+    const mapped = explicitSelection ?? mapDocSelectionSteps(this.#selections, state.docSelection, steps, nextState.pendingDoc, state.pendingDoc, this.#nodes);
+    nextState.docSelection = this.#selections.normalize(mapped, { document: nextState.pendingDoc, nodes: this.#nodes });
+    if (!nextState.docSelection.selections.length && state.docSelection.selections.length && !explicitSelection && nextState.pendingDoc.length) {
+      nextState.docSelection = this.#initialSelection(nextState.pendingDoc);
     }
-    const explicitSelection = transaction.getMeta<DocSelection>(DocEditingTransactionMeta.ReplaceSelection);
-    if (explicitSelection) selection = explicitSelection;
-    nextState.docSelection = this.#stateCommitToken ? cloneSelection(selection) : selection;
+    if (equalDocSelectionState(nextState.docSelection, state.docSelection)) nextState.docSelection = state.docSelection;
     const typingAttrs = transaction.getMeta<Record<string, unknown>>(DocEditingTransactionMeta.TypingAttrs);
     if (typingAttrs !== undefined) nextState.typingAttrs = typingAttrs;
     else if (
@@ -189,11 +212,46 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     return this.getState();
   }
 
+  /** Logical registry used by feature commands and selection queries. */
+  public get selectionRegistry(): DocSelectionRegistry { return this.#selections; }
+
+  /** Derives the current text planning range from the primary selection. */
+  public readTextRange(): DocTextRange {
+    const state = this.session;
+    const range = getPrimaryDocTextRange(state.docSelection);
+    if (range) return range;
+    const point = state.docSelection.primary?.head;
+    const primary = getPrimaryDocSelection(state.docSelection);
+    const context = { document: state.pendingDoc, nodes: this.#nodes };
+    const position = primary && this.#selections.caret(primary, context) ||
+      point && resolveSelectionCaret(point, context) ||
+      { path: findDocTextPath(state.pendingDoc, 'first', this.#nodes) ?? [0, 0], offset: 0 };
+    return { anchor: position, head: position };
+  }
+
+  /** All editable text ranges contributed by the current selection. */
+  public readSelectedTextRanges(): readonly DocTextRange[] {
+    const { pendingDoc: document, docSelection } = this.session;
+    const context = { document, nodes: this.#nodes };
+    return resolveDocSelectionTextRanges(this.#selections.targets(docSelection, context), context);
+  }
+
+  /** Resolves inline formatting targets with the same ranges used by style commands. */
+  public readSelectedTextPatches() {
+    const document = this.session.pendingDoc;
+    return this.readSelectedTextRanges().flatMap((range) => buildInlineTextRangePatchPlan(document, range, () => ({})));
+  }
+
+  #initialSelection(document: RichDocNode[]): DocSelectionState {
+    const position = { path: findDocTextPath(document, 'first', this.#nodes) ?? [0, 0], offset: 0 };
+    return createDocTextSelectionState({ anchor: position, head: position });
+  }
+
   /** Reads the insertion run, including staged typing attrs, without mutating persisted text. */
   public readInsertionTextNode(): TextNode | undefined {
     const state = this.session;
-    if (!isCollapsed(state.docSelection)) return undefined;
-    const node = resolveNode(state.pendingDoc, state.docSelection.head.path);
+    if (!isDocSelectionCaret(state.docSelection)) return undefined;
+    const node = resolveNode(state.pendingDoc, this.readTextRange().head.path);
     if (!node || !this.#nodes.isTextType(node.type)) return undefined;
     return state.typingAttrs ? (Object.freeze({ ...node, attrs: state.typingAttrs }) as TextNode) : (node as TextNode);
   }
@@ -224,22 +282,19 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   }
 
   /** Replaces local selection during session restoration without changing document content. */
-  public restoreSelection(selection: DocSelection): void {
-    this.#replaceSessionState({ ...this.getState(), docSelection: cloneSelection(selection), preferredX: null });
+  public restoreSelection(selection: DocSelectionState): void {
+    this.#replaceSessionState({ ...this.getState(), docSelection: captureDocSelectionState(selection), preferredX: null });
     this.#notifySelectionListeners();
   }
 
   /** Replaces the current edit session document and selection. */
-  public resetSession(doc: RichDocNode[], selection?: DocSelection): void {
+  public resetSession(doc: RichDocNode[], selection?: DocSelectionState): void {
     this.#assertDocumentRestorationOpen();
     const pendingDoc = this.#stateCommitToken ? cloneRichDocument(doc).map((node) => this.#nodes.create(node)) : doc;
-    const docSelection = selection ?? {
-      anchor: { path: [0, 0], offset: 0 },
-      head: { path: [0, 0], offset: 0 },
-    };
+    const docSelection = selection ?? this.#initialSelection(pendingDoc);
     this.#replaceSessionState({
       pendingDoc,
-      docSelection: this.#stateCommitToken ? cloneSelection(docSelection) : docSelection,
+      docSelection: this.#stateCommitToken ? cloneDocSelectionState(docSelection) : docSelection,
       preferredX: null,
     });
     this.#lastSnapshot = null;
@@ -252,10 +307,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     this.#assertDocumentRestorationOpen();
     this.#replaceSessionState({
       pendingDoc: [],
-      docSelection: {
-        anchor: { path: [0, 0], offset: 0 },
-        head: { path: [0, 0], offset: 0 },
-      },
+      docSelection: this.#initialSelection([]),
       preferredX: null,
     });
     this.#lastSnapshot = null;
@@ -307,6 +359,9 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     if (this.session.typingAttrs) docTransaction.setMeta('doc.currentTypingAttrs', this.session.typingAttrs);
     const tr = command(docTransaction, {
       ...this.getState(),
+      textRange: this.readTextRange(),
+      selectionState: this.session.docSelection,
+      selectionRegistry: this.#selections,
       lastSnapshot: this.#lastSnapshot,
       nodes: this.#nodes,
       createNodeId: () => {
@@ -323,7 +378,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     transaction.addOperation(tr.steps.flatMap((s) => s.ops) as never);
     transaction.setMeta(
       DocEditingTransactionMeta.Steps,
-      tr.steps.map((step) => ({ mapSelection: step.mapSelection })),
+      tr.steps,
     );
     transaction.setMeta(DocEditingTransactionMeta.PreferredX, tr.getMeta<number | null>('preferredX'));
     transaction.setMeta(DocEditingTransactionMeta.SelectionOnly, tr.getMeta<boolean>('selectionOnly') === true);
@@ -335,9 +390,9 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   /** Builds a transaction for committed text input. */
   public createInputTransaction(text: string): Transaction {
     const attrs = this.session.typingAttrs;
-    if (!attrs) return this.createTransaction(inputCommand(text));
+    if (!attrs || !isDocSelectionCaret(this.session.docSelection)) return this.createTransaction(editDocSelection(inputCommand(text), deleteBackwardCommand(), text));
     const node = this.readInsertionTextNode();
-    const actual = resolveNode(this.session.pendingDoc, this.session.docSelection.head.path);
+    const actual = resolveNode(this.session.pendingDoc, this.readTextRange().head.path);
     const command =
       attrs && node && JSON.stringify(attrs) !== JSON.stringify(actual?.attrs)
         ? insertDocFragmentCommand({
@@ -365,12 +420,17 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
 
   /** Builds a transaction for soft-enter paragraph splitting. */
   public createSplitParagraphTransaction(): Transaction {
-    return this.createTransaction(splitParagraphCommand());
+    return this.createTransaction(editDocSelection(splitParagraphCommand(), deleteBackwardCommand(), ""));
   }
 
   /** Builds a transaction for Backspace deletion. */
   public createDeleteTransaction(): Transaction {
-    return this.createTransaction(deleteBackwardCommand());
+    return this.createTransaction(editDocSelection(deleteBackwardCommand(), deleteBackwardCommand()));
+  }
+
+  /** Deletes every selected semantic target in one transaction. */
+  public createDeleteContentTransaction(intent: DocDeleteIntent): Transaction {
+    return this.createTransaction(editDocSelection(deleteContentCommand(intent), deleteBackwardCommand()));
   }
 
   /** Builds a transaction that selects all content in the current document session. */
@@ -379,7 +439,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   }
 
   /** Builds a RichDoc OT transaction that replaces the active document session. */
-  public createReplaceDocumentTransaction(document: RichDocNode[], selection?: DocSelection): Transaction {
+  public createReplaceDocumentTransaction(document: RichDocNode[], selection?: DocSelectionState): Transaction {
     const transaction = createTransaction(this.pluginKey);
     const operations: RichDocOTOperation[] = [];
     for (let index = this.session.pendingDoc.length - 1; index >= 0; index--) {
@@ -397,10 +457,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     transaction.addOperation(operations);
     transaction.setMeta(
       DocEditingTransactionMeta.ReplaceSelection,
-      selection ?? {
-        anchor: { path: [0, 0], offset: 0 },
-        head: { path: [0, 0], offset: 0 },
-      },
+      selection ?? this.#initialSelection(document),
     );
     return transaction;
   }
@@ -411,7 +468,53 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     shiftKey: boolean,
     options: Pick<DocNavigationIntent, 'granularity' | 'pageHeight'> = {},
   ): Transaction {
-    return this.createTransaction(moveCursorCommand(direction, shiftKey, options));
+    const selection = this.session.docSelection;
+    const primary = getPrimaryDocSelection(selection);
+    const context = { document: this.session.pendingDoc, nodes: this.#nodes };
+    if (selection.selections.length > 1 && selection.selections.every(isDocTextSelection) &&
+        selection.selections.every((item) => !isDocTextSelection(item) || !item.draft)) {
+      return this.createTransaction((transaction, state) => {
+        let preferredX: number | null | undefined;
+        const items = selection.selections.map((item) => {
+          if (!isDocTextSelection(item)) return item;
+          const movement = moveCursorCommand(direction, shiftKey, options)(new DocTransaction(), { ...state, textRange: item });
+          const next = movement.steps.at(-1)?.selection;
+          const range = next && getPrimaryDocTextRange(next);
+          if (item.id === primary?.id) preferredX = movement.getMeta<number | null>('preferredX');
+          return range ? { ...item, ...range } : item;
+        });
+        const focused = items.find((item) => item.id === primary?.id);
+        const next = this.#selections.withPrimary(items, focused ? { selectionId: focused.id, ...this.#selections.bounds(focused) } : null);
+        return transaction.setSelection(next).setMeta('preferredX', preferredX).setMeta('selectionOnly', true);
+      });
+    }
+    if (primary && !isDocTextSelection(primary)) {
+      const moved = this.#selections.navigate(primary, {
+        row: direction === 'up' ? -1 : direction === 'down' ? 1 : 0,
+        column: direction === 'left' ? -1 : direction === 'right' ? 1 : 0,
+      }, shiftKey, context);
+      if (moved) {
+        const bounds = this.#selections.bounds(moved);
+        const anchor = shiftKey ? selection.primary?.anchor ?? bounds.anchor : bounds.anchor;
+        const items = shiftKey ? resolveDocSelectionGesture(anchor, bounds.head, this.#selections, context) : [moved];
+        const next = this.#selections.selectGroup(selection, items, anchor, bounds.head,
+          shiftKey ? DocSelectionUpdateMode.Extend : DocSelectionUpdateMode.Replace, context);
+        return this.createTransaction((tr) => tr.setSelection(next).setMeta('selectionOnly', true));
+      }
+    }
+    if (shiftKey && selection.primary) {
+      return this.createTransaction((transaction, state) => {
+        const movement = moveCursorCommand(direction, true, options)(new DocTransaction(), state);
+        const next = movement.steps.at(-1)?.selection;
+        const head = next && getPrimaryDocTextRange(next)?.head;
+        if (!head) return transaction;
+        const anchor = selection.primary!.anchor, point = docTextPoint(head);
+        const items = resolveDocSelectionGesture(anchor, point, this.#selections, context);
+        return transaction.setSelection(this.#selections.selectGroup(selection, items, anchor, point, DocSelectionUpdateMode.Extend, context))
+          .setMeta('preferredX', movement.getMeta('preferredX')).setMeta('selectionOnly', true);
+      });
+    }
+    return this.createTransaction(moveCursorCommand(direction, false, options));
   }
 
   #replaceSessionState(state: DocEditingState): void {
@@ -424,12 +527,4 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
       this.#stateCommitToken ?? undefined,
     );
   }
-}
-
-function cloneSelection(selection: DocSelection): DocSelection {
-  return {
-    ...selection,
-    anchor: { ...selection.anchor, path: [...selection.anchor.path] },
-    head: { ...selection.head, path: [...selection.head.path] },
-  };
 }

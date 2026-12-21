@@ -1,3 +1,5 @@
+import { getPrimaryDocTextRange, docSelectionPointPath } from '@searsuite/sear-domain-doc';
+import { measureDocSelectionRects } from './DocSelectionGeometry';
 import { DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { DocCompositionManager, DocCursorManager, type DocCompositionProvider } from '@searsuite/sear-assembly-core';
 import { UpdateDocNavigationSnapshotCommand } from '@searsuite/sear-assembly-doc';
@@ -233,7 +235,10 @@ export class DocVirtualLayoutStore {
 
     const viewportRangeStart = this.#platform.now();
     const visibleRange = this.#computeMaterializationRange(input.viewport, index, defaultHeight, anchor?.index);
-    const cursor = input.selection.head.path[0];
+    const textRange = getPrimaryDocTextRange(input.selection);
+    const primary = input.selection.primary?.head;
+    const cursor = primary ? docSelectionPointPath(primary)[0] ?? -1 : -1;
+    const head = textRange?.head ?? { path: [Math.max(0, cursor), 0], offset: 0 };
     const cursorBlockIndex = Number.isInteger(cursor) && cursor >= 0 && cursor < index.length ? cursor : null;
     const materializedIndexes = this.#createMaterializedIndexes(visibleRange, cursorBlockIndex);
     const viewportRangeMs = this.#readElapsed(viewportRangeStart);
@@ -264,10 +269,10 @@ export class DocVirtualLayoutStore {
     const heightCorrectionStart = this.#platform.now();
     for (const [rank, value] of updates) index = index.set(rank, value);
     const cursorMetrics = cursorBlockIndex === null ? undefined : index.metrics(cursorBlockIndex);
-    if (cursorBlockIndex !== null && cursorMetrics?.measurement?.horizontalViewport) {
-      const headKey = JSON.stringify(input.selection.head);
+    if (textRange && cursorBlockIndex !== null && cursorMetrics?.measurement?.horizontalViewport) {
+      const headKey = JSON.stringify(head);
       if (headKey !== this.#lastViewportHead || !sameGeometry) {
-        const offset = this.#revealOffset(cursorMetrics, input.selection.head);
+        const offset = this.#revealOffset(cursorMetrics, head);
         if (offset !== undefined && offset !== cursorMetrics.measurement.horizontalViewport.offsetX) {
           const id = index.getByIndex(cursorBlockIndex)!.id;
           if (offset) this.#horizontalOffsets.set(id, offset);
@@ -313,10 +318,10 @@ export class DocVirtualLayoutStore {
     this.#document = input.document;
     this.#paragraphLayoutDefaults = defaults;
     this.#font = input.font;
-    const cursorRelative = this.#layoutEngine.cursorToPoint(input.selection.head, snapshot);
+    const cursorRelative = this.#layoutEngine.cursorToPoint(head, snapshot);
     const composingCaretPixelOffset = this.measureComposition(
       input.font ?? '16px sans-serif',
-      input.selection.head,
+      head,
     ).caretPixelOffset;
 
     const cursorSelectionStart = this.#platform.now();
@@ -329,10 +334,10 @@ export class DocVirtualLayoutStore {
       height: cursorRelative.height,
       ascent: cursorRelative.ascent,
       descent: cursorRelative.descent,
-      visible: input.cursorVisible && (!viewport || (cursorRelative.x >= 0 && cursorRelative.x <= viewport.width)),
+      visible: !!textRange && input.cursorVisible && (!viewport || (cursorRelative.x >= 0 && cursorRelative.x <= viewport.width)),
     });
     this.#cursorManager.setSelectionRects(
-      this.#layoutEngine.getSelectionRects(input.selection, snapshot, documentRect.x, documentRect.y),
+      measureDocSelectionRects(input.selection, this.#layoutEngine, snapshot, visibleBlocks, documentRect.x, documentRect.y),
     );
     const cursorSelectionMs = this.#readElapsed(cursorSelectionStart);
     const virtualLayoutTotalMs = this.#readElapsed(totalStart);

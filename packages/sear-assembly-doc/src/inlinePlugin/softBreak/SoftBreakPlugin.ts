@@ -53,7 +53,7 @@ export class SoftBreakPlugin extends DocPlugin<null> {
           const runtime = this.#runtime;
           if (!runtime) throw new SearError('SoftBreakPlugin is not configured.');
           const input = runtime.document.input;
-          const start = normalizeSelection(input.session.docSelection).start;
+          const start = normalizeSelection(input.readTextRange()).start;
           const source = input.readInsertionTextNode() ?? resolveNode(input.session.pendingDoc, start.path);
           return input.createTransaction(
             insertDocFragmentCommand({

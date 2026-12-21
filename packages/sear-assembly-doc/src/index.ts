@@ -86,3 +86,5 @@ export { DocClipboardCodecRegistry } from './clipboard/DocClipboardCodecRegistry
 export { DocClipboardPlugin } from './clipboard/DocClipboardPlugin';
 
 export { convertDocTableToSheet, type DocTableCellAddress } from './blockPlugin/tableSheetAdapter/convertDocTableToSheet';
+
+export { resolveDocTableSelectionRange } from './blockPlugin/table/DocTableSelection';

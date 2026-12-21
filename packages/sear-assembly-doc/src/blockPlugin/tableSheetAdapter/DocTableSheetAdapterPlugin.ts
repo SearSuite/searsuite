@@ -149,7 +149,8 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
     const transaction = runtime.document.input.createTransaction((transaction) =>
       transaction.addStep({
         ops,
-        mapSelection: (selection) => ({
+        mapsTextPaths: true,
+        mapTextRange: (selection) => ({
           anchor: mapCursor(selection.anchor),
           head: mapCursor(selection.head),
         }),

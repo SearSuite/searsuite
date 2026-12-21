@@ -3,6 +3,8 @@ import { type Schema } from './RichDocSchema';
 /** Portable selected text blocks, before assigning identities in the destination editor. */
 export interface DocClipboardFragment {
   readonly blocks: readonly Schema[];
+  /** Text transfer projection supplied by the semantic selection owner. */
+  readonly plainText?: string;
 }
 /** Canonical native formats supported by document clipboard codecs. */
 export const DocClipboardMime = {

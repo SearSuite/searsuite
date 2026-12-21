@@ -28,3 +28,6 @@ export * from './TextClipboardData';
 
 export { insertDocFragmentCommand } from './editing/insertDocFragment';
 export { moveDocFragmentCommand } from './editing/moveDocFragment';
+export * from './DocSelectionChangeMap';
+export * from './editing/editDocSelection';
+export * from './editing/styleDocSelection';

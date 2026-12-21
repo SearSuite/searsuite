@@ -1,4 +1,4 @@
-import { docPathsEqual, resolveNode, type DocCursorPos } from './DocSelection';
+import { docPathsEqual, resolveNode, type DocCursorPos } from './DocTextRange';
 import { type RichDocNode } from './RichDocNode';
 import { DocNodeRegistry } from './DocNodeRegistry';
 
