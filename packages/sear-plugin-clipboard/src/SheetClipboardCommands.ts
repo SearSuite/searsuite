@@ -67,7 +67,7 @@ export const CutRangeCommand = defineSheetCommand<SheetCopyRangeInput | void, Sh
 export const CutCommand = CutRangeCommand;
 
 /** Cancels a pending cut without changing any cell content. */
-export const CancelCutRangeCommand = defineSheetCommand<void>('clipboard.cancelCutRange');
+export const CancelCutRangeCommand = defineSheetCommand<void | { readonly cutId: string }>('clipboard.cancelCutRange');
 
 /** Typed command that decodes and writes a payload through the normal sheet transaction boundary. */
 export const PasteRangeCommand = defineSheetCommand<SheetPasteRangeInput, SheetPasteRangeResult>(
@@ -91,6 +91,7 @@ export class SheetClipboardPlugin extends Plugin<Record<string, never>> implemen
     source: SheetClipboardDataSource,
     @Inject(SheetClipboardCodecSymbol)
     codec: SheetClipboardCodec,
+    private readonly fixedPasteMode?: SheetPasteMode,
   ) {
     super({ key: pluginKey, state: {} });
     this.#source = source;
@@ -103,9 +104,15 @@ export class SheetClipboardPlugin extends Plugin<Record<string, never>> implemen
     commands.register(CutRangeCommand, (input) => new CutRangeSheetCommand(this.#source, this.#codec, input));
     commands.register(
       CancelCutRangeCommand,
-      () => new LocalActionCommand(CancelCutRangeCommand.id, () => this.#source.cutSession?.cancel()),
+      (input) => new LocalActionCommand(CancelCutRangeCommand.id, () => {
+        const session = this.#source.cutSession;
+        if (session && (!input || session.getPending()?.id === input.cutId)) session.cancel();
+      }),
     );
-    commands.register(PasteRangeCommand, (input) => new PasteRangeSheetCommand(this.#source, this.#codec, input));
+    commands.register(PasteRangeCommand, (input) => new PasteRangeSheetCommand(this.#source, this.#codec, {
+      ...input,
+      mode: this.fixedPasteMode ?? input.mode ?? SheetPasteMode.All,
+    }));
   }
 
   public registerState() {

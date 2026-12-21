@@ -64,10 +64,13 @@ import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 import { registerSheetGridViews } from '../runtimePlugin/render/registerSheetViews';
 import { EmbeddedSheetPointerCapture } from './EmbeddedSheetPointerCapture';
 import { ScopedCursorEngine } from '@searsuite/sear-render-cursor';
-import { DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation } from './EmbeddedSheetViewExtensions';
+import { DefaultEmbeddedSheetPlugins, DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation } from './EmbeddedSheetViewExtensions';
 import { sealSheetViewWrites } from '../sealSheetViewWrites';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 import { registerSheetScrollCommands } from '../SheetViewportCommands';
+import { CancelCutRangeCommand, SheetClipboardCutSession } from '@searsuite/sear-plugin-clipboard';
+import { createSheetClipboardActions } from '../runtimePlugin/clipboard/SheetClipboardActions';
+import { createSheetTextClipboardHandlers } from '../runtimePlugin/clipboard/createSheetTextClipboardHandlers';
 
 export interface EmbeddedSheetHost {
   readonly renderContext: RenderContext;
@@ -123,7 +126,7 @@ function assembleEmbeddedSheetView(
     registerBuiltinCellDefinitions(catalog);
     const richText = new RichTextCellCommitStrategy();
     strategies.register({ key: richText.key, priority: richText.priority, matches: () => true, commit: richText.commit.bind(richText) });
-  }, host.plugins);
+  }, host.plugins ?? DefaultEmbeddedSheetPlugins);
   lifecycle.add(() => business.dispose());
   const { configEngine, dataEngine, commands, queries, observations } = business;
   const client: SheetCommandClient = { commands, queries, observations };
@@ -338,6 +341,11 @@ function assembleEmbeddedSheetView(
       paintSceneNodes(context, scene.query(surface).filter((node) => node.properties.isEdit === true), viewportRect());
     },
   };
+  let clipboardActive = true;
+  lifecycle.add(() => { clipboardActive = false; });
+  const clipboardActions = createSheetClipboardActions(commands, queries, editing.input, () => clipboardActive);
+  const clipboard = createSheetTextClipboardHandlers(clipboardActions, host.platform, host.requestInteractionRender);
+  const cutSession = container.resolve<SheetClipboardCutSession>(SheetClipboardCutSession.symbol);
 
   cellEditor.initialize({
     renderContext: host.renderContext,
@@ -477,6 +485,13 @@ function assembleEmbeddedSheetView(
   return {
     selection,
     editing,
+    clipboard,
+    cancelCut(): boolean {
+      if (!cutSession.getPending() || !commands.has(CancelCutRangeCommand)) return false;
+      commands.run(CancelCutRangeCommand, undefined);
+      host.requestInteractionRender();
+      return true;
+    },
     getSize: (availableWidth = Infinity) => constrainEmbeddedSheetSize(surface, availableWidth),
     resizeViewport,
     scrollHorizontally(delta: number): boolean {

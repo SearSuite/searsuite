@@ -43,7 +43,8 @@ export {
   type SheetPasteRangeResult,
 } from './SheetClipboardCommands';
 export { DefaultSheetClipboardCodec } from './DefaultSheetClipboardCodec';
-export { SheetPasteMode } from './SheetPasteMode';
+export { SheetPasteMode, SheetClipboardPasteModeSymbol } from './SheetPasteMode';
+export { encodeSheetClipboardFormats, decodeSheetClipboardFormats } from './SheetClipboardFormats';
 export {
   SheetClipboardError,
   SheetClipboardErrorCode,

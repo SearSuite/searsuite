@@ -1,10 +1,13 @@
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
-import { type Container } from '@searsuite/sear-foundation-di';
+import { type Container, Scope } from '@searsuite/sear-foundation-di';
+import { SheetClipboardContribution, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
+import { SheetClipboardCodecSymbol, SheetClipboardPasteModeSymbol, SheetPasteMode } from '@searsuite/sear-plugin-clipboard';
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
 import { SheetCursorView, SheetHeaderHighlightView, SheetResizeView } from '@searsuite/sear-render';
 import { type CellProperties } from '@searsuite/sear-render-registry';
+import { DocTableClipboardCodec } from './DocTableClipboardCodec';
 
 /** A Sheet view that can use the shared presentation context in any host. */
 export interface EmbeddedSheetView extends ViewExtension<SheetPresentationContext, CellProperties> {
@@ -29,6 +32,18 @@ export const DefaultEmbeddedSheetViews: readonly EmbeddedSheetViewImplementation
 
 /** Allows a host to select the view implementations independently of its table renderer. */
 export const EmbeddedSheetViewExtensionsSymbol = Symbol('EmbeddedSheetViewExtensions');
+
+/** Optional business owners selected by the default Doc table composition. */
+export const DefaultEmbeddedSheetPlugins: readonly EmbeddedSheetPluginContribution[] = Object.freeze([
+  {
+    ...SheetClipboardContribution,
+    registerServices(context) {
+      context.container.register(SheetClipboardCodecSymbol, DocTableClipboardCodec, Scope.Singleton);
+      context.container.registerInstance(SheetClipboardPasteModeSymbol, SheetPasteMode.Content);
+      SheetClipboardContribution.registerServices?.(context);
+    },
+  },
+]);
 
 /** Host-selected additional Sheet state owners for embedded tables. */
 export const EmbeddedSheetPluginsSymbol = Symbol('EmbeddedSheetPlugins');

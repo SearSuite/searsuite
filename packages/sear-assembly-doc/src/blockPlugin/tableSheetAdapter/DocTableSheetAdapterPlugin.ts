@@ -3,7 +3,6 @@ import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { findDocTextPath } from '@searsuite/sear-domain-commands';
 import {
   DocTableNodeType,
-  docPathsEqual,
   normalizeDocForEdit,
   type DocCursorPos,
   type NodeSchema,
@@ -11,7 +10,7 @@ import {
   type RichDocNode,
   type TableAxisCSR,
 } from '@searsuite/sear-domain-doc';
-import { RichDocOTActionName } from '@searsuite/sear-domain-ot';
+import { RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -44,27 +43,27 @@ export const ConvertDocTableToSheetCommand = defineDocCommand<
   ConvertDocTableToSheetResult
 >('doc.convertTableToSheet');
 
-/** Replaces one source cell's rich-document content against an immutable table snapshot. */
-export interface ReplaceDocTableCellContentInput extends DocTableCommandSource {
-  /** Source row child index. */
-  readonly row: number;
-  /** Source cell child index, excluding positions covered by merges. */
-  readonly column: number;
-  /** Replacement blocks containing the edited rich text. */
-  readonly content: readonly ReadonlyDocNodeSchema[];
+/** Replaces source cells against one immutable table snapshot. */
+export interface ReplaceDocTableCellContentsInput extends DocTableCommandSource {
+  /** Physical source child indexes and their replacement rich-document blocks. */
+  readonly cells: readonly {
+    readonly row: number;
+    readonly column: number;
+    readonly content: readonly ReadonlyDocNodeSchema[];
+  }[];
 }
 
 /** Result of a revision-checked table cell edit. */
-export interface ReplaceDocTableCellContentResult extends DocCommandResult {
+export interface ReplaceDocTableCellContentsResult extends DocCommandResult {
   /** False when the source table or requested cell no longer exists. */
   readonly applied: boolean;
 }
 
 /** Applies a table view's edit through the ordinary document transaction and history owner. */
-export const ReplaceDocTableCellContentCommand = defineDocCommand<
-  ReplaceDocTableCellContentInput,
-  ReplaceDocTableCellContentResult
->('doc.replaceTableCellContent');
+export const ReplaceDocTableCellContentsCommand = defineDocCommand<
+  ReplaceDocTableCellContentsInput,
+  ReplaceDocTableCellContentsResult
+>('doc.replaceTableCellContents');
 
 /** Optional Doc business adapter for projecting tables and applying Sheet cell and dimension changes. */
 @Injectable()
@@ -106,14 +105,14 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
         return { pipeline: new Pipeline(id), sheetMatrix, cellMergeMatrix, rowSizes, columnSizes };
       },
     }));
-    commands.register(ReplaceDocTableCellContentCommand, (input) => ({
-      id: ReplaceDocTableCellContentCommand.id,
-      execute: () => this.#replaceCellContent(input),
+    commands.register(ReplaceDocTableCellContentsCommand, (input) => ({
+      id: ReplaceDocTableCellContentsCommand.id,
+      execute: () => this.#replaceCellContents(input),
     }));
   }
 
-  #replaceCellContent(input: ReplaceDocTableCellContentInput): ReplaceDocTableCellContentResult {
-    const pipeline = new Pipeline(ReplaceDocTableCellContentCommand.id);
+  #replaceCellContents(input: ReplaceDocTableCellContentsInput): ReplaceDocTableCellContentsResult {
+    const pipeline = new Pipeline(ReplaceDocTableCellContentsCommand.id);
     const runtime = this.#requireRuntime();
     const document = runtime.document.input.session.pendingDoc;
     // The immutable source reference is the revision guard. A preceding block may have moved.
@@ -121,40 +120,42 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
       ? input.tableIndex
       : document.indexOf(input.table as RichDocNode);
     const table = document[tableIndex];
-    const row = table?.content[input.row];
-    const cell = row?.content[input.column];
-    if (
-      table?.type !== DocTableNodeType.Table ||
-      (row?.type !== DocTableNodeType.Row && row?.type !== DocTableNodeType.HeaderRow) ||
-      cell?.type !== DocTableNodeType.Cell
-    ) return { pipeline, applied: false };
-
-    if (![tableIndex, input.row, input.column].every((index) => Number.isSafeInteger(index) && index >= 0)) {
+    if (!Number.isSafeInteger(tableIndex) || tableIndex < 0 || table?.type !== DocTableNodeType.Table || !input.cells.length) {
       return { pipeline, applied: false };
     }
-    const path = [tableIndex, input.row, input.column];
-    const content = normalizeDocForEdit(input.content.map((block) => runtime.document.nodes.create(block as NodeSchema)));
-    const replacement = { ...cell, content };
-    const textPath = findDocTextPath(content, 'first', runtime.document.nodes);
+    const ops: RichDocOTOperation[] = [];
+    const cursorPaths = new Map<string, DocCursorPos>();
+    for (const update of input.cells) {
+      if (![update.row, update.column].every((index) => Number.isSafeInteger(index) && index >= 0)) {
+        return { pipeline, applied: false };
+      }
+      const row = table.content[update.row];
+      const cell = row?.content[update.column];
+      if ((row?.type !== DocTableNodeType.Row && row?.type !== DocTableNodeType.HeaderRow) || cell?.type !== DocTableNodeType.Cell) {
+        return { pipeline, applied: false };
+      }
+      const path = [tableIndex, update.row, update.column];
+      const key = path.join('.');
+      if (cursorPaths.has(key)) return { pipeline, applied: false };
+      const content = normalizeDocForEdit(update.content.map((block) => runtime.document.nodes.create(block as NodeSchema)));
+      const textPath = findDocTextPath(content, 'first', runtime.document.nodes);
+      cursorPaths.set(key, { path: textPath ? [...path, ...textPath] : path, offset: 0 });
+      ops.push({ p: path, [RichDocOTActionName.NodeDelete]: cell, [RichDocOTActionName.NodeInsert]: { ...cell, content } });
+    }
     const mapCursor = (cursor: DocCursorPos): DocCursorPos => {
-      if (!docPathsEqual(cursor.path.slice(0, path.length), path)) return cursor;
       // The host caret may still refer to the cell's old rich-text tree.
-      return { path: textPath ? [...path, ...textPath] : path, offset: 0 };
+      return cursorPaths.get(cursor.path.slice(0, 3).join('.')) ?? cursor;
     };
     const transaction = runtime.document.input.createTransaction((transaction) =>
       transaction.addStep({
-        ops: [{
-          p: path,
-          [RichDocOTActionName.NodeDelete]: cell,
-          [RichDocOTActionName.NodeInsert]: replacement,
-        }],
+        ops,
         mapSelection: (selection) => ({
           anchor: mapCursor(selection.anchor),
           head: mapCursor(selection.head),
         }),
       }),
     );
-    pipeline.addTransaction(ReplaceDocTableCellContentCommand.id, transaction);
+    pipeline.addTransaction(ReplaceDocTableCellContentsCommand.id, transaction);
     return { pipeline, applied: true };
   }
 

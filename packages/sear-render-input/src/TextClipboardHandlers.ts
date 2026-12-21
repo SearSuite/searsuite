@@ -4,6 +4,8 @@ import { type TextClipboardData } from '@searsuite/sear-domain-commands';
 export interface TextClipboardWritePlan {
   readonly data: TextClipboardData;
   commit(): void;
+  /** Discards transient cut intent if the native write fails. */
+  cancel?(): void;
 }
 /** Optional native clipboard stream, independent from printable text and IME subscribers. */
 export interface TextClipboardHandlers {

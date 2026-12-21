@@ -2,10 +2,10 @@ import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { RenderDocCommand } from '../../DocViewCommands';
 import { type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { defineDocCommand, DocCommandBus } from '@searsuite/sear-assembly-commands';
-import { RedoDocCommand, ReplaceDocTableCellContentCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
+import { RedoDocCommand, ReplaceDocTableCellContentsCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
 import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocCursorDirection, DocNavigationGranularity, TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
+import { DocCursorDirection, DocNavigationGranularity, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform, PlatformEventName } from '@searsuite/sear-foundation-platform';
@@ -64,7 +64,7 @@ export class DocSheetTableView extends DocView {
   }
 
   public static registerServices({ container }: DocViewServiceContext): void {
-    if (!container.resolve<DocCommandBus>(DocCommandBus.symbol).has(ReplaceDocTableCellContentCommand)) {
+    if (!container.resolve<DocCommandBus>(DocCommandBus.symbol).has(ReplaceDocTableCellContentsCommand)) {
       throw new SearError('DocSheetTableView requires DocTableSheetAdapterPlugin.');
     }
     container.registerFactory(
@@ -110,7 +110,7 @@ export class DocSheetTableView extends DocView {
         onEdit: () => this.#runEdit({ type: 'open' }),
         onEnter: () => this.#finishEdit(true),
         onEscape: () => {
-          if (!this.#getActiveTable()?.isEditing()) return false;
+          if (!this.#getActiveTable()?.isEditing()) return this.#getActiveTable()?.adapter.readView()?.cancelCut() ?? false;
           this.#finishEdit(false);
           return true;
         },
@@ -140,20 +140,9 @@ export class DocSheetTableView extends DocView {
         onToggleStrikethrough: () => this.#sendKey('x', true, true),
       },
       clipboard: {
-        onCopy: () => this.#captureClipboardText(),
-        onCut: () => {
-          const data = this.#captureClipboardText();
-          return data
-            ? {
-                data,
-                commit: () => this.#sendInput({ kind: 'delete', direction: 'backward' }),
-              }
-            : null;
-        },
-        onPaste: (data) => {
-          const text = data.formats['text/plain'];
-          if (text) this.#handleTextInput({ kind: TextInputKind.Text, text });
-        },
+        onCopy: () => this.#getActiveTable()?.adapter.readView()?.clipboard.onCopy?.() ?? null,
+        onCut: () => this.#getActiveTable()?.adapter.readView()?.clipboard.onCut?.() ?? null,
+        onPaste: (data) => this.#getActiveTable()?.adapter.readView()?.clipboard.onPaste?.(data),
       },
     });
   }
@@ -254,11 +243,6 @@ export class DocSheetTableView extends DocView {
     if (!table) return undefined;
     const current = this.#scene?.getNodeByNodeKey(table.nodeKey);
     return current instanceof DocSheetTableBlockNode && current.adapter === table.adapter ? current : undefined;
-  }
-
-  #captureClipboardText() {
-    const text = this.#getActiveTable()?.readSelectedEditText();
-    return text ? { formats: { 'text/plain': text } } : null;
   }
 
   #runEdit(action: SheetTableEditAction): void {

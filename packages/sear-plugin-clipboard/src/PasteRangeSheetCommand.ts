@@ -31,6 +31,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
   public execute(_context: SheetCommandContext): SheetPasteRangeResult {
     const target = resolvePasteTarget(this.#input.target, this.#source);
     const mode = this.#input.mode ?? SheetPasteMode.All;
+    const pasteFormats = mode === SheetPasteMode.All || mode === SheetPasteMode.Formats;
     const decoded = this.#expandToSelection(
       target,
       this.#codec.decode(this.#input.payload, {
@@ -65,11 +66,13 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
     }
     const pending = this.#source.cutSession?.getPending();
     const cutId = this.#input.payload.structured?.cutId;
+    const localCut = cutId && pending?.id === cutId && pending.sourceId === this.#source.cutSourceId;
+    if (mode === SheetPasteMode.Content && this.#input.payload.structured?.isCut && (!localCut || !this.#source.planRangeMove)) {
+      throw new SheetClipboardError(SheetClipboardErrorCode.InvalidPayload, 'This content move requires its original sheet session.');
+    }
     if (
-      mode === SheetPasteMode.All &&
-      cutId &&
-      pending?.id === cutId &&
-      pending.sourceId === this.#source.cutSourceId &&
+      (mode === SheetPasteMode.All || mode === SheetPasteMode.Content) &&
+      localCut &&
       this.#source.planRangeMove
     ) {
       const destination = {
@@ -80,7 +83,11 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
         ] as [number, number],
       };
       const pipeline = new Pipeline(this.id);
-      this.#source.planRangeMove(pending.range, destination).forEach(({ target: owner, operations }, index) => {
+      const plans = this.#source.planRangeMove(pending.range, destination);
+      if (mode === SheetPasteMode.Content && plans.some(({ target: owner, operations }) => owner !== this.#source.target && operations.length)) {
+        throw new SheetClipboardError(SheetClipboardErrorCode.InvalidPayload, 'Content moves cannot change merge geometry or other cell metadata.');
+      }
+      plans.forEach(({ target: owner, operations }, index) => {
         if (operations.length)
           pipeline.addTransaction(`${this.id}.move.${index}`, createSheetTransaction(owner, [...operations]));
       });
@@ -94,7 +101,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
         createSheetTransaction(this.#source.target, createPasteOperations(target, decoded.rows, this.#source)),
       );
     }
-    if (mode !== SheetPasteMode.Values && decoded.formats) {
+    if (pasteFormats && decoded.formats) {
       pipeline.addTransaction(
         `${this.id}.formats`,
         createSheetTransaction(
@@ -103,7 +110,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
         ),
       );
     }
-    if (mode !== SheetPasteMode.Values && decoded.ownerFormats && this.#source.planOwnerFormats) {
+    if (pasteFormats && decoded.ownerFormats && this.#source.planOwnerFormats) {
       const range: { start: [number, number]; end: [number, number] } = {
         start: target,
         end: [target[0] + decoded.rows.length - 1, target[1] + Math.max(...decoded.rows.map((row) => row.length)) - 1],
@@ -114,7 +121,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
           pipeline.addTransaction(`${this.id}.ownerFormat.${index}`, createSheetTransaction(owner, [...operations]));
       });
     }
-    if (mode !== SheetPasteMode.Values && decoded.ownerFormatsByRow && this.#source.planOwnerFormats) {
+    if (pasteFormats && decoded.ownerFormatsByRow && this.#source.planOwnerFormats) {
       decoded.ownerFormatsByRow.forEach((captured, rowOffset) => {
         const rowRange = {
           start: [target[0] + rowOffset, target[1]] as [number, number],

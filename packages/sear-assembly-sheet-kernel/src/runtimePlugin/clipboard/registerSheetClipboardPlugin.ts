@@ -6,14 +6,35 @@ import {
   SheetClipboardCodecSymbol,
   SheetClipboardDataSourceSymbol,
   SheetClipboardPlugin,
+  SheetClipboardPasteModeSymbol,
+  type SheetPasteMode,
 } from '@searsuite/sear-plugin-clipboard';
 
 import { DefaultSheetClipboardDataSource } from '../../DefaultSheetClipboardDataSource';
+import { type EmbeddedSheetPluginContribution } from '../interaction/createEmbeddedSheetKernel';
 
-/** Registers clipboard services, plugin, and keyboard shortcuts. */
+/** Clipboard owner and its replaceable codec, shared by both Sheet compositions. */
+export const SheetClipboardContribution: EmbeddedSheetPluginContribution = {
+  symbol: SheetClipboardPlugin.symbol,
+  registerServices({ container }) {
+    container.register(SheetClipboardDataSourceSymbol, DefaultSheetClipboardDataSource, Scope.Singleton);
+    if (!container.hasBinding(SheetClipboardCodecSymbol)) {
+      container.register(SheetClipboardCodecSymbol, DefaultSheetClipboardCodec, Scope.Singleton);
+    }
+  },
+  create(container) {
+    return new SheetClipboardPlugin(
+      container.resolve(SheetClipboardDataSourceSymbol),
+      container.resolve(SheetClipboardCodecSymbol),
+      container.hasBinding(SheetClipboardPasteModeSymbol) ? container.resolve<SheetPasteMode>(SheetClipboardPasteModeSymbol) : undefined,
+    );
+  },
+};
+
+/** Registers the shared clipboard owner in a standalone Sheet. */
 export function registerSheetClipboardPlugin(container: Container, manager: PluginManager): void {
-  container.register(SheetClipboardDataSourceSymbol, DefaultSheetClipboardDataSource, Scope.Singleton);
-  container.register(SheetClipboardCodecSymbol, DefaultSheetClipboardCodec, Scope.Singleton);
-  container.register(SheetClipboardPlugin.symbol, SheetClipboardPlugin, Scope.Singleton);
-  manager.registerPlugin(container.resolve<SheetClipboardPlugin>(SheetClipboardPlugin.symbol));
+  SheetClipboardContribution.registerServices?.({ container });
+  const plugin = SheetClipboardContribution.create(container);
+  container.registerInstance(SheetClipboardContribution.symbol, plugin);
+  manager.registerPlugin(plugin);
 }

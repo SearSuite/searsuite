@@ -1,4 +1,6 @@
 import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
+import { SHEET_CLIPBOARD_MIME_TYPE, PasteRangeCommand, SheetPasteMode, decodeSheetClipboardFormats } from '@searsuite/sear-plugin-clipboard';
+import { ReadSheetCellDataQuery } from '@searsuite/sear-domain-sheet';
 import { SheetCommitObservation } from '@searsuite/sear-assembly-sheet-kernel';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand } from '@searsuite/sear-plugin-resize';
 import type { InlineStyleState } from '@searsuite/sear-domain-doc';
@@ -38,7 +40,7 @@ import {
   LoadDocumentCommand,
   MoveDocCursorCommand,
   RedoDocCommand,
-  ReplaceDocTableCellContentCommand,
+  ReplaceDocTableCellContentsCommand,
   DocTableSheetAdapterPlugin,
   SelectAllDocCommand,
   SelectionPlugin,
@@ -82,6 +84,7 @@ import {
   ReadNativeDocTableSelectionQuery,
   NativeDocTableSelectionKind,
   DefaultEmbeddedSheetViews,
+  DefaultEmbeddedSheetPlugins,
   EmbeddedSheetViewExtensionsSymbol,
   EmbeddedSheetPluginsSymbol,
   FocusDocCommand,
@@ -514,7 +517,7 @@ describe('createDocEditor', () => {
       document: [createRichDocument('BEFORE')[0], table, createRichDocument('AFTER')[0]],
     });
     try {
-      expect(editor.commands.has(ReplaceDocTableCellContentCommand)).toBe(false);
+      expect(editor.commands.has(ReplaceDocTableCellContentsCommand)).toBe(false);
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
       const read = () => core.getDocRenderLayoutState()!;
@@ -985,7 +988,7 @@ describe('createDocEditor', () => {
       pointerCapture: TablePointerCapture,
       registerEnvironment: (di) => {
         di.registerInstance(EmbeddedSheetViewExtensionsSymbol, [...DefaultEmbeddedSheetViews, SheetFocusCellView, ProbeView]);
-        di.registerInstance(EmbeddedSheetPluginsSymbol, [{ symbol: ProbePlugin.symbol, create: () => new ProbePlugin() }]);
+        di.registerInstance(EmbeddedSheetPluginsSymbol, [...DefaultEmbeddedSheetPlugins, { symbol: ProbePlugin.symbol, create: () => new ProbePlugin() }]);
       },
     });
     try {
@@ -1082,7 +1085,7 @@ describe('createDocEditor', () => {
       cursorEngine: TableCursorEngine,
     });
     try {
-      expect(editor.commands.has(ReplaceDocTableCellContentCommand)).toBe(true);
+      expect(editor.commands.has(ReplaceDocTableCellContentsCommand)).toBe(true);
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
       const read = () => core.getDocRenderLayoutState()!;
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
@@ -1210,6 +1213,78 @@ describe('createDocEditor', () => {
         });
       };
 
+      // Range clipboard actions use the active Sheet while the Doc owns the history.
+      select(65, 60, [51, 49, 98, 22]);
+      const clipboard = bindings.getEmbeddedInputOwner()!.clipboard!;
+      sheetView.commands.run(SelectRangeCommand, { anchor: [1, 0], focus: [1, 1] });
+      const copied = clipboard.onCopy?.();
+      expect(copied?.formats['text/plain']).toBe('A2\tB2');
+      expect(copied?.formats[SHEET_CLIPBOARD_MIME_TYPE]).toBeDefined();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      select(65, 60, [51, 49, 98, 22]);
+      clipboard.onPaste?.({ formats: { 'text/plain': '001\tTRUE' } });
+      const pasted = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(pasted.document[0].content[1].content).toMatchObject([
+        { content: [{ content: [{ text: '001' }] }] },
+        { content: [{ content: [{ text: 'TRUE' }] }] },
+      ]);
+      expectRetained();
+      keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      keyboard.onRedo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(pasted);
+      keyboard.onUndo?.();
+      expectRetained();
+
+      // A paste that reaches a ragged table hole must roll back every changed cell.
+      select(165, 60, [151, 49, 98, 22]);
+      const reader = sheetView.queries.run(ReadSheetCellDataQuery, undefined);
+      const formerB2 = reader.getItem(1, 1);
+      clipboard.onPaste?.({ formats: { 'text/plain': 'NEW B2\tHOLE' } });
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      expect(reader.getItem(1, 1)).toEqual(formerB2);
+      expect(reader.getItem(1, 2)).toBeNull();
+      expectRetained();
+
+      // Even a direct Sheet paste requesting all channels keeps the Doc table's geometry.
+      select(215, 24, [51, 25, 198, 22]);
+      const mergedCopy = decodeSheetClipboardFormats(clipboard.onCopy?.()?.formats ?? {});
+      expect(mergedCopy?.structured?.merges).toHaveLength(1);
+      expect(sheetView.commands.run(PasteRangeCommand, {
+        payload: mergedCopy!, target: [1, 0], mode: SheetPasteMode.All,
+      }).success).toBe(true);
+      const mergedPaste = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(mergedPaste.document[0].content[1].content).toMatchObject([
+        { attrs: {}, content: [{ content: [{ text: 'MERGED' }] }] },
+        { attrs: {}, content: [{ content: [{ text: '' }] }] },
+      ]);
+      keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      expectRetained();
+
+      // Cut is deferred until paste, and the successful move is one undoable Doc transaction.
+      select(65, 60, [51, 49, 98, 22]);
+      const cancelledCut = clipboard.onCut?.();
+      cancelledCut?.cancel?.();
+      select(165, 60, [151, 49, 98, 22]);
+      clipboard.onPaste?.(cancelledCut!.data);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      select(65, 60, [51, 49, 98, 22]);
+      const cut = clipboard.onCut?.();
+      expect(cut?.data.formats['text/plain']).toBe('A2');
+      cut?.commit();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      select(165, 60, [151, 49, 98, 22]);
+      clipboard.onPaste?.(cut!.data);
+      const moved = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(moved.document[0].content[1].content).toMatchObject([
+        { content: [{ content: [{ text: '' }] }] },
+        { content: [{ content: [{ text: 'A2' }] }] },
+      ]);
+      keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      expectRetained();
+
       select(215, 24, [51, 25, 198, 22]); // Covered position of the merged anchor.
       let paintStart = renderContext.calls.length;
       const readEditModel = jest.spyOn(SheetCellEditorPlugin.prototype, 'readEditModel');
@@ -1287,8 +1362,8 @@ describe('createDocEditor', () => {
       select(265, 34, [251, 25, 98, 22]);
       typeText('PENDING');
       // A Doc command on another cell translates to one Sheet update and keeps the draft.
-      expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
-        table: originalSource, tableIndex: 0, row: 0, column: 0, content: createRichDocument('DOC UPDATE'),
+      expect(editor.commands.run(ReplaceDocTableCellContentsCommand, {
+        table: originalSource, tableIndex: 0, cells: [{ row: 0, column: 0, content: createRichDocument('DOC UPDATE') }],
       }).applied).toBe(true);
       expectRetained();
       expect(getTableNode().isEditing()).toBe(true);
@@ -1300,8 +1375,8 @@ describe('createDocEditor', () => {
       const source = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
       select(215, 24, [51, 25, 198, 22]);
       typeText('STALE DRAFT');
-      expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
-        table: source, tableIndex: 0, row: 0, column: 0, content: createRichDocument('NEW SOURCE'),
+      expect(editor.commands.run(ReplaceDocTableCellContentsCommand, {
+        table: source, tableIndex: 0, cells: [{ row: 0, column: 0, content: createRichDocument('NEW SOURCE') }],
       }).applied).toBe(true);
       expectRetained();
       expect(getTableNode().isEditing()).toBe(false);
@@ -1344,8 +1419,8 @@ describe('createDocEditor', () => {
       expect(adapter.readView()).toBeUndefined();
       expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'UPDATED')).toBe(true);
       const updated = editor.queries.run(ReadDocDocumentQuery, undefined);
-      expect(editor.commands.run(ReplaceDocTableCellContentCommand, {
-        table: staleTable, tableIndex: 0, row: 0, column: 0, content: createRichDocument('STALE'),
+      expect(editor.commands.run(ReplaceDocTableCellContentsCommand, {
+        table: staleTable, tableIndex: 0, cells: [{ row: 0, column: 0, content: createRichDocument('STALE') }],
       }).applied).toBe(false);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(updated);
       select(215, 24, [51, 25, 198, 22]);

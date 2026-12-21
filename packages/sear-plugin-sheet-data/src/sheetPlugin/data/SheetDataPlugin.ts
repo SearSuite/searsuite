@@ -2,7 +2,7 @@ import { createUpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { PipelineExecutionCommand, TransactionPipelineCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
-import { ApplySheetCellProjectionCommand } from '../../ApplySheetCellProjectionCommand';
+import { ApplySheetCellProjectionsCommand } from '../../ApplySheetCellProjectionsCommand';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type CellFormatTransferRegistry } from '@searsuite/sear-domain-cell-types';
 import { type SheetFormatTransferRegistry } from '@searsuite/sear-assembly-plugin';
@@ -159,19 +159,29 @@ export class SheetDataPlugin extends Plugin<SheetDataPluginState> {
   /** Publishes a live read-only projection for consumers that do not need an export snapshot. */
   /** Applies a committed source projection without invoking the cell draft editor. */
   public registerCommands(commands: SheetCommandBus): void {
-    commands.register(ApplySheetCellProjectionCommand, ({ row, column, value }) => {
+    commands.register(ApplySheetCellProjectionsCommand, (updates) => {
       const matrix = this.getState().sheetData;
-      if (!Number.isSafeInteger(row) || !Number.isSafeInteger(column) ||
-        row < 0 || column < 0 || row >= matrix.shape[0] || column >= matrix.shape[1]) {
-        throw new SearError('Sheet cell projection address is outside the matrix.');
+      const operations: Operation[] = [];
+      const addresses = new Set<string>();
+      for (const { row, column, value } of updates) {
+        if (!Number.isSafeInteger(row) || !Number.isSafeInteger(column) ||
+          row < 0 || column < 0 || row >= matrix.shape[0] || column >= matrix.shape[1]) {
+          throw new SearError('Sheet cell projection address is outside the matrix.');
+        }
+        const address = `${row}:${column}`;
+        if (addresses.has(address)) throw new SearError('Sheet cell projection contains duplicate addresses.');
+        addresses.add(address);
+        const previous = matrix.getItem(row, column);
+        if (JSON.stringify(previous) !== JSON.stringify(value)) {
+          operations.push(createUpdateCellOTOperation([row, column], value, previous));
+        }
       }
-      const previous = matrix.getItem(row, column);
-      if (JSON.stringify(previous) === JSON.stringify(value)) {
-        return new PipelineExecutionCommand(ApplySheetCellProjectionCommand.id, new Pipeline(ApplySheetCellProjectionCommand.id));
+      if (operations.length === 0) {
+        return new PipelineExecutionCommand(ApplySheetCellProjectionsCommand.id, new Pipeline(ApplySheetCellProjectionsCommand.id));
       }
       return new TransactionPipelineCommand(
-        ApplySheetCellProjectionCommand.id,
-        createTransaction(this.key, [createUpdateCellOTOperation([row, column], value, previous)]),
+        ApplySheetCellProjectionsCommand.id,
+        createTransaction(this.key, operations),
       );
     });
   }

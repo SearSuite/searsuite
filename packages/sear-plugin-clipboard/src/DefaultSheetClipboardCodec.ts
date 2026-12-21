@@ -188,9 +188,14 @@ export class DefaultSheetClipboardCodec implements SheetClipboardCodec {
       };
     }
     const rows = decodeSheetClipboardText(payload.plainText).map((row) =>
-      row.map((text) => this.#cellCodecs.decodePlainText(text)),
+      row.map((text) => this.decodePlainTextCell(text)),
     );
     return { rows };
+  }
+
+  /** Decodes one literal field using the host's registered cell codecs. */
+  protected decodePlainTextCell(text: string) {
+    return this.#cellCodecs.decodePlainText(text);
   }
 }
 

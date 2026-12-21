@@ -8,5 +8,5 @@ export interface SheetCellProjectionInput {
   readonly value: CellMatrixElement | null;
 }
 
-/** Applies an external document's committed cell value through the Sheet data owner. */
-export const ApplySheetCellProjectionCommand = defineSheetCommand<SheetCellProjectionInput>('sheet.data.applyCellProjection');
+/** Applies an external document's committed cell values in one Sheet transaction. */
+export const ApplySheetCellProjectionsCommand = defineSheetCommand<readonly SheetCellProjectionInput[]>('sheet.data.applyCellProjections');

@@ -275,6 +275,7 @@ export type { EmbeddedSheetHost } from './sheet/embedded/mountEmbeddedSheetView'
 
 export {
   DefaultEmbeddedSheetViews,
+  DefaultEmbeddedSheetPlugins,
   EmbeddedSheetViewExtensionsSymbol,
   EmbeddedSheetPluginsSymbol,
   type EmbeddedSheetView,
