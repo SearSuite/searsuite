@@ -20,14 +20,16 @@ import {
   type DocSelectionContainer,
   type DocSelectionDefinition,
   type DocTableSelection,
+  type DocTableGrid,
   type DocSelectionPoint,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
 import { Rect, expandGridSelection } from '@searsuite/sear-foundation-rect';
 
 /** Resolves the canonical selected rectangle including merged source anchors. */
-export function resolveDocTableSelectionRange(selection: DocTableSelection, table: RichDocNode): Rect | undefined {
-  const grid = resolveDocTableGrid(table);
+export function resolveDocTableSelectionRange(
+  selection: DocTableSelection, table: RichDocNode, grid: DocTableGrid = resolveDocTableGrid(table),
+): Rect | undefined {
   if (grid.rows.length === 0 || grid.columns === 0) return undefined;
   const lastRow = grid.rows.length - 1,
     lastColumn = grid.columns - 1;

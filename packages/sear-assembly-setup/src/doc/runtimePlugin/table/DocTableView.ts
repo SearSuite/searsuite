@@ -1,3 +1,6 @@
+import { clipPositionRect } from '@searsuite/sear-foundation-rect';
+import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
+import { ReadDocTableSelectionBoundsQuery } from '../../DocViewQueries';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { defineDocCommand, type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { DocTableNodeType, DocNodeRegistry, type DocNodeId } from '@searsuite/sear-domain-doc';
@@ -92,8 +95,22 @@ export class DocTableView extends DocView {
         container.resolve(TextShaper.symbol),
         container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
       );
+      runtime.extensions.register(DocViewRuntimeCapability.TableSelectionBounds,
+        (selection) => this.#nativeInteraction?.readSelectionBounds(selection));
     }
+  }
 
+  public registerQueries(queries: DocQueryRegistry): void {
+    queries.register(ReadDocTableSelectionBoundsQuery, (selection) => {
+      const coordinates = this.#coordinates;
+      const bounds = this.#runtime?.extensions.get(DocViewRuntimeCapability.TableSelectionBounds)?.(selection);
+      if (!coordinates || !bounds) return null;
+      const visible = clipPositionRect(bounds, coordinates.getVisibleWorldRect());
+      if (!visible) return null;
+      const start = coordinates.worldToView(visible);
+      const end = coordinates.worldToView({ x: visible.x + visible.width, y: visible.y + visible.height });
+      return { ...start, width: end.x - start.x, height: end.y - start.y };
+    });
   }
 
   public registerCommands(commands: DocCommandBus): void {

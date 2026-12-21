@@ -28,6 +28,8 @@
 export * from './blockPlugin/paragraph/ParagraphCommands';
 export * from './blockPlugin/paragraph/ParagraphPlugin';
 export * from './blockPlugin/table/TablePlugin';
+export { MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand,
+  ReadDocTableActionsQuery, DocTableActionRegistry, type DocTableActionDefinition, type DocTableActionTarget, type DocTableAction, type DocTableActionSelection } from './blockPlugin/table/DocTableActions';
 export * from './blockPlugin/tableSheetAdapter/DocTableSheetAdapterPlugin';
 export * from './commands/DocEditingCommands';
 export * from './inlinePlugin/bold/BoldTextStylePlugin';

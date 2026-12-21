@@ -16,5 +16,5 @@ export { Rect, expandGridSelection, createEmptyRect, createEmptyRectShape, type 
 export { RangeRect } from './RangeRect';
 export { RangeRectManager } from './RangeRectManager';
 
-export { type PositionRectProps, PositionRect, emptyPositionRect } from './PositionRect';
+export { type PositionRectProps, PositionRect, emptyPositionRect, clipPositionRect } from './PositionRect';
 export { PositionRectManager } from './PositionRectManager';

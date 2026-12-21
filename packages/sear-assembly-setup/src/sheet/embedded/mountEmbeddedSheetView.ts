@@ -13,7 +13,7 @@ import { RichTextCellCommitStrategy, SheetCellStyleRegistry, sealCellExtensionWr
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
-import { PositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
+import { PositionRect, clipPositionRect, type PositionRectProps, type Point } from '@searsuite/sear-foundation-rect';
 import { DataStorage, MapDataStorageFactory } from '@searsuite/sear-foundation-storage';
 import {
   CancelCellEditCommand,
@@ -22,6 +22,7 @@ import {
   type SheetDocumentInputCommandInput,
 } from '@searsuite/sear-plugin-cell-editor';
 import {
+  getSheetRangePositionRect,
   createBuiltinSheetCellView,
   registerSheetCellStyleView,
   HandleCellEditorPointerCommand,
@@ -498,6 +499,13 @@ function assembleEmbeddedSheetView(
   return {
     selection,
     selectionPoint,
+    readRangeBounds(start: Point, end: Point): PositionRectProps | undefined {
+      const rect = getSheetRangePositionRect(start, end, { ...geometry, offsetX: headerOffset.x, offsetY: headerOffset.y });
+      if (!rect) return undefined;
+      const viewport = viewportRect();
+      return clipPositionRect({ x: rect.x - editorViewport.getState().x, y: rect.y, width: rect.width, height: rect.height },
+        { x: headerOffset.x, y: headerOffset.y, width: viewport.width - headerOffset.x, height: viewport.height - headerOffset.y });
+    },
     editing,
     clipboard,
     cancelCut(): boolean {

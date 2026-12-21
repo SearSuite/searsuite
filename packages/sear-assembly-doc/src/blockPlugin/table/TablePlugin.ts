@@ -1,4 +1,4 @@
-import { DocCommandBus, defineDocCommand, type DocCommandResult } from '@searsuite/sear-assembly-commands';
+import { DocCommandBus, defineDocCommand, type DocCommandResult, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   DocNodeRegistry,
@@ -17,7 +17,7 @@ import {
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
 import { RichDocOTActionName } from '@searsuite/sear-domain-ot';
-import { Injectable } from '@searsuite/sear-foundation-di';
+import { Injectable, Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 
 import {
@@ -28,6 +28,11 @@ import {
 } from '../../plugin/DocPluginContracts';
 
 import { docTableSelectionContainer, docTableSelectionDefinition } from './DocTableSelection';
+import { deleteBackwardCommand, editDocSelection } from '@searsuite/sear-domain-commands';
+import {
+  MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand,
+  ReadDocTableActionsQuery, DocTableActionRegistry, resolveDocTableActionTarget, mergeDocTableCells, unmergeDocTableCells,
+} from './DocTableActions';
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
 
 /** Immutable table address shared by table mutation commands. */
@@ -69,6 +74,7 @@ export class TablePlugin extends DocPlugin<null> {
   public static readonly symbol = Symbol.for('TablePlugin');
 
   #runtime: DocPluginSetupRuntime | null = null;
+  #actions: DocTableActionRegistry | undefined;
 
   /** Creates a TablePlugin instance. */
   public constructor() {
@@ -78,6 +84,7 @@ export class TablePlugin extends DocPlugin<null> {
   /** Registers table node model support owned by this plugin. */
   public static registerServices(context: DocPluginServiceContext): void {
     registerTableDocNodes(context.container.resolve<DocNodeRegistry>(DocNodeRegistry.symbol));
+    context.container.register(DocTableActionRegistry.symbol, DocTableActionRegistry, Scope.Singleton);
     const selections = context.container.resolve<DocSelectionRegistry>(DocSelectionRegistry.symbol);
     selections.register(docTableSelectionDefinition);
     selections.registerContainer(docTableSelectionContainer);
@@ -93,18 +100,76 @@ export class TablePlugin extends DocPlugin<null> {
 
   public configure(context: DocPluginSetupContext): void {
     this.#runtime = context.runtime;
+    this.#actions = context.container.resolve<DocTableActionRegistry>(DocTableActionRegistry.symbol);
+    this.#actions.register({ command: MergeDocTableCellsCommand, label: 'Merge cells', isEnabled: (target) => target.canMerge });
+    this.#actions.register({ command: UnmergeDocTableCellsCommand, label: 'Unmerge cells', isEnabled: (target) => target.canUnmerge });
+    this.#actions.register({ command: ClearDocTableCellsCommand, label: 'Clear contents', isEnabled: () => true });
+  }
+
+  public start(): void {
+    this.#actions?.seal();
   }
 
   public onEditorDestroy(): void {
     this.#runtime = null;
+    this.#actions = undefined;
   }
 
   public registerCommands(commands: DocCommandBus): void {
     commands.register(InsertDocTableCommand, this.#createInsertTableCommand.bind(this));
+    commands.register(MergeDocTableCellsCommand, () => this.#createCellActionCommand(MergeDocTableCellsCommand.id, mergeDocTableCells));
+    commands.register(UnmergeDocTableCellsCommand, () => this.#createCellActionCommand(UnmergeDocTableCellsCommand.id, unmergeDocTableCells));
+    commands.register(ClearDocTableCellsCommand, () => this.#createClearCellsCommand());
     commands.register(ResizeDocTableCommand, (input) => ({
       id: ResizeDocTableCommand.id,
       execute: () => this.#resizeTable(input),
     }));
+  }
+
+  public registerQueries(queries: DocQueryRegistry): void {
+    queries.register(ReadDocTableActionsQuery, () => {
+      const target = this.#actionTarget();
+      return target ? {
+        selection: { ...target.selection,
+          anchor: { row: target.range.shape[0][0], column: target.range.shape[0][1] },
+          head: { row: target.range.shape[1][0], column: target.range.shape[1][1] } },
+        actions: this.#actions?.read(target) ?? [],
+      } : null;
+    });
+  }
+
+  #actionTarget() {
+    const { pendingDoc, docSelection } = this.#requireRuntime().document.input.session;
+    return resolveDocTableActionTarget(pendingDoc, docSelection);
+  }
+
+  #createCellActionCommand(id: string, action: typeof mergeDocTableCells) {
+    return createDocCommand(id, () => {
+      const target = this.#actionTarget();
+      if (!target) return this.#requireRuntime().document.input.createTransaction((tr) => tr);
+      const { input, nodes } = this.#requireRuntime().document;
+      const [start, end] = target.range.shape;
+      const selection = { ...target.selection, anchor: { row: start[0], column: start[1] },
+        head: { row: end[0], column: end[1] } };
+      return input.createTransaction((tr, context) => {
+        action(tr, target, nodes);
+        if (tr.steps.length && context.selectionRegistry) tr.setSelection(context.selectionRegistry.withPrimary([selection]));
+        return tr;
+      });
+    });
+  }
+
+  #createClearCellsCommand() {
+    return createDocCommand(ClearDocTableCellsCommand.id, () => {
+      const target = this.#actionTarget();
+      const { input } = this.#requireRuntime().document;
+      return input.createTransaction((tr, context) => {
+        if (!target || !context.selectionRegistry) return tr;
+        const selection = context.selectionRegistry.withPrimary([target.selection]);
+        const clear = editDocSelection(deleteBackwardCommand(), deleteBackwardCommand());
+        return clear(tr, { ...context, selectionState: selection }).setSelection(selection);
+      });
+    });
   }
 
   #resizeTable(input: ResizeDocTableInput): DocCommandResult & { readonly applied: boolean } {

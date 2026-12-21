@@ -103,6 +103,18 @@ export class DocSheetTableView extends DocView {
     this.#runtime = runtime;
     this.#coordinates = container.resolve(CoordinateTransformer.symbol);
     this.#scene = container.resolve(SceneGraph.symbol);
+    runtime.extensions.register(DocViewRuntimeCapability.TableSelectionBounds, (selection) => {
+      const coordinates = this.#coordinates;
+      if (!coordinates) return undefined;
+      const visible = coordinates.getVisibleWorldRect();
+      const table = this.#scene?.query(new PositionRect(visible.x, visible.y, visible.width, visible.height))
+        .find((node): node is DocSheetTableBlockNode => node instanceof DocSheetTableBlockNode &&
+          docPathsEqual(selection.tablePath, node.adapter.tablePath));
+      if (!table || table.isEditing()) return undefined;
+      const bounds = table.adapter.readView()?.readRangeBounds(
+        [selection.anchor.row, selection.anchor.column], [selection.head.row, selection.head.column]);
+      return bounds && { ...bounds, x: bounds.x + table.x, y: bounds.y + table.y };
+    });
     this.#dirty = container.resolve(FrameDirtyTracker.symbol);
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     this.#input = input;

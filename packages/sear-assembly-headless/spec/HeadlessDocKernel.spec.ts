@@ -4,6 +4,7 @@ import {
   ConvertDocTableToSheetCommand,
   convertDocTableToSheet,
   ReplaceDocTableCellContentsCommand,
+  MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand, ReadDocTableActionsQuery,
   DocCompositionObservation,
   DocTableSheetAdapterPlugin,
   ReadDocCompositionQuery,
@@ -43,6 +44,7 @@ import {
   DocTableAttribute,
   DocTableCellAttribute,
   DocTableNodeType,
+  DocSelectionPointType, DocSelectionType, DocTableSelectionMode, resolveDocTableGrid, paraText,
   ParagraphNode,
   TextNode,
   type RichDocNode,
@@ -453,4 +455,69 @@ it('releases custom plugin resources when configuration fails before startup', (
     createHeadlessDocEditor({ defaultPlugins: false, plugins: [FailingPlugin], documentState: { document: [] } }),
   ).toThrow('configuration rejected');
   expect(disposed).toBe(1);
+});
+
+
+test('merges and unmerges logical Doc table cells through shared headless commands', () => {
+  const cell = (text: string, attrs = {}) => ({ type: DocTableNodeType.Cell, attrs, content: documentOf(text) });
+  const table = DocNodeRegistry.create({
+    type: DocTableNodeType.Table,
+    content: [
+      { type: DocTableNodeType.Row, content: [cell('A', { [DocTableCellAttribute.ColumnSpan]: 2 }), cell('B')] },
+      { type: DocTableNodeType.Row, content: [cell('C'), cell('D'), cell('E')] },
+    ],
+  });
+  const editor = createHeadlessDocEditor({ documentState: { document: [table] } });
+  try {
+    const read = () => editor.queries.run(ReadDocDocumentQuery, undefined).document[0];
+    const original = JSON.parse(JSON.stringify(read()));
+    const selection = {
+      id: 'table-cut', groupId: 'table-cut', type: DocSelectionType.Table as const, tablePath: [0],
+      mode: DocTableSelectionMode.Cells, anchor: { row: 0, column: 1 }, head: { row: 1, column: 1 },
+    };
+    const point = (position: { row: number; column: number }) => ({ ...position, type: DocSelectionPointType.Cell as const, tablePath: [0] });
+    editor.commands.run(SetDocSelectionCommand, { selection: {
+      selections: [selection], primary: { selectionId: selection.id, anchor: point(selection.anchor), head: point(selection.head) },
+    } });
+    expect(editor.queries.run(ReadDocTableActionsQuery, undefined)?.selection.anchor).toEqual({ row: 0, column: 0 });
+    editor.commands.run(MergeDocTableCellsCommand, undefined);
+    const merged = read();
+    expect(merged.content![0].content![0].attrs).toMatchObject({
+      [DocTableCellAttribute.RowSpan]: 2, [DocTableCellAttribute.ColumnSpan]: 2,
+    });
+    expect(merged.content![0].content![0].content!.map(paraText)).toEqual(['A', 'C', 'D']);
+    expect(resolveDocTableGrid(merged).columns).toBe(3);
+    editor.commands.run(UnmergeDocTableCellsCommand, undefined);
+    expect(resolveDocTableGrid(read()).rows.map((row) => row.cells.length)).toEqual([3, 3]);
+    editor.commands.run(ClearDocTableCellsCommand, undefined);
+    expect(paraText(read().content![0].content![0].content![0])).toBe('');
+    expect(paraText(read().content![1].content![2].content![0])).toBe('E');
+    for (let index = 0; index < 3; index++) editor.commands.run(UndoDocCommand, undefined);
+    expect(JSON.parse(JSON.stringify(read()))).toEqual(original);
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('unmerging a cell preceding a wide cell in a ragged row preserves the wide cell address', () => {
+  const cell = (text: string, attrs = {}) => ({ type: DocTableNodeType.Cell, attrs, content: documentOf(text) });
+  const table = DocNodeRegistry.create({
+    type: DocTableNodeType.Table,
+    content: [
+      { type: DocTableNodeType.Row, content: [cell('A'), cell('B', { [DocTableCellAttribute.RowSpan]: 2 }), cell('C'), cell('D')] },
+      { type: DocTableNodeType.Row, content: [cell('wide', { [DocTableCellAttribute.ColumnSpan]: 2 })] },
+    ],
+  });
+  const editor = createHeadlessDocEditor({ documentState: { document: [table] } });
+  try {
+    const caret = { path: [0, 0, 1, 0, 0], offset: 0 };
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: caret, head: caret }) });
+    expect(editor.queries.run(ReadDocTableActionsQuery, undefined)?.actions.find((action) => action.commandId === UnmergeDocTableCellsCommand.id)?.enabled).toBe(true);
+    editor.commands.run(UnmergeDocTableCellsCommand, undefined);
+    const result = editor.queries.run(ReadDocDocumentQuery, undefined).document[0];
+    expect(resolveDocTableGrid(result).rows[1].cells.map((cell) => [cell.start, cell.end])).toEqual([[0, 1], [1, 2], [2, 4]]);
+    expect(paraText(result.content![1].content![2].content![0])).toBe('wide');
+  } finally {
+    editor.destroy();
+  }
 });

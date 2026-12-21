@@ -1,3 +1,5 @@
+import { type DocTableSelection } from '@searsuite/sear-domain-doc';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { defineDocQuery } from '@searsuite/sear-assembly-commands';
 import { defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { type DocVirtualLayoutSummary } from './DocViewContracts';
@@ -9,4 +11,9 @@ export const ReadDocVirtualLayoutQuery = defineDocQuery<void, DocVirtualLayoutSu
 /** Visual-only layout diagnostics; unavailable in a business-only host. */
 export const DocVirtualLayoutObservation = defineStateObservation<DocVirtualLayoutSummary | null>(
   'doc.view.virtualLayout',
+);
+
+/** Reads the visible bounds of a normalized table range in host-view coordinates. */
+export const ReadDocTableSelectionBoundsQuery = defineDocQuery<DocTableSelection, PositionRectProps | null>(
+  'doc.view.tableSelectionBounds.read',
 );

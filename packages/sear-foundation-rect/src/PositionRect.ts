@@ -163,3 +163,12 @@ export class PositionRect<T = `#${string}`> {
     };
   }
 }
+
+/** Clips a rectangle to the given bounds and omits empty intersections. */
+export function clipPositionRect(rect: PositionRectProps, bounds: PositionRectProps): PositionRectProps | undefined {
+  const x = Math.max(rect.x, bounds.x);
+  const y = Math.max(rect.y, bounds.y);
+  const width = Math.min(rect.x + rect.width, bounds.x + bounds.width) - x;
+  const height = Math.min(rect.y + rect.height, bounds.y + bounds.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+}

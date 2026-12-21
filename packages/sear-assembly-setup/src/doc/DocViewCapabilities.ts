@@ -1,6 +1,7 @@
 import { type DocCompositionManager } from '@searsuite/sear-assembly-core';
-import { type DocCursorPos } from '@searsuite/sear-domain-doc';
+import { type DocCursorPos, type DocTableSelection } from '@searsuite/sear-domain-doc';
 import { type KeyboardRouterHandlers, type TextInputHandlers } from '@searsuite/sear-render-input';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { defineDocRuntimeCapability } from '@searsuite/sear-assembly-doc';
 
 /** Caret-state capability consumed by document plugins. */
@@ -74,5 +75,6 @@ export const DocViewRuntimeCapability = {
   CaretState: defineDocRuntimeCapability<DocCaretStateCapability>('doc.feature.caretState'),
   Composition: defineDocRuntimeCapability<DocCompositionManager>('doc.feature.composition'),
   InputBindings: defineDocRuntimeCapability<DocInputBindingRegistryCapability>('doc.feature.inputBindings'),
+  TableSelectionBounds: defineDocRuntimeCapability<(selection: DocTableSelection) => PositionRectProps | undefined>('doc.feature.tableSelectionBounds'),
   Interaction: defineDocRuntimeCapability<DocInteractionRuntime>('doc.feature.interaction'),
 } as const;

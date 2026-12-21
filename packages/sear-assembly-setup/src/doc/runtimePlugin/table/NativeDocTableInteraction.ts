@@ -15,7 +15,7 @@ import {
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
-import { Rect, type Point, type PositionRectProps } from '@searsuite/sear-foundation-rect';
+import { Rect, clipPositionRect, type Point, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { columnIndexToLabel } from '@searsuite/sear-foundation-utils';
 import {
   planAxisResize,
@@ -176,6 +176,22 @@ export class NativeDocTableInteraction {
           ]
         : [];
     });
+  }
+
+  /** Resolves the selected logical range using the native layout's measured boundaries. */
+  public readSelectionBounds(selection: DocTableSelection): PositionRectProps | undefined {
+    const frame = this.#frames().find((frame) => selection.tablePath.length === 1 && selection.tablePath[0] === frame.block.index);
+    if (!frame) return undefined;
+    const range = resolveDocTableSelectionRange(selection, frame.table);
+    if (!range) return undefined;
+    const [start, end] = range.shape;
+    const { rowBoundaries, columnBoundaries } = frame.geometry;
+    const x = frame.x + columnBoundaries[start[1]] - frame.offsetX;
+    const y = frame.y + rowBoundaries[start[0]];
+    return clipPositionRect({
+      x, y, width: columnBoundaries[end[1] + 1] - columnBoundaries[start[1]],
+      height: rowBoundaries[end[0] + 1] - rowBoundaries[start[0]],
+    }, this.#body(frame));
   }
 
   #frame(id: DocNodeId): NativeDocTableFrame | undefined {
