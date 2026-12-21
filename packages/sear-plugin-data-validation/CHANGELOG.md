@@ -1,5 +1,23 @@
 # @searsuite/sear-plugin-data-validation
 
+## 0.0.8
+
+### Patch Changes
+
+- Update editor runtime dependencies for unified selections and table actions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-plugin@0.0.8
+  - @searsuite/sear-domain-cell-types@0.0.8
+  - @searsuite/sear-domain-matrix@0.0.8
+  - @searsuite/sear-domain-ot@0.0.8
+  - @searsuite/sear-domain-sheet@0.0.8
+  - @searsuite/sear-domain-transaction@0.0.8
+  - @searsuite/sear-foundation-subscription@0.0.8
+  - @searsuite/sear-foundation-rect@0.0.3
+  - @searsuite/sear-plugin-sheet-data@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

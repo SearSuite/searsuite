@@ -1,5 +1,60 @@
 # @searsuite/sear-assembly-setup
 
+## 0.0.8
+
+### Patch Changes
+
+- Add native table selection, resizing, auto-fit, merge, unmerge and clear actions, with Sheet-range clipboard integration. Breaking: Doc text, block and table selections now use the unified selection state and registry; update consumers of the former selection and clipboard contracts.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-config@0.0.8
+  - @searsuite/sear-assembly-plugin@0.0.8
+  - @searsuite/sear-assembly-sheet-state@0.0.8
+  - @searsuite/sear-domain-cell@0.0.8
+  - @searsuite/sear-domain-cell-types@0.0.8
+  - @searsuite/sear-domain-formula-engine@0.0.8
+  - @searsuite/sear-domain-matrix@0.0.8
+  - @searsuite/sear-domain-ot@0.0.8
+  - @searsuite/sear-domain-sheet@0.0.8
+  - @searsuite/sear-foundation-subscription@0.0.8
+  - @searsuite/sear-plugin-cell-merge@0.0.8
+  - @searsuite/sear-plugin-collab@0.0.8
+  - @searsuite/sear-plugin-data-validation@0.0.8
+  - @searsuite/sear-plugin-dropdown@0.0.8
+  - @searsuite/sear-plugin-filter@0.0.8
+  - @searsuite/sear-plugin-format-painter@0.0.8
+  - @searsuite/sear-plugin-formula@0.0.8
+  - @searsuite/sear-render-context@0.0.8
+  - @searsuite/sear-render-coord@0.0.8
+  - @searsuite/sear-render-engine@0.0.8
+  - @searsuite/sear-render-event-engine@0.0.8
+  - @searsuite/sear-render-metrics@0.0.8
+  - @searsuite/sear-render-registry@0.0.8
+  - @searsuite/sear-render-scroll@0.0.8
+  - @searsuite/sear-sheet-editor-contract@0.0.8
+  - @searsuite/sear-assembly-doc@0.0.8
+  - @searsuite/sear-assembly-doc-kernel@0.0.8
+  - @searsuite/sear-domain-commands@0.0.8
+  - @searsuite/sear-domain-doc@0.0.8
+  - @searsuite/sear-domain-editor@0.0.8
+  - @searsuite/sear-assembly-core@0.0.8
+  - @searsuite/sear-assembly-sheet-doc@0.0.8
+  - @searsuite/sear-assembly-sheet-kernel@0.0.8
+  - @searsuite/sear-foundation-platform@0.0.8
+  - @searsuite/sear-foundation-rect@0.0.3
+  - @searsuite/sear-plugin-cell-editor@0.0.8
+  - @searsuite/sear-plugin-clipboard@0.0.8
+  - @searsuite/sear-plugin-resize@0.0.8
+  - @searsuite/sear-plugin-selection@0.0.8
+  - @searsuite/sear-plugin-sheet-data@0.0.8
+  - @searsuite/sear-render@0.0.8
+  - @searsuite/sear-render-cursor@0.0.8
+  - @searsuite/sear-render-input@0.0.8
+  - @searsuite/sear-render-node@0.0.8
+  - @searsuite/sear-render-strategy@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

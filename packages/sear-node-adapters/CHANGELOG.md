@@ -1,5 +1,13 @@
 # @searsuite/sear-node-adapters
 
+## 0.0.8
+
+### Patch Changes
+
+- Update editor runtime dependencies for unified selections and table actions.
+- Updated dependencies
+  - @searsuite/sear-foundation-platform@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

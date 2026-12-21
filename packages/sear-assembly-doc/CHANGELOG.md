@@ -1,5 +1,27 @@
 # @searsuite/sear-assembly-doc
 
+## 0.0.8
+
+### Patch Changes
+
+- Add native table selection, resizing, auto-fit, merge, unmerge and clear actions, with Sheet-range clipboard integration. Breaking: Doc text, block and table selections now use the unified selection state and registry; update consumers of the former selection and clipboard contracts.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-config@0.0.8
+  - @searsuite/sear-assembly-plugin@0.0.8
+  - @searsuite/sear-domain-cell-types@0.0.8
+  - @searsuite/sear-domain-ot@0.0.8
+  - @searsuite/sear-domain-sheet@0.0.8
+  - @searsuite/sear-domain-transaction@0.0.8
+  - @searsuite/sear-foundation-subscription@0.0.8
+  - @searsuite/sear-plugin-cell-merge@0.0.8
+  - @searsuite/sear-domain-commands@0.0.8
+  - @searsuite/sear-domain-doc@0.0.8
+  - @searsuite/sear-foundation-platform@0.0.8
+  - @searsuite/sear-foundation-rect@0.0.3
+
 ## 0.0.7
 
 ### Patch Changes

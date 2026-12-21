@@ -1,5 +1,16 @@
 # @searsuite/sear-assembly-workbook
 
+## 0.0.8
+
+### Patch Changes
+
+- Update editor runtime dependencies for unified selections and table actions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-workbook-kernel@0.0.8
+  - @searsuite/sear-assembly-setup@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

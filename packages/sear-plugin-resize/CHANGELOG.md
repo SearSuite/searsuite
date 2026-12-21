@@ -1,5 +1,18 @@
 # @searsuite/sear-plugin-resize
 
+## 0.0.8
+
+### Patch Changes
+
+- Reuse table geometry and selection rendering, reflow documents on zoom, scope input and preserve grid lines within block selections. Breaking: use the updated editor capabilities and cell projection commands.
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-plugin@0.0.8
+  - @searsuite/sear-domain-matrix@0.0.8
+  - @searsuite/sear-domain-ot@0.0.8
+  - @searsuite/sear-domain-sheet@0.0.8
+  - @searsuite/sear-domain-transaction@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

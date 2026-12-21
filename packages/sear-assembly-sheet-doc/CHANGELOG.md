@@ -1,5 +1,25 @@
 # @searsuite/sear-assembly-sheet-doc
 
+## 0.0.8
+
+### Patch Changes
+
+- Reuse table geometry and selection rendering, reflow documents on zoom, scope input and preserve grid lines within block selections. Breaking: use the updated editor capabilities and cell projection commands.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-plugin@0.0.8
+  - @searsuite/sear-foundation-subscription@0.0.8
+  - @searsuite/sear-render-context@0.0.8
+  - @searsuite/sear-render-metrics@0.0.8
+  - @searsuite/sear-sheet-editor-contract@0.0.8
+  - @searsuite/sear-assembly-doc@0.0.8
+  - @searsuite/sear-domain-doc@0.0.8
+  - @searsuite/sear-domain-editor@0.0.8
+  - @searsuite/sear-assembly-core@0.0.8
+  - @searsuite/sear-foundation-rect@0.0.3
+  - @searsuite/sear-render-node@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

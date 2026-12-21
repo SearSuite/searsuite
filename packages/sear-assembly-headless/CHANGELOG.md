@@ -1,5 +1,23 @@
 # @searsuite/sear-assembly-headless
 
+## 0.0.8
+
+### Patch Changes
+
+- Update editor runtime dependencies for unified selections and table actions.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-workbook-kernel@0.0.8
+  - @searsuite/sear-domain-formula-engine@0.0.8
+  - @searsuite/sear-domain-formula-engine-ts@0.0.8
+  - @searsuite/sear-node-adapters@0.0.8
+  - @searsuite/sear-plugin-collab@0.0.8
+  - @searsuite/sear-assembly-doc-kernel@0.0.8
+  - @searsuite/sear-assembly-sheet-kernel@0.0.8
+  - @searsuite/sear-foundation-platform@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

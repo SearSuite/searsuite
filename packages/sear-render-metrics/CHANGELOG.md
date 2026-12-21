@@ -1,5 +1,15 @@
 # @searsuite/sear-render-metrics
 
+## 0.0.8
+
+### Patch Changes
+
+- Update editor runtime dependencies for unified selections and table actions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-render-context@0.0.8
+  - @searsuite/sear-domain-doc@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

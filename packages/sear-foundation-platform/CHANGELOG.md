@@ -1,5 +1,11 @@
 # @searsuite/sear-foundation-platform
 
+## 0.0.8
+
+### Patch Changes
+
+- Reuse table geometry and selection rendering, reflow documents on zoom, scope input and preserve grid lines within block selections. Breaking: use the updated editor capabilities and cell projection commands.
+
 ## 0.0.7
 
 ### Patch Changes

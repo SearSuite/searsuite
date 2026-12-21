@@ -1,5 +1,11 @@
 # @searsuite/sear-domain-doc
 
+## 0.0.8
+
+### Patch Changes
+
+- Add native table selection, resizing, auto-fit, merge, unmerge and clear actions, with Sheet-range clipboard integration. Breaking: Doc text, block and table selections now use the unified selection state and registry; update consumers of the former selection and clipboard contracts.
+
 ## 0.0.7
 
 ### Patch Changes

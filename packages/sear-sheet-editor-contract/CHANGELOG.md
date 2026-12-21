@@ -1,5 +1,17 @@
 # @searsuite/sear-sheet-editor-contract
 
+## 0.0.8
+
+### Patch Changes
+
+- Update editor runtime dependencies for unified selections and table actions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-foundation-subscription@0.0.8
+  - @searsuite/sear-render-context@0.0.8
+  - @searsuite/sear-assembly-doc@0.0.8
+  - @searsuite/sear-domain-doc@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

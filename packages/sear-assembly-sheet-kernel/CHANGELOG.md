@@ -1,5 +1,56 @@
 # @searsuite/sear-assembly-sheet-kernel
 
+## 0.0.8
+
+### Patch Changes
+
+- Reuse table geometry and selection rendering, reflow documents on zoom, scope input and preserve grid lines within block selections. Breaking: use the updated editor capabilities and cell projection commands.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-config@0.0.8
+  - @searsuite/sear-assembly-plugin@0.0.8
+  - @searsuite/sear-assembly-sheet-state@0.0.8
+  - @searsuite/sear-domain-cell@0.0.8
+  - @searsuite/sear-domain-cell-types@0.0.8
+  - @searsuite/sear-domain-formula-engine@0.0.8
+  - @searsuite/sear-domain-formula-engine-ts@0.0.8
+  - @searsuite/sear-domain-matrix@0.0.8
+  - @searsuite/sear-domain-ot@0.0.8
+  - @searsuite/sear-domain-sheet@0.0.8
+  - @searsuite/sear-domain-transaction@0.0.8
+  - @searsuite/sear-foundation-subscription@0.0.8
+  - @searsuite/sear-plugin-alignment@0.0.8
+  - @searsuite/sear-plugin-cell-border@0.0.8
+  - @searsuite/sear-plugin-cell-fill@0.0.8
+  - @searsuite/sear-plugin-cell-format@0.0.8
+  - @searsuite/sear-plugin-cell-highlight@0.0.8
+  - @searsuite/sear-plugin-cell-merge@0.0.8
+  - @searsuite/sear-plugin-checkbox@0.0.8
+  - @searsuite/sear-plugin-clear-style@0.0.8
+  - @searsuite/sear-plugin-collab@0.0.8
+  - @searsuite/sear-plugin-data-validation@0.0.8
+  - @searsuite/sear-plugin-dropdown@0.0.8
+  - @searsuite/sear-plugin-duplicate@0.0.8
+  - @searsuite/sear-plugin-filter@0.0.8
+  - @searsuite/sear-plugin-find-replace@0.0.8
+  - @searsuite/sear-plugin-fixed-row@0.0.8
+  - @searsuite/sear-plugin-format-painter@0.0.8
+  - @searsuite/sear-plugin-formula@0.0.8
+  - @searsuite/sear-plugin-freeze@0.0.8
+  - @searsuite/sear-plugin-history@0.0.8
+  - @searsuite/sear-plugin-sort@0.0.8
+  - @searsuite/sear-assembly-doc@0.0.8
+  - @searsuite/sear-domain-doc@0.0.8
+  - @searsuite/sear-foundation-platform@0.0.8
+  - @searsuite/sear-foundation-rect@0.0.3
+  - @searsuite/sear-plugin-cell-editor@0.0.8
+  - @searsuite/sear-plugin-clipboard@0.0.8
+  - @searsuite/sear-plugin-resize@0.0.8
+  - @searsuite/sear-plugin-selection@0.0.8
+  - @searsuite/sear-plugin-sheet-data@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

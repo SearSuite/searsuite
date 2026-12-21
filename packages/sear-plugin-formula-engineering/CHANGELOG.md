@@ -1,5 +1,14 @@
 # @searsuite/sear-plugin-formula-engineering
 
+## 0.0.8
+
+### Patch Changes
+
+- Update editor runtime dependencies for unified selections and table actions.
+- Updated dependencies
+  - @searsuite/sear-domain-formula-engine@0.0.8
+  - @searsuite/sear-domain-formula-engine-ts@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

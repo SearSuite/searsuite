@@ -1,5 +1,34 @@
 # @searsuite/sear-plugin-cell-editor
 
+## 0.0.8
+
+### Patch Changes
+
+- Reuse table geometry and selection rendering, reflow documents on zoom, scope input and preserve grid lines within block selections. Breaking: use the updated editor capabilities and cell projection commands.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.8
+  - @searsuite/sear-assembly-plugin@0.0.8
+  - @searsuite/sear-domain-cell-types@0.0.8
+  - @searsuite/sear-domain-formula-engine@0.0.8
+  - @searsuite/sear-domain-matrix@0.0.8
+  - @searsuite/sear-domain-ot@0.0.8
+  - @searsuite/sear-domain-sheet@0.0.8
+  - @searsuite/sear-domain-transaction@0.0.8
+  - @searsuite/sear-foundation-subscription@0.0.8
+  - @searsuite/sear-plugin-alignment@0.0.8
+  - @searsuite/sear-plugin-cell-format@0.0.8
+  - @searsuite/sear-plugin-cell-merge@0.0.8
+  - @searsuite/sear-assembly-doc@0.0.8
+  - @searsuite/sear-domain-commands@0.0.8
+  - @searsuite/sear-domain-doc@0.0.8
+  - @searsuite/sear-foundation-platform@0.0.8
+  - @searsuite/sear-foundation-rect@0.0.3
+  - @searsuite/sear-plugin-resize@0.0.8
+  - @searsuite/sear-plugin-selection@0.0.8
+  - @searsuite/sear-plugin-sheet-data@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes
