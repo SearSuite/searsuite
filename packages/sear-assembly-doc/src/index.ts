@@ -28,6 +28,7 @@
 export * from './blockPlugin/paragraph/ParagraphCommands';
 export * from './blockPlugin/paragraph/ParagraphPlugin';
 export * from './blockPlugin/table/TablePlugin';
+export { ResizeDocTableGridCommand, ReadDocTableGridSizeQuery, PreviewDocTableGridQuery, constrainDocTableGridSize, type ResizeDocTableGridInput, type DocTableGridSize, type DocTableGridSizeBounds } from './blockPlugin/table/DocTableGridResize';
 export { MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand,
   ReadDocTableActionsQuery, DocTableActionRegistry, type DocTableActionDefinition, type DocTableActionTarget, type DocTableAction, type DocTableActionSelection } from './blockPlugin/table/DocTableActions';
 export * from './blockPlugin/tableSheetAdapter/DocTableSheetAdapterPlugin';

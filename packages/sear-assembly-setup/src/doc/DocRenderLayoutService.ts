@@ -1,4 +1,4 @@
-import { getPrimaryDocTextRange, docSelectionPointPath } from '@searsuite/sear-domain-doc';
+import { getPrimaryDocTextRange, docSelectionPointPath, resolveDocNodeId } from '@searsuite/sear-domain-doc';
 import { measureDocSelectionRects } from './DocSelectionGeometry';
 import { type DocVirtualLayoutResult } from './DocVirtualLayoutSupport';
 import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
@@ -34,6 +34,7 @@ import {
   type DocBlockRenderDebugSnapshot,
   type DocVirtualLayoutSummary,
 } from './DocVirtualLayoutStore';
+import { DocBlockLayoutRegistry } from './DocBlockLayoutRegistry';
 import { lockDocVirtualLayoutSummary } from './lockDocVirtualLayoutSummary';
 
 export type DocVirtualLayoutSummaryListener = (summary: DocVirtualLayoutSummary) => void;
@@ -99,6 +100,7 @@ export class DocRenderLayoutService {
     commands: DocCommandBus,
     @Inject(DocViewportEnvironment.symbol)
     viewportEnvironment: DocViewportEnvironment,
+    @Inject(DocBlockLayoutRegistry.symbol) private readonly blockLayouts: DocBlockLayoutRegistry,
   ) {
     this.#queries = queries;
     this.#extensions = extensions;
@@ -195,7 +197,11 @@ export class DocRenderLayoutService {
     this.#assertCommandWrite();
     const doc = this.#queries.run(ReadDocCommittedStateQuery, undefined).document;
     const defaultConfig = this.#configEngine.getDefaultConfig();
-    const reflowBlockIds = collectDocReflowBlockIds(renderOperations, doc);
+    const previewIndexes = this.blockLayouts.takePreviewChanges(doc);
+    const committedReflowIds = collectDocReflowBlockIds(renderOperations, doc);
+    const reflowBlockIds = committedReflowIds && previewIndexes.length
+      ? new Set([...committedReflowIds, ...previewIndexes.flatMap((index) => doc[index] ? [resolveDocNodeId(doc[index], [index])] : [])])
+      : committedReflowIds;
     const repaintBlockIds = collectDocRepaintBlockIds(renderOperations, doc);
     const zoomScroll = this.#viewportEnvironment.takePendingZoomScroll();
     const verticalAnchor = zoomScroll?.verticalAnchor
@@ -215,6 +221,7 @@ export class DocRenderLayoutService {
       } satisfies RichTextParagraphLayoutDefaults,
       cursorVisible: this.#extensions.get(DocViewRuntimeCapability.CaretState)?.isVisible() ?? true,
       reflowBlockIds,
+      previewIndexes,
       splice: reflowBlockIds === null ? collectDocBlockSplice(renderOperations, doc.length) : null,
       editedIndexes:
         renderOperations?.map(({ ot }) => ot.p[0]).filter((index): index is number => typeof index === 'number') ?? [],
@@ -241,7 +248,7 @@ export class DocRenderLayoutService {
     );
     this.#latestVirtualLayoutSummary = this.#virtualLayouts.getLatestSummary();
     const blockLayoutDiff =
-      previous && layout.pageMap === previous.pageMap
+      previous && !previewIndexes.length && layout.pageMap === previous.pageMap
         ? DocBlockLayoutDiff.forViewport(previous.layoutCache, layout.layoutCache)
         : DocBlockLayoutDiff.compare(this.#latestRenderLayout?.layoutCache ?? null, layout.layoutCache, {
             ...(reflowBlockIds === null ? { fullReflow: true } : { reflowBlockIds }),
@@ -266,6 +273,7 @@ export class DocRenderLayoutService {
   /** Reveals changed editing geometry; scroll-only frames never call this method. */
   public revealChangedCaret(contentRect: DocEditorContentRect, viewport: DocEditorViewport, reveal = true): boolean {
     this.#assertCommandWrite();
+    if (this.blockLayouts.hasBlockPreviews()) return false;
     const cursor = this.#cursorManager.getCursor();
     if (!cursor) return false;
     const selection = this.#queries.run(ReadDocSelectionQuery, undefined);
@@ -334,7 +342,7 @@ export class DocRenderLayoutService {
       height: cursorRelative.height,
       ascent: cursorRelative.ascent,
       descent: cursorRelative.descent,
-      visible: !!textRange && (this.#extensions.get(DocViewRuntimeCapability.CaretState)?.isVisible() ?? true) &&
+      visible: !!textRange && !this.blockLayouts.hasBlockPreviews() && (this.#extensions.get(DocViewRuntimeCapability.CaretState)?.isVisible() ?? true) &&
         (!localViewport || (cursorRelative.x >= 0 && cursorRelative.x <= localViewport.width)),
     });
     this.#cursorManager.setSelectionRects(

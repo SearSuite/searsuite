@@ -7,7 +7,7 @@ import {
   DocTableNodeType,
   computeFirstBaselineY,
   DocSelectionPointType, DocTableSelectionMode,
-  isDocTableSelection, type DocTableSelection,
+  isDocTableSelection, isDocTextSelection, getPrimaryDocSelection, type DocTableSelection,
   type DocNodeId,
   type RichDocNode,
   type RichTextBlockBox,
@@ -182,7 +182,7 @@ export class NativeDocTableInteraction {
   public readSelectionBounds(selection: DocTableSelection): PositionRectProps | undefined {
     const frame = this.#frames().find((frame) => selection.tablePath.length === 1 && selection.tablePath[0] === frame.block.index);
     if (!frame) return undefined;
-    const range = resolveDocTableSelectionRange(selection, frame.table);
+    const range = resolveDocTableSelectionRange(selection, frame.table, frame.geometry.grid);
     if (!range) return undefined;
     const [start, end] = range.shape;
     const { rowBoundaries, columnBoundaries } = frame.geometry;
@@ -203,7 +203,7 @@ export class NativeDocTableInteraction {
       .filter(isDocTableSelection)
       .filter((selection) => selection.tablePath.length === 1 && selection.tablePath[0] === frame.block.index)
       .flatMap((selection) => {
-        const range = resolveDocTableSelectionRange(selection, frame.table);
+        const range = resolveDocTableSelectionRange(selection, frame.table, frame.geometry.grid);
         return range ? [{ selection, range }] : [];
       });
   }
@@ -418,7 +418,12 @@ export class NativeDocTableInteraction {
 
   public render(): ViewportOverlayNode[] {
     return this.#frames()
-      .filter((frame) => frame.block.id === this.#hovered || this.#selections(frame).length > 0)
+      .filter((frame) => {
+        if (frame.block.id === this.#hovered || this.#selections(frame).length > 0) return true;
+        const primary = getPrimaryDocSelection(this.runtime.queries.run(ReadDocSelectionQuery, undefined));
+        return !!primary && isDocTextSelection(primary) && !primary.draft && primary.head.path.length >= 3 &&
+          primary.head.path[0] === frame.block.index && primary.anchor.path[0] === frame.block.index;
+      })
       .map(
         (frame) =>
           new ViewportOverlayNode({

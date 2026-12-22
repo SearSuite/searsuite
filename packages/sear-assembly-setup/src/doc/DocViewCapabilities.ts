@@ -1,5 +1,7 @@
+import { type DocTableGridGeometry } from './runtimePlugin/table/DocTableViewProtocol';
+import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type DocCompositionManager } from '@searsuite/sear-assembly-core';
-import { type DocCursorPos, type DocTableSelection } from '@searsuite/sear-domain-doc';
+import { type DocCursorPos, type DocTableSelection, type ReadonlyDocNodeSchema } from '@searsuite/sear-domain-doc';
 import { type KeyboardRouterHandlers, type TextInputHandlers } from '@searsuite/sear-render-input';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { defineDocRuntimeCapability } from '@searsuite/sear-assembly-doc';
@@ -75,6 +77,9 @@ export const DocViewRuntimeCapability = {
   CaretState: defineDocRuntimeCapability<DocCaretStateCapability>('doc.feature.caretState'),
   Composition: defineDocRuntimeCapability<DocCompositionManager>('doc.feature.composition'),
   InputBindings: defineDocRuntimeCapability<DocInputBindingRegistryCapability>('doc.feature.inputBindings'),
+  /** Optional reserved world-space footer for table chrome. */
+  TableChromeFooter: defineDocRuntimeCapability<() => number>('doc.feature.tableChromeFooter'),
+  TableGridGeometry: defineDocRuntimeCapability<(table: ReadonlyDocNodeSchema, block: DocBlockLayout) => DocTableGridGeometry | undefined>('doc.feature.tableGridGeometry'),
   TableSelectionBounds: defineDocRuntimeCapability<(selection: DocTableSelection) => PositionRectProps | undefined>('doc.feature.tableSelectionBounds'),
   Interaction: defineDocRuntimeCapability<DocInteractionRuntime>('doc.feature.interaction'),
 } as const;

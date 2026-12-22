@@ -26,6 +26,8 @@ type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
 export class DocSheetTableCommandAdapter {
   #editor: DocEmbeddedSearCoreEditor | undefined;
   #viewportWidth = 0;
+  #previewOffset = 0;
+  readonly #shape: readonly [number, number];
   readonly #sourceAddresses: ReturnType<typeof convertDocTableToSheet>['cellAddresses'];
   readonly #sheetAddresses = new Map<number, Map<number, Point>>();
   #view: MountedSheet | undefined;
@@ -46,6 +48,7 @@ export class DocSheetTableCommandAdapter {
   public constructor(table: DocTableViewNode, private readonly sheetHost: EmbeddedSheetHost) {
     const data = convertDocTableToSheet(table);
     this.#editor = createDocEmbeddedSearCoreEditor(data);
+    this.#shape = [data.sheetMatrix.shape[0], data.sheetMatrix.shape[1]];
     this.#sourceAddresses = data.cellAddresses;
     for (const [row, columns] of data.cellAddresses) {
       const addresses = new Map<number, Point>();
@@ -60,10 +63,16 @@ export class DocSheetTableCommandAdapter {
     return this.#editor.getSize(availableWidth);
   }
 
-  public bind(snapshot: DocTableViewSnapshot, host: DocTableViewHost, viewportWidth: number): void {
+  /** Reads geometry from the current Sheet projection, including before its first paint. */
+  public readGridGeometry() {
+    return this.#view?.readGridGeometry() ?? this.#editor?.readGridGeometry(this.#viewportWidth, this.#previewOffset);
+  }
+
+  public bind(snapshot: DocTableViewSnapshot, host: DocTableViewHost, viewportWidth: number, previewOffset = 0): void {
     this.#snapshot = snapshot;
     this.#tableHost = host;
     this.#viewportWidth = viewportWidth;
+    this.#previewOffset = previewOffset;
     this.#view?.resizeViewport(viewportWidth);
   }
 
@@ -71,6 +80,11 @@ export class DocSheetTableCommandAdapter {
     if (this.#view) return this.#view;
     if (!this.#editor) throw new SearError('The embedded table session has been disposed.');
     this.#view = this.#editor.mount({ ...this.sheetHost, selectionProjection: this.#selectionProjection() }, this.#viewportWidth);
+    if (this.#snapshot?.previewSource) {
+      if (this.#previewOffset) this.#view.scrollHorizontally(this.#previewOffset * this.sheetHost.renderContext.getViewScale());
+      this.#editor = undefined;
+      return this.#view;
+    }
     this.#stopChanges = this.#view.observations.subscribe(SheetChangesObservation, (change) => {
       this.#pendingCommands.at(-1)?.changes.push(change);
     });
@@ -135,10 +149,11 @@ export class DocSheetTableCommandAdapter {
         const selected = state.selections.filter(isDocTableSelection).filter((item) => docPathsEqual(item.tablePath, host.tablePath));
         const primary = selected.find((item) => item.id === state.primary?.selectionId);
         const ordered = primary ? [...selected.filter((item) => item !== primary), primary] : selected;
+        const point = (cell: { row: number; column: number }): Point => [Math.min(cell.row, this.#shape[0] - 1), Math.min(cell.column, this.#shape[1] - 1)];
         return {
-          active: primary?.mode === DocTableSelectionMode.Cells ? [primary.head.row, primary.head.column] : null,
-          ...(primary ? { navigation: { origin: [primary.anchor.row, primary.anchor.column] as Point,
-            cursor: [primary.head.row, primary.head.column] as Point } } : {}),
+          active: primary?.mode === DocTableSelectionMode.Cells ? point(primary.head) : null,
+          ...(primary ? { navigation: { origin: point(primary.anchor),
+            cursor: point(primary.head) } } : {}),
           ranges: ordered.flatMap((item) => {
             const range = resolveDocTableSelectionRange(item, table as RichDocNode);
             return range ? [{ start: [...range.getPoint(0)], end: [...range.getPoint(1)] }] : [];

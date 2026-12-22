@@ -65,7 +65,7 @@ export interface DocBlockLayoutContribution {
   readonly nodeType: string;
   layout(input: DocBlockLayoutInput): DocBlockContentLayout;
   /** Optionally renders a complete root block using its measured geometry. */
-  createBlock?(node: RichDocNode, block: DocBlockLayout, rect: PositionRectProps): Node<NodeProperties>;
+  createBlock?(node: RichDocNode, block: DocBlockLayout, rect: PositionRectProps, committedSource: RichDocNode): Node<NodeProperties>;
   /** Applies committed document operations before measuring or painting the new snapshot. */
   updateDocument?(previous: readonly RichDocNode[], document: readonly RichDocNode[], operations: readonly RichDocOTOperation[]): void;
   /** Releases view sessions for blocks that have left the rendered viewport. */
@@ -82,6 +82,8 @@ export class DocBlockLayoutRegistry {
   ]);
   #assertWrite: (() => void) | undefined;
   #previousDocument: readonly RichDocNode[] | undefined;
+  readonly #previews = new Map<number, { source: RichDocNode; projected: RichDocNode }>();
+  readonly #changedPreviews = new Set<number>();
 
   public enforceWriteBoundary(assertWrite: () => void): void {
     if (this.#assertWrite) throw new SearError('Block layout write boundary is already installed.');
@@ -106,6 +108,43 @@ export class DocBlockLayoutRegistry {
       if (this.#contributions.get(registration.nodeType) === registration)
         this.#contributions.delete(registration.nodeType);
     };
+  }
+
+  /** Sets or clears a local, revision-bound root-block projection under presentation command authority. */
+  public setBlockPreview(index: number, source: RichDocNode, projected: RichDocNode | null): void {
+    this.#assertWrite?.();
+    const previous = this.#previews.get(index);
+    if (projected) {
+      if (projected.type !== source.type || projected.id !== source.id) throw new SearError('A block preview must retain its source identity and type.');
+      if (previous?.source === source && previous.projected === projected) return;
+      this.#previews.set(index, { source, projected });
+    } else {
+      if (previous?.source !== source) return;
+      this.#previews.delete(index);
+    }
+    this.#changedPreviews.add(index);
+  }
+
+  /** Resolves a preview only at the original committed source and rank. */
+  public projectBlock(source: RichDocNode, index: number): RichDocNode {
+    const preview = this.#previews.get(index);
+    return preview?.source === source ? preview.projected : source;
+  }
+
+  public hasBlockPreviews(): boolean { return this.#previews.size > 0; }
+
+  /** Consumes local reflows and invalidates previews whose committed source has changed. */
+  public takePreviewChanges(document: readonly RichDocNode[]): readonly number[] {
+    this.#assertWrite?.();
+    for (const [index, preview] of this.#previews) {
+      if (document[index] === preview.source) continue;
+      this.#previews.delete(index);
+      this.#changedPreviews.add(index);
+    }
+    if (!this.#changedPreviews.size) return [];
+    const indexes = [...this.#changedPreviews];
+    this.#changedPreviews.clear();
+    return indexes;
   }
 
   /** Reports whether a node type has an explicit layout policy. */
@@ -151,16 +190,18 @@ export class DocBlockLayoutRegistry {
 
   /** Keeps mounted custom views only for currently visible root blocks. */
   public retainVisibleBlocks(blocks: readonly RichDocNode[]): void {
+    // Keep the committed session alive while its local preview is visible.
+    const retained = this.#previews.size ? [...blocks, ...[...this.#previews.values()].filter(({ source }) => blocks.includes(source)).map(({ projected }) => projected)] : blocks;
     for (const contribution of this.#contributions.values()) {
       if (contribution.retainVisibleBlocks) {
-        contribution.retainVisibleBlocks(blocks.filter((block) => block.type === contribution.nodeType));
+        contribution.retainVisibleBlocks(retained.filter((block) => block.type === contribution.nodeType));
       }
     }
   }
 
   /** Dispatches custom root block rendering through its node type registration. */
   public createBlock(node: RichDocNode, block: DocBlockLayout, rect: PositionRectProps): Node<NodeProperties> | undefined {
-    return this.#contributions.get(node.type)?.createBlock?.(node, block, rect);
+    return this.#contributions.get(node.type)?.createBlock?.(this.projectBlock(node, block.index), block, rect, node);
   }
 
   /** Selects a registered strategy or the paragraph-compatible default, then recurses via layoutChild. */

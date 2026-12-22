@@ -1,6 +1,7 @@
 import { createDocTextSelectionState, getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
 import {
   ClearDocCompositionCommand,
+  ResizeDocTableGridCommand, ReadDocTableGridSizeQuery, PreviewDocTableGridQuery,
   ConvertDocTableToSheetCommand,
   convertDocTableToSheet,
   ReplaceDocTableCellContentsCommand,
@@ -520,4 +521,52 @@ test('unmerging a cell preceding a wide cell in a ragged row preserves the wide 
   } finally {
     editor.destroy();
   }
+});
+
+
+test('changes table grid shape atomically, rejects stale sources and undoes or redoes the entire resize', () => {
+  const cell = (text: string) => ({ type: DocTableNodeType.Cell, content: documentOf(text) });
+  const table = DocNodeRegistry.create({ type: DocTableNodeType.Table, attrs: { rows: 2, columns: 2 }, content: [
+    { type: DocTableNodeType.Row, content: [cell('A'), cell('B')] },
+    { type: DocTableNodeType.Row, content: [cell('C'), cell('D')] },
+  ] });
+  const editor = createHeadlessDocEditor({ documentState: { document: [table] } });
+  try {
+    const read = () => editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
+    const shape = () => editor.queries.run(ReadDocTableGridSizeQuery, { tableIndex: 0 });
+    const original = JSON.parse(JSON.stringify(read()));
+    const source = read();
+    const resize = (rows: number, columns: number, allowDiscardContent = false, target = read()) =>
+      editor.commands.run(ResizeDocTableGridCommand, { table: target, tableIndex: 0, rows, columns, allowDiscardContent });
+    const selection = { path: [0, 0, 0, 0, 0], offset: 1 };
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: selection, head: selection }) });
+    const preview = editor.queries.run(PreviewDocTableGridQuery, { table: source, tableIndex: 0, rows: 4, columns: 3, allowDiscardContent: false });
+    expect(preview?.content).toHaveLength(4);
+    expect(resolveDocTableGrid(preview!).columns).toBe(3);
+    expect(read()).toBe(source);
+    expect(JSON.parse(JSON.stringify(read()))).toEqual(original);
+    expect(editor.queries.run(ReadDocHistoryStatusQuery, undefined)).toMatchObject({ canUndo: false, canRedo: false });
+    expect(resize(1, 1).applied).toBe(false);
+    expect(resize(4, 3).applied).toBe(true);
+    expect(shape()).toEqual({ rows: 4, columns: 3, minimumRows: 2, minimumColumns: 2 });
+    expect(getPrimaryDocTextRange(editor.queries.run(ReadDocSelectionQuery, undefined))?.head).toEqual(selection);
+    expect(resize(1, 1, true, source).applied).toBe(false);
+    expect(resize(1, 1).applied).toBe(true);
+    expect(shape()).toEqual({ rows: 2, columns: 2, minimumRows: 2, minimumColumns: 2 });
+    expect(resize(1, 1, true).applied).toBe(true);
+    expect(shape()).toEqual({ rows: 1, columns: 1, minimumRows: 1, minimumColumns: 1 });
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(shape()).toMatchObject({ rows: 2, columns: 2 });
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(shape()).toMatchObject({ rows: 4, columns: 3 });
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(JSON.parse(JSON.stringify(read()))).toEqual(original);
+    editor.commands.run(RedoDocCommand, undefined);
+    expect(shape()).toMatchObject({ rows: 4, columns: 3 });
+    const removedCaret = { path: [0, 1, 1, 0, 0], offset: 1 };
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: removedCaret, head: removedCaret }) });
+    expect(resize(1, 1, true).applied).toBe(true);
+    expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections).toMatchObject([{ type: DocSelectionType.Table,
+      tablePath: [0], head: { row: 0, column: 0 } }]);
+  } finally { editor.destroy(); }
 });

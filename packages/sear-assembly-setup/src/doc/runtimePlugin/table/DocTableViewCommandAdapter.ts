@@ -16,8 +16,9 @@ export function createDocTableViewHost(
   return {
     tablePath,
     readSelection: () => queries.run(ReadDocSelectionQuery, undefined),
-    setSelection: (selection) => { commands.run(SetDocSelectionCommand, { selection }); },
+    setSelection: (selection) => { if (!snapshot.previewSource) commands.run(SetDocSelectionCommand, { selection }); },
     select(selection: DocTableSelection, mode: DocSelectionUpdateMode): void {
+      if (snapshot.previewSource) return;
       commands.run(SelectDocSelectionGroupCommand, { selections: [selection], mode,
         anchor: { type: DocSelectionPointType.Cell, tablePath, ...selection.anchor },
         head: { type: DocSelectionPointType.Cell, tablePath, ...selection.head } });
@@ -27,7 +28,7 @@ export function createDocTableViewHost(
       definition: DocCommandDefinition<Input, Result>,
       input: Omit<Input, keyof DocTableCommandSource>,
     ): Result | undefined {
-      if (revision !== snapshot.revision || !commands.has(definition)) return undefined;
+      if (snapshot.previewSource || revision !== snapshot.revision || !commands.has(definition)) return undefined;
       const bound = { ...input, table: snapshot.table, tableIndex } as DocCommandInput<typeof definition>;
       return commands.run(definition, bound) as Result;
     },

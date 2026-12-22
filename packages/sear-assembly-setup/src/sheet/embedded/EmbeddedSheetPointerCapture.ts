@@ -19,12 +19,16 @@ export class EmbeddedSheetPointerCapture extends PointerCapture {
     if (!this.host) return () => {};
     const convert = (event: PointerCapturePoint): PointerCapturePoint | undefined => {
       const view = this.#map?.(event.view);
-      return view && { view };
+      return view && { ...event, view };
     };
     const stop = this.host.start({
       onMove: (event) => {
         const local = convert(event);
         if (local) handlers.onMove?.(local);
+      },
+      onCancel: () => {
+        this.#stop = undefined;
+        handlers.onCancel?.();
       },
       onRelease: (event) => {
         this.#stop = undefined;

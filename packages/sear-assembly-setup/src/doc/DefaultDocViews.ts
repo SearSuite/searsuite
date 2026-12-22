@@ -7,6 +7,7 @@ import { DocTextInputView } from './runtimePlugin/textInput/DocTextInputView';
 import { DocSelectionView } from './runtimePlugin/selection/DocSelectionView';
 import { DocContentView } from './runtimePlugin/contentRender/DocContentView';
 import { DocTextStyleView } from './DocTextStyleView';
+import { DocTableSizeView } from './runtimePlugin/table/DocTableSizeView';
 import { DocTableView } from './runtimePlugin/table/DocTableView';
 export * from './runtimePlugin/caret/DocCaretView';
 export * from './runtimePlugin/composition/DocCompositionView';
@@ -21,6 +22,7 @@ export const DefaultDocViews = [
   DocTextInputView,
   DocClipboardView,
   DocSoftBreakView,
+  DocTableSizeView,
   DocTextDragView,
   DocSelectionView,
   DocCaretView,
@@ -32,6 +34,7 @@ export const DefaultDocViews = [
 export { DocClipboardView } from './runtimePlugin/clipboard/DocClipboardView';
 export { DocSoftBreakView } from './runtimePlugin/softBreak/DocSoftBreakView';
 export { DocTextDragView } from './runtimePlugin/textDrag/DocTextDragView';
+export { DocTableSizeView } from './runtimePlugin/table/DocTableSizeView';
 export { DocTableView } from './runtimePlugin/table/DocTableView';
 
 /** Drawing contributions shared by standalone and embedded document presentations. */

@@ -628,7 +628,7 @@ describe('createDocEditor', () => {
       const readBlock = () => readLayout().layoutCache.getBlockByIndex(0)!;
       const first = readBlock();
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
-      expect(first.rect).toMatchObject({ width: 250, height: 156 });
+      expect(first.rect).toMatchObject({ width: 250, height: 180 });
       expect(first.horizontalViewport).toEqual({ width: 250, contentWidth: 400, contentHeight: 144, offsetX: 0 });
       const boxAt = (row: number, column: number) => readBlock().boxes!.find(
         (box) => box.contentPath?.join('.') === `0.${row}.${column}`,
@@ -636,14 +636,14 @@ describe('createDocEditor', () => {
       expect(boxAt(0, 0)).toMatchObject({ x: 0, y: 24, width: merged ? 200 : 120, height: merged ? 72 : 32 });
       expect(boxAt(0, 1)).toMatchObject({ x: merged ? 200 : 120, y: 24, width: merged ? 200 : 80, height: 32 });
       expect(boxAt(2, merged ? 1 : 2)).toMatchObject({ x: 200, y: 96, width: 200, height: 48 });
-      expect(readLayout().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(156);
+      expect(readLayout().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(180);
       expect(readLayout().documentRect.width).toBe(250);
       editor.commands.run(SetDocZoomCommand, 2);
       expect(readBlock().horizontalViewport).toMatchObject({ width: 125, contentWidth: 400, contentHeight: 144 });
       expect(readLayout().documentRect.width).toBe(125);
       expect(boxAt(2, merged ? 1 : 2)?.width).toBe(200);
       editor.commands.run(SetDocZoomCommand, 0.5);
-      expect(readBlock().rect).toMatchObject({ width: 400, height: 144 });
+      expect(readBlock().rect).toMatchObject({ width: 400, height: 192 });
       expect(readBlock().horizontalViewport).toBeUndefined();
       editor.commands.run(SetDocZoomCommand, 1);
       expect(readBlock().rect).toEqual(first.rect);
@@ -673,7 +673,7 @@ describe('createDocEditor', () => {
 
       editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 550 });
       const wide = readBlock();
-      expect(wide.rect).toMatchObject({ width: 400, height: 144 });
+      expect(wide.rect).toMatchObject({ width: 400, height: 168 });
       expect(wide.boxes).toEqual(first.boxes);
       const cursor = core.resolveCursorFromPoint(390, 139, readLayout().layoutCache.snapshot);
       expect(cursor).toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
@@ -681,7 +681,7 @@ describe('createDocEditor', () => {
       const anchor = { path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 };
       editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor, head: anchor }) });
       editor.commands.run(InsertDocTextCommand, { text: ' wrapped content'.repeat(30) });
-      expect(readBlock().rect.height).toBeGreaterThan(144);
+      expect(readBlock().rect.height).toBeGreaterThan(168);
       expect(readBlock().rect.width).toBe(400);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].attrs).toEqual(before.document[0].attrs);
       const wideHeight = readBlock().rect.height;
@@ -1110,16 +1110,16 @@ describe('createDocEditor', () => {
       const read = () => core.getDocRenderLayoutState()!;
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const block = read().layoutCache.getBlockByIndex(0)!;
-      expect(block.rect).toEqual({ x: 0, y: 0, width: 200, height: 84 });
+      expect(block.rect).toEqual({ x: 0, y: 0, width: 200, height: 108 });
       expect(block.boxes).toBeUndefined();
       expect(read().layoutCache.getBlockByIndex(1)!.rect).toMatchObject({ width: 200 });
-      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(84);
+      expect(read().layoutCache.getBlockByIndex(1)!.rect.y).toBeGreaterThanOrEqual(108);
       expect(read().documentRect.width).toBe(200);
       editor.commands.run(SetDocZoomCommand, 2);
-      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 100 });
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 100, height: 96 });
       expect(read().documentRect.width).toBe(100);
       editor.commands.run(SetDocZoomCommand, 0.5);
-      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 350, height: 72 });
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 350, height: 120 });
       expect(read().documentRect.width).toBe(400);
       editor.commands.run(SetDocZoomCommand, 1);
       expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual(block.rect);
@@ -1147,7 +1147,7 @@ describe('createDocEditor', () => {
       expect(read().documentRect.width).toBe(200);
       expect(editor.observations.getSnapshot(DocViewportObservation)).toEqual({ x: 0, y: 0 });
       editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 250 });
-      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 350, height: 72 });
+      expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 350, height: 96 });
       expect(read().documentRect.width).toBe(600);
       for (const label of ['A', 'B', 'C', '1', '2']) {
         expect(renderContext.calls).toContainEqual({ name: 'fillText', args: [label, expect.any(Number), expect.any(Number)] });
@@ -1172,7 +1172,7 @@ describe('createDocEditor', () => {
       hover(5, 34, CursorToken.RowSelect);
       hover(215, 34, CursorToken.Cell);
       expect(cursor.mount).toHaveBeenCalledTimes(1);
-      input.dispatchEvent(new MouseEvent('mousemove', { clientX: origin.x + 25, clientY: origin.y + 90 }));
+      input.dispatchEvent(new MouseEvent('mousemove', { clientX: origin.x + 25, clientY: origin.y + 110 }));
       expect(cursor.unmount).toHaveBeenCalledTimes(1);
       hover(215, 34, CursorToken.Cell);
       expect(cursor.mount).toHaveBeenCalledTimes(2);
@@ -1217,7 +1217,7 @@ describe('createDocEditor', () => {
       expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined))).toMatchObject({ type: "table", mode: DocTableSelectionMode.All });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       headerPaintStart = renderContext.calls.length;
-      input.dispatchEvent(new MouseEvent('mousedown', { clientX: origin.x + 25, clientY: origin.y + 90 }));
+      input.dispatchEvent(new MouseEvent('mousedown', { clientX: origin.x + 25, clientY: origin.y + 110 }));
       expect(renderContext.calls.slice(headerPaintStart)).not.toContainEqual({
         name: 'setFillStyle', args: [sheetHeaderHighlightPluginConfig.headerHighlightBackgroundColor],
       });

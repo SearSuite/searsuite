@@ -31,6 +31,7 @@ export interface DocVerticalBlockAnchor {
 export interface DocVirtualLayoutInput {
   readonly splice?: ReturnType<typeof collectDocBlockSplice>;
   readonly editedIndexes?: readonly number[];
+  readonly previewIndexes?: readonly number[];
   readonly contentRect: DocEditorContentRect;
   readonly viewport: DocEditorViewport;
   readonly verticalAnchor?: DocVerticalBlockAnchor;

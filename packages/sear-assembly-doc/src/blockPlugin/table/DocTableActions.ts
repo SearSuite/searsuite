@@ -21,6 +21,7 @@ import {
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type DocTransaction } from '@searsuite/sear-domain-commands';
+import { isEmptyDocTableBlock, createEmptyDocTableCell } from './DocTableStructure';
 import { resolveDocTableSelectionRange } from './DocTableSelection';
 
 /** The shared contextual commands operate on the current logical table selection. */
@@ -157,15 +158,7 @@ export function mergeDocTableCells(
   const source = table.content[anchor.row].content[anchor.childIndex];
   const content = cells.flatMap((cell) => {
     const blocks = table.content[cell.row].content[cell.childIndex].content;
-    return blocks.length === 1 &&
-      blocks[0].type === nodes.requireDefaultBlockType() &&
-      blocks[0].content.length === 1 &&
-      blocks[0].content[0].type === nodes.requireDefaultTextType() &&
-      !Object.keys(blocks[0].attrs).length &&
-      !Object.keys(blocks[0].content[0].attrs).length &&
-      Reflect.get(blocks[0].content[0], 'text') === ''
-      ? []
-      : blocks;
+    return blocks.length === 1 && isEmptyDocTableBlock(blocks[0], nodes) ? [] : blocks;
   });
   for (const cell of [...covered].reverse()) {
     transaction.deleteNode(
@@ -242,10 +235,7 @@ export function unmergeDocTableCells(
         const index = (next < 0 ? grid.rows[row].cells.length : next) + inserted;
         transaction.insertNode(
           [...selection.tablePath, row, index],
-          nodes.create({
-            type: DocTableNodeType.Cell,
-            content: normalizeDocForEdit([]),
-          }),
+          createEmptyDocTableCell(nodes),
         );
       });
   }

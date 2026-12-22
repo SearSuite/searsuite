@@ -263,6 +263,8 @@ export type {
   DocTableViewHost,
   DocTableViewNode,
   DocTableViewSnapshot,
+  DocTableGridGeometry,
+  DocTableGridAxisGeometry,
 } from './doc/runtimePlugin/table/DocTableViewProtocol';
 
 export {

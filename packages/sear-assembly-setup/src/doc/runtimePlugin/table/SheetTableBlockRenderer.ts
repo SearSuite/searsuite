@@ -21,6 +21,10 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
     return this.#getAdapter(table).getSize(availableWidth);
   }
 
+  public readGridGeometry(table: DocTableViewNode) {
+    return this.#mounted.get(table)?.readGridGeometry();
+  }
+
   public createBlock(
     snapshot: DocTableViewSnapshot,
     block: DocBlockLayout,
@@ -28,7 +32,8 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
     tableHost: DocTableViewHost,
   ): DocSheetTableBlockNode {
     const adapter = this.#getAdapter(snapshot.table);
-    adapter.bind(snapshot, tableHost, rect.width);
+    const previewOffset = snapshot.previewSource ? this.#mounted.get(snapshot.previewSource)?.readGridGeometry()?.offsetX ?? 0 : 0;
+    adapter.bind(snapshot, tableHost, rect.width, previewOffset);
     this.#mounted.set(snapshot.table, adapter);
     return new DocSheetTableBlockNode(block, rect, adapter);
   }

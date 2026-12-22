@@ -2,6 +2,8 @@
 export interface PointerCapturePoint {
   /** Shift modifier at the captured event, when available. */
   readonly shiftKey?: boolean;
+  /** Alternate (Option/Alt) modifier at the captured event, when available. */
+  readonly altKey?: boolean;
   readonly view: {
     readonly x: number;
     readonly y: number;

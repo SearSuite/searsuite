@@ -3,7 +3,7 @@ import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { ReadDocTableSelectionBoundsQuery } from '../../DocViewQueries';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { defineDocCommand, type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
-import { DocTableNodeType, DocNodeRegistry, type DocNodeId } from '@searsuite/sear-domain-doc';
+import { DocTableAttribute, DocTableNodeType, DocNodeRegistry, type DocNodeId, type TableAttrs, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
@@ -25,7 +25,8 @@ import { measureNativeTableAutoFit } from './measureNativeTableAutoFit';
 import { DocTableBlockRenderer } from './DocTableBlockRenderer';
 import { createDocTableViewHost } from './DocTableViewCommandAdapter';
 import { type DocTableViewSnapshot } from './DocTableViewProtocol';
-import { layoutDocTable, layoutDocTableCell, layoutDocTableRow } from './layoutDocTable';
+import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
+import { layoutDocTable, layoutDocTableCell, layoutDocTableRow, nativeDocTableDefaultRowHeight, type NativeDocTableGeometry } from './layoutDocTable';
 
 const scrollNativeTable = defineDocCommand<{ readonly rank: number; readonly id: string; readonly offsetX: number }>('doc.table.scroll');
 const refreshNativeTableChrome = defineDocCommand<void>('doc.table.refreshChrome');
@@ -64,18 +65,21 @@ export class DocTableView extends DocView {
       layouts.register({
         nodeType: DocTableNodeType.Table,
         layout: (input) => {
-          if (renderer && input.path.length === 1) return { lines: [], ...renderer.measure(input.node, input.width) };
-          return layoutDocTable(input);
+          const topLevel = input.path.length === 1;
+          const measured = renderer && topLevel ? { lines: [], ...renderer.measure(input.node, input.width) } : layoutDocTable(input);
+          const footer = topLevel ? runtime.extensions.get(DocViewRuntimeCapability.TableChromeFooter)?.() ?? 0 : 0;
+          return { ...measured, height: measured.height + footer };
         },
         ...(renderer ? {
           updateDocument: renderer.updateDocument.bind(renderer),
           retainVisibleBlocks: renderer.retainVisibleTables.bind(renderer),
-          createBlock: (table, block, rect) => {
+          createBlock: (table, block, rect, committedSource) => {
             const snapshot: DocTableViewSnapshot = {
               revision: ++this.#revision,
               table: table as DocTableViewSnapshot['table'],
+              ...(table === committedSource ? {} : { previewSource: committedSource }),
             };
-            return renderer.createBlock(snapshot, block, rect, createDocTableViewHost(runtime.commands, runtime.queries, snapshot, block.index));
+            return renderer.createBlock(snapshot, block, { ...rect, height: renderer.measure(table, rect.width).height }, createDocTableViewHost(runtime.commands, runtime.queries, snapshot, block.index));
           },
         } : {}),
       }),
@@ -83,6 +87,23 @@ export class DocTableView extends DocView {
       layouts.register({ nodeType: DocTableNodeType.HeaderRow, layout: layoutDocTableRow }),
       layouts.register({ nodeType: DocTableNodeType.Cell, layout: layoutDocTableCell }),
     ];
+    this.#dispose.push(runtime.extensions.register(DocViewRuntimeCapability.TableGridGeometry, (table, block) => {
+      const projected = layouts.projectBlock(table as RichDocNode, block.index);
+      if (renderer) return renderer.readGridGeometry(projected);
+      const geometry = block.viewGeometry as NativeDocTableGeometry | undefined;
+      if (!geometry) return undefined;
+      const attrs = projected.attrs as TableAttrs;
+      const axis = (boundaries: readonly number[], defaultSize: number) => ({ count: boundaries.length - 1, defaultSize,
+        boundary: (count: number) => boundaries[count] });
+      return {
+        body: { x: 0, y: geometry.contentTop, width: block.rect.width, height: geometry.contentHeight },
+        blockHeight: geometry.contentTop + geometry.contentHeight + (block.horizontalViewport ? horizontalScrollbarHeight : 0),
+        rowHandleX: -defaultSheetConfig.sheetOffsetX / 2, columnHandleY: geometry.contentTop / 2,
+        offsetX: block.horizontalViewport?.offsetX ?? 0,
+        rows: axis(geometry.rowBoundaries, attrs[DocTableAttribute.RowHeights]?.defaultValue ?? nativeDocTableDefaultRowHeight),
+        columns: axis(geometry.columnBoundaries, attrs[DocTableAttribute.ColumnWidths]?.defaultValue ?? geometry.contentWidth / Math.max(1, geometry.grid.columns)),
+      };
+    }));
     if (!renderer) {
       const textLayouts = container.resolve<DocTextLayoutMeasurer>(DocTextLayoutMeasurer.symbol);
       const config = container.resolve<ConfigEngine>(ConfigEngine.symbol);
@@ -233,7 +254,7 @@ export class DocTableView extends DocView {
     const block = rank === undefined ? layout.visibleBlocks.find((candidate) => candidate.rect.y <= localY && localY < candidate.rect.y + candidate.rect.height)
       : layout.layoutCache.getBlockByIndex(rank);
     if (!block?.horizontalViewport || localX < 0 || localX >= block.rect.width ||
-      localY < block.rect.y || localY >= block.rect.y + block.rect.height) return undefined;
+      localY < block.rect.y || localY >= block.rect.y + block.horizontalViewport.contentHeight + horizontalScrollbarHeight) return undefined;
     return { block, x: localX, y: localY - block.rect.y };
   }
 

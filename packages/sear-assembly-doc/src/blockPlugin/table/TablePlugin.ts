@@ -4,17 +4,20 @@ import {
   DocNodeRegistry,
   DocSelectionRegistry,
   DocTableAttribute,
+  DocTableSelectionMode,
+  DocSelectionType,
+  getPrimaryDocSelection,
+  isDocTextSelection,
   DocTableNodeType,
   resolveDocTableGrid,
   type TableAttrs,
   type TableAxisCSR,
   type ReadonlyDocNodeSchema,
-  TableCellNode,
   TableNode,
   TableRowNode,
-  normalizeDocForEdit,
   registerTableDocNodes,
   type RichDocNode,
+  type DocTableSelection,
 } from '@searsuite/sear-domain-doc';
 import { RichDocOTActionName } from '@searsuite/sear-domain-ot';
 import { Injectable, Scope } from '@searsuite/sear-foundation-di';
@@ -33,6 +36,15 @@ import {
   MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand,
   ReadDocTableActionsQuery, DocTableActionRegistry, resolveDocTableActionTarget, mergeDocTableCells, unmergeDocTableCells,
 } from './DocTableActions';
+import {
+  readDocTableGridSize,
+  resizeDocTableGrid,
+  ReadDocTableGridSizeQuery,
+  PreviewDocTableGridQuery,
+  previewDocTableGrid,
+  ResizeDocTableGridCommand,
+} from './DocTableGridResize';
+import { createEmptyDocTableCell } from './DocTableStructure';
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
 
 /** Immutable table address shared by table mutation commands. */
@@ -120,6 +132,44 @@ export class TablePlugin extends DocPlugin<null> {
     commands.register(MergeDocTableCellsCommand, () => this.#createCellActionCommand(MergeDocTableCellsCommand.id, mergeDocTableCells));
     commands.register(UnmergeDocTableCellsCommand, () => this.#createCellActionCommand(UnmergeDocTableCellsCommand.id, unmergeDocTableCells));
     commands.register(ClearDocTableCellsCommand, () => this.#createClearCellsCommand());
+    commands.register(ResizeDocTableGridCommand, (input) => ({
+      id: ResizeDocTableGridCommand.id,
+      execute: () => {
+        const pipeline = new Pipeline(ResizeDocTableGridCommand.id);
+        const runtime = this.#requireRuntime();
+        const document = runtime.document.input.session.pendingDoc;
+        const tableIndex =
+          document[input.tableIndex] === input.table ? input.tableIndex : document.indexOf(input.table as RichDocNode);
+        const table = document[tableIndex];
+        if (table?.type !== DocTableNodeType.Table) return { pipeline, applied: false };
+        let applied = false;
+        const transaction = runtime.document.input.createTransaction((tr, context) => {
+          const size = resizeDocTableGrid(tr, table, tableIndex, input, input.allowDiscardContent === true, runtime.document.nodes);
+          applied = size !== undefined;
+          if (!size || !context.selectionRegistry) return tr;
+          // A removed text caret has no physical path to map. Retain the nearest logical cell of the resized table.
+          const state = runtime.document.input.session.docSelection;
+          const primary = state.selections.length === 1 && getPrimaryDocSelection(state);
+          if (primary && isDocTextSelection(primary) && !primary.draft && primary.head.path[0] === tableIndex && primary.anchor.path[0] === tableIndex) {
+            const grid = resolveDocTableGrid(table);
+            const points = [primary.anchor, primary.head].map(({ path }) => grid.rows[path[1]]?.cells[path[2]]);
+            if (points.some((cell) => cell && (cell.row >= size.rows || cell.start >= size.columns))) {
+              const head = points[1];
+              if (head) {
+                const point = { row: Math.min(head.row, size.rows - 1), column: Math.min(head.start, size.columns - 1) };
+                const selection: DocTableSelection = { id: primary.id, groupId: primary.groupId,
+                  type: DocSelectionType.Table, tablePath: [tableIndex], mode: DocTableSelectionMode.Cells, anchor: point, head: point };
+                tr.setSelection(context.selectionRegistry.withPrimary([selection]));
+              }
+            }
+          }
+          return tr;
+        });
+        if (!applied) return { pipeline, applied: false };
+        pipeline.addTransaction(ResizeDocTableGridCommand.id, transaction);
+        return { pipeline, applied: true };
+      },
+    }));
     commands.register(ResizeDocTableCommand, (input) => ({
       id: ResizeDocTableCommand.id,
       execute: () => this.#resizeTable(input),
@@ -127,6 +177,16 @@ export class TablePlugin extends DocPlugin<null> {
   }
 
   public registerQueries(queries: DocQueryRegistry): void {
+    queries.register(PreviewDocTableGridQuery, (request) => {
+      const runtime = this.#requireRuntime();
+      const table = runtime.document.input.session.pendingDoc[request.tableIndex];
+      return table === request.table && table.type === DocTableNodeType.Table ? previewDocTableGrid(table, request, runtime.document.nodes) : null;
+    });
+    queries.register(ReadDocTableGridSizeQuery, ({ tableIndex }) => {
+      const runtime = this.#requireRuntime();
+      const table = runtime.document.input.session.pendingDoc[tableIndex];
+      return table?.type === DocTableNodeType.Table ? readDocTableGridSize(table, runtime.document.nodes) : null;
+    });
     queries.register(ReadDocTableActionsQuery, () => {
       const target = this.#actionTarget();
       return target ? {
@@ -247,7 +307,7 @@ function createTableNode(rows: number, columns: number, nodes: DocNodeRegistry):
   for (let rowIndex = 0; rowIndex < rows; rowIndex++) {
     const cells: RichDocNode[] = [];
     for (let columnIndex = 0; columnIndex < columns; columnIndex++) {
-      cells.push(createTableCellNode(nodes));
+      cells.push(createEmptyDocTableCell(nodes));
     }
     content.push(
       nodes.create({
@@ -260,12 +320,5 @@ function createTableNode(rows: number, columns: number, nodes: DocNodeRegistry):
     type: TableNode.nodeType,
     attrs: { rows, columns },
     content,
-  });
-}
-
-function createTableCellNode(nodes: DocNodeRegistry): RichDocNode {
-  return nodes.create({
-    type: TableCellNode.nodeType,
-    content: normalizeDocForEdit([]),
   });
 }

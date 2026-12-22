@@ -69,8 +69,40 @@ it('dispatches a custom block renderer through the same editor-local node regist
   const dispose = registry.register({ nodeType: 'customBlock', layout: () => ({ lines: [], height: 10 }), createBlock });
   expect(registry.hasBlockRenderers()).toBe(true);
   expect(registry.createBlock(source, block, rect)).toBe(node);
-  expect(createBlock).toHaveBeenCalledWith(source, block, rect);
+  expect(createBlock).toHaveBeenCalledWith(source, block, rect, source);
   dispose();
   expect(registry.hasBlockRenderers()).toBe(false);
   expect(registry.createBlock(source, block, rect)).toBeUndefined();
+});
+
+
+it('projects a local block preview at its exact committed source and retains both render sessions', () => {
+  const registry = new DocBlockLayoutRegistry();
+  const source = DocNodeRegistry.create({ id: 'table', type: 'paragraph', content: [] });
+  const projected = DocNodeRegistry.create({ id: 'table', type: 'paragraph', content: [{ type: 'text', text: 'preview' }] });
+  source.type = projected.type = 'customBlock';
+  const createBlock = jest.fn(() => ({} as NonNullable<ReturnType<DocBlockLayoutRegistry['createBlock']>>));
+  const retainVisibleBlocks = jest.fn();
+  registry.register({ nodeType: 'customBlock', layout: () => ({ lines: [], height: 10 }), createBlock, retainVisibleBlocks });
+  const block = { index: 0 } as Parameters<DocBlockLayoutRegistry['createBlock']>[1];
+  const rect = { x: 0, y: 0, width: 30, height: 10 };
+  registry.setBlockPreview(0, source, projected);
+  expect(registry.takePreviewChanges([source])).toEqual([0]);
+  expect(registry.takePreviewChanges([source])).toEqual([]);
+  expect(registry.projectBlock(source, 0)).toBe(projected);
+  expect(registry.projectBlock(source, 1)).toBe(source);
+  registry.createBlock(source, block, rect);
+  expect(createBlock).toHaveBeenLastCalledWith(projected, block, rect, source);
+  registry.retainVisibleBlocks([source]);
+  expect(retainVisibleBlocks).toHaveBeenLastCalledWith([source, projected]);
+  registry.setBlockPreview(0, source, null);
+  expect(registry.takePreviewChanges([source])).toEqual([0]);
+  expect(registry.projectBlock(source, 0)).toBe(source);
+  registry.retainVisibleBlocks([source]);
+  expect(retainVisibleBlocks).toHaveBeenLastCalledWith([source]);
+  registry.setBlockPreview(0, source, projected);
+  const replacement = { ...source } as typeof source;
+  expect(registry.takePreviewChanges([replacement])).toEqual([0]);
+  expect(registry.hasBlockPreviews()).toBe(false);
+  expect(registry.projectBlock(replacement, 0)).toBe(replacement);
 });

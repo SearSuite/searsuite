@@ -1,8 +1,8 @@
+import { sliceDocTableAxis } from './DocTableStructure';
 import { planDocTableSelectionPaste } from './planDocTableSelectionPaste';
 import {
   cloneRichDocument,
   DocTableAttribute,
-  type TableAxisCSR,
   type TableAttrs,
   DocSelectionPointType,
   DocSelectionTargetType,
@@ -273,8 +273,8 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
       [DocTableAttribute.Rows]: end[0] - start[0] + 1,
       [DocTableAttribute.Columns]: end[1] - start[1] + 1,
     };
-    const rowSizes = sliceAxis(attrs[DocTableAttribute.RowHeights], start[0], end[0]);
-    const columnSizes = sliceAxis(attrs[DocTableAttribute.ColumnWidths], start[1], end[1]);
+    const rowSizes = sliceDocTableAxis(attrs[DocTableAttribute.RowHeights], start[0], end[0]);
+    const columnSizes = sliceDocTableAxis(attrs[DocTableAttribute.ColumnWidths], start[1], end[1]);
     if (rowSizes) attrs[DocTableAttribute.RowHeights] = rowSizes;
     if (columnSizes) attrs[DocTableAttribute.ColumnWidths] = columnSizes;
     const fragment = { ...table, attrs, content: rows } as RichDocNode;
@@ -366,19 +366,6 @@ export const docTableSelectionContainer: DocSelectionContainer = {
     );
   },
 };
-
-function sliceAxis(axis: TableAxisCSR | undefined, start: number, end: number): TableAxisCSR | undefined {
-  if (!axis) return undefined;
-  const data: number[] = [],
-    indptr: number[] = [];
-  axis.indptr.forEach((index, position) => {
-    if (index >= start && index <= end) {
-      data.push(axis.data[position]);
-      indptr.push(index - start);
-    }
-  });
-  return { ...axis, shape: [1, end - start + 1], data, indptr, indices: [0, data.length] };
-}
 
 function tablePlainText(table: RichDocNode): string {
   const grid = resolveDocTableGrid(table);

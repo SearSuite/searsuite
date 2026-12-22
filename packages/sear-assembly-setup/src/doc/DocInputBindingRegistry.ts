@@ -145,13 +145,14 @@ export class DocInputBindingRegistry {
           const docHandlers = [...this.#keyboardHandlers].filter(([contribution, scope]) =>
             (!owner || scope === DocKeyboardHandlerScope.Editor) && typeof Reflect.get(contribution, key) === 'function',
           );
-          if (owner && docHandlers.length === 0) {
-            const callback: unknown = Reflect.get(owner.keyboard ?? {}, key);
-            return typeof callback === 'function' ? Reflect.apply(callback, owner.keyboard, args) : false;
-          }
           const results: unknown[] = [];
           for (const [contribution] of docHandlers) {
             results.push(Reflect.apply(Reflect.get(contribution, key), contribution, args));
+          }
+          // Editor-wide contributions may decline an action (e.g. Escape when no gesture is active).
+          if (owner && results.every((result) => result === false)) {
+            const callback: unknown = Reflect.get(owner.keyboard ?? {}, key);
+            return typeof callback === 'function' ? Reflect.apply(callback, owner.keyboard, args) : false;
           }
           if (results.some((result) => result === true)) return true;
           if (results.every((result) => result === false)) return false;

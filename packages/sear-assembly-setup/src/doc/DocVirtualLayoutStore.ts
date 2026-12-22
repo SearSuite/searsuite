@@ -231,6 +231,13 @@ export class DocVirtualLayoutStore {
     const defaultHeight = Math.max(1, this.#measurements.measureSpace(input.font ?? '16px sans-serif').height);
     const anchor = input.verticalAnchor;
     let index = this.#prepareIndex(input, contentWidth, defaultHeight, sameGeometry);
+    for (const rank of input.previewIndexes ?? []) {
+      const value = index.metrics(rank);
+      if (value?.measurement) {
+        const { measurement: _measurement, ...estimate } = value;
+        index = index.set(rank, estimate);
+      }
+    }
     const documentModelMs = this.#readElapsed(documentModelStart);
 
     const viewportRangeStart = this.#platform.now();
@@ -240,7 +247,7 @@ export class DocVirtualLayoutStore {
     const cursor = primary ? docSelectionPointPath(primary)[0] ?? -1 : -1;
     const head = textRange?.head ?? { path: [Math.max(0, cursor), 0], offset: 0 };
     const cursorBlockIndex = Number.isInteger(cursor) && cursor >= 0 && cursor < index.length ? cursor : null;
-    const materializedIndexes = this.#createMaterializedIndexes(visibleRange, cursorBlockIndex);
+    const materializedIndexes = this.#createMaterializedIndexes(visibleRange, cursorBlockIndex, input.previewIndexes?.filter((rank) => rank >= 0 && rank < index.length));
     const viewportRangeMs = this.#readElapsed(viewportRangeStart);
 
     const materializeBlocksStart = this.#platform.now();
@@ -259,8 +266,10 @@ export class DocVirtualLayoutStore {
         const id = resolveDocNodeId(node, [rank]);
         const offset = Math.min(horizontal.contentWidth - horizontal.width, this.#horizontalOffsets.get(id) ?? 0);
         next = this.#withHorizontalOffset(next, offset);
-        if (offset) this.#horizontalOffsets.set(id, offset);
-        else this.#horizontalOffsets.delete(id);
+        if (this.blockLayouts.projectBlock(node, rank) === node) {
+          if (offset) this.#horizontalOffsets.set(id, offset);
+          else this.#horizontalOffsets.delete(id);
+        }
       }
       if (value.flowHeight !== next.flowHeight) heightChanged = true;
       updates.set(rank, next);
@@ -269,7 +278,7 @@ export class DocVirtualLayoutStore {
     const heightCorrectionStart = this.#platform.now();
     for (const [rank, value] of updates) index = index.set(rank, value);
     const cursorMetrics = cursorBlockIndex === null ? undefined : index.metrics(cursorBlockIndex);
-    if (textRange && cursorBlockIndex !== null && cursorMetrics?.measurement?.horizontalViewport) {
+    if (!this.blockLayouts.hasBlockPreviews() && textRange && cursorBlockIndex !== null && cursorMetrics?.measurement?.horizontalViewport) {
       const headKey = JSON.stringify(head);
       if (headKey !== this.#lastViewportHead || !sameGeometry) {
         const offset = this.#revealOffset(cursorMetrics, head);
@@ -325,7 +334,7 @@ export class DocVirtualLayoutStore {
     ).caretPixelOffset;
 
     const cursorSelectionStart = this.#platform.now();
-    if (this.#commands.has(UpdateDocNavigationSnapshotCommand))
+    if (!this.blockLayouts.hasBlockPreviews() && this.#commands.has(UpdateDocNavigationSnapshotCommand))
       this.#commands.run(UpdateDocNavigationSnapshotCommand, snapshot);
     const viewport = cursorBlockIndex === null ? undefined : index.metrics(cursorBlockIndex)?.measurement?.horizontalViewport;
     this.#cursorManager.setCursor({
@@ -334,7 +343,7 @@ export class DocVirtualLayoutStore {
       height: cursorRelative.height,
       ascent: cursorRelative.ascent,
       descent: cursorRelative.descent,
-      visible: !!textRange && input.cursorVisible && (!viewport || (cursorRelative.x >= 0 && cursorRelative.x <= viewport.width)),
+      visible: !!textRange && input.cursorVisible && !this.blockLayouts.hasBlockPreviews() && (!viewport || (cursorRelative.x >= 0 && cursorRelative.x <= viewport.width)),
     });
     this.#cursorManager.setSelectionRects(
       measureDocSelectionRects(input.selection, this.#layoutEngine, snapshot, visibleBlocks, documentRect.x, documentRect.y),
@@ -439,8 +448,9 @@ export class DocVirtualLayoutStore {
   #createMaterializedIndexes(
     range: { readonly start: number; readonly end: number },
     cursorBlockIndex: number | null,
+    previewIndexes: readonly number[] = [],
   ): readonly number[] {
-    const indexes = new Set<number>();
+    const indexes = new Set<number>(previewIndexes);
     for (let index = range.start; index <= range.end; index++) indexes.add(index);
     if (cursorBlockIndex !== null) indexes.add(cursorBlockIndex);
     return [...indexes].sort(compareNumericIndex);
@@ -448,7 +458,7 @@ export class DocVirtualLayoutStore {
 
   #measureBlock(node: RichDocNode, index: number, input: DocVirtualLayoutInput, spacing: number): DocBlockMetrics {
     const measured = this.blockLayouts.layout({
-      node,
+      node: this.blockLayouts.projectBlock(node, index),
       path: [index],
       width: Math.max(0, input.contentRect.width),
       paragraphDefaults: input.paragraphLayoutDefaults ?? defaultRichTextParagraphLayoutDefaults,

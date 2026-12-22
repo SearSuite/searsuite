@@ -7,7 +7,7 @@ import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/se
 import { createEmbeddedSheetKernel, type EmbeddedSheetState, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { readSheetRowSizes, readSheetColumnSizes } from '@searsuite/sear-domain-sheet';
-import { constrainEmbeddedSheetSize, measureEmbeddedSheet } from './measureEmbeddedSheet';
+import { constrainEmbeddedSheetSize, measureEmbeddedSheet, readEmbeddedSheetGridGeometry } from './measureEmbeddedSheet';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
 import { RichTextCellCommitStrategy, SheetCellStyleRegistry, sealCellExtensionWrites } from '@searsuite/sear-domain-cell-types';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
@@ -499,6 +499,8 @@ function assembleEmbeddedSheetView(
   return {
     selection,
     selectionPoint,
+    readGridGeometry: () => readEmbeddedSheetGridGeometry(geometry.rowSizes, geometry.columnSizes,
+      headerOffset, viewportRect().width, editorViewport.getState().x),
     readRangeBounds(start: Point, end: Point): PositionRectProps | undefined {
       const rect = getSheetRangePositionRect(start, end, { ...geometry, offsetX: headerOffset.x, offsetY: headerOffset.y });
       if (!rect) return undefined;
