@@ -1,3 +1,5 @@
+import { BoardOT } from './BoardOT';
+import { isBoardOTOperation, type BoardOTOperation } from './BoardOTOperation';
 import { OTClone, OTTransformPriority, type OTOperation } from './BaseOT';
 import { MatrixOT } from './MatrixOT';
 import { isMatrixOperation } from './isMatrixOperation';
@@ -65,11 +67,35 @@ export const RichDocTransactionOTRelation: OTTransformRelation<RichDocOTOperatio
   },
 });
 
+/** Versioned Board placement operation family. */
+export const BoardTransactionOT: TransactionOTDefinition<BoardOTOperation> = Object.freeze({
+  id: 'sear.board',
+  version: 1,
+  isOperation: isBoardOTOperation,
+  encode: encodeOperations,
+  decode(payload: unknown): BoardOTOperation[] {
+    return decodeOperations(payload, isBoardOTOperation, 'sear.board@1');
+  },
+  invert(operations: readonly BoardOTOperation[]): BoardOTOperation[] {
+    return BoardOT.invert([...operations]);
+  },
+});
+
+/** Board placement pair transformation. */
+export const BoardTransactionOTRelation: OTTransformRelation<BoardOTOperation, BoardOTOperation> = Object.freeze({
+  left: BoardTransactionOT,
+  right: BoardTransactionOT,
+  transformPair(left: readonly BoardOTOperation[], right: readonly BoardOTOperation[], priority: OTTransformPriority) {
+    return transformBoth(left, right, priority, BoardOT.transform);
+  },
+});
+
 /** Creates an isolated registry containing all built-in OT definitions and relations. */
 export function createBuiltinTransactionOTRegistry(): TransactionOTRegistry {
   const registry = new TransactionOTRegistry();
   registry.registerRelation(MatrixTransactionOTRelation);
   registry.registerRelation(RichDocTransactionOTRelation);
+  registry.registerRelation(BoardTransactionOTRelation);
   return registry;
 }
 

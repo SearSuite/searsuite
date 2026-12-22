@@ -81,9 +81,12 @@ importers:
       '@searsuite/sear-domain-doc':
         specifier: workspace:*
         version: link:../sear-domain-doc
-      '@searsuite/sear-domain-state':
+      '@searsuite/sear-domain-ot':
         specifier: workspace:*
-        version: link:../sear-domain-state
+        version: link:../sear-domain-ot
+      '@searsuite/sear-domain-transaction':
+        specifier: workspace:*
+        version: link:../sear-domain-transaction
       '@searsuite/sear-foundation-common':
         specifier: workspace:*
         version: link:../sear-foundation-common
@@ -114,9 +117,15 @@ importers:
       '@searsuite/sear-domain-board':
         specifier: workspace:*
         version: link:../sear-domain-board
+      '@searsuite/sear-domain-ot':
+        specifier: workspace:*
+        version: link:../sear-domain-ot
       '@searsuite/sear-domain-state':
         specifier: workspace:*
         version: link:../sear-domain-state
+      '@searsuite/sear-domain-transaction':
+        specifier: workspace:*
+        version: link:../sear-domain-transaction
       '@searsuite/sear-foundation-common':
         specifier: workspace:*
         version: link:../sear-foundation-common
@@ -1125,6 +1134,9 @@ importers:
 
   packages/sear-domain-ot:
     dependencies:
+      '@searsuite/sear-domain-board':
+        specifier: workspace:*
+        version: link:../sear-domain-board
       '@searsuite/sear-domain-doc-schema':
         specifier: workspace:*
         version: link:../sear-domain-doc-schema

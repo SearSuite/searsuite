@@ -1,8 +1,13 @@
-import { BoardNodesPlugin, registerBoardNodeContributions } from '@searsuite/sear-assembly-board';
+import {
+  BoardChangesObservation,
+  BoardNodesPlugin,
+  registerBoardNodeContributions,
+} from '@searsuite/sear-assembly-board';
 import { type BoardDocumentState, type BoardResourceReader } from '@searsuite/sear-domain-board';
 import { QueryRegistry } from '@searsuite/sear-assembly-commands';
 import {
   EditorLifecycleStack,
+  PluginManager,
   RuntimeCapabilityRegistry,
   createRuntimeCapabilityReader,
   type RuntimeCapabilityReader,
@@ -41,7 +46,14 @@ export function prepareBoardKernel(
   const observations = new ObservationRegistry(platform);
   const capabilities = new RuntimeCapabilityRegistry('Board');
   const nodes = new BoardNodesPlugin(options.documentState);
+  const plugins = new PluginManager(platform);
+  plugins.registerPlugin(nodes);
+  const pluginToken = {};
+  plugins.enforceWriteBoundary(pluginToken);
+  nodes.sealRuntimeMetadata();
+  nodes.sealRuntimeMethods();
   const kernel = new BoardKernel(nodes, commands, platform);
+  container.registerBorrowedInstance(PluginManager.symbol, plugins);
   container.registerBorrowedInstance(BoardCommandBus.symbol, commands);
   container.registerBorrowedInstance(BoardKernel.symbol, kernel);
   container.registerBorrowedInstance(BoardNodesPlugin.symbol, nodes);
@@ -52,6 +64,7 @@ export function prepareBoardKernel(
   lifecycle.add(() => commands.destroy());
   lifecycle.add(() => queries.destroy());
   lifecycle.add(() => observations.destroy());
+  lifecycle.add(() => plugins.clearPlugins(pluginToken));
   lifecycle.add(() => kernel.destroy());
   lifecycle.add(() => {
     tearingDown = true;
@@ -65,6 +78,7 @@ export function prepareBoardKernel(
     commit: kernel.commit.bind(kernel),
     subscribe: kernel.subscribe.bind(kernel),
   });
+  observations.register(BoardChangesObservation, { subscribe: kernel.subscribeChanges.bind(kernel) });
   const editor: BoardEditor = Object.freeze({
     commands,
     queries,

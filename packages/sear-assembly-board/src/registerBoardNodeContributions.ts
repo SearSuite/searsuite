@@ -3,9 +3,23 @@ import { type QueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 import { type BoardResourceReader } from '@searsuite/sear-domain-board';
+import {
+  BoardTransactionOT,
+  type BoardOTOperation,
+  createAddBoardNodeOTOperation,
+  createRemoveBoardNodeOTOperation,
+  createUpdateBoardNodeOTOperation,
+} from '@searsuite/sear-domain-ot';
+import {
+  createTransaction,
+  TRANSACTION_ORIGIN_META_KEY,
+  TransactionOrigin,
+  type Transaction,
+} from '@searsuite/sear-domain-transaction';
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
   AddBoardNodeCommand,
+  ApplyBoardOperationsCommand,
   BoardDocumentObservation,
   ReadBoardDocumentQuery,
   ReadBoardNodeQuery,
@@ -13,7 +27,7 @@ import {
   RemoveBoardNodeCommand,
   UpdateBoardNodeCommand,
 } from './BoardCommands';
-import { BoardNodeOperationType, type BoardNodeOperation, type BoardNodesPlugin } from './BoardNodesPlugin';
+import { type BoardNodesPlugin } from './BoardNodesPlugin';
 
 /** Board business contributions receive only the neutral command and transaction authority they require. */
 interface BoardNodeContributionHost {
@@ -27,7 +41,7 @@ interface BoardNodeContributionHost {
   readonly observations: ObservationRegistry;
   readonly platform: Platform;
   readonly resourceReader?: BoardResourceReader;
-  commit(operation: BoardNodeOperation): void;
+  commit(transaction: Transaction<BoardOTOperation>): void;
   subscribe(listener: () => void): () => void;
 }
 
@@ -41,11 +55,26 @@ export function registerBoardNodeContributions(nodes: BoardNodesPlugin, host: Bo
         id = platform.createId('board-node');
       } while (nodes.getState().get(id));
     }
-    host.commit({ type: BoardNodeOperationType.Add, node: { ...input, id } });
+    host.commit(createTransaction(nodes.key, [createAddBoardNodeOTOperation({ ...input, id })]));
     return id;
   });
-  commands.register(RemoveBoardNodeCommand, (id) => host.commit({ type: BoardNodeOperationType.Remove, id }));
-  commands.register(UpdateBoardNodeCommand, (input) => host.commit({ type: BoardNodeOperationType.Update, input }));
+  commands.register(RemoveBoardNodeCommand, (id) => {
+    const node = nodes.getState().get(id);
+    if (!node) throw new SearError('Unknown Board node.', { id });
+    host.commit(createTransaction(nodes.key, [createRemoveBoardNodeOTOperation(node)]));
+  });
+  commands.register(UpdateBoardNodeCommand, ({ id, geometry }) => {
+    const node = nodes.getState().get(id);
+    if (!node) throw new SearError('Unknown Board node.', { id });
+    host.commit(createTransaction(nodes.key, [createUpdateBoardNodeOTOperation(node, geometry)]));
+  });
+  commands.register(ApplyBoardOperationsCommand, (operations) => {
+    host.commit(
+      createTransaction(nodes.key, BoardTransactionOT.decode(operations), {
+        [TRANSACTION_ORIGIN_META_KEY]: TransactionOrigin.Remote,
+      }),
+    );
+  });
   queries.register(ReadBoardDocumentQuery, () => nodes.getState().snapshot());
   queries.register(ReadBoardNodeQuery, (id) => nodes.getState().get(id));
   queries.register(ReadBoardResourceQuery, (id) => {

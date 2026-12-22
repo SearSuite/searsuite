@@ -1,6 +1,6 @@
 {
   "name": "@searsuite/sear-domain-ot",
-  "description": "Provides operational transformation primitives for matrices, rectangles, and rich documents.",
+  "description": "Provides operational transformation primitives for matrices, rectangles, rich documents, and Board placements.",
   "version": "0.0.8",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
@@ -23,9 +23,10 @@
     "test": "jest --coverage"
   },
   "dependencies": {
+    "@searsuite/sear-domain-board": "workspace:*",
     "@searsuite/sear-domain-doc-schema": "workspace:*",
-    "@searsuite/sear-foundation-rect": "workspace:*",
-    "@searsuite/sear-foundation-error": "workspace:*"
+    "@searsuite/sear-foundation-error": "workspace:*",
+    "@searsuite/sear-foundation-rect": "workspace:*"
   },
   "exports": {
     ".": {

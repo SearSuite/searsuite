@@ -10,4 +10,4 @@ export {
   type BoardNodeGeometry,
   type BoardResourceReader,
 } from './BoardDocumentState';
-export { BoardNodeCollection } from './BoardNodeCollection';
+export { BoardNodeCollection, validateBoardNode } from './BoardNodeCollection';

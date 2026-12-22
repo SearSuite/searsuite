@@ -6,7 +6,7 @@ import { type BoardNode, type BoardDocumentState } from './BoardDocumentState';
 export class BoardNodeCollection extends ValidatedDocumentCollection<BoardNode> {
   public constructor(state: BoardDocumentState) {
     super(state.nodes, {
-      validate: validateNode,
+      validate: validateBoardNode,
       invalidState: () => new SearError('Invalid Board node collection.'),
       duplicateId: (id) => new SearError('Duplicate Board node id.', { id }),
       lockedState: () => new SearError('Board nodes may only change through a command transaction.'),
@@ -19,7 +19,8 @@ export class BoardNodeCollection extends ValidatedDocumentCollection<BoardNode> 
   }
 }
 
-function validateNode(node: BoardNode): BoardNode {
+/** Validates and normalizes a persisted placement without retaining the input object. */
+export function validateBoardNode(node: BoardNode): BoardNode {
   if (
     !node ||
     typeof node.id !== 'string' ||

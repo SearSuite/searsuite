@@ -1,5 +1,5 @@
 /**
- * Operational-transformation primitives for matrices, rectangles, and rich documents.
+ * Operational-transformation primitives for matrices, rectangles, rich documents, and Board placements.
  *
  * @packageDocumentation
  */
@@ -8,6 +8,7 @@ import { MatrixOTActionName } from './MatrixOTActionName';
 import { type MatrixOTOperation } from './MatrixOTOperation';
 import { UpdateRectOTOperation, RectOTActionName } from './RectOT';
 import { RichDocOTOperation, RichDocOTActionName } from './RichDocOT';
+import { BoardOTActionName, type BoardOTOperation } from './BoardOTOperation';
 
 export { BaseOT, OTClone, OTTransformPriority, type OTOperation } from './BaseOT';
 
@@ -59,14 +60,28 @@ export {
   type UpdateAttrsOTOperation,
 } from './RichDocOT';
 
+export { BoardOT } from './BoardOT';
+export {
+  BoardOTActionName,
+  BoardOTChangeType,
+  type BoardOTOperation,
+  createBoardNodeOTOperation,
+  createAddBoardNodeOTOperation,
+  createRemoveBoardNodeOTOperation,
+  createUpdateBoardNodeOTOperation,
+  isBoardOTOperation,
+} from './BoardOTOperation';
+
 /** Built-in operation union. Third-party callers use OTOperation as their open base contract. */
-export type Operation = MatrixOTOperation<unknown> | UpdateRectOTOperation | RichDocOTOperation;
+export type Operation = MatrixOTOperation<unknown> | UpdateRectOTOperation | RichDocOTOperation | BoardOTOperation;
 
 export {
   MatrixTransactionOT,
   MatrixTransactionOTRelation,
   RichDocTransactionOT,
   RichDocTransactionOTRelation,
+  BoardTransactionOT,
+  BoardTransactionOTRelation,
   createBuiltinTransactionOTRegistry,
 } from './BuiltinTransactionOT';
 export { TransactionOTRegistry } from './TransactionOTRegistry';
@@ -88,6 +103,7 @@ export function getAllActionNames(): Set<string> {
     ...Object.values(MatrixOTActionName),
     ...Object.values(RectOTActionName),
     ...Object.values(RichDocOTActionName),
+    ...Object.values(BoardOTActionName),
   ];
   return new Set(names);
 }

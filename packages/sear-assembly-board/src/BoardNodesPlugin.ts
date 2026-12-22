@@ -1,48 +1,33 @@
-import { StatePlugin } from '@searsuite/sear-domain-state';
-import { BoardNodeCollection, type BoardDocumentState, type BoardNode } from '@searsuite/sear-domain-board';
+import { Plugin, PluginKey } from '@searsuite/sear-assembly-plugin';
+import { BoardNodeCollection, type BoardDocumentState } from '@searsuite/sear-domain-board';
+import { BoardOT, BoardTransactionOT, BoardTransactionOTRelation, isBoardOTOperation } from '@searsuite/sear-domain-ot';
+import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { type UpdateBoardNodeInput } from './BoardCommands';
 
-export enum BoardNodeOperationType {
-  Add = 'add',
-  Remove = 'remove',
-  Update = 'update',
-}
-
-export type BoardNodeOperation =
-  | { readonly type: BoardNodeOperationType.Add; readonly node: BoardNode }
-  | { readonly type: BoardNodeOperationType.Remove; readonly id: string }
-  | { readonly type: BoardNodeOperationType.Update; readonly input: UpdateBoardNodeInput };
-
-/** Owns durable spatial records; each transaction reduces a detached collection. */
-export class BoardNodesPlugin extends StatePlugin<BoardNodeCollection, BoardNodeOperation> {
+/** Owns durable spatial records and their versioned transaction algebra. */
+export class BoardNodesPlugin extends Plugin<BoardNodeCollection> {
   public static readonly symbol = Symbol.for('BoardNodesPlugin');
+  public override readonly transactionOT = {
+    ownerId: 'board.nodes',
+    definition: BoardTransactionOT,
+    relations: [BoardTransactionOTRelation],
+  };
 
   public constructor(state: BoardDocumentState) {
     const nodes = new BoardNodeCollection(state);
     nodes.lockMutations();
-    super(nodes);
+    super({ key: new PluginKey('BoardNodes'), state: nodes });
   }
 
-  public apply(nodes: BoardNodeCollection, operation: BoardNodeOperation): BoardNodeCollection {
-    switch (operation.type) {
-      case BoardNodeOperationType.Add:
-        if (nodes.get(operation.node.id)) throw new SearError('Duplicate Board node id.', { id: operation.node.id });
-        nodes.set(operation.node);
-        break;
-      case BoardNodeOperationType.Remove:
-        if (!nodes.get(operation.id)) throw new SearError('Unknown Board node.', { id: operation.id });
-        nodes.delete(operation.id);
-        break;
-      case BoardNodeOperationType.Update: {
-        const { id, geometry } = operation.input;
-        const node = nodes.get(id);
-        if (!node) throw new SearError('Unknown Board node.', { id });
-        const { x = node.x, y = node.y, width = node.width, height = node.height, zIndex = node.zIndex } = geometry;
-        nodes.set({ ...node, x, y, width, height, zIndex });
-        break;
-      }
-    }
-    return nodes;
+  public registerState() {
+    return { key: this.key, state: this.getState() };
+  }
+
+  /** Reduces an owner-targeted transaction against detached prospective state. */
+  public apply(nodes: BoardNodeCollection, transaction: Transaction): BoardNodeCollection | null {
+    if (transaction.pluginKey.key !== this.key.key) return null;
+    if (!transaction.operations.every(isBoardOTOperation)) throw new SearError('Invalid Board OT operation.');
+    if (!transaction.operations.length) return null;
+    return BoardOT.apply(nodes, transaction.operations);
   }
 }

@@ -8,7 +8,7 @@ const warnings = [];
 const ignoredDirectories = new Set(['dist', 'node_modules']);
 const transactionDefinitionPath = join(packageRoot, 'sear-domain-transaction', 'src', 'index.ts');
 const domainOTSourceRoot = join(packageRoot, 'sear-domain-ot', 'src');
-const semanticOTNamespaces = new Set(['MatrixOTActionName', 'RectOTActionName']);
+const semanticOTNamespaces = new Set(['MatrixOTActionName', 'RectOTActionName', 'BoardOTActionName']);
 const stateSubclassDeclarations = [];
 const commandScopeOwners = new Set([
   'sear-assembly-commands/src/CommandBusRuntime.ts',
@@ -153,7 +153,7 @@ async function visitProductionSource(directory) {
     if (path !== transactionDefinitionPath && /\bnew\s+Transaction(?:\s*<[^>]+>)?\s*\(/.test(source))
       violations.push(`${path}: Transaction must be created through createTransaction(...)`);
     if (createsSemanticOTDirectly(path, source))
-      violations.push(`${path}: Sheet OT payloads must be created through exported semantic OT factories`);
+      violations.push(`${path}: OT payloads must be created through exported semantic OT factories`);
     if (/\b(?:\w+\.)?commands\.execute\s*\(/.test(source) || /\bcommandBus\.execute\s*\(/.test(source))
       violations.push(`${path}: command buses do not expose execute(command); use commands.run(definition, input)`);
   }

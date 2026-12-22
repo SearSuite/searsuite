@@ -1,6 +1,9 @@
 import { createHeadlessBoardEditor, createHeadlessDocEditor } from '../src';
 import {
   AddBoardNodeCommand,
+  ApplyBoardOperationsCommand,
+  BoardChangesObservation,
+  type BoardChangesEvent,
   BoardDocumentObservation,
   DocBoardNode,
   DocBoardPlugin,
@@ -10,6 +13,14 @@ import {
   RemoveBoardNodeCommand,
   UpdateBoardNodeCommand,
 } from '@searsuite/sear-assembly-board';
+import {
+  BoardOT,
+  BoardTransactionOT,
+  createBuiltinTransactionOTRegistry,
+  createUpdateBoardNodeOTOperation,
+  OTTransformPriority,
+} from '@searsuite/sear-domain-ot';
+import { TransactionOrigin } from '@searsuite/sear-domain-transaction';
 import { BoardNodeType } from '@searsuite/sear-domain-board';
 import { ReadDocDocumentQuery } from '@searsuite/sear-assembly-doc-kernel';
 
@@ -53,6 +64,55 @@ describe('Headless Board composition', () => {
     editor.destroy();
     editor.destroy();
     restored.destroy();
+  });
+
+  it('exchanges, transforms and applies committed operations through the Headless command API', () => {
+    const node = {
+      id: 'doc',
+      type: BoardNodeType.Doc,
+      resourceId: 'doc-1',
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 200,
+      zIndex: 0,
+    };
+    const left = createHeadlessBoardEditor({ documentState: { nodes: [node] } });
+    const right = createHeadlessBoardEditor({ documentState: { nodes: [node] } });
+    const leftEvents: BoardChangesEvent[] = [];
+    const rightEvents: BoardChangesEvent[] = [];
+    left.observations.subscribe(BoardChangesObservation, (event) => leftEvents.push(event));
+    right.observations.subscribe(BoardChangesObservation, (event) => rightEvents.push(event));
+    left.commands.run(UpdateBoardNodeCommand, { id: node.id, geometry: { x: -50 } });
+    right.commands.run(UpdateBoardNodeCommand, { id: node.id, geometry: { width: 500 } });
+    expect(leftEvents[0]).toMatchObject({ revision: 1, origin: TransactionOrigin.Local });
+    const registry = createBuiltinTransactionOTRegistry();
+    const pair = registry.transformPair(
+      BoardTransactionOT,
+      leftEvents[0]!.operations,
+      BoardTransactionOT,
+      rightEvents[0]!.operations,
+      OTTransformPriority.LEFT,
+    );
+    const encoded = registry.encode(BoardTransactionOT, pair.right);
+    left.commands.run(ApplyBoardOperationsCommand, BoardTransactionOT.decode(encoded));
+    right.commands.run(ApplyBoardOperationsCommand, pair.left);
+    const expected = { nodes: [{ ...node, x: -50, width: 500 }] };
+    expect(left.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(expected);
+    expect(right.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(expected);
+    expect(leftEvents[1]).toMatchObject({ revision: 2, origin: TransactionOrigin.Remote, operations: pair.right });
+    const current = expected.nodes[0]!;
+    const valid = createUpdateBoardNodeOTOperation(current, { y: 200 });
+    const stale = createUpdateBoardNodeOTOperation(current, { x: 900 });
+    expect(() => left.commands.run(ApplyBoardOperationsCommand, [valid, stale])).toThrow(/previous node/);
+    expect(leftEvents).toHaveLength(2);
+    expect(left.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(expected);
+    left.commands.run(ApplyBoardOperationsCommand, []);
+    expect(leftEvents).toHaveLength(2);
+    left.commands.run(ApplyBoardOperationsCommand, BoardOT.invert(pair.right));
+    expect(left.queries.run(ReadBoardNodeQuery, node.id)).toEqual({ ...node, x: -50 });
+    left.destroy();
+    right.destroy();
   });
 
   it('persists an optional Board block in a Headless Doc without presentation dependencies', () => {

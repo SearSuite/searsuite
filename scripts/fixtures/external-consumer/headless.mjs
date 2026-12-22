@@ -1,5 +1,6 @@
-import { AddBoardNodeCommand, ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
+import { AddBoardNodeCommand, ApplyBoardOperationsCommand, BoardChangesObservation, ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
 import { BoardNodeType } from '@searsuite/sear-domain-board';
+import { BoardTransactionOT, createBuiltinTransactionOTRegistry, createUpdateBoardNodeOTOperation } from '@searsuite/sear-domain-ot';
 import { InsertDocTextCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
 import { ReadDocTextQuery, DocCommitObservation } from '@searsuite/sear-assembly-doc-kernel';
 import assert from 'node:assert/strict';
@@ -93,7 +94,19 @@ Injectable()(ExternalStylePlugin);
     board.commands.run(AddBoardNodeCommand, {
       type: BoardNodeType.Doc, resourceId: 'external-doc', x: -20, y: 0, width: 200, height: 120, zIndex: 0,
     });
-    assert.equal(board.queries.run(ReadBoardDocumentQuery, undefined).nodes[0]?.resourceId, 'external-doc');
+    const node = board.queries.run(ReadBoardDocumentQuery, undefined).nodes[0];
+    assert.equal(node.resourceId, 'external-doc');
+    const registry = createBuiltinTransactionOTRegistry();
+    const operations = [createUpdateBoardNodeOTOperation(node, { x: -50 })];
+    const payload = registry.encode(BoardTransactionOT, operations);
+    const events = [];
+    board.observations.subscribe(BoardChangesObservation, (event) => events.push(event));
+    board.commands.run(ApplyBoardOperationsCommand, registry.decode('sear.board', 1, payload));
+    assert.equal(board.queries.run(ReadBoardDocumentQuery, undefined).nodes[0].x, -50);
+    board.commands.run(ApplyBoardOperationsCommand, registry.invert(BoardTransactionOT, operations));
+    assert.equal(board.queries.run(ReadBoardDocumentQuery, undefined).nodes[0].x, -20);
+    assert.deepEqual(events.map((event) => event.origin), ['remote', 'remote']);
+    registry.destroy();
   } finally {
     board.destroy();
   }
