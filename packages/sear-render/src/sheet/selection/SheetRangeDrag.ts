@@ -25,7 +25,7 @@ import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engi
 import { SheetHighlightRegistry } from '../highlight/SheetHighlightRegistry';
 import { SheetDragAxis } from '@searsuite/sear-plugin-selection';
 import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
-import { resolveAxisInsertionBoundary } from './resolveAxisInsertionBoundary';
+import { AxisReorderDrag, axisDragEdgeScrollDelta } from './AxisReorderDrag';
 import { commitAxisDrag } from '@searsuite/sear-plugin-selection';
 import { createAxisDragHighlight } from './SheetAxisDragView';
 import { MoveSheetRangeCommand } from '@searsuite/sear-plugin-selection';
@@ -43,8 +43,6 @@ interface RangeDragSession {
   readonly origin: PointerCapturePoint;
   readonly startScroll: { readonly x: number; readonly y: number };
   fillDirection: 'row' | 'column' | null;
-  readonly axis: SheetDragAxis | null;
-  before: number;
   analysis: SheetRangeMoveAnalysis | null;
 }
 
@@ -75,6 +73,7 @@ export class SheetRangeDrag {
   #core: SheetPresentationContext | null = null;
   #readSelection: (() => Rect) | null = null;
   #session: RangeDragSession | null = null;
+  readonly #axisDrag: AxisReorderDrag<undefined>;
   #disposeCapture: (() => void) | null = null;
   #disposers: (() => void)[] = [];
   #frame: number | null = null;
@@ -116,6 +115,32 @@ export class SheetRangeDrag {
     this.#formats = formats;
     this.#ownerData = ownerData;
     this.#commands = commands;
+    this.#axisDrag = new AxisReorderDrag({
+      platform, pointer,
+      project: (_context, axis, point) => {
+        const geometry = this.#geometry();
+        if (!geometry || !this.#core) return undefined;
+        const world = this.#coordinates.screenToWorld(point.view.x, point.view.y);
+        const view = this.#coordinates.screenToView(point.view.x, point.view.y);
+        const [width, height] = this.#core.renderEngine.scrollManager.getShape();
+        return axis === SheetDragAxis.Row
+          ? { geometry: geometry.rows, coordinate: world.y - geometry.y, viewportCoordinate: view.y,
+              viewportStart: geometry.y, viewportEnd: height }
+          : { geometry: geometry.columns, coordinate: world.x - geometry.x, viewportCoordinate: view.x,
+              viewportStart: geometry.x, viewportEnd: width };
+      },
+      scrollBy: (_context, axis, delta) => {
+        const scroll = this.#core?.renderEngine.scrollManager;
+        if (!scroll) return;
+        const { x, y } = scroll.getState();
+        scroll.scrollTo(x + (axis === SheetDragAxis.Column ? delta : 0), y + (axis === SheetDragAxis.Row ? delta : 0));
+      },
+      setDragging: (active) => this.#cursor.override(active ? CursorToken.Grabbing : null),
+      invalidate: () => this.#highlights.invalidate(),
+      commit: (_context, destination) => commitAxisDrag(this.#commands, destination),
+      onError: (error) => { void this.#reportAxisError(error); },
+      dispatch: (input) => this.#commands.run(HandleSheetRangeDragCommand, input),
+    });
   }
 
   /** Binds the optional host-owned confirmation service during assembly. */
@@ -135,6 +160,11 @@ export class SheetRangeDrag {
 
   #applyInput(input: SheetRangeDragInput): void {
     if (this.#destroyed) return;
+    if (this.#axisDrag.preview && input.action !== SheetRangeDragAction.Begin &&
+      input.action !== SheetRangeDragAction.FillBegin && input.action !== SheetRangeDragAction.Cancel) {
+      this.#axisDrag.apply(input);
+      return;
+    }
     switch (input.action) {
       case SheetRangeDragAction.Begin:
         this.#begin(input.point);
@@ -159,7 +189,7 @@ export class SheetRangeDrag {
 
   #escape = (): boolean => {
     if (this.#destroyed) return false;
-    const handled = this.#session !== null;
+    const handled = this.isActive();
     this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Cancel });
     return handled;
   };
@@ -193,6 +223,11 @@ export class SheetRangeDrag {
       this.#highlights.register({
         key: 'sheet.selection.move-preview',
         getHighlights: () => {
+          const axis = this.#axisDrag.preview;
+          if (axis) {
+            const geometry = this.#geometry();
+            return geometry ? [createAxisDragHighlight(axis.destination, geometry.rows.shape[1], geometry.columns.shape[1])] : [];
+          }
           const session = this.#session;
           if (!session) return [];
           if (session.mode === 'fill')
@@ -215,16 +250,6 @@ export class SheetRangeDrag {
                 skipHit: true,
               },
             ];
-          if (session.axis !== null) {
-            const geometry = this.#geometry()!;
-            return [
-              createAxisDragHighlight(
-                { ...session, axis: session.axis },
-                geometry.rows.shape[1],
-                geometry.columns.shape[1],
-              ),
-            ];
-          }
           return session.analysis ? [createRangeMovePreview(session.analysis)] : [];
         },
       }),
@@ -245,7 +270,7 @@ export class SheetRangeDrag {
   }
 
   public isActive(): boolean {
-    return this.#session !== null;
+    return this.#session !== null || this.#axisDrag.preview !== undefined;
   }
 
   /** Starts on selection borders or already selected axis headers. */
@@ -349,6 +374,10 @@ export class SheetRangeDrag {
     this.#cancel();
     this.#keyboard?.subscribe({ onEscape: this.#escape });
     const axis = this.#selectedAxis();
+    if (axis !== null && !fill) {
+      this.#axisDrag.start(undefined, axis, source, point);
+      return;
+    }
     this.#session = {
       mode: fill ? 'fill' : 'move',
       source,
@@ -357,10 +386,7 @@ export class SheetRangeDrag {
       origin: point,
       startScroll: this.#core.renderEngine.scrollManager.getState(),
       fillDirection: null,
-      axis,
-      before: source.start[axis ?? 0],
-      analysis:
-        fill || axis !== null ? null : this.#queries.run(AnalyzeSheetRangeMove, { source, target: source.start }),
+      analysis: fill ? null : this.#queries.run(AnalyzeSheetRangeMove, { source, target: source.start }),
     };
     this.#cursor.override(fill ? CursorToken.FillHandle : CursorToken.Grabbing);
     this.#disposeCapture = this.#pointer.start({
@@ -495,14 +521,6 @@ export class SheetRangeDrag {
     if (!session || !geometry) return;
     session.pointer = point;
     const world = this.#coordinates.screenToWorld(point.view.x, point.view.y);
-    if (session.axis !== null) {
-      session.before =
-        session.axis === SheetDragAxis.Row
-          ? resolveAxisInsertionBoundary(geometry.rows, world.y - geometry.y)
-          : resolveAxisInsertionBoundary(geometry.columns, world.x - geometry.x);
-      this.#highlights.invalidate();
-      return;
-    }
     if (session.mode === 'fill') {
       const freeze = readSheetFreeze(this.#core!.getDataEngine());
       const view = this.#coordinates.screenToView(point.view.x, point.view.y);
@@ -565,18 +583,15 @@ export class SheetRangeDrag {
     const view = this.#coordinates.screenToView(session.pointer.view.x, session.pointer.view.y);
     const scroll = this.#core.renderEngine.scrollManager;
     const [width, height] = scroll.getShape();
-    const speed = (value: number, start: number, end: number) => (value < start + 24 ? -12 : value > end - 24 ? 12 : 0);
     const state = scroll.getState();
     const dx =
-      session.axis === SheetDragAxis.Row || (session.mode === 'fill' && session.fillDirection !== 'column')
+      session.mode === 'fill' && session.fillDirection !== 'column'
         ? 0
-        : speed(view.x, geometry.x, width);
+        : axisDragEdgeScrollDelta(view.x, geometry.x, width);
     const dy =
-      session.axis === SheetDragAxis.Column ||
-      (session.mode === 'fill' && session.fillDirection === null) ||
-      session.fillDirection === 'column'
+      (session.mode === 'fill' && session.fillDirection === null) || session.fillDirection === 'column'
         ? 0
-        : speed(view.y, geometry.y, height);
+        : axisDragEdgeScrollDelta(view.y, geometry.y, height);
     if (dx || dy) {
       scroll.scrollTo(state.x + dx, state.y + dy);
       this.#update(session.pointer);
@@ -608,24 +623,6 @@ export class SheetRangeDrag {
         });
       }
       if (session.fillDirection) this.#restoreInactiveFillAxis(session);
-      return;
-    }
-    if (session?.axis !== null && session?.axis !== undefined) {
-      try {
-        await commitAxisDrag(this.#commands, { ...session, axis: session.axis });
-      } catch (error) {
-        this.#platform.warn('Sheet axis move rejected.', error);
-        if (!this.#destroyed && error instanceof SearError) {
-          await this.#interaction
-            ?.confirm({
-              title: 'Cannot reorder rows or columns',
-              message: error.message,
-              confirmLabel: 'OK',
-              cancelLabel: 'Close',
-            })
-            .catch((feedbackError) => this.#platform.warn('Sheet axis move feedback failed.', feedbackError));
-        }
-      }
       return;
     }
     if (!session || session.target.every((value, axis) => value === session.source.start[axis])) return;
@@ -662,6 +659,15 @@ export class SheetRangeDrag {
     }
   }
 
+  async #reportAxisError(error: unknown): Promise<void> {
+    this.#platform.warn('Sheet axis move rejected.', error);
+    if (!this.#destroyed && error instanceof SearError) {
+      await this.#interaction
+        ?.confirm({ title: 'Cannot reorder rows or columns', message: error.message, confirmLabel: 'OK', cancelLabel: 'Close' })
+        .catch((feedbackError) => this.#platform.warn('Sheet axis move feedback failed.', feedbackError));
+    }
+  }
+
   async #reportFillError(error: unknown): Promise<void> {
     this.#platform.warn('Sheet range fill rejected.', error);
     if (!this.#destroyed && error instanceof SearError) {
@@ -688,7 +694,7 @@ export class SheetRangeDrag {
 
   #cancel(): void {
     this.#generation++;
-    this.#clearGesture();
+    if (!this.#axisDrag.cancel()) this.#clearGesture();
   }
 
   /** Idempotently releases preview, cursor, pointer capture and animation resources. */
@@ -698,6 +704,7 @@ export class SheetRangeDrag {
       throw new SearError('Sheet range drag destruction requires its editor owner.');
     }
     this.#destroyed = true;
+    this.#axisDrag.destroy();
     this.#cancel();
     this.#disposers
       .splice(0)

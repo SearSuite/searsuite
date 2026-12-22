@@ -12,7 +12,7 @@ export interface DocCaretStateCapability {
   reset(): void;
 }
 
-/** Determines whether a shortcut belongs to focused content or the entire document editor. */
+/** Determines whether a shortcut belongs to focused content or has first refusal across the editor. */
 export enum DocKeyboardHandlerScope {
   FocusedContent = 'focusedContent',
   Editor = 'editor',

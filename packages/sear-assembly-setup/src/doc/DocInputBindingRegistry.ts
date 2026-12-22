@@ -142,21 +142,21 @@ export class DocInputBindingRegistry {
         if (Reflect.get(handlers, key) || typeof Reflect.get(registered, key) !== 'function') continue;
         Reflect.set(handlers, key, (...args: unknown[]) => {
           const owner = this.getEmbeddedInputOwner();
-          const docHandlers = [...this.#keyboardHandlers].filter(([contribution, scope]) =>
-            (!owner || scope === DocKeyboardHandlerScope.Editor) && typeof Reflect.get(contribution, key) === 'function',
-          );
-          const results: unknown[] = [];
-          for (const [contribution] of docHandlers) {
-            results.push(Reflect.apply(Reflect.get(contribution, key), contribution, args));
-          }
-          // Editor-wide contributions may decline an action (e.g. Escape when no gesture is active).
-          if (owner && results.every((result) => result === false)) {
+          const dispatch = (scope: DocKeyboardHandlerScope): boolean | undefined => {
+            const results = [...this.#keyboardHandlers]
+              .filter(([contribution, registeredScope]) => registeredScope === scope && typeof Reflect.get(contribution, key) === 'function')
+              .map(([contribution]) => Reflect.apply(Reflect.get(contribution, key), contribution, args));
+            if (results.some((result) => result === true)) return true;
+            return results.every((result) => result === false) ? false : undefined;
+          };
+          // Editor-wide interactions have first refusal, including transient gesture cancellation.
+          const editorResult = dispatch(DocKeyboardHandlerScope.Editor);
+          if (editorResult !== false) return editorResult;
+          if (owner) {
             const callback: unknown = Reflect.get(owner.keyboard ?? {}, key);
             return typeof callback === 'function' ? Reflect.apply(callback, owner.keyboard, args) : false;
           }
-          if (results.some((result) => result === true)) return true;
-          if (results.every((result) => result === false)) return false;
-          return undefined;
+          return dispatch(DocKeyboardHandlerScope.FocusedContent);
         });
       }
     }

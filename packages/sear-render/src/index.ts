@@ -124,7 +124,8 @@ export * from './sheet/selection/SelectionViewCommands';
 export * from './sheet/selection/SheetSelectionView';
 export { getSheetSelectionShadeRects } from './sheet/selection/getSheetSelectionShadeRects';
 export { sheetSelectionColors } from './sheet/selection/sheetSelectionColors';
-export { resolveAxisInsertionBoundary } from './sheet/selection/resolveAxisInsertionBoundary';
+export * from './sheet/selection/resolveAxisInsertionBoundary';
+export * from './sheet/selection/AxisReorderDrag';
 
 export * from './sheet/cellEditor/Highlighter';
 export * from './sheet/cellEditor/FormulaReferenceHighlighter';

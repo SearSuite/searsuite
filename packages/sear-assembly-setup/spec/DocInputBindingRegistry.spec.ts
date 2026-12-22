@@ -109,6 +109,20 @@ describe('Doc keyboard extension composition', () => {
     expect(embeddedEscape).toHaveBeenCalledTimes(1);
   });
 
+  it('gives an editor-wide gesture first refusal before focused selection handling', () => {
+    const registry = new DocInputBindingRegistry();
+    const focusedEscape = jest.fn(() => true);
+    const editorEscape = jest.fn(() => true);
+    registry.registerKeyboardHandlers({ onEscape: focusedEscape });
+    registry.registerKeyboardHandlers({ onEscape: editorEscape }, DocKeyboardHandlerScope.Editor);
+    const handlers = registry.createKeyboardHandlers();
+    expect(handlers.onEscape?.()).toBe(true);
+    expect(focusedEscape).not.toHaveBeenCalled();
+    editorEscape.mockReturnValue(false);
+    expect(handlers.onEscape?.()).toBe(true);
+    expect(focusedEscape).toHaveBeenCalledTimes(1);
+  });
+
   it('routes focused content to the embedded owner while keeping editor-wide shortcuts available', () => {
     const registry = new DocInputBindingRegistry();
     const docText = jest.fn();

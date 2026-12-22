@@ -742,6 +742,32 @@ describe('createDocEditor', () => {
       })()).toMatchObject({
         mode: DocTableSelectionMode.Rows, start: [0, 0], end: [merged ? 1 : 0, 2],
       });
+      // A second gesture on the selected row header moves the complete logical extent.
+      const lastRow = merged ? 1 : 0;
+      const beginMove = () => input.dispatchEvent(new MouseEvent('mousedown', { clientX: 3, clientY: 35, cancelable: true }));
+      const moveEnd = { view: { x: 3, y: 144 } };
+      beginMove();
+      captured?.onMove?.(moveEnd);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      const escape = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).createKeyboardHandlers().onEscape;
+      expect(escape?.()).toBe(true);
+      expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined))).toMatchObject({ mode: DocTableSelectionMode.Rows });
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      beginMove();
+      expect(captured).toBeDefined();
+      captured?.onMove?.(moveEnd);
+      captured?.onRelease?.(moveEnd);
+      const moved = editor.queries.run(ReadDocDocumentQuery, undefined);
+      const sourceRows = before.document[0].content;
+      expect(moved.document[0].content).toEqual([...sourceRows.slice(lastRow + 1), ...sourceRows.slice(0, lastRow + 1)]);
+      const movedSelection = getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined));
+      expect(movedSelection).toMatchObject({ mode: DocTableSelectionMode.Rows, anchor: { row: 2 - lastRow }, head: { row: 2 } });
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      editor.commands.run(RedoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(moved);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       // Drag a column header edge, then verify the Doc-owned attributes and undo.
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: 120, clientY: 10, cancelable: true }));
       captured?.onMove?.({ view: { x: 155, y: 10 } });

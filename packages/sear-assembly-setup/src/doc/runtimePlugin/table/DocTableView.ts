@@ -118,6 +118,7 @@ export class DocTableView extends DocView {
         container.resolve(DocInputBindingRegistry.symbol),
         container.resolve(TextShaper.symbol),
         container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
+        (frame, delta) => { this.#scroll(frame.block, frame.offsetX + delta); },
       );
       runtime.extensions.register(DocViewRuntimeCapability.TableSelectionBounds,
         (selection) => this.#nativeInteraction?.readSelectionBounds(selection));
@@ -234,14 +235,17 @@ export class DocTableView extends DocView {
   }
 
   #refreshHover(): void {
-    const table = this.#pointer && this.#tableAt(this.#worldPoint(this.#pointer));
-    const id = table?.block.id;
+    const point = this.#pointer && this.#worldPoint(this.#pointer);
+    const table = this.#tableAt(point);
+    const block = table?.block ?? this.#nativeInteraction?.readHeaderHoveredBlock(point);
+    const id = block?.id;
     if (id !== this.#hoveredId) {
       const previous = this.#hoveredId;
       this.#hoveredId = id;
       if (previous) this.#scrollbars.get(previous)?.setHovered(false, false);
     }
-    if (table?.block.horizontalViewport) this.#scrollbar(table.block.id)?.setHovered(true, table.y >= table.block.horizontalViewport.contentHeight);
+    const viewport = block?.horizontalViewport;
+    if (block && viewport) this.#scrollbar(block.id)?.setHovered(true, !!table && table.y >= viewport.contentHeight);
   }
 
   public render(): ViewportOverlayNode[] {
