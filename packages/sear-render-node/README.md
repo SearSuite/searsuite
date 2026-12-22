@@ -12,6 +12,8 @@ Provides retained scene nodes, rich-text render registries, and spatial indexes.
 
 Rich-text blocks can contribute `getSelectionMaskGaps()` from their visible grid geometry. Structural selection highlights marked `preserveGridLines` retain their fill and exclude these grid-line regions in the selection overlay. The exposed grid lines receive a lightening pass after the selected content is painted.
 
+`FrameDirtyTracker` retains all distinct damaged bounds until the frame consumes them. Repeated marks with identical geometry are recorded once, even when several view or scene replacements contribute the same region.
+
 [API reference](https://searsuite.com/docs/ref/#sear-render-node)
 
 ## Repository

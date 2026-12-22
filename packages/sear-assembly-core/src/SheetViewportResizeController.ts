@@ -77,15 +77,9 @@ export class SheetViewportResizeController implements SheetLifecycleController {
     core.renderEngine.resize(width, height, scale);
     context.refreshSheetBoundaries();
 
-    core.getViewExtensions().forEach((plugin) => {
-      plugin.onResize?.();
-      if (!plugin.render) return;
-      const shapes = plugin.render(core) || [];
-      core.getStage().addPluginNode(plugin.key.key, shapes);
-    });
-
-    // Resizing clears canvas backing stores. Rebuild visual and hit layers.
-    core.renderEngine.render(core.getStage());
-    core.eventEngine.renderImmediate(core.getStage());
+    core.getViewExtensions().forEach((plugin) => plugin.onResize?.());
+    // Resizing clears canvas backing stores. The shared viewport refresh also consumes
+    // any previously scheduled presentation requests before rebuilding the surface.
+    core.refreshViewport();
   }
 }

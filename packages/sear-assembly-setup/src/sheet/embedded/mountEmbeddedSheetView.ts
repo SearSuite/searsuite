@@ -1,6 +1,6 @@
 import { SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
-import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
+import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, type SheetCommandBus, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
@@ -68,7 +68,7 @@ import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 import { registerSheetGridViews } from '../runtimePlugin/render/registerSheetViews';
 import { EmbeddedSheetPointerCapture } from './EmbeddedSheetPointerCapture';
 import { ScopedCursorEngine } from '@searsuite/sear-render-cursor';
-import { DefaultEmbeddedSheetPlugins, DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation } from './EmbeddedSheetViewExtensions';
+import { DefaultEmbeddedSheetPlugins, DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation, type EmbeddedSheetView } from './EmbeddedSheetViewExtensions';
 import { sealSheetViewWrites } from '../sealSheetViewWrites';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 import { registerSheetScrollCommands } from '../SheetViewportCommands';
@@ -79,6 +79,7 @@ import { createSheetTextClipboardHandlers } from '../runtimePlugin/clipboard/cre
 export interface EmbeddedSheetHost {
   readonly renderContext: RenderContext;
   readonly selectionProjection?: SheetSelectionProjection;
+  readonly registerCommands?: (commands: SheetCommandBus) => void;
   readonly textShaper: TextShaper;
   readonly platform: Platform;
   readonly requestInteractionRender: () => void;
@@ -194,23 +195,11 @@ function assembleEmbeddedSheetView(
   const merges = container.resolve<SheetCellMergeRender>(SheetCellMergeRender.symbol);
   let previous: PositionRectProps | undefined;
   let contentDirty = false;
-  let hostRenderPending = false;
-  let contentFrame: number | undefined;
   function invalidateContent(): void {
     contentDirty = true;
-    hostRenderPending = true;
-    if (contentFrame !== undefined) return;
-    contentFrame = host.platform.requestAnimationFrame(() => {
-      contentFrame = undefined;
-      if (hostRenderPending) {
-        hostRenderPending = false;
-        host.requestContentRender();
-      }
-    });
+    // The host owns the actual draw surface and coalesces content and overlay requests.
+    host.requestContentRender();
   }
-  lifecycle.add(() => {
-    if (contentFrame !== undefined) host.platform.cancelAnimationFrame(contentFrame);
-  });
   // The Sheet owns its horizontal viewport; the parent Doc clips the visible vertical slice.
   const editorViewport = new ScrollManager(Math.min(size.width, viewportWidth), size.height);
   editorViewport.setContentBoundary(size.width - viewportWidth, 0);
@@ -281,6 +270,7 @@ function assembleEmbeddedSheetView(
     implementation.registerServices?.({ container });
   }
   for (const implementation of implementations) views.register(container.resolve(implementation.symbol));
+  host.registerCommands?.(commands);
   registerSheetPluginCommands(views.getAll(), commands);
   registerSheetPluginQueries(views.getAll(), queries);
   registerSheetPluginObservations(views.getAll(), observations);
@@ -510,6 +500,9 @@ function assembleEmbeddedSheetView(
     },
     editing,
     clipboard,
+    cancelInteraction(): boolean {
+      return views.getAll().some((view: EmbeddedSheetView) => view.cancelInteraction?.() === true);
+    },
     cancelCut(): boolean {
       if (!cutSession.getPending() || !commands.has(CancelCutRangeCommand)) return false;
       commands.run(CancelCutRangeCommand, undefined);
@@ -608,7 +601,6 @@ function assembleEmbeddedSheetView(
       paintScrollbar();
     },
     paint(context: RenderContext, visible: PositionRectProps): void {
-      hostRenderPending = false;
       const contentHeight = Math.min(visible.height, surface.height - visible.y);
       if (contentHeight > 0) {
         const content = { ...visible, height: contentHeight };

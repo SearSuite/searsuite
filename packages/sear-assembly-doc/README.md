@@ -16,6 +16,8 @@ MoveDocCursorCommand and DeleteDocContentCommand accept semantic editing intents
 
 `DocClipboardPlugin` owns selection capture, format codecs and atomic cut/paste commands. Headless supports structured fragments and plain text. Hosts may register an HTML codec in the editor-local `DocClipboardCodecRegistry`; a cut command checks the captured selection after the host has accepted its clipboard data.
 
+`MoveDocTableRowsCommand` and `MoveDocTableColumnsCommand` use the same axis permutation and merge-contiguity validation as Sheet. `TablePlugin` projects the logical table anchors and CSR dimensions through the shared grid operation planner and commits granular node moves and attribute changes with the moved structural selection in one Doc transaction. They reject stale sources and permutations that would split a merged cell, and are available to Headless Doc.
+
 [API reference](https://searsuite.com/docs/ref/#sear-assembly-doc)
 
 ## Repository

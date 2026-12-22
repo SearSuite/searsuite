@@ -112,6 +112,7 @@ export {
 export { SheetDropdownView, type SheetDropdownViewOptions } from './sheet/dropdown/SheetDropdownView';
 
 export * from './sheet/selection/SheetRangeDrag';
+export { SheetAxisReorderView } from './sheet/selection/SheetAxisReorderView';
 export * from './sheet/selection/SheetRangeDragCommand';
 export * from './sheet/selection/SheetSelectionPointerCommand';
 export * from './sheet/selection/SheetSelectionRenderSemantics';

@@ -1,6 +1,7 @@
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
 import {
   SearCoreDoc,
+  RenderFrameScheduler,
   type DocRenderLayoutState,
   type DocRenderOperation,
   type DocRenderRequest,
@@ -65,7 +66,12 @@ export class DocRenderCoordinator {
   public static readonly symbol = Symbol.for('DocRenderCoordinator');
 
   #stopScrollReRender: (() => void) | null = null;
-  #scrollRenderFrame: number | null = null;
+  readonly #frames: RenderFrameScheduler;
+  readonly #pendingRequests = new Map<string, DocRenderRequest>();
+  #scrollPending = false;
+  #paintPending = false;
+  #contentPrepared = false;
+  #recordPaintedFrame: (() => void) | undefined;
   #teardownToken: object | undefined;
   #destroyed = false;
   #bound = false;
@@ -127,6 +133,9 @@ export class DocRenderCoordinator {
     this.#incrementalRenderPolicy = incrementalRenderPolicy;
     this.#coordinates = coordinates;
     this.#inputBindings = inputBindings;
+    this.#frames = new RenderFrameScheduler(platform, () => {
+      if (!this.#lifecycle.isDestroyed()) this.#commands.run(RenderDocViewportCommand, undefined);
+    });
   }
 
   /** Binds Core render requests and scroll updates to document plugin-node refresh plus render(stage). */
@@ -148,8 +157,12 @@ export class DocRenderCoordinator {
     this.#destroyed = true;
     this.#stopScrollReRender?.();
     this.#stopScrollReRender = null;
-    if (this.#scrollRenderFrame !== null) this.#platform.cancelAnimationFrame(this.#scrollRenderFrame);
-    this.#scrollRenderFrame = null;
+    this.#frames.destroy();
+    this.#pendingRequests.clear();
+    this.#scrollPending = false;
+    this.#paintPending = false;
+    this.#contentPrepared = false;
+    this.#recordPaintedFrame = undefined;
   }
 
   /** Invalidates cached layout state owned by the render coordinator. */
@@ -159,14 +172,47 @@ export class DocRenderCoordinator {
     this.#renderLayouts.reset();
   }
 
-  /** Renders a command-owned viewport scroll frame. */
+  /** Consumes accumulated document render requests inside the owning command boundary. */
   public renderViewportScrollFrame(): boolean {
     if (!this.#commands.isExecuting()) throw new SearError('Doc rendering must run through editor.commands.run(...).');
     warnIfOutsideCommandExecution('DocRenderCoordinator.renderViewportScrollFrame');
-    return this.#renderScrollFrame();
+    this.#frames.cancel();
+    const requests = this.#takePendingRequests();
+    const preparesContent = requests.length > 0 && !this.#createInteractionPluginKeySet(requests);
+    // A content request prepares the latest viewport itself, including any intervening scroll.
+    if (!preparesContent && (this.#scrollPending || (!this.#paintPending && !requests.length))) this.#renderScrollFrame();
+    if (requests.length) this.#prepareDocumentRequests(requests);
+    if (!this.#paintPending) return false;
+    const recordPaintedFrame = this.#recordPaintedFrame;
+    this.#paintPending = false;
+    this.#contentPrepared = false;
+    this.#recordPaintedFrame = undefined;
+    this.#renderEngine.render(this.#sceneGraph);
+    recordPaintedFrame?.();
+    this.#searCoreDoc.eventEngine?.renderHitOnNextFrame(this.#sceneGraph);
+    return true;
   }
 
   #renderDocumentRequests(requests: readonly DocRenderRequest[]): void {
+    // Only interaction view invalidations may defer preparation. Layout-dependent
+    // requests must update geometry for subsequent hit testing and navigation immediately.
+    if (requests.length && requests.every((request) => request.projectionKey &&
+      request.renderOperations !== null && !request.renderOperations?.length) &&
+      this.#createInteractionPluginKeySet(requests)) {
+      for (const request of requests) this.#pendingRequests.set(request.projectionKey!.key, request);
+    } else {
+      this.#prepareDocumentRequests([...this.#takePendingRequests(), ...requests]);
+    }
+    this.#frames.request();
+  }
+
+  #takePendingRequests(): DocRenderRequest[] {
+    const requests = [...this.#pendingRequests.values()];
+    this.#pendingRequests.clear();
+    return requests;
+  }
+
+  #prepareDocumentRequests(requests: readonly DocRenderRequest[]): void {
     if (this.#renderInteractionRequests(requests)) return;
     this.#renderContentFrame(requests);
   }
@@ -194,11 +240,11 @@ export class DocRenderCoordinator {
     const layout = this.#renderLayouts.refreshInteractionLayout(currentContentRect, currentViewport);
     if (!layout) return false;
     if (this.#renderLayouts.revealChangedCaret(currentContentRect, currentViewport)) return false;
-    this.#searCoreDoc.setDocRenderLayoutState(this.#createRenderLayoutState(layout, currentContentRect));
+    const blockRender = this.#contentPrepared ? this.#searCoreDoc.getDocRenderLayoutState()?.blockRender : undefined;
+    this.#searCoreDoc.setDocRenderLayoutState(this.#createRenderLayoutState(layout, currentContentRect, blockRender));
     this.#refreshRequestedPluginNodes(requestedPluginKeys, true);
     this.#updateTextInputPosition(layout.cursorX, layout.cursorY, layout.composingCaretPixelOffset);
-    this.#renderEngine.render(this.#sceneGraph);
-    this.#searCoreDoc.eventEngine?.renderHitOnNextFrame(this.#sceneGraph);
+    this.#paintPending = true;
     return true;
   }
 
@@ -225,10 +271,14 @@ export class DocRenderCoordinator {
     const frameLayout = { ...layout, blockLayoutDiff: layout.blockLayoutDiff.forBlocks(layout.visibleBlocks) };
     const contentViews = this.#searCoreDoc.getViewExtensions().getAll().filter((view) => view.requiresDocumentLayout);
     const canReuseBlocks = contentViews.length > 0 && contentViews.every((view) => view.retainsDocumentBlocks);
-    const blockRasterCopy = options.reuseLayout || !canReuseBlocks
+    const alreadyPrepared = this.#contentPrepared;
+    const blockRasterCopy = options.reuseLayout || !canReuseBlocks || alreadyPrepared
       ? NO_INCREMENTAL_RENDER_PLAN
       : this.#resolveBlockRasterCopyPlan(frameLayout, currentViewport);
     this.#renderEngine.setBlockRasterCopyPlan(blockRasterCopy.plan);
+    // A second prepared document layout has no corresponding raster yet.
+    // Repaint the final viewport once instead of copying from an intermediate layout.
+    if (alreadyPrepared) this.#renderEngine.invalidateScreenCache();
     // A structural edit without reusable pixels should paint the viewport once, not replay overlapping dirty blocks.
     if (
       !options.reuseLayout &&
@@ -254,17 +304,11 @@ export class DocRenderCoordinator {
     this.#refreshAllPluginNodes(options.markSceneDirty, blockRasterCopy.plan !== null);
 
     this.#updateTextInputPosition(layout.cursorX, layout.cursorY, layout.composingCaretPixelOffset);
-    this.#renderEngine.render(this.#sceneGraph);
-    // A scroll scheduled during layout is already represented in this complete frame.
-    if (
-      this.#scrollRenderFrame !== null &&
-      this.#scrollManager.getState() === layoutScroll &&
-      !this.#scrollManager.hasUnrenderedScroll()
-    ) {
-      this.#platform.cancelAnimationFrame(this.#scrollRenderFrame);
-      this.#scrollRenderFrame = null;
-    }
-    this.#renderLayouts.recordBlockRenderDebugSnapshot(
+    this.#paintPending = true;
+    this.#contentPrepared = true;
+    // Layout already represents this committed viewport, even though painting waits for its frame.
+    if (this.#scrollManager.getState() === layoutScroll) this.#scrollPending = false;
+    this.#recordPaintedFrame = () => this.#renderLayouts.recordBlockRenderDebugSnapshot(
       createBlockRenderDebugSnapshot(
         frameLayout,
         blockRasterCopy.plan,
@@ -273,7 +317,6 @@ export class DocRenderCoordinator {
         blockRasterCopy.candidate,
       ),
     );
-    this.#searCoreDoc.eventEngine?.renderHitOnNextFrame(this.#sceneGraph);
     return true;
   }
 
@@ -403,13 +446,8 @@ export class DocRenderCoordinator {
   }
 
   #handleScrollReRender(): void {
-    if (this.#scrollRenderFrame !== null) return;
-    this.#scrollRenderFrame = this.#platform.requestAnimationFrame(this.#runScheduledScrollRender.bind(this));
-  }
-
-  #runScheduledScrollRender(): void {
-    this.#scrollRenderFrame = null;
-    if (!this.#lifecycle.isDestroyed()) this.#commands.run(RenderDocViewportCommand, void 0);
+    this.#scrollPending = true;
+    this.#frames.request();
   }
 
   #updateViewport(): void {

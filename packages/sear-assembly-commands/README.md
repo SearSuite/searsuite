@@ -6,6 +6,8 @@ After a successful pipeline commit, Sheet and Doc commands return `success` and 
 
 `SheetEditor` and `DocEditor` expose commands, queries, observations, capability readers and destruction. Ordinary query results are detached. Reader queries protect retained reader methods. Immutable queries preserve data identity after verifying that every reachable value is frozen plain data; functions, accessors, executable prototypes and mutable internal slots are rejected. Query execution and observer callbacks do not inherit command mutation authority.
 
+Both axes use `createAxisReorderPlan` to compile a contiguous block move at an original insertion boundary into a permutation and position swaps. Sheet applies the swaps using Matrix OT; other document models can project their own nodes through the same plan. Axis move commands report `selectionHandled` when their host commits the new selection together with the structural change.
+
 [API reference](https://searsuite.com/docs/ref/#sear-assembly-commands)
 
 ## Repository

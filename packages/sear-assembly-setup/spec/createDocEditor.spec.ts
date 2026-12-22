@@ -111,7 +111,7 @@ import {
 } from '@searsuite/sear-domain-doc';
 import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { Container, Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { type PlatformEventListenerOptions } from '@searsuite/sear-foundation-platform';
+import { Platform, type PlatformEventListenerOptions } from '@searsuite/sear-foundation-platform';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
@@ -475,6 +475,32 @@ function setCollapsedDocSelection(commands: DocCommandBus, index: number, offset
 }
 
 describe('createDocEditor', () => {
+  it('commits document edits synchronously and paints all requests in one scheduled frame', () => {
+    const { editor, renderContext } = createRecordingDocEditor({ viewport: { width: 320, height: 160 }, paragraphs: ['abc'] });
+    const platform = container.resolve<Platform>(Platform.symbol);
+    const frames: ((time: number) => void)[] = [];
+    const schedule = jest.spyOn(platform, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return 1000 + frames.length;
+    });
+    const paint = jest.spyOn(container.resolve<DocRenderEngine>(DocRenderEngine.symbol), 'render');
+    try {
+      setCollapsedDocSelection(editor.commands, 0, 3);
+      editor.commands.run(InsertDocTextCommand, { text: 'd' });
+      editor.commands.run(InsertDocTextCommand, { text: 'e' });
+      editor.commands.run(RenderDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0]).toMatchObject({ text: 'abcde' });
+      expect(frames).toHaveLength(1);
+      expect(paint).not.toHaveBeenCalled();
+      frames[0](0);
+      expect(paint).toHaveBeenCalledTimes(1);
+      expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'abcde')).toBe(true);
+    } finally {
+      schedule.mockRestore();
+      paint.mockRestore();
+      editor.destroy();
+    }
+  });
   it('materializes only nearby blocks in a large document and reuses their layouts on redraw', () => {
     const paragraphs = Array.from({ length: 2_000 }, (_, index) => `Paragraph ${index}`);
     const { editor } = createRecordingDocEditor({ viewport: { width: 320, height: 160 }, paragraphs });
@@ -483,6 +509,7 @@ describe('createDocEditor', () => {
       expect(first.totalBlocks).toBe(2_000);
       expect(first.materializedBlocks).toBeLessThan(100);
       editor.commands.run(RenderDocCommand, undefined);
+      editor.commands.run(RenderDocViewportCommand, undefined);
       const redraw = editor.queries.run(ReadDocVirtualLayoutQuery, undefined)!;
       expect(redraw.cacheMisses).toBe(0);
       expect(redraw.cacheHits).toBeGreaterThan(0);
@@ -567,6 +594,7 @@ describe('createDocEditor', () => {
         read().layoutCache.snapshot.lines.find((line) => line.textNodePath.join('.') === '1.0.1.0.0')!.chars[0].style,
       ).toMatchObject({ color: '#ff0000' });
       expect(read().layoutCache.getBlockByIndex(1)!.boxes).toHaveLength(4);
+      editor.commands.run(RenderDocViewportCommand, undefined);
       expect(renderContext.calls.some((call) => call.name === 'setFillStyle' && call.args[0] === '#ff0000')).toBe(true);
     } finally {
       editor.destroy();
@@ -697,6 +725,7 @@ describe('createDocEditor', () => {
       expect(readBlock().horizontalViewport?.offsetX).toBe(0);
       const paintStart = renderContext.calls.length;
       input.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 35 }));
+      editor.commands.run(RenderDocViewportCommand, undefined);
       const headerPaint = renderContext.calls.slice(paintStart);
       // Header strips end at the same logical boundaries as the body grid.
       expect(headerPaint).toContainEqual({ name: 'rect', args: [119, 0, 1, 24] });
@@ -831,6 +860,7 @@ describe('createDocEditor', () => {
     try {
       const start = renderContext.calls.length;
       input.dispatchEvent(new MouseEvent('mousemove', { clientX: 100, clientY: 40 }));
+      editor.commands.run(RenderDocViewportCommand, undefined);
       const calls = renderContext.calls.slice(start);
       expect(calls).toContainEqual({ name: 'rect', args: [10, 0, 50, 24] });
       expect(calls).toContainEqual({ name: 'setFillStyle', args: ['rgba(250, 251, 251, 1)'] });
@@ -1026,6 +1056,7 @@ describe('createDocEditor', () => {
       sheet.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
       const paintStart = renderContext.calls.length;
       editor.commands.run(RenderDocCommand, undefined);
+      editor.commands.run(RenderDocViewportCommand, undefined);
       expect(renderContext.calls.slice(paintStart)).toContainEqual({ name: 'setFillStyle', args: ['#F1F3F5'] });
       const before = editor.queries.run(ReadDocDocumentQuery, undefined);
       const docSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
@@ -1042,6 +1073,7 @@ describe('createDocEditor', () => {
       expect(sheet.queries.run(readPressed, undefined)).toBe(true);
       expect(committed).toHaveBeenCalled();
       disposeCommit();
+      editor.commands.run(RenderDocViewportCommand, undefined);
       expect(renderContext.calls.slice(since)).toContainEqual({ name: 'rect', args: [17, 18, 7, 8] });
       expect(node.adapter.getView().selection.readActiveCell()).toEqual([0, 0]);
       captured?.onMove?.({ view: { x: node.x + 45, y: node.y + 15 } });
@@ -1143,12 +1175,14 @@ describe('createDocEditor', () => {
       expect(wheel.defaultPrevented).toBe(true);
       const scrolledPaint = renderContext.calls.length;
       editor.commands.run(RenderDocCommand, undefined);
+      editor.commands.run(RenderDocViewportCommand, undefined);
       expect(renderContext.calls.slice(scrolledPaint).some((call) => call.name === 'fillText' && call.args[0] === 'RIGHT')).toBe(true);
       expect(read().documentRect.width).toBe(200);
       expect(editor.observations.getSnapshot(DocViewportObservation)).toEqual({ x: 0, y: 0 });
       editor.commands.run(ResizeDocViewportCommand, { width: 600, height: 250 });
       expect(read().layoutCache.getBlockByIndex(0)!.rect).toEqual({ ...block.rect, width: 350, height: 96 });
       expect(read().documentRect.width).toBe(600);
+      editor.commands.run(RenderDocViewportCommand, undefined);
       for (const label of ['A', 'B', 'C', '1', '2']) {
         expect(renderContext.calls).toContainEqual({ name: 'fillText', args: [label, expect.any(Number), expect.any(Number)] });
       }
@@ -1186,6 +1220,7 @@ describe('createDocEditor', () => {
         const selectionRender = jest.spyOn(SheetSelectionView.prototype, 'render');
         try {
           input.dispatchEvent(click);
+          editor.commands.run(RenderDocViewportCommand, undefined);
           expect(click.defaultPrevented).toBe(true);
           const bounds = { x: rect[0] - 1, y: rect[1] - 1, width: rect[2] + 2, height: rect[3] + 2 };
           const outline = selectionRender.mock.results.flatMap((result) => result.type === 'return' ? result.value : [])
@@ -1227,6 +1262,7 @@ describe('createDocEditor', () => {
       const nativeText = bindings.createTextHandlers();
       const typeText = (text: string) => nativeText.onTextInput?.({ kind: TextInputKind.Text, text });
       const assertPainted = (text: string, since: number) => {
+        editor.commands.run(RenderDocViewportCommand, undefined);
         expect(renderContext.calls.slice(since)).toContainEqual({
           name: 'fillText',
           args: [text, expect.any(Number), expect.any(Number)],
@@ -1314,8 +1350,8 @@ describe('createDocEditor', () => {
       try {
         typeText('LOCAL');
         expect(readEditModel.mock.results.some((result) => result.type === 'return' && result.value)).toBe(true);
-        expect(renderEditor).toHaveBeenCalled();
         assertPainted('LOCAL', paintStart);
+        expect(renderEditor).toHaveBeenCalled();
         hover(215, 34, CursorToken.Text);
       } finally {
         readEditModel.mockRestore();
@@ -1439,6 +1475,7 @@ describe('createDocEditor', () => {
       editor.commands.run(LoadDocumentCommand, { document: next });
       expect(getTableNode().adapter).not.toBe(adapter);
       expect(adapter.readView()).toBeUndefined();
+      editor.commands.run(RenderDocViewportCommand, undefined);
       expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'UPDATED')).toBe(true);
       const updated = editor.queries.run(ReadDocDocumentQuery, undefined);
       expect(editor.commands.run(ReplaceDocTableCellContentsCommand, {
@@ -2235,12 +2272,14 @@ describe('createDocEditor', () => {
         head: { path: [0, 0], offset: 3 },
       }),
     });
+    editor.commands.run(RenderDocViewportCommand, undefined);
     editor.commands.run(InsertDocTextCommand, { text: ' defghijklmnopqrstuvwxyz defghijklmnopqrstuvwxyz' });
 
     const diff = core.getDocRenderLayoutState()?.blockLayoutDiff;
     expect(diff?.getChangedEntries().map((entry) => entry.current?.index ?? entry.previous?.index)).toContain(0);
     expect(diff?.getShiftedEntries().map((entry) => entry.index)).toEqual(expect.arrayContaining([1, 2]));
     expect(diff?.getReusableRasterCopies().map((copy) => copy.index)).toEqual(expect.arrayContaining([1, 2]));
+    editor.commands.run(RenderDocViewportCommand, undefined);
     expect(visibleContext.calls.filter((call) => call.name === 'drawImage')).not.toEqual([]);
 
     editor.destroy();
@@ -2681,6 +2720,7 @@ describe('createDocEditor', () => {
 
       const blockRender = container.resolve<SearCoreDoc>(SearCoreDoc.symbol).getDocRenderLayoutState()?.blockRender;
       expect(blockRender?.frameMode).toBe('block-copy');
+      editor.commands.run(RenderDocViewportCommand, undefined);
       expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ blockRender }));
       expect(blockRender?.changedBlocks).toHaveLength(1);
       expect(blockRender?.shiftedBlocks.length).toBeGreaterThanOrEqual(2);
@@ -2840,6 +2880,7 @@ describe('createDocEditor', () => {
     }
     expect(lastFillTextY.get('second')).toBeGreaterThan(lastFillTextY.get('first') ?? 0);
     editor.commands.run(RenderDocCommand, undefined);
+    editor.commands.run(RenderDocViewportCommand, undefined);
     const afterExplicitRenderBlock = core.getDocRenderLayoutState()?.layoutCache.getBlockByIndex(0);
     expect(afterExplicitRenderBlock?.flowHeight).toBe(expandedHeight);
 
@@ -3152,6 +3193,7 @@ describe('createDocEditor', () => {
 
     expect(core.getDocRenderRequests().at(-1)?.projectionKey).toBeUndefined();
     expect(core.getDocRenderLayoutState()?.visibleBlocks.length).toBeGreaterThan(0);
+    editor.commands.run(RenderDocViewportCommand, undefined);
     expect(visibleContext.calls.some((call) => call.name === 'fillText')).toBe(true);
     expect(hitRender).toHaveBeenCalled();
 
@@ -3923,6 +3965,7 @@ describe('createDocEditor', () => {
       expect(() => editor.commands.destroy()).toThrow('editor.commands.run');
       expect(() => editor.commands.run(resetBypass, void 0)).toThrow('RichDocOT transaction');
       editor.commands.run(RenderDocCommand, undefined);
+      editor.commands.run(RenderDocViewportCommand, undefined);
       const retainedLayout = input!.getLastSnapshot();
       expect(retainedLayout?.lines.length).toBeGreaterThan(0);
       expect(() => {
@@ -4011,6 +4054,7 @@ describe('createDocEditor', () => {
       expect(() => core!.blockManager.setBaseFont('20px sans-serif')).toThrow('editor.commands.run');
       expect((core as unknown as Record<string, unknown>)['document']).toBeUndefined();
       editor.commands.run(RenderDocCommand, undefined);
+      editor.commands.run(RenderDocViewportCommand, undefined);
       const retainedLayout = core!.getDocRenderLayoutState();
       expect(retainedLayout).not.toBeNull();
       expect(() => {

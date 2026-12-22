@@ -12,17 +12,18 @@ import { type Platform } from '@searsuite/sear-foundation-platform';
 
 import { overlayDamage, readOverlayBoxes } from './SheetOverlayDamage';
 import { type SearCoreSheet } from './SearCoreSheet';
+import { RenderFrameScheduler } from './RenderFrameScheduler';
 
 /** Scene and painting subscriber attached to a Sheet kernel by the visual assembly. */
 export class SheetViewRuntime {
   readonly #core: SearCoreSheet;
-  readonly #platform: Platform;
   readonly #extensions: ViewExtensionRegistry<SearCoreSheet, CellProperties>;
   #stopScrollReRender: (() => void) | undefined;
-  #scrollRenderFrame: number | null = null;
+  readonly #frames: RenderFrameScheduler;
+  #scrollPending = false;
+  #contentPending = false;
   #sheetBoundarySize: { width: number; height: number; viewportWidth: number; viewportHeight: number } | null = null;
   #destroyed = false;
-  #overlayFrame: number | null = null;
   readonly #pendingViews = new Set<ViewExtension<SearCoreSheet, CellProperties>>();
 
   /** Binds an independent presentation subscriber without taking business state ownership. */
@@ -33,7 +34,7 @@ export class SheetViewRuntime {
   ) {
     this.#core = core;
     this.#extensions = extensions;
-    this.#platform = platform;
+    this.#frames = new RenderFrameScheduler(platform, () => this.#paintFrame());
   }
 
   /** Builds the initial scene for one visual contribution. */
@@ -45,23 +46,26 @@ export class SheetViewRuntime {
   /** Repaints local visual state without creating a business transaction or commit. */
   public requestRender(views: readonly Pick<ViewExtension<SearCoreSheet, CellProperties>, 'key'>[]): void {
     if (this.#destroyed) return;
+    const wasPending = this.#frames.pending;
     let changed = false;
     for (const view of views) {
       const extension = this.#extensions.get(view.key);
       if (!extension) continue;
-      if (this.#overlayFrame !== null) this.#pendingViews.add(extension);
-      else this.initializeExtension(extension);
+      this.#pendingViews.add(extension);
       changed = true;
     }
-    if (!changed || this.#overlayFrame !== null) return;
-    this.#core.renderEngine.render(this.#core.getStage());
-    this.#core.eventEngine.render(this.#core.getStage());
+    if (!changed) return;
+    // A request can join an already scheduled retained-overlay frame.
+    if (!wasPending) this.#contentPending = true;
+    this.#frames.request();
   }
 
   /** Starts visual frame and viewport subscriptions. */
   start(): void {
-    this.#core.renderEngine.render(this.#core.getStage());
-    this.#core.eventEngine.render(this.#core.getStage());
+    if (!this.#frames.flush()) {
+      this.#core.renderEngine.render(this.#core.getStage());
+      this.#core.eventEngine.render(this.#core.getStage());
+    }
     this.refreshBoundaries();
     this.#stopScrollReRender = this.#core.renderEngine.scrollManager.subscribeScroll(
       this.#handleScrollReRender.bind(this),
@@ -81,31 +85,31 @@ export class SheetViewRuntime {
     if (
       views.some(retain) &&
       !views.some((view) => view.invalidatesRetainedViews) &&
-      this.#scrollRenderFrame === null &&
-      this.#core.renderEngine.canRestoreOverlay?.()
+      !this.#scrollPending &&
+      (this.#contentPending || this.#core.renderEngine.canRestoreOverlay?.())
     ) {
       this.#extensions.forEach((view) => {
         if (!retain(view)) this.#pendingViews.add(view);
       });
-      if (this.#overlayFrame === null)
-        this.#overlayFrame = this.#platform.requestAnimationFrame(() => this.#paintOverlay());
+      this.#frames.request();
       return;
     }
-    this.#cancelOverlay();
+    // Keep the committed scene current for subsequent commands. The raster pass consumes
+    // the final scene together with any local view requests when the host frame arrives.
+    this.#pendingViews.clear();
     this.#extensions.forEach((extension) => this.initializeExtension(extension));
-    this.#core.renderEngine.render(this.#core.getStage());
-    this.#core.eventEngine.render(this.#core.getStage());
+    this.#contentPending = true;
+    this.#frames.request();
   }
 
-  #paintOverlay(): void {
-    this.#overlayFrame = null;
+  #paintOverlay(pendingViews: ReadonlySet<ViewExtension<SearCoreSheet, CellProperties>>): void {
     const engine = this.#core.renderEngine;
     const stage = this.#core.getStage();
     const damage: PositionRect<HexColor>[] = [];
     const scroll = engine.scrollManager.getState();
     const viewport = engine.scrollManager.getShape();
     this.#extensions.forEach((view) => {
-      if (!this.#pendingViews.has(view) || !view.render) return;
+      if (!pendingViews.has(view) || !view.render) return;
       if (!view.rectangularOverlay) {
         this.initializeExtension(view);
         return;
@@ -115,22 +119,22 @@ export class SheetViewRuntime {
       stage.addPluginNode(key, view.render(this.#core) || [], { markDirty: false });
       damage.push(...overlayDamage(previous, readOverlayBoxes(stage.getPluginNodes(key), scroll), viewport));
     });
-    this.#pendingViews.clear();
     engine.renderOverlay(stage, damage);
     this.#core.eventEngine.render(stage);
   }
 
-  #cancelOverlay(): void {
-    if (this.#overlayFrame !== null) this.#platform.cancelAnimationFrame(this.#overlayFrame);
-    this.#overlayFrame = null;
+  #clearPendingFrame(): void {
     this.#pendingViews.clear();
+    this.#scrollPending = false;
+    this.#contentPending = false;
   }
 
   /** Rebuilds retained scene geometry after a view-scale or viewport change. */
   refreshViewport(): void {
     if (this.#destroyed) return;
     this.refreshBoundaries();
-    this.#cancelOverlay();
+    this.#frames.cancel();
+    this.#clearPendingFrame();
     this.#core.renderEngine.invalidateScreenCache();
     this.#rebuildViewportNodes();
     this.#core.renderEngine.render(this.#core.getStage());
@@ -140,49 +144,43 @@ export class SheetViewRuntime {
   /** Releases view-owned subscriptions and pending frames. */
   destroy(): void {
     this.#destroyed = true;
-    this.#cancelOverlay();
+    this.#frames.destroy();
+    this.#clearPendingFrame();
     this.#stopScrollReRender?.();
     this.#stopScrollReRender = undefined;
-    if (this.#scrollRenderFrame !== null) this.#platform.cancelAnimationFrame(this.#scrollRenderFrame);
-    this.#scrollRenderFrame = null;
   }
 
-  /**
-   * Scroll-driven re-render: regenerate viewport-culled plugin nodes
-   * when the scroll position changes.  ScrollManager.update() clamps
-   * the position before notifying subscribers, so getState() already
-   * returns the correct clamped position — computeViewportRange()
-   * inside each view extension works correctly.
-   */
+  /** Scroll and ordinary view invalidations use the same pending frame. */
   #handleScrollReRender(_scrollState: ScrollManagerState): void {
-    if (this.#scrollRenderFrame !== null) return;
-    this.#scrollRenderFrame = this.#platform.requestAnimationFrame(this.#runScheduledScrollRender.bind(this));
+    this.#scrollPending = true;
+    this.#frames.request();
   }
 
-  #runScheduledScrollRender(): void {
-    this.#scrollRenderFrame = null;
-    const pendingViews = new Set(this.#pendingViews);
-    this.#cancelOverlay();
-    this.#renderScrollFrame(pendingViews);
-  }
-
-  /** Rebuilds viewport-culled nodes and paints one visual frame for the latest scroll position. */
-  #renderScrollFrame(pendingViews: ReadonlySet<ViewExtension<SearCoreSheet, CellProperties>>): void {
+  #paintFrame(): void {
     if (this.#destroyed) return;
-    // A command may paint the old scene after committing the scroll position,
-    // consuming the scroll delta before this scheduled scene rebuild runs.
-    // Repaint the rebuilt nodes even when the raster cache now looks current.
-    if (this.#core.renderEngine.scrollManager.hasUnrenderedScroll() === false) {
-      this.#core.renderEngine.invalidateScreenCache();
+    const pendingViews = new Set(this.#pendingViews);
+    const scroll = this.#scrollPending;
+    const content = this.#contentPending;
+    this.#clearPendingFrame();
+
+    if (!scroll && !content) {
+      this.#paintOverlay(pendingViews);
+      return;
     }
-    this.#rebuildViewportNodes(pendingViews);
-
-    this.#core.renderEngine.render(this.#core.getStage());
-
-    // Viewport-culling creates new hit colors, but wheel events can arrive
-    // faster than frames.  Rebuild the hit layer once for the newest scene
-    // in the next frame instead of once for every wheel event.
-    this.#core.eventEngine.renderHitOnNextFrame(this.#core.getStage());
+    const engine = this.#core.renderEngine;
+    if (scroll) {
+      // The latest scene may contain both viewport and data changes. A raster copy is
+      // only safe when the retained body represents the previous rendered scroll state.
+      if (content || !engine.scrollManager.hasUnrenderedScroll()) engine.invalidateScreenCache();
+      this.#rebuildViewportNodes(pendingViews);
+    } else {
+      this.#extensions.forEach((view) => {
+        if (pendingViews.has(view)) this.initializeExtension(view);
+      });
+    }
+    engine.render(this.#core.getStage());
+    if (scroll) this.#core.eventEngine.renderHitOnNextFrame(this.#core.getStage());
+    else this.#core.eventEngine.render(this.#core.getStage());
   }
 
   #rebuildViewportNodes(pendingViews?: ReadonlySet<ViewExtension<SearCoreSheet, CellProperties>>): void {

@@ -26,3 +26,5 @@ export { SheetCellMergePlugin, type SheetCellMergePluginState } from './sheetPlu
 export { readSheetCellMerges, SheetCellMergeFieldKey } from './sheetPlugin/cellMerge/SheetCellMergeDataField';
 export { SheetMergeRangeMoveError } from './SheetMergeRangeMoveError';
 export { SheetMergeStructureMoveError } from './SheetMergeStructureMoveError';
+
+export { transformMergedRangesByMoves } from './transformMergedRangesByMoves';

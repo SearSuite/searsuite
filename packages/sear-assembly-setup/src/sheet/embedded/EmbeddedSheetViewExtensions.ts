@@ -5,12 +5,13 @@ import { type Container, Scope } from '@searsuite/sear-foundation-di';
 import { SheetClipboardContribution, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { SheetClipboardCodecSymbol, SheetClipboardPasteModeSymbol, SheetPasteMode } from '@searsuite/sear-plugin-clipboard';
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
-import { SheetCursorView, SheetHeaderHighlightView, SheetResizeView } from '@searsuite/sear-render';
+import { SheetCursorView, SheetHeaderHighlightView, SheetResizeView, SheetHighlightView, SheetAxisReorderView } from '@searsuite/sear-render';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 import { DocTableClipboardCodec } from './DocTableClipboardCodec';
 
 /** A Sheet view that can use the shared presentation context in any host. */
 export interface EmbeddedSheetView extends ViewExtension<SheetPresentationContext, CellProperties> {
+  cancelInteraction?(): boolean;
   registerCommands?(commands: SheetCommandBus): void;
   registerQueries?(queries: SheetQueryRegistry): void;
   registerObservations?(observations: ObservationRegistry): void;
@@ -28,6 +29,8 @@ export const DefaultEmbeddedSheetViews: readonly EmbeddedSheetViewImplementation
   SheetCursorView,
   SheetResizeView,
   SheetHeaderHighlightView,
+  SheetHighlightView,
+  SheetAxisReorderView,
 ]);
 
 /** Allows a host to select the view implementations independently of its table renderer. */

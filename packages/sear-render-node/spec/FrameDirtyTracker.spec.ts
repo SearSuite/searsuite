@@ -12,8 +12,11 @@ describe('FrameDirtyTracker', () => {
 
     tracker.mark(removedNodeRect);
     tracker.mark(replacementNodeRect);
+    tracker.mark(new PositionRect<HexColor>(80, 40, 120, 60));
+    tracker.mark(new PositionRect<HexColor>(160, 70, 120, 60));
 
     const dirtyRects = tracker.query(tracker.getBoundary());
+    expect(dirtyRects).toHaveLength(2);
     expect(dirtyRects).toEqual(expect.arrayContaining([removedNodeRect, replacementNodeRect]));
 
     tracker.clear();

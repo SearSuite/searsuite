@@ -31,7 +31,7 @@ export const ResizeDocViewportCommand = defineDocCommand<DocEditorViewport>('doc
 export const ScrollDocViewportToCommand = defineDocCommand<DocViewportSessionState>('doc.viewport.scrollTo');
 /** Applies one platform-originated document scroll update. */
 export const ApplyDocViewportScrollCommand = defineDocCommand<DocViewportScrollInput>('doc.viewport.scroll');
-/** Renders the document viewport after the committed scroll state changes. */
+/** Consumes the pending document presentation frame or explicitly refreshes the viewport. */
 export const RenderDocViewportCommand = defineDocCommand<void>('doc.viewport.render');
 
 /** Registers viewport-owned document commands on the editor command bus. */

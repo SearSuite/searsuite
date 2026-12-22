@@ -58,6 +58,14 @@ export function editDocTableAxis(axis: TableAxisCSR, count: number, change: Axis
   return tableAxisData(matrix, axis.defaultValue);
 }
 
+/** Applies the same column swaps as the Sheet dimension owner to the persisted one-row axis. */
+export function reorderDocTableAxis(axis: TableAxisCSR, count: number, swaps: readonly [number, number][]): TableAxisCSR {
+  const matrix = createTableAxisDimensions(axis, axis.shape[1], axis.defaultValue);
+  resizeAxisLength(matrix, count);
+  for (const [from, to] of swaps) matrix.swapColumn(from, to);
+  return tableAxisData(matrix, axis.defaultValue);
+}
+
 function resizeAxisLength(matrix: DimensionsCSRMatrix, count: number): void {
   const previous = matrix.shape[1];
   if (count > previous) matrix.addEmptyColumns(previous, count - previous);

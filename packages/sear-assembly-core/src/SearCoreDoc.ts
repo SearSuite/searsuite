@@ -294,8 +294,11 @@ export class SearCoreDoc {
     if (this.#started || this.#destroyed) return;
     if (!this.#initialized) this.initialize();
     this.#started = true;
-    if (this.renderStage) this.renderEngine?.render(this.renderStage);
-    if (this.renderStage) this.eventEngine?.render(this.renderStage);
+    // A bound render coordinator owns every prepared and painted document frame.
+    if (!this.#docRenderRequestHandler && this.renderStage) {
+      this.renderEngine?.render(this.renderStage);
+      this.eventEngine?.render(this.renderStage);
+    }
   }
   /** Detaches the view subscriber before releasing its owned business runtime. */
   public destroy(ownerToken?: object): void {

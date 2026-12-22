@@ -18,7 +18,7 @@ export class FrameDirtyTracker {
   /** DI token for resolving FrameDirtyTracker. */
   public static readonly symbol: symbol = Symbol.for('FrameDirtyTracker');
 
-  readonly #entries = new Set<PositionRect<HexColor>>();
+  readonly #entries = new Set<string>();
 
   /** Creates a FrameDirtyTracker instance. */
   constructor(tree: Tree<PositionRect<HexColor>>) {
@@ -32,7 +32,10 @@ export class FrameDirtyTracker {
 
   /** Records a region until the current dirty render pass finishes. */
   mark(rect: PositionRect<HexColor>): void {
-    if (this.#entries.has(rect)) return;
+    // Different scene replacements may mark the same rectangle before the frame is
+    // painted. Its geometry, rather than its object identity, determines the damage.
+    const key = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+    if (this.#entries.has(key)) return;
 
     const boundary = this.#tree.getBoundary();
     const expandedBoundary = PositionRect.merge(boundary, rect);
@@ -45,7 +48,7 @@ export class FrameDirtyTracker {
       this.#tree.updateBoundary(expandedBoundary);
     }
 
-    this.#entries.add(rect);
+    this.#entries.add(key);
     this.#tree.insert(rect);
   }
 

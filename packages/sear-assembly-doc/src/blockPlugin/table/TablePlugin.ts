@@ -1,4 +1,4 @@
-import { DocCommandBus, defineDocCommand, type DocCommandResult, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { DocCommandBus, createAxisReorderPlan, defineDocCommand, type DocCommandResult, type DocQueryRegistry, type SheetMoveAxisInput } from '@searsuite/sear-assembly-commands';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   DocNodeRegistry,
@@ -8,6 +8,8 @@ import {
   DocSelectionType,
   getPrimaryDocSelection,
   isDocTextSelection,
+  isDocTableSelection,
+  docPathsEqual,
   DocTableNodeType,
   resolveDocTableGrid,
   type TableAttrs,
@@ -44,6 +46,7 @@ import {
   previewDocTableGrid,
   ResizeDocTableGridCommand,
 } from './DocTableGridResize';
+import { moveDocTableGrid } from './DocTableGridEdit';
 import { createEmptyDocTableCell } from './DocTableStructure';
 import { docTableAxisActions } from './DocTableAxisActions';
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
@@ -55,6 +58,18 @@ export interface DocTableCommandSource {
   /** Last observed top-level table index. */
   readonly tableIndex: number;
 }
+
+/** Moves a contiguous block of complete logical rows or columns in an existing table. */
+export interface MoveDocTableAxisInput extends DocTableCommandSource, SheetMoveAxisInput {}
+
+/** Reorders complete table rows in a single reversible Doc transaction. */
+export const MoveDocTableRowsCommand = defineDocCommand<MoveDocTableAxisInput, DocCommandResult & { readonly applied: boolean }>(
+  'doc.table.moveRows',
+);
+/** Reorders complete table columns in a single reversible Doc transaction. */
+export const MoveDocTableColumnsCommand = defineDocCommand<MoveDocTableAxisInput, DocCommandResult & { readonly applied: boolean }>(
+  'doc.table.moveColumns',
+);
 
 /** Sets one sparse dimension attribute on an existing table. */
 export interface ResizeDocTableInput extends DocTableCommandSource {
@@ -133,6 +148,12 @@ export class TablePlugin extends DocPlugin<null> {
 
   public registerCommands(commands: DocCommandBus): void {
     commands.register(InsertDocTableCommand, this.#createInsertTableCommand.bind(this));
+    for (const [axis, command] of [[0, MoveDocTableRowsCommand], [1, MoveDocTableColumnsCommand]] as const) {
+      commands.register(command, (input) => ({
+        id: command.id,
+        execute: () => this.#moveTableAxis(command.id, input, axis),
+      }));
+    }
     for (const action of docTableAxisActions) commands.register(action.command, () => createDocCommand(action.command.id, () => {
       const target = this.#actionTarget();
       const { input, nodes } = this.#requireRuntime().document;
@@ -243,6 +264,35 @@ export class TablePlugin extends DocPlugin<null> {
         return clear(tr, { ...context, selectionState: selection }).setSelection(selection);
       });
     });
+  }
+
+  #moveTableAxis(id: string, input: MoveDocTableAxisInput, axis: 0 | 1): DocCommandResult & { readonly applied: boolean } {
+    const pipeline = new Pipeline(id);
+    const runtime = this.#requireRuntime();
+    const { pendingDoc, docSelection } = runtime.document.input.session;
+    const tableIndex = pendingDoc[input.tableIndex] === input.table ? input.tableIndex : pendingDoc.indexOf(input.table as RichDocNode);
+    const table = pendingDoc[tableIndex];
+    if (table?.type !== DocTableNodeType.Table) return { pipeline, applied: false };
+    const grid = resolveDocTableGrid(table);
+    const plan = createAxisReorderPlan(input, axis === 0 ? grid.rows.length : grid.columns);
+    if (!plan.swaps.length) return { pipeline, applied: false };
+    const transaction = runtime.document.input.createTransaction((tr, context) => {
+      moveDocTableGrid(tr, table, [tableIndex], grid, axis, plan, runtime.document.nodes);
+      const primary = getPrimaryDocSelection(docSelection);
+      if (primary && isDocTableSelection(primary) && docPathsEqual(primary.tablePath, [tableIndex]) && context.selectionRegistry) {
+        const start = plan.destination;
+        const end = start + (input.count ?? 1) - 1;
+        const selection: DocTableSelection = {
+          ...primary, mode: axis === 0 ? DocTableSelectionMode.Rows : DocTableSelectionMode.Columns,
+          anchor: { row: axis === 0 ? start : 0, column: axis === 1 ? start : 0 },
+          head: { row: axis === 0 ? end : grid.rows.length - 1, column: axis === 1 ? end : grid.columns - 1 },
+        };
+        tr.setSelection(context.selectionRegistry.withPrimary([selection]));
+      }
+      return tr;
+    });
+    pipeline.addTransaction(id, transaction);
+    return { pipeline, applied: true };
   }
 
   #resizeTable(input: ResizeDocTableInput): DocCommandResult & { readonly applied: boolean } {

@@ -48,13 +48,19 @@ interface RangeDragSession {
   analysis: SheetRangeMoveAnalysis | null;
 }
 
+/** Interaction capabilities available when assembling a shared range drag controller. */
+export enum SheetRangeDragScope {
+  All = 'all',
+  Axes = 'axes',
+}
+
 /** Owns one local range-border gesture; document changes enter through the move command. */
 @Injectable()
 export class SheetRangeDrag {
   readonly #queries: SheetQueryRegistry;
   readonly #coordinates: CoordinateEngine;
   readonly #pointer: PointerCapture;
-  readonly #keyboard: KeyboardRouter;
+  readonly #keyboard: KeyboardRouter | undefined;
   readonly #cursorRules: CursorRegistry;
   readonly #cursor: CursorEngine;
   readonly #highlights: SheetHighlightRegistry;
@@ -78,13 +84,14 @@ export class SheetRangeDrag {
   #interaction: UserInteractionService | undefined;
   readonly #commands: SheetCommandBus;
   #ownerToken: object | null = null;
+  #scope = SheetRangeDragScope.All;
 
   public constructor(
     @Inject(SheetCommandBus.symbol) commands: SheetCommandBus,
     @Inject(SheetQueryRegistry.symbol) queries: SheetQueryRegistry,
     @Inject(CoordinateEngine.symbol) coordinates: CoordinateEngine,
     @Inject(PointerCapture.symbol) pointer: PointerCapture,
-    @Inject(KeyboardRouter.symbol) keyboard: KeyboardRouter,
+    @Inject(KeyboardRouter.symbol) keyboard: KeyboardRouter | undefined,
     @Inject(CursorRegistry.symbol) cursorRules: CursorRegistry,
     @Inject(CursorEngine.symbol) cursor: CursorEngine,
     @Inject(SheetHighlightRegistry.symbol) highlights: SheetHighlightRegistry,
@@ -158,9 +165,10 @@ export class SheetRangeDrag {
   };
 
   /** Installs editor-local cursor and preview contributions once Core is available. */
-  public bind(core: SheetPresentationContext, readSelection: () => Rect, ownerToken: object): void {
+  public bind(core: SheetPresentationContext, readSelection: () => Rect, ownerToken: object, scope = SheetRangeDragScope.All): void {
     if (this.#ownerToken || this.#destroyed) throw new SearError('Sheet range drag is already bound to an editor.');
     this.#ownerToken = ownerToken;
+    this.#scope = scope;
     this.#core = core;
     this.#readSelection = readSelection;
     this.#disposers.push(
@@ -221,7 +229,7 @@ export class SheetRangeDrag {
         },
       }),
     );
-    this.#keyboard.subscribe({ onEscape: this.#escape });
+    this.#keyboard?.subscribe({ onEscape: this.#escape });
     this.#disposers.push(
       this.#commands.subscribe((event) => {
         if (event.result?.pipeline.steps.some((step) => step.transaction?.operations.length)) {
@@ -229,6 +237,11 @@ export class SheetRangeDrag {
         }
       }),
     );
+  }
+
+  /** Cancels a live gesture through the same local command used by Escape. */
+  public cancelInteraction(): boolean {
+    return this.isActive() && this.#escape();
   }
 
   public isActive(): boolean {
@@ -334,7 +347,7 @@ export class SheetRangeDrag {
       end: [...selection.getPoint(1)] as [number, number],
     };
     this.#cancel();
-    this.#keyboard.subscribe({ onEscape: this.#escape });
+    this.#keyboard?.subscribe({ onEscape: this.#escape });
     const axis = this.#selectedAxis();
     this.#session = {
       mode: fill ? 'fill' : 'move',
@@ -353,6 +366,7 @@ export class SheetRangeDrag {
     this.#disposeCapture = this.#pointer.start({
       onMove: (point) =>
         this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Update, point }),
+      onCancel: () => { this.cancelInteraction(); },
       onRelease: (point) => {
         this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Release, point });
       },
@@ -370,6 +384,7 @@ export class SheetRangeDrag {
   }
 
   #hitsBorder(world: { x: number; y: number }, view: { x: number; y: number }): boolean {
+    if (this.#scope === SheetRangeDragScope.Axes) return false;
     const geometry = this.#geometry();
     const range = this.#readSelection?.();
     if (!geometry || !range || range.getPoint(0)[0] < 0 || view.x <= geometry.x || view.y <= geometry.y) return false;
@@ -404,6 +419,7 @@ export class SheetRangeDrag {
   }
 
   #hitsFillHandle(world: { x: number; y: number }, view: { x: number; y: number }): boolean {
+    if (this.#scope === SheetRangeDragScope.Axes) return false;
     const geometry = this.#geometry();
     const range = this.#readSelection?.();
     if (!geometry || !range || range.getPoint(0)[0] < 0 || view.x <= geometry.x || view.y <= geometry.y) return false;
@@ -596,7 +612,7 @@ export class SheetRangeDrag {
     }
     if (session?.axis !== null && session?.axis !== undefined) {
       try {
-        commitAxisDrag(this.#commands, { ...session, axis: session.axis });
+        await commitAxisDrag(this.#commands, { ...session, axis: session.axis });
       } catch (error) {
         this.#platform.warn('Sheet axis move rejected.', error);
         if (!this.#destroyed && error instanceof SearError) {

@@ -1,9 +1,11 @@
+import { MoveRowsCommand, MoveColumnsCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
+import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { DocSelectionType, DocSelectionUpdateMode, createDocTextSelectionState, getPrimaryDocSelection, isDocTextSelection, DocTableSelectionMode, docPathsEqual, isDocTableSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { SheetAdditionalSelectionMode, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand, ReadSheetAxisDimensionsQuery, SheetResizeAxis } from '@searsuite/sear-plugin-resize';
-import { createTableAxisDimensions, convertDocTableToSheet, resolveDocTableSelectionRange, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
+import { createTableAxisDimensions, convertDocTableToSheet, resolveDocTableSelectionRange, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
 import { SheetChangesObservation, type SheetChangesEvent } from '@searsuite/sear-assembly-sheet-kernel';
 import { ApplySheetCellProjectionsCommand, SheetDataPlugin, type SheetCellProjectionInput } from '@searsuite/sear-plugin-sheet-data';
 import { CellType } from '@searsuite/sear-domain-cell-types';
@@ -77,7 +79,14 @@ export class DocSheetTableCommandAdapter {
   public getView(): MountedSheet {
     if (this.#view) return this.#view;
     if (!this.#editor) throw new SearError('The embedded table session has been disposed.');
-    this.#view = this.#editor.mount({ ...this.sheetHost, selectionProjection: this.#selectionProjection() }, this.#viewportWidth);
+    this.#view = this.#editor.mount({
+      ...this.sheetHost,
+      selectionProjection: this.#selectionProjection(),
+      registerCommands: (commands) => {
+        this.sheetHost.registerCommands?.(commands);
+        if (!this.#snapshot?.previewSource) this.#registerAxisCommands(commands);
+      },
+    }, this.#viewportWidth);
     if (this.#initialOffset) this.#view.scrollHorizontally(this.#initialOffset * this.sheetHost.renderContext.getViewScale());
     if (this.#snapshot?.previewSource) {
       this.#editor = undefined;
@@ -101,6 +110,31 @@ export class DocSheetTableCommandAdapter {
     // The mounted Sheet kernel now owns the cells; release the initial projection.
     this.#editor = undefined;
     return this.#view;
+  }
+
+  /** Delegates structural Sheet commands to the current immutable Doc table source. */
+  #registerAxisCommands(commands: SheetCommandBus): void {
+    for (const [sheetCommand, docCommand] of [
+      [MoveRowsCommand, MoveDocTableRowsCommand], [MoveColumnsCommand, MoveDocTableColumnsCommand],
+    ] as const) {
+      commands.register(sheetCommand, (input) => ({
+        id: sheetCommand.id,
+        execute: () => {
+          const snapshot = this.#snapshot;
+          const host = this.#tableHost;
+          return {
+            pipeline: new Pipeline(sheetCommand.id),
+            selectionHandled: true,
+            // The owning Doc transaction may replace this mounted projection. Leave the child command
+            // boundary before committing, so the gesture and its local pipeline can finish first.
+            completion: Promise.resolve().then(() => {
+              if (!snapshot || !host || !host.runCommand(snapshot.revision, docCommand, input)?.applied)
+                throw new SearError('The table changed before the axis move could be committed.');
+            }),
+          };
+        },
+      }));
+    }
   }
 
   /** Publishes the shared text selection of the live cell document in its draft scope. */

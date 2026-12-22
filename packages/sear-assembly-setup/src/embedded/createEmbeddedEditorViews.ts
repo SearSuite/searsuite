@@ -6,7 +6,7 @@ import {
 } from '@searsuite/sear-render-context';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { createDocEditor, type DocEditorConfiguration } from '../doc/createDocEditor';
-import { ResizeDocViewportCommand } from '../doc/DocViewportCommands';
+import { ResizeDocViewportCommand, RenderDocViewportCommand } from '../doc/DocViewportCommands';
 import { createSheetEditor, type SheetEditorConfiguration } from '../sheet/createSheetEditor';
 import { ResizeSheetViewportCommand } from '../sheet/SheetViewportCommands';
 import { createBoardEditor, type BoardEditorConfiguration } from '../board/createBoardEditor';
@@ -63,6 +63,8 @@ export function createEmbeddedDocViewFactory(options: EmbeddedDocViewOptions): E
         return {
           resize: (size) => {
             editor.commands.run(ResizeDocViewportCommand, size);
+            // The parent composites this resized surface during its current frame.
+            editor.commands.run(RenderDocViewportCommand, undefined);
           },
           destroy: () => editor.destroy(),
         };

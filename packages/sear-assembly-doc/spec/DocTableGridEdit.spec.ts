@@ -1,8 +1,10 @@
+import { createAxisReorderPlan, type SheetMoveAxisInput } from '@searsuite/sear-assembly-commands';
+import { SheetMergeStructureMoveError } from '@searsuite/sear-plugin-cell-merge';
 import { DocTransaction } from '@searsuite/sear-domain-commands';
 import { DocNodeRegistry, DocTableCellAttribute, DocTableNodeType, type RichDocNode, registerTableDocNodes, resolveDocTableGrid, paraText } from '@searsuite/sear-domain-doc';
 import { RichDocOT, RichDocOTActionName } from '@searsuite/sear-domain-ot';
 import { type AxisChange } from '@searsuite/sear-foundation-rect';
-import { editDocTableGrid } from '../src/blockPlugin/table/DocTableGridEdit';
+import { editDocTableGrid, moveDocTableGrid } from '../src/blockPlugin/table/DocTableGridEdit';
 import { sliceDocTableAxis } from '../src/blockPlugin/table/DocTableStructure';
 import { type TableAxisCSR } from '@searsuite/sear-domain-doc';
 
@@ -84,5 +86,50 @@ describe('Doc table logical axis edits', () => {
     expect(texts(result)).toEqual([['A', 'B', 'C', 'D'], ['M', 'N', 'O', 'P']]);
     expect(result.content[1]).toBe(table.content[3]);
     expect(result.attrs['rowHeights']).toMatchObject({ shape: [1, 2], data: [60], indptr: [1] });
+  });
+});
+
+function move(table: RichDocNode, axis: 0 | 1, input: SheetMoveAxisInput) {
+  const transaction = new DocTransaction();
+  const grid = resolveDocTableGrid(table);
+  moveDocTableGrid(transaction, table, [0], grid, axis,
+    createAxisReorderPlan(input, axis === 0 ? grid.rows.length : grid.columns), nodes);
+  const operations = transaction.steps.flatMap((step) => step.ops);
+  expect(operations.some((operation) => RichDocOTActionName.NodeMove in operation)).toBe(true);
+  const apply = (source: RichDocNode, ops: typeof operations) =>
+    RichDocOT.applyCopyOnWrite({ type: 'doc', content: [source] }, ops, (schema) => nodes.createShallow(schema)).content![0] as RichDocNode;
+  const result = apply(table, operations);
+  expect(apply(result, RichDocOT.invert(operations))).toEqual(table);
+  return result;
+}
+
+describe('Doc table axis moves', () => {
+  it('moves a complete merged row block and its sparse heights', () => {
+    const table = fixture();
+    const result = move(table, 0, { index: 1, count: 2, before: 4 });
+    expect(texts(result)).toEqual([['A', 'B', 'C', 'D'], ['M', 'N', 'O', 'P'], ['E', 'merge', 'H'], ['I', 'L']]);
+    expect(result.content[2]).toBe(table.content[1]);
+    expect(result.content[3]).toBe(table.content[2]);
+    expect(result.attrs['rowHeights']).toMatchObject({ indptr: [1, 2], data: [60, 40] });
+    expect(result.content[2].content[1].attrs).toEqual({ rowspan: 2, colspan: 2 });
+  });
+
+  it('moves a complete merged column block and sparse widths while retaining cells', () => {
+    const table = fixture();
+    const result = move(table, 1, { index: 1, count: 2, before: 0 });
+    expect(texts(result)).toEqual([['B', 'C', 'A', 'D'], ['merge', 'E', 'H'], ['I', 'L'], ['N', 'O', 'M', 'P']]);
+    expect(result.content[1].content[0]).toBe(table.content[1].content[1]);
+    expect(result.attrs['columnWidths']).toMatchObject({ indptr: [0, 3], data: [40, 60] });
+  });
+
+  it('rejects a final permutation that would split a merge', () => {
+    expect(() => move(fixture(), 0, { index: 1, before: 4 })).toThrow(SheetMergeStructureMoveError);
+    expect(() => move(fixture(), 1, { index: 1, before: 4 })).toThrow(SheetMergeStructureMoveError);
+  });
+
+  it('retains the merged anchor when its logical top row changes within a contiguous span', () => {
+    const result = move(fixture(), 0, { index: 1, before: 3 });
+    expect(texts(result)).toEqual([['A', 'B', 'C', 'D'], ['I', 'merge', 'L'], ['E', 'H'], ['M', 'N', 'O', 'P']]);
+    expect(result.content[1].content[1].attrs).toEqual({ rowspan: 2, colspan: 2 });
   });
 });

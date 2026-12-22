@@ -5,9 +5,11 @@ export { InsertColumnCommand } from './sheetOperationCommands/InsertColumnComman
 export { InsertRowCommand } from './sheetOperationCommands/InsertRowCommand';
 export { MoveRowsCommand } from './sheetOperationCommands/MoveRowsCommand';
 export { MoveColumnsCommand } from './sheetOperationCommands/MoveColumnsCommand';
-export { type SheetMoveAxisInput } from './sheetOperationCommands/SheetMoveAxisInput';
+export { type SheetMoveAxisInput, type SheetMoveAxisResult } from './sheetOperationCommands/SheetMoveAxisInput';
 export {
   createMoveRowsOperations,
+  createAxisReorderPlan,
+  type AxisReorderPlan,
   createMoveColumnsOperations,
 } from './sheetOperationCommands/createAxisReorderOperations';
 export {

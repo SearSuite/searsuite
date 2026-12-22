@@ -149,10 +149,29 @@ describe('SearCoreSheet as a visual kernel subscriber', () => {
     f.core.initialize();
     jest.mocked(f.view.render!).mockClear();
     f.core.requestRender(f.view);
+    f.core.requestRender(f.view);
+    expect(f.frames).toHaveLength(1);
+    expect(f.view.render).not.toHaveBeenCalled();
+    f.frames[0]!(0);
     expect(f.view.onCommit).not.toHaveBeenCalled();
     expect(f.kernel.getCommitSnapshot().revision).toBe(0);
     expect(f.stage.addPluginNode).toHaveBeenLastCalledWith(f.owner.key.key, []);
     expect(f.view.render).toHaveBeenCalledTimes(1);
+  });
+  it('consumes local invalidations, a committed data change and another view request in one paint', () => {
+    const f = fixture();
+    f.core.start();
+    f.render.render.mockClear();
+    f.core.requestRender(f.view);
+    const cell = { type: 'string', value: 'latest' };
+    f.core.executePipeline(Pipeline.fromTransaction('cell', createTransaction(f.owner.key, [{ p: [0, 0], uc: { value: cell, prev: null } }])));
+    f.core.requestRender(f.view);
+    expect(f.owner.getState().sheetData.getItem(0, 0)).toEqual(cell);
+    expect(f.frames).toHaveLength(1);
+    expect(f.render.render).not.toHaveBeenCalled();
+    f.frames[0]!(0);
+    expect(f.render.render).toHaveBeenCalledTimes(1);
+    f.core.destroy();
   });
   it('does not repaint an empty pipeline', () => {
     const f = fixture();
@@ -226,6 +245,8 @@ describe('SearCoreSheet as a visual kernel subscriber', () => {
     Object.assign(f.view, { invalidatesRetainedViews: true });
     runtime.onCommit({ ...commit, revision: 3 });
     expect(gridRender).toHaveBeenCalledTimes(1);
+    expect(f.render.render).not.toHaveBeenCalled();
+    f.frames[1]!(0);
     expect(f.render.render).toHaveBeenCalledTimes(1);
   });
   it('coalesces multiple scroll updates into one frame', () => {

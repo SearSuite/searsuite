@@ -2,6 +2,7 @@ import { createDocTextSelectionState, getPrimaryDocTextRange } from '@searsuite/
 import {
   ClearDocCompositionCommand,
   ResizeDocTableGridCommand, ReadDocTableGridSizeQuery, PreviewDocTableGridQuery,
+  MoveDocTableRowsCommand, MoveDocTableColumnsCommand,
   ConvertDocTableToSheetCommand,
   convertDocTableToSheet,
   ReplaceDocTableCellContentsCommand,
@@ -23,7 +24,7 @@ import {
   defineDocQuery,
   type DocCommandBus,
   type DocQueryRegistry,
-  InsertRowCommand, InsertColumnCommand, DeleteRowCommand, DeleteColumnCommand,
+  InsertRowCommand, InsertColumnCommand, DeleteRowCommand, DeleteColumnCommand, MoveRowsCommand, MoveColumnsCommand,
 } from '@searsuite/sear-assembly-commands';
 import {
   DocPlugin,
@@ -705,6 +706,34 @@ test('Doc and Sheet apply equivalent sparse axis changes and merged geometry thr
       sheet.commands.run(RedoSheetCommand, undefined);
       compare();
     }
+    for (let index = 0; index < 4; index++) {
+      doc.commands.run(UndoDocCommand, undefined);
+      sheet.commands.run(UndoSheetCommand, undefined);
+    }
+    for (const [mode, docCommand, sheetCommand, before] of [
+      [DocTableSelectionMode.Rows, MoveDocTableRowsCommand, MoveRowsCommand, 4],
+      [DocTableSelectionMode.Columns, MoveDocTableColumnsCommand, MoveColumnsCommand, 0],
+    ] as const) {
+      selectTableAxis(doc, mode, 1, 2);
+      const table = doc.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
+      expect(doc.commands.run(docCommand, { table, tableIndex: 0, index: 1, count: 2, before: 2 }).applied).toBe(false);
+      expect(doc.commands.run(docCommand, { table, tableIndex: 0, index: 1, count: 2, before }).applied).toBe(true);
+      expect(doc.commands.run(docCommand, { table, tableIndex: 0, index: 1, count: 2, before }).applied).toBe(false);
+      sheet.commands.run(sheetCommand, { index: 1, count: 2, before });
+      compare();
+      const projected = convertDocTableToSheet(doc.queries.run(ReadDocDocumentQuery, undefined).document[0]);
+      const committed = sheet.commands.run(ExportSheetStateCommand, undefined).sheetState;
+      for (let row = 0; row < projected.sheetMatrix.shape[0]; row++)
+        for (let column = 0; column < projected.sheetMatrix.shape[1]; column++)
+          expect(projected.sheetMatrix.getItem(row, column)).toEqual(committed.sheetData.getItem(row, column));
+    }
+    for (let index = 0; index < 2; index++) {
+      doc.commands.run(UndoDocCommand, undefined);
+      sheet.commands.run(UndoSheetCommand, undefined);
+      compare();
+    }
+    expect(doc.queries.run(ReadDocDocumentQuery, undefined).document[0]).toEqual(originalDoc);
+
   } finally {
     doc.destroy();
     sheet.destroy();

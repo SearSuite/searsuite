@@ -7,8 +7,15 @@ import {
 } from '@searsuite/sear-domain-ot';
 import { type SheetMoveAxisInput } from './SheetMoveAxisInput';
 
-/** Compiles a block rotation into the existing position-swap OT protocol in linear time. */
-function swaps(input: SheetMoveAxisInput, size: number): [number, number][] {
+/** Shared permutation for a block moved to an original axis boundary. */
+export interface AxisReorderPlan {
+  readonly swaps: readonly [number, number][];
+  readonly destination: number;
+  projectIndex(index: number): number;
+}
+
+/** Compiles a block rotation into position swaps and an index projection in linear time. */
+export function createAxisReorderPlan(input: SheetMoveAxisInput, size: number): AxisReorderPlan {
   const { index, before } = input;
   const count = input.count ?? 1;
   if (
@@ -23,7 +30,7 @@ function swaps(input: SheetMoveAxisInput, size: number): [number, number][] {
   ) {
     throw new SheetAxisMoveBoundsError(input, size);
   }
-  if (before >= index && before <= index + count) return [];
+  if (before >= index && before <= index + count) return { swaps: [], destination: index, projectIndex: (value) => value };
   const start = Math.min(index, before);
   const end = Math.max(index + count, before);
   const length = end - start;
@@ -42,15 +49,19 @@ function swaps(input: SheetMoveAxisInput, size: number): [number, number][] {
     current[i] = wanted;
     positions[wanted] = i;
   }
-  return result;
+  return {
+    swaps: result,
+    destination: before < index ? before : before - count,
+    projectIndex: (value) => value >= start && value < end ? start + positions[value - start] : value,
+  };
 }
 
 /** Creates row swaps implementing insertion at an original row boundary. */
 export function createMoveRowsOperations(input: SheetMoveAxisInput, size: number): MoveRowOTOperation<unknown>[] {
-  return swaps(input, size).map(([from, to]) => createMoveRowOTOperation([from], [to]));
+  return createAxisReorderPlan(input, size).swaps.map(([from, to]) => createMoveRowOTOperation([from], [to]));
 }
 
 /** Creates column swaps implementing insertion at an original column boundary. */
 export function createMoveColumnsOperations(input: SheetMoveAxisInput, size: number): MoveColOTOperation<unknown>[] {
-  return swaps(input, size).map(([from, to]) => createMoveColOTOperation([from], [to]));
+  return createAxisReorderPlan(input, size).swaps.map(([from, to]) => createMoveColOTOperation([from], [to]));
 }

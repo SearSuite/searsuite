@@ -134,7 +134,8 @@ export class DocSheetTableView extends DocView {
         onEnter: () => { if (this.#getActiveTable()?.isEditing()) return this.#finishEdit(true); this.#runEdit({ type: 'open' }); return true; },
         onEscape: () => {
           if (!this.#getActiveTable()?.isEditing()) {
-            if (this.#getActiveTable()?.adapter.readView()?.cancelCut()) return true;
+            const view = this.#getActiveTable()?.adapter.readView();
+            if (view?.cancelInteraction() || view?.cancelCut()) return true;
             runtime.commands.run(ClearDocSelectionCommand, undefined); return true;
           }
           this.#finishEdit(false);

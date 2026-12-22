@@ -8,8 +8,7 @@ describe('SheetViewportResizeController', () => {
     const subscriptionManager = {
       observeResize: jest.fn(() => stopObserving),
     } as unknown as SubscriptionManager;
-    const stage = { addPluginNode: jest.fn() };
-    const plugin = { key: { key: 'grid' }, render: jest.fn(() => []) };
+    const plugin = { key: { key: 'grid' }, onResize: jest.fn() };
     const core = {
       renderEngine: {
         renderContext: { getRenderTarget: jest.fn(() => ({})) },
@@ -24,8 +23,7 @@ describe('SheetViewportResizeController', () => {
       getViewExtensions: () => ({
         forEach: (callback: (value: typeof plugin) => void) => callback(plugin),
       }),
-      eventEngine: { renderImmediate: jest.fn() },
-      getStage: jest.fn(() => stage),
+      refreshViewport: jest.fn(),
     };
     const refreshSheetBoundaries = jest.fn();
     const controller = new SheetViewportResizeController(subscriptionManager);
@@ -38,8 +36,8 @@ describe('SheetViewportResizeController', () => {
     expect(core.renderEngine.resize).toHaveBeenCalledWith(100, 80, 2);
     expect(core.renderEngine.scrollManager.resize).toHaveBeenCalledWith(100, 80);
     expect(refreshSheetBoundaries).toHaveBeenCalledTimes(1);
-    expect(plugin.render).toHaveBeenCalledWith(core);
-    expect(core.eventEngine.renderImmediate).toHaveBeenCalledWith(stage);
+    expect(plugin.onResize).toHaveBeenCalledTimes(1);
+    expect(core.refreshViewport).toHaveBeenCalledTimes(1);
   });
 
   it('skips invalid and unchanged resize notifications, refreshes changed dimensions, and releases observer state', () => {
@@ -51,7 +49,6 @@ describe('SheetViewportResizeController', () => {
         return stopObserving;
       }),
     } as unknown as SubscriptionManager;
-    const stage = { addPluginNode: jest.fn() };
     const rendered = { key: { key: 'rendered' }, onResize: jest.fn(), render: jest.fn(() => []) };
     const nonRendered = { key: { key: 'no-render' }, onResize: jest.fn() };
     const core = {
@@ -68,8 +65,7 @@ describe('SheetViewportResizeController', () => {
           callback(nonRendered);
         },
       }),
-      eventEngine: { renderImmediate: jest.fn() },
-      getStage: jest.fn(() => stage),
+      refreshViewport: jest.fn(),
     };
     const refreshSheetBoundaries = jest.fn();
     const controller = new SheetViewportResizeController(subscriptionManager);
@@ -84,8 +80,7 @@ describe('SheetViewportResizeController', () => {
     expect(core.renderEngine.resize).toHaveBeenLastCalledWith(120, 90, 1);
     expect(rendered.onResize).toHaveBeenCalledTimes(2);
     expect(nonRendered.onResize).toHaveBeenCalledTimes(2);
-    expect(stage.addPluginNode).toHaveBeenCalledWith('rendered', []);
-    expect(stage.addPluginNode).not.toHaveBeenCalledWith('no-render', expect.anything());
+    expect(core.refreshViewport).toHaveBeenCalledTimes(2);
     controller.destroy();
     controller.destroy();
     expect(stopObserving).toHaveBeenCalledTimes(1);

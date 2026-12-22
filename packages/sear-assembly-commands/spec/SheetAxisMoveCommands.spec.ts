@@ -1,4 +1,4 @@
-import { createMoveRowsOperations, createMoveColumnsOperations, SheetAxisMoveBoundsError } from '../src';
+import { createAxisReorderPlan, createMoveRowsOperations, createMoveColumnsOperations, SheetAxisMoveBoundsError } from '../src';
 
 describe('sheet axis reorder operations', () => {
   it('preserves block and neighbor order for every insertion in a small axis', () => {
@@ -13,6 +13,9 @@ describe('sheet axis reorder operations', () => {
             const block = expected.splice(index, count);
             expected.splice(before > index ? before - count : before, 0, ...block);
           }
+          const plan = createAxisReorderPlan(input, size);
+          expect(expected.map((value) => plan.projectIndex(value))).toEqual(expected.map((_, i) => i));
+          expect(plan.destination).toBe(expected.indexOf(index));
           const rowOperations = createMoveRowsOperations(input, size);
           expect(rowOperations.length).toBeLessThan(size);
           for (const [from, to] of rowOperations.map((operation) => [operation.p[0], operation.rm[0]])) {

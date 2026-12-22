@@ -60,7 +60,7 @@ import {
   registerDocPluginInlineStyleRenderers,
   registerDocPluginKeyboardHandlers,
 } from './DocViewContracts';
-import { registerDocViewportCommands, registerDocViewportState } from './DocViewportCommands';
+import { RenderDocViewportCommand, registerDocViewportCommands, registerDocViewportState } from './DocViewportCommands';
 import { DocViewportEnvironment } from './DocViewportEnvironment';
 import { DocVirtualLayoutObservation, ReadDocVirtualLayoutQuery } from './DocViewQueries';
 import { registerDocBaseServices } from './registerDocBaseServices';
@@ -230,6 +230,8 @@ function assembleDocView(
   core.initialize();
   if (commands.has(RenderDocCommand)) commands.run(RenderDocCommand, void 0);
   for (const view of views) view.initialize?.(context);
+  // The initial raster is required synchronously by render-only embedded hosts.
+  commands.run(RenderDocViewportCommand, undefined);
   core.start();
   for (const view of views) view.start?.(context);
   business.start();
