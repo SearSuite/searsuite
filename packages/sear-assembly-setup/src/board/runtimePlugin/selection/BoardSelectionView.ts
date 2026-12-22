@@ -211,9 +211,17 @@ export class BoardSelectionView extends BoardView {
     });
     const bounds = boardSelectionBounds(nodes);
     if (bounds && !this.#marquee) {
+      context.setLineWidth(1 / camera.zoom);
+      if (nodes.length > 1) {
+        context.beginPath();
+        context.setStrokeStyle(selectionColor);
+        for (const { x, y, width, height } of [...nodes, bounds]) {
+          context.rect(x, y, width, height);
+        }
+        context.stroke();
+      }
       context.setFillStyle(selectionColor);
       context.setStrokeStyle('#ffffff');
-      context.setLineWidth(1 / camera.zoom);
       for (const corner of boardResizeCorners) {
         context.beginPath();
         appendCirclePath(

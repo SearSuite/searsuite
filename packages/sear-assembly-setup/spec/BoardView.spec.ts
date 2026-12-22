@@ -379,16 +379,68 @@ describe('Board resource plugins', () => {
 describe('Board placement interaction composition', () => {
   const doc = { id: 'd', type: BoardNodeType.Doc, resourceId: 'doc', x: 20, y: 30, width: 100, height: 80, zIndex: 0 };
   const sheet = { ...doc, id: 's', resourceId: 'sheet', x: 180, zIndex: 1 };
-  function setup(views = [FixtureResourceView, BoardSelectionView]) {
+  function setup(views = [FixtureResourceView, BoardSelectionView], context = new HeadlessRenderContext()) {
     const render = jest.fn();
     const editor = createBoardEditor({
-      adapters: fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]),
+      adapters: {
+        ...fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]),
+        createRenderContext: () => context,
+      },
       documentState: { nodes: [doc, sheet] },
       viewport: { width: 400, height: 400, rasterScale: 1 },
       viewExtensions: views,
     });
     return { editor, render };
   }
+
+  it('paints outlines only for multiple selected placements using their current projected bounds', () => {
+    const context = new HeadlessRenderContext();
+    const rect = jest.spyOn(context, 'rect');
+    const strokeStyle = jest.spyOn(context, 'setStrokeStyle');
+    const lineWidth = jest.spyOn(context, 'setLineWidth');
+    const stroke = jest.spyOn(context, 'stroke');
+    const { editor } = setup(undefined, context);
+    const clearPaint = () => {
+      rect.mockClear();
+      strokeStyle.mockClear();
+      lineWidth.mockClear();
+      stroke.mockClear();
+    };
+    clearPaint();
+    editor.commands.run(SetBoardSelectionCommand, ['d']);
+    expect(strokeStyle).not.toHaveBeenCalledWith('#3267fa');
+    expect(stroke).toHaveBeenCalledTimes(4);
+    clearPaint();
+    editor.commands.run(SetBoardSelectionCommand, ['d', 's']);
+    expect(strokeStyle).toHaveBeenCalledWith('#3267fa');
+    expect(rect.mock.calls.slice(-3)).toEqual([
+      [20, 30, 100, 80],
+      [180, 30, 100, 80],
+      [20, 30, 260, 80],
+    ]);
+    expect(stroke).toHaveBeenCalledTimes(5);
+    clearPaint();
+    editor.commands.run(ZoomBoardCameraCommand, { zoom: 2, anchor: { x: 0, y: 0 } });
+    expect(lineWidth).toHaveBeenLastCalledWith(0.5);
+    editor.commands.run(BeginBoardGestureCommand, { view: { x: 80, y: 80 }, targetId: 'd' });
+    clearPaint();
+    editor.commands.run(UpdateBoardGestureCommand, { view: { x: 100, y: 120 } });
+    expect(rect.mock.calls.slice(-3)).toEqual([
+      [30, 50, 100, 80],
+      [190, 50, 100, 80],
+      [30, 50, 260, 80],
+    ]);
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [doc, sheet] });
+    editor.commands.run(CancelBoardGestureCommand, undefined);
+    clearPaint();
+    editor.commands.run(SetBoardSelectionCommand, ['s']);
+    expect(strokeStyle).not.toHaveBeenCalledWith('#3267fa');
+    expect(stroke).toHaveBeenCalledTimes(4);
+    clearPaint();
+    editor.commands.run(SetBoardSelectionCommand, []);
+    expect(stroke).not.toHaveBeenCalled();
+    editor.destroy();
+  });
 
   it('previews selected placements and commits the entire move in one reversible operation batch', () => {
     const { editor, render } = setup();
