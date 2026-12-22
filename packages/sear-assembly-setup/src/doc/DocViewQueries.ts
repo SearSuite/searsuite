@@ -17,3 +17,8 @@ export const DocVirtualLayoutObservation = defineStateObservation<DocVirtualLayo
 export const ReadDocTableSelectionBoundsQuery = defineDocQuery<DocTableSelection, PositionRectProps | null>(
   'doc.view.tableSelectionBounds.read',
 );
+
+/** Reads the action-menu anchor. Axis selections are anchored to their visible header. */
+export const ReadDocTableActionBoundsQuery = defineDocQuery<DocTableSelection, PositionRectProps | null>(
+  'doc.view.tableActionBounds.read',
+);

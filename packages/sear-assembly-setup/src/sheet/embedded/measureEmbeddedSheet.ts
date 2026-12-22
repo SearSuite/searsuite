@@ -37,6 +37,8 @@ export function readEmbeddedSheetGridGeometry(
   });
   return {
     body: { x: header.x, y: header.y, width: Math.max(0, viewport.width - header.x), height: size.height - header.y },
+    rowHeader: { x: 0, y: header.y, width: header.x, height: size.height - header.y },
+    columnHeader: { x: header.x, y: 0, width: Math.max(0, viewport.width - header.x), height: header.y },
     blockHeight: viewport.height,
     rowHandleX: header.x / 2,
     columnHandleY: header.y / 2,

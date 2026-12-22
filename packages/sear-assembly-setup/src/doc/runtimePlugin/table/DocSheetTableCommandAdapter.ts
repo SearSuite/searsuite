@@ -26,7 +26,7 @@ type MountedSheet = ReturnType<DocEmbeddedSearCoreEditor['mount']>;
 export class DocSheetTableCommandAdapter {
   #editor: DocEmbeddedSearCoreEditor | undefined;
   #viewportWidth = 0;
-  #previewOffset = 0;
+  #initialOffset = 0;
   readonly #shape: readonly [number, number];
   readonly #sourceAddresses: ReturnType<typeof convertDocTableToSheet>['cellAddresses'];
   readonly #sheetAddresses = new Map<number, Map<number, Point>>();
@@ -65,14 +65,14 @@ export class DocSheetTableCommandAdapter {
 
   /** Reads geometry from the current Sheet projection, including before its first paint. */
   public readGridGeometry() {
-    return this.#view?.readGridGeometry() ?? this.#editor?.readGridGeometry(this.#viewportWidth, this.#previewOffset);
+    return this.#view?.readGridGeometry() ?? this.#editor?.readGridGeometry(this.#viewportWidth, this.#initialOffset);
   }
 
-  public bind(snapshot: DocTableViewSnapshot, host: DocTableViewHost, viewportWidth: number, previewOffset = 0): void {
+  public bind(snapshot: DocTableViewSnapshot, host: DocTableViewHost, viewportWidth: number, initialOffset?: number): void {
     this.#snapshot = snapshot;
     this.#tableHost = host;
     this.#viewportWidth = viewportWidth;
-    this.#previewOffset = previewOffset;
+    if (initialOffset !== undefined) this.#initialOffset = initialOffset;
     this.#view?.resizeViewport(viewportWidth);
   }
 
@@ -80,8 +80,8 @@ export class DocSheetTableCommandAdapter {
     if (this.#view) return this.#view;
     if (!this.#editor) throw new SearError('The embedded table session has been disposed.');
     this.#view = this.#editor.mount({ ...this.sheetHost, selectionProjection: this.#selectionProjection() }, this.#viewportWidth);
+    if (this.#initialOffset) this.#view.scrollHorizontally(this.#initialOffset * this.sheetHost.renderContext.getViewScale());
     if (this.#snapshot?.previewSource) {
-      if (this.#previewOffset) this.#view.scrollHorizontally(this.#previewOffset * this.sheetHost.renderContext.getViewScale());
       this.#editor = undefined;
       return this.#view;
     }

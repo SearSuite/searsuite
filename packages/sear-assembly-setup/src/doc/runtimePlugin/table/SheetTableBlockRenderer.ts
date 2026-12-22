@@ -1,5 +1,5 @@
 import { type RichDocOTOperation } from '@searsuite/sear-domain-ot';
-import { type RichDocNode } from '@searsuite/sear-domain-doc';
+import { DocTableNodeType, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type EmbeddedSheetHost } from '../../../sheet/embedded/mountEmbeddedSheetView';
@@ -12,6 +12,7 @@ import { type DocTableViewHost, type DocTableViewNode, type DocTableViewSnapshot
 export class SheetTableBlockRenderer extends DocTableBlockRenderer {
   readonly #projections = new WeakMap<DocTableViewNode, DocSheetTableCommandAdapter>();
   readonly #mounted = new Map<DocTableViewNode, DocSheetTableCommandAdapter>();
+  readonly #initialOffsets = new WeakMap<DocTableViewNode, number>();
 
   public constructor(private readonly host: EmbeddedSheetHost) {
     super();
@@ -32,8 +33,11 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
     tableHost: DocTableViewHost,
   ): DocSheetTableBlockNode {
     const adapter = this.#getAdapter(snapshot.table);
-    const previewOffset = snapshot.previewSource ? this.#mounted.get(snapshot.previewSource)?.readGridGeometry()?.offsetX ?? 0 : 0;
-    adapter.bind(snapshot, tableHost, rect.width, previewOffset);
+    const offset = snapshot.previewSource
+      ? this.#mounted.get(snapshot.previewSource)?.readGridGeometry()?.offsetX
+      : this.#initialOffsets.get(snapshot.table);
+    adapter.bind(snapshot, tableHost, rect.width, offset);
+    this.#initialOffsets.delete(snapshot.table);
     this.#mounted.set(snapshot.table, adapter);
     return new DocSheetTableBlockNode(block, rect, adapter);
   }
@@ -65,6 +69,9 @@ export class SheetTableBlockRenderer extends DocTableBlockRenderer {
       const adapter = this.#mounted.get(before);
       if (!adapter || before === next) continue;
       if (!next || !adapter.translateDocCommands(before, next, group)) {
+        // Structural edits remount the Sheet projection, keeping the user's horizontal viewport.
+        const offset = adapter.readGridGeometry()?.offsetX;
+        if (next?.type === DocTableNodeType.Table && offset) this.#initialOffsets.set(next, offset);
         adapter.dispose();
         this.#mounted.delete(before);
         this.#projections.delete(before);

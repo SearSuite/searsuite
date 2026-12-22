@@ -4,28 +4,39 @@ import { readTableCellSpan } from './TableCellNode';
 
 /** An interval of logical columns, with an exclusive end. */
 export interface DocTableColumnRange {
+  /** Inclusive logical column where this interval starts. */
   readonly start: number;
+  /** Exclusive logical column where this interval ends. */
   readonly end: number;
 }
 
 /** One source cell occupying a rectangular logical region. */
 export interface DocTableGridCell extends DocTableColumnRange {
+  /** Logical row containing the source cell anchor. */
   readonly row: number;
+  /** Physical child index within the source row. */
   readonly childIndex: number;
+  /** Exclusive logical row boundary of the anchor span. */
   readonly endRow: number;
 }
 
 /** The source cells and unoccupied intervals in a logical row. */
 export interface DocTableGridRow {
+  /** Anchors stored in the source row, in logical column order. */
   readonly cells: readonly DocTableGridCell[];
+  /** Unoccupied column intervals before the logical row end. */
   readonly gaps: readonly DocTableColumnRange[];
+  /** Exclusive logical column where this interval ends. */
   readonly end: number;
 }
 
 /** The logical placement of table cells, including merged anchors and ragged rows. */
 export interface DocTableGrid {
+  /** Logical placement for every source row. */
   readonly rows: readonly DocTableGridRow[];
+  /** Full logical column count across all rows. */
   readonly columns: number;
+  /** Whether any source cell has a span larger than a single slot. */
   readonly hasSpans: boolean;
 }
 

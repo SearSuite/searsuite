@@ -26,46 +26,75 @@ import { resolveDocTableSelectionRange } from './DocTableSelection';
 
 /** The shared contextual commands operate on the current logical table selection. */
 export const MergeDocTableCellsCommand = defineDocCommand<void>('doc.table.mergeCells');
+/** Restores the covered cells of selected merges and keeps content in their anchors. */
 export const UnmergeDocTableCellsCommand = defineDocCommand<void>('doc.table.unmergeCells');
+/** Clears contents from the current logical table selection. */
 export const ClearDocTableCellsCommand = defineDocCommand<void>('doc.table.clearCells');
 
+/** Serializable contextual action descriptor consumed by a host. */
 export interface DocTableAction {
+  /** Stable identifier of the contributed typed Doc command. */
   readonly commandId: string;
+  /** Human-readable action label. */
   readonly label: string;
+  /** Whether the action currently accepts the selected cells or axes. */
   readonly enabled: boolean;
+  /** Whether the host should visually emphasize destructive consequences. */
+  readonly destructive?: boolean;
 }
 
+/** The normalized logical selection and actions currently available to its host. */
 export interface DocTableActionSelection {
+  /** Logical table selection resolved from the owning Doc state. */
   readonly selection: DocTableSelection;
+  /** Visible contributions in registration order. */
   readonly actions: readonly DocTableAction[];
 }
 
+/** Reads action descriptors contributed for the current table selection. */
 export const ReadDocTableActionsQuery = defineDocQuery<void, DocTableActionSelection | null>('doc.table.actions.read');
 
+/** Resolved canonical selection, source table and grid geometry used by contextual business predicates. */
 export interface DocTableActionTarget {
+  /** Logical table selection resolved from the owning Doc state. */
   readonly selection: DocTableSelection;
+  /** Current canonical table node. */
   readonly table: RichDocNode;
+  /** Source cell anchors within the selected logical range. */
   readonly cells: readonly DocTableGridCell[];
+  /** Logical placements, spans and dimensions of the source table. */
   readonly grid: DocTableGrid;
+  /** Normalized, inclusive logical selection rectangle. */
   readonly range: NonNullable<ReturnType<typeof resolveDocTableSelectionRange>>;
+  /** Whether the selected cells form a mergeable complete rectangle. */
   readonly canMerge: boolean;
+  /** Whether at least one selected anchor spans multiple cells. */
   readonly canUnmerge: boolean;
 }
 
 /** One contextual action contributed by its business plugin during editor setup. */
 export interface DocTableActionDefinition {
+  /** Registered no-argument command owning the mutation. */
   readonly command: DocCommandDefinition<void>;
+  /** Human-readable action label. */
   readonly label: string;
+  /** Evaluates whether the current target permits this operation. */
   readonly isEnabled: (target: DocTableActionTarget) => boolean;
+  /** Optionally filters which contextual targets expose this action. */
+  readonly isVisible?: (target: DocTableActionTarget) => boolean;
+  /** Whether the host should visually emphasize destructive consequences. */
+  readonly destructive?: boolean;
 }
 
 /** Editor-local action contributions; the Web host only reads their serializable descriptors. */
 @Injectable()
 export class DocTableActionRegistry {
+  /** Editor-local DI token for the contextual action registry. */
   public static readonly symbol = Symbol.for('DocTableActionRegistry');
   readonly #actions = new Map<string, DocTableActionDefinition>();
   #sealed = false;
 
+  /** Registers one uniquely identified action during editor setup. */
   public register(action: DocTableActionDefinition): void {
     if (this.#sealed) throw new SearError('Doc table actions must be registered during editor setup.');
     if (this.#actions.has(action.command.id))
@@ -73,15 +102,18 @@ export class DocTableActionRegistry {
     this.#actions.set(action.command.id, Object.freeze({ ...action }));
   }
 
+  /** Finishes registration when the owning editor starts. */
   public seal(): void {
     this.#sealed = true;
   }
 
+  /** Returns serializable visible actions with their evaluated availability. */
   public read(target: DocTableActionTarget): DocTableAction[] {
-    return [...this.#actions.values()].map((action) => ({
+    return [...this.#actions.values()].filter((action) => action.isVisible?.(target) ?? true).map((action) => ({
       commandId: action.command.id,
       label: action.label,
       enabled: action.isEnabled(target),
+      ...(action.destructive ? { destructive: true } : {}),
     }));
   }
 }
@@ -131,7 +163,7 @@ export function resolveDocTableActionTarget(
   const cells = grid.rows
     .slice(start[0], end[0] + 1)
     .flatMap(({ cells }) => cells.filter((cell) => cell.start >= start[1] && cell.start <= end[1]));
-  if (!cells.length) return undefined;
+  if (!cells.length && selection.mode !== DocTableSelectionMode.Rows && selection.mode !== DocTableSelectionMode.Columns) return undefined;
   const area = cells.reduce((sum, cell) => sum + (cell.endRow - cell.row) * (cell.end - cell.start), 0);
   return {
     table,

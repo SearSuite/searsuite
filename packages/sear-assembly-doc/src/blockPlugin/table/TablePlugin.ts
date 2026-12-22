@@ -45,6 +45,7 @@ import {
   ResizeDocTableGridCommand,
 } from './DocTableGridResize';
 import { createEmptyDocTableCell } from './DocTableStructure';
+import { docTableAxisActions } from './DocTableAxisActions';
 import { createDocCommand } from '../../plugin/DocPluginCommandUtils';
 
 /** Immutable table address shared by table mutation commands. */
@@ -57,7 +58,9 @@ export interface DocTableCommandSource {
 
 /** Sets one sparse dimension attribute on an existing table. */
 export interface ResizeDocTableInput extends DocTableCommandSource {
+  /** Dimension attribute owned by the selected logical axis. */
   readonly attribute: DocTableAttribute.RowHeights | DocTableAttribute.ColumnWidths;
+  /** Persisted sparse dimension values for the selected axis. */
   readonly sizes: TableAxisCSR;
 }
 
@@ -113,9 +116,10 @@ export class TablePlugin extends DocPlugin<null> {
   public configure(context: DocPluginSetupContext): void {
     this.#runtime = context.runtime;
     this.#actions = context.container.resolve<DocTableActionRegistry>(DocTableActionRegistry.symbol);
+    for (const action of docTableAxisActions) this.#actions.register(action);
     this.#actions.register({ command: MergeDocTableCellsCommand, label: 'Merge cells', isEnabled: (target) => target.canMerge });
     this.#actions.register({ command: UnmergeDocTableCellsCommand, label: 'Unmerge cells', isEnabled: (target) => target.canUnmerge });
-    this.#actions.register({ command: ClearDocTableCellsCommand, label: 'Clear contents', isEnabled: () => true });
+    this.#actions.register({ command: ClearDocTableCellsCommand, label: 'Clear contents', isEnabled: (target) => target.cells.length > 0 });
   }
 
   public start(): void {
@@ -129,6 +133,15 @@ export class TablePlugin extends DocPlugin<null> {
 
   public registerCommands(commands: DocCommandBus): void {
     commands.register(InsertDocTableCommand, this.#createInsertTableCommand.bind(this));
+    for (const action of docTableAxisActions) commands.register(action.command, () => createDocCommand(action.command.id, () => {
+      const target = this.#actionTarget();
+      const { input, nodes } = this.#requireRuntime().document;
+      return input.createTransaction((tr, context) => {
+        const selection = target && action.apply(tr, target, nodes);
+        if (selection && context.selectionRegistry) tr.setSelection(context.selectionRegistry.withPrimary([selection]));
+        return tr;
+      });
+    }));
     commands.register(MergeDocTableCellsCommand, () => this.#createCellActionCommand(MergeDocTableCellsCommand.id, mergeDocTableCells));
     commands.register(UnmergeDocTableCellsCommand, () => this.#createCellActionCommand(UnmergeDocTableCellsCommand.id, unmergeDocTableCells));
     commands.register(ClearDocTableCellsCommand, () => this.#createClearCellsCommand());

@@ -1,9 +1,9 @@
-import { clipPositionRect } from '@searsuite/sear-foundation-rect';
+import { clipPositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
-import { ReadDocTableSelectionBoundsQuery } from '../../DocViewQueries';
+import { ReadDocTableActionBoundsQuery, ReadDocTableSelectionBoundsQuery } from '../../DocViewQueries';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { defineDocCommand, type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
-import { DocTableAttribute, DocTableNodeType, DocNodeRegistry, type DocNodeId, type TableAttrs, type RichDocNode } from '@searsuite/sear-domain-doc';
+import { DocTableAttribute, DocTableNodeType, DocTableSelectionMode, DocNodeRegistry, type DocNodeId, type TableAttrs, type RichDocNode, type DocTableSelection } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
@@ -20,12 +20,12 @@ import { TextShaper } from '@searsuite/sear-render-metrics';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocTextLayoutMeasurer } from '../../DocTextLayoutMeasurer';
-import { NativeDocTableInteraction } from './NativeDocTableInteraction';
+import { NativeDocTableInteraction, nativeTableHeaderRects } from './NativeDocTableInteraction';
 import { measureNativeTableAutoFit } from './measureNativeTableAutoFit';
 import { DocTableBlockRenderer } from './DocTableBlockRenderer';
 import { createDocTableViewHost } from './DocTableViewCommandAdapter';
 import { type DocTableViewSnapshot } from './DocTableViewProtocol';
-import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
+import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { layoutDocTable, layoutDocTableCell, layoutDocTableRow, nativeDocTableDefaultRowHeight, type NativeDocTableGeometry } from './layoutDocTable';
 
 const scrollNativeTable = defineDocCommand<{ readonly rank: number; readonly id: string; readonly offsetX: number }>('doc.table.scroll');
@@ -95,10 +95,13 @@ export class DocTableView extends DocView {
       const attrs = projected.attrs as TableAttrs;
       const axis = (boundaries: readonly number[], defaultSize: number) => ({ count: boundaries.length - 1, defaultSize,
         boundary: (count: number) => boundaries[count] });
+      const body = { x: 0, y: geometry.contentTop, width: block.rect.width, height: geometry.contentHeight };
+      const origin = runtime.layout.core.getDocRenderLayoutState()?.documentRect.x ?? 0;
+      const headers = nativeTableHeaderRects(body, (this.#coordinates?.getVisibleWorldRect().x ?? 0) - origin);
       return {
-        body: { x: 0, y: geometry.contentTop, width: block.rect.width, height: geometry.contentHeight },
+        body, rowHeader: headers.rows, columnHeader: headers.columns,
         blockHeight: geometry.contentTop + geometry.contentHeight + (block.horizontalViewport ? horizontalScrollbarHeight : 0),
-        rowHandleX: -defaultSheetConfig.sheetOffsetX / 2, columnHandleY: geometry.contentTop / 2,
+        rowHandleX: headers.rows.x + headers.rows.width / 2, columnHandleY: geometry.contentTop / 2,
         offsetX: block.horizontalViewport?.offsetX ?? 0,
         rows: axis(geometry.rowBoundaries, attrs[DocTableAttribute.RowHeights]?.defaultValue ?? nativeDocTableDefaultRowHeight),
         columns: axis(geometry.columnBoundaries, attrs[DocTableAttribute.ColumnWidths]?.defaultValue ?? geometry.contentWidth / Math.max(1, geometry.grid.columns)),
@@ -122,16 +125,51 @@ export class DocTableView extends DocView {
   }
 
   public registerQueries(queries: DocQueryRegistry): void {
-    queries.register(ReadDocTableSelectionBoundsQuery, (selection) => {
-      const coordinates = this.#coordinates;
-      const bounds = this.#runtime?.extensions.get(DocViewRuntimeCapability.TableSelectionBounds)?.(selection);
-      if (!coordinates || !bounds) return null;
-      const visible = clipPositionRect(bounds, coordinates.getVisibleWorldRect());
-      if (!visible) return null;
-      const start = coordinates.worldToView(visible);
-      const end = coordinates.worldToView({ x: visible.x + visible.width, y: visible.y + visible.height });
-      return { ...start, width: end.x - start.x, height: end.y - start.y };
-    });
+    queries.register(ReadDocTableSelectionBoundsQuery, (selection) => this.#readSelectionBounds(selection));
+    queries.register(ReadDocTableActionBoundsQuery, (selection) => this.#readSelectionBounds(selection, true));
+  }
+
+  #readSelectionBounds(selection: DocTableSelection, actionHeader = false) {
+    const coordinates = this.#coordinates;
+    const bounds = this.#runtime?.extensions.get(DocViewRuntimeCapability.TableSelectionBounds)?.(selection);
+    if (!coordinates || !bounds) return null;
+    const anchor = actionHeader ? this.#actionAnchor(selection, bounds) : bounds;
+    if (!anchor) return null;
+    const visible = clipPositionRect(anchor, coordinates.getVisibleWorldRect());
+    if (!visible) return null;
+    const start = coordinates.worldToView(visible);
+    const end = coordinates.worldToView({ x: visible.x + visible.width, y: visible.y + visible.height });
+    return { ...start, width: end.x - start.x, height: end.y - start.y };
+  }
+
+  /** Both presentations supply their own grid and header geometry. The action anchor is a shared projection. */
+  #actionAnchor(selection: DocTableSelection, bounds: PositionRectProps): PositionRectProps | undefined {
+    if (selection.mode !== DocTableSelectionMode.Rows && selection.mode !== DocTableSelectionMode.Columns) return bounds;
+    const runtime = this.#runtime;
+    const layout = runtime?.layout.core.getDocRenderLayoutState();
+    if (!runtime || !layout || selection.tablePath.length !== 1) return undefined;
+    const index = selection.tablePath[0];
+    const table = runtime.queries.run(ReadDocCommittedStateQuery, undefined).document[index];
+    const block = layout.visibleBlocks.find((item) => item.index === index);
+    const geometry = table && block && runtime.extensions.get(DocViewRuntimeCapability.TableGridGeometry)?.(table, block);
+    if (!block || !geometry) return undefined;
+    const origin = { x: layout.documentRect.x, y: layout.documentRect.y + block.rect.y };
+    if (selection.mode === DocTableSelectionMode.Columns) {
+      const header = geometry.columnHeader;
+      return { x: bounds.x, y: origin.y + header.y, width: bounds.width, height: header.height };
+    }
+    const top = Math.max(bounds.y, this.#coordinates!.getVisibleWorldRect().y);
+    if (top >= bounds.y + bounds.height) return undefined;
+    const header = geometry.rowHeader;
+    const axis = geometry.rows;
+    // Locate the first visible selected row using the renderer's own measured axis.
+    let low = 0, high = axis.count;
+    while (low + 1 < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (origin.y + header.y + axis.boundary(middle) <= top) low = middle; else high = middle;
+    }
+    return { x: origin.x + header.x, y: top, width: header.width,
+      height: origin.y + header.y + axis.boundary(low + 1) - top };
   }
 
   public registerCommands(commands: DocCommandBus): void {

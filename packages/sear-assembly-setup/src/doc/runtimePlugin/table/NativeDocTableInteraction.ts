@@ -103,17 +103,23 @@ function fill(context: RenderContext, rect: PositionRectProps, color: string): v
   context.fill();
 }
 
-function headerRects(frame: NativeDocTableFrame, viewport: CoordinatePoint) {
-  const margin = Math.max(0, frame.x - viewport.x);
+/** Native header chrome is measured against the visible document margin. */
+export function nativeTableHeaderRects(body: PositionRectProps, viewportX: number) {
+  const margin = Math.max(0, body.x - viewportX);
   // In an edge-to-edge host, keep a narrow native row handle inside the cell's padding.
   const rowHandleWidth = Math.max(6, Math.min(headerWidth, margin));
-  const left = frame.x - Math.min(margin, rowHandleWidth);
-  const top = frame.y - headerHeight;
+  const left = body.x - Math.min(margin, rowHandleWidth);
+  const top = body.y - headerHeight;
   return {
-    rows: { x: left, y: frame.y, width: rowHandleWidth, height: frame.geometry.contentHeight },
-    columns: { x: frame.x, y: top, width: frame.block.rect.width, height: headerHeight },
+    rows: { x: left, y: body.y, width: rowHandleWidth, height: body.height },
+    columns: { x: body.x, y: top, width: body.width, height: headerHeight },
     corner: { x: left, y: top, width: rowHandleWidth, height: headerHeight },
   };
+}
+
+function headerRects(frame: NativeDocTableFrame, viewport: CoordinatePoint) {
+  return nativeTableHeaderRects({ x: frame.x, y: frame.y, width: frame.block.rect.width,
+    height: frame.geometry.contentHeight }, viewport.x);
 }
 
 function clip(context: RenderContext, rect: PositionRectProps): void {

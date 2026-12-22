@@ -1,32 +1,34 @@
 import { defineDocCommand, defineDocQuery, type DocCommandResult } from '@searsuite/sear-assembly-commands';
-import { DocTransaction, createDocSelectionOTStep } from '@searsuite/sear-domain-commands';
+import { DocTransaction } from '@searsuite/sear-domain-commands';
 import { RichDocOT } from '@searsuite/sear-domain-ot';
 import {
-  DocTableAttribute,
-  DocTableCellAttribute,
-  DocTableNodeType,
   resolveDocTableGrid,
   type DocNodeRegistry,
   type DocTableGrid,
   type ReadonlyDocNodeSchema,
   type RichDocNode,
-  type TableAttrs,
 } from '@searsuite/sear-domain-doc';
-import { createEmptyDocTableCell, isEmptyDocTableBlock, sliceDocTableAxis } from './DocTableStructure';
+import { isEmptyDocTableBlock } from './DocTableStructure';
+import { editDocTableGrid } from './DocTableGridEdit';
 import { type DocTableCommandSource } from './TablePlugin';
 
 /** Logical table dimensions, independent of their pixel sizes. */
 export interface DocTableGridSize {
+  /** Number of logical rows. */
   readonly rows: number;
+  /** Number of logical columns. */
   readonly columns: number;
 }
 
 /** The dimensions of the committed grid and the smallest size that preserves its nonblank cells. */
 export interface DocTableGridSizeBounds extends DocTableGridSize {
+  /** Lowest permitted row count before populated bounds would be removed. */
   readonly minimumRows: number;
+  /** Lowest permitted column count before populated bounds would be removed. */
   readonly minimumColumns: number;
 }
 
+/** Requested grid dimensions and immutable source for a resize transaction. */
 export interface ResizeDocTableGridInput extends DocTableCommandSource, DocTableGridSize {
   /** Measured default for a previously implicit column axis when preserving its width. */
   readonly defaultColumnWidth?: number;
@@ -34,12 +36,14 @@ export interface ResizeDocTableGridInput extends DocTableCommandSource, DocTable
   readonly allowDiscardContent: boolean;
 }
 
+/** Changes the table dimensions at its trailing edges in one reversible transaction. */
 export const ResizeDocTableGridCommand = defineDocCommand<
   ResizeDocTableGridInput,
   DocCommandResult & {
     readonly applied: boolean;
   }
 >('doc.table.resizeGrid');
+/** Reads committed dimensions and the minimum bounds that preserve populated cells. */
 export const ReadDocTableGridSizeQuery = defineDocQuery<{ readonly tableIndex: number }, DocTableGridSizeBounds | null>(
   'doc.table.gridSize.read',
 );
@@ -112,81 +116,8 @@ export function resizeDocTableGrid(
   const bounds = readDocTableGridSize(table, nodes, grid);
   const { rows, columns } = constrainDocTableGridSize(requested, bounds, allowDiscardContent);
   if (rows === bounds.rows && columns === bounds.columns) return;
-  const path = [tableIndex];
-  const edits = new DocTransaction();
-  // Shrink existing anchors before extending the tail. The logical grid keeps merged coverage separate from physical children.
-  for (let row = bounds.rows - 1; row >= rows; row--) edits.deleteNode([...path, row], table.content[row]);
-  for (let row = 0; row < Math.min(rows, bounds.rows); row++) {
-    const placement = grid.rows[row];
-    const source = table.content[row];
-    let retained = source.content.length;
-    let lastAnchorEnd = 0;
-    for (const cell of [...placement.cells].reverse()) {
-      const cellPath = [...path, row, cell.childIndex];
-      const node = source.content[cell.childIndex];
-      if (cell.start >= columns) {
-        edits.deleteNode(cellPath, node);
-        retained--;
-        continue;
-      }
-      lastAnchorEnd = Math.max(lastAnchorEnd, Math.min(columns, cell.end));
-      const rowSpan = Math.min(rows, cell.endRow) - row;
-      const columnSpan = Math.min(columns, cell.end) - cell.start;
-      const prevRowSpan = node.attrs[DocTableCellAttribute.RowSpan];
-      const prevColumnSpan = node.attrs[DocTableCellAttribute.ColumnSpan];
-      // Clip a span at a shortened boundary, and keep previously clipped spans from growing into newly appended rows.
-      if ((prevRowSpan ?? 1) !== rowSpan)
-        edits.updateAttrs(cellPath, DocTableCellAttribute.RowSpan, rowSpan > 1 ? rowSpan : undefined, prevRowSpan);
-      if ((prevColumnSpan ?? 1) !== columnSpan)
-        edits.updateAttrs(
-          cellPath,
-          DocTableCellAttribute.ColumnSpan,
-          columnSpan > 1 ? columnSpan : undefined,
-          prevColumnSpan,
-        );
-    }
-    // Fill uncovered slots after the last retained anchor, including gaps before carried spans.
-    // Inserting a cell after an earlier anchor otherwise lands in the first such gap.
-    for (const gap of [...placement.gaps, { start: placement.end, end: columns }]) {
-      for (let column = Math.max(lastAnchorEnd, gap.start); column < Math.min(columns, gap.end); column++) {
-        edits.insertNode([...path, row, retained++], createEmptyDocTableCell(nodes));
-      }
-    }
-  }
-  for (let row = bounds.rows; row < rows; row++) {
-    edits.insertNode(
-      [...path, row],
-      nodes.create({
-        type: DocTableNodeType.Row,
-        content: Array.from({ length: columns }, () => createEmptyDocTableCell(nodes)),
-      }),
-    );
-  }
-  const attrs = table.attrs as TableAttrs;
-  if (attrs[DocTableAttribute.Rows] !== rows)
-    edits.updateAttrs(path, DocTableAttribute.Rows, rows, attrs[DocTableAttribute.Rows]);
-  if (attrs[DocTableAttribute.Columns] !== columns)
-    edits.updateAttrs(path, DocTableAttribute.Columns, columns, attrs[DocTableAttribute.Columns]);
-  for (const [attribute, count, previousCount] of [
-    [DocTableAttribute.RowHeights, rows, bounds.rows],
-    [DocTableAttribute.ColumnWidths, columns, bounds.columns],
-  ] as const) {
-    const previous = attrs[attribute];
-    if (previous && count !== previousCount)
-      edits.updateAttrs(path, attribute, sliceDocTableAxis(previous, 0, count - 1), previous);
-  }
-  if (
-    !attrs[DocTableAttribute.ColumnWidths] &&
-    columns !== bounds.columns &&
-    requested.defaultColumnWidth !== undefined
-  ) {
-    edits.updateAttrs(
-      path,
-      DocTableAttribute.ColumnWidths,
-      { shape: [1, columns], defaultValue: requested.defaultColumnWidth, data: [], indptr: [], indices: [0, 0] },
-      undefined,
-    );
-  }
-  transaction.addStep(createDocSelectionOTStep(edits.steps.flatMap((step) => step.ops)));
+  editDocTableGrid(transaction, table, [tableIndex], grid,
+    { index: Math.min(rows, bounds.rows), delta: rows - bounds.rows },
+    { index: Math.min(columns, bounds.columns), delta: columns - bounds.columns }, nodes, requested.defaultColumnWidth);
   return { rows, columns };
 }

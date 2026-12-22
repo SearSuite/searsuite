@@ -30,14 +30,24 @@ export function sliceDocTableAxis(
   start: number,
   end: number,
 ): TableAxisCSR | undefined {
-  if (!axis) return undefined;
-  const data: number[] = [],
-    indptr: number[] = [];
+  return axis && projectDocTableAxis(axis, end - start + 1,
+    (index) => index >= start && index <= end ? index - start : undefined);
+}
+
+/** Reindexes stored overrides in the one-row CSR without expanding implicit dimensions. */
+export function projectDocTableAxis(
+  axis: TableAxisCSR,
+  count: number,
+  project: (index: number) => number | undefined,
+): TableAxisCSR {
+  const data: number[] = [];
+  const indptr: number[] = [];
   axis.indptr.forEach((index, position) => {
-    if (index >= start && index <= end) {
+    const target = project(index);
+    if (target !== undefined && target >= 0 && target < count) {
       data.push(axis.data[position]);
-      indptr.push(index - start);
+      indptr.push(target);
     }
   });
-  return { ...axis, shape: [1, end - start + 1], data, indptr, indices: [0, data.length] };
+  return { ...axis, shape: [1, count], data, indptr, indices: [0, data.length] };
 }
