@@ -2,7 +2,7 @@ import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { type TableAxisCSR } from '@searsuite/sear-domain-doc';
 import { cloneCellMatrixElement, type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { type CellMergeMatrix } from '@searsuite/sear-plugin-cell-merge';
-import { createTableAxisDimensions } from '../../createTableAxisDimensions';
+import { createTableAxisDimensions } from '@searsuite/sear-assembly-doc';
 import { constrainEmbeddedSheetSize, measureEmbeddedSheet, readEmbeddedSheetGridGeometry } from './measureEmbeddedSheet';
 import { mountEmbeddedSheetView, type EmbeddedSheetHost } from './mountEmbeddedSheetView';
 

@@ -8,28 +8,8 @@ import {
   type RichDocNode,
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
-import { createEmptyDocTableCell, projectDocTableAxis } from './DocTableStructure';
-
-/** A contiguous insertion (positive delta) or deletion (negative delta) in a logical axis. */
-export interface DocTableAxisChange {
-  readonly index: number;
-  readonly delta: number;
-}
-
-function projectIndex(index: number, change: DocTableAxisChange): number | undefined {
-  if (index < change.index) return index;
-  if (change.delta < 0 && index < change.index - change.delta) return undefined;
-  return index + change.delta;
-}
-
-function projectInterval(start: number, end: number, change: DocTableAxisChange): [number, number] {
-  if (change.delta >= 0) return [
-    start >= change.index ? start + change.delta : start,
-    end > change.index ? end + change.delta : end,
-  ];
-  const boundary = (value: number) => value - Math.min(-change.delta, Math.max(0, value - change.index));
-  return [boundary(start), boundary(end)];
-}
+import { projectAxisIndex, projectAxisInterval, type AxisChange } from '@searsuite/sear-foundation-rect';
+import { createEmptyDocTableCell, editDocTableAxis } from './DocTableStructure';
 
 interface Anchor {
   readonly sourceRow: number;
@@ -67,8 +47,8 @@ export function editDocTableGrid(
   table: RichDocNode,
   tablePath: readonly number[],
   grid: DocTableGrid,
-  rowChange: DocTableAxisChange,
-  columnChange: DocTableAxisChange,
+  rowChange: AxisChange,
+  columnChange: AxisChange,
   nodes: DocNodeRegistry,
   defaultColumnWidth?: number,
 ): void {
@@ -77,11 +57,11 @@ export function editDocTableGrid(
   const anchors: Anchor[][] = Array.from({ length: rows }, () => []);
   const sourceRows: (number | undefined)[] = Array(rows).fill(undefined);
   for (const [row, placement] of grid.rows.entries()) {
-    const projected = projectIndex(row, rowChange);
+    const projected = projectAxisIndex(row, rowChange);
     if (projected !== undefined) sourceRows[projected] = row;
     for (const cell of placement.cells) {
-      const [startRow, endRow] = projectInterval(row, cell.endRow, rowChange);
-      const [start, end] = projectInterval(cell.start, cell.end, columnChange);
+      const [startRow, endRow] = projectAxisInterval(row, cell.endRow, rowChange);
+      const [start, end] = projectAxisInterval(cell.start, cell.end, columnChange);
       if (startRow === endRow || start === end) continue;
       anchors[startRow].push({ sourceRow: row, sourceChild: cell.childIndex,
         node: table.content[row].content[cell.childIndex], row: startRow, endRow, start, end });
@@ -90,7 +70,7 @@ export function editDocTableGrid(
 
   const edits = new DocTransaction();
   for (let row = grid.rows.length - 1; row >= 0; row--)
-    if (projectIndex(row, rowChange) === undefined) edits.deleteNode([...tablePath, row], table.content[row]);
+    if (projectAxisIndex(row, rowChange) === undefined) edits.deleteNode([...tablePath, row], table.content[row]);
 
   let carried: Anchor[] = [];
   for (let row = 0; row < rows; row++) {
@@ -136,11 +116,11 @@ export function editDocTableGrid(
   for (const [attribute, count] of [[DocTableAttribute.Rows, rows], [DocTableAttribute.Columns, columns]] as const)
     if (attrs[attribute] !== count) edits.updateAttrs([...tablePath], attribute, count, attrs[attribute]);
   for (const [attribute, count, change] of [
-    [DocTableAttribute.RowHeights, rows, rowChange], [DocTableAttribute.ColumnWidths, columns, columnChange],
+    [DocTableAttribute.RowHeights, grid.rows.length, rowChange], [DocTableAttribute.ColumnWidths, grid.columns, columnChange],
   ] as const) {
     const previous = attrs[attribute];
     if (previous && change.delta) edits.updateAttrs([...tablePath], attribute,
-      projectDocTableAxis(previous, count, (index) => projectIndex(index, change)), previous);
+      editDocTableAxis(previous, count, change), previous);
   }
   if (!attrs[DocTableAttribute.ColumnWidths] && columnChange.delta && defaultColumnWidth !== undefined)
     edits.updateAttrs([...tablePath], DocTableAttribute.ColumnWidths,

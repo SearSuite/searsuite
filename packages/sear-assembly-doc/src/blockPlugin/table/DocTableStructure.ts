@@ -6,6 +6,9 @@ import {
   type RichDocNode,
   type TableAxisCSR,
 } from '@searsuite/sear-domain-doc';
+import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
+import { type AxisChange } from '@searsuite/sear-foundation-rect';
+import { createTableAxisDimensions } from './createTableAxisDimensions';
 
 /** A default empty paragraph has no user content. Unknown blocks and formatted content are retained. */
 export function isEmptyDocTableBlock(block: ReadonlyDocNodeSchema, nodes: DocNodeRegistry): boolean {
@@ -24,30 +27,39 @@ export function createEmptyDocTableCell(nodes: DocNodeRegistry): RichDocNode {
   return nodes.create({ type: DocTableNodeType.Cell, content: normalizeDocForEdit([]) });
 }
 
+/** Serializes the existing one-row dimension matrix into a persisted table axis. */
+function tableAxisData(matrix: DimensionsCSRMatrix, defaultValue: number): TableAxisCSR {
+  return { shape: [1, matrix.shape[1]], defaultValue, ...matrix.toCSRData() };
+}
+
 /** Projects a contiguous range of the one-row CSR axis, extending with defaults when necessary. */
 export function sliceDocTableAxis(
   axis: TableAxisCSR | undefined,
   start: number,
   end: number,
 ): TableAxisCSR | undefined {
-  return axis && projectDocTableAxis(axis, end - start + 1,
-    (index) => index >= start && index <= end ? index - start : undefined);
+  if (!axis) return undefined;
+  const matrix = createTableAxisDimensions(axis, axis.shape[1], axis.defaultValue);
+  const tail = Math.min(matrix.shape[1], end + 1);
+  if (tail < matrix.shape[1]) matrix.deleteColumns(tail, matrix.shape[1] - tail);
+  const prefix = Math.min(start, matrix.shape[1]);
+  if (prefix > 0) matrix.deleteColumns(0, prefix);
+  resizeAxisLength(matrix, end - start + 1);
+  return tableAxisData(matrix, axis.defaultValue);
 }
 
-/** Reindexes stored overrides in the one-row CSR without expanding implicit dimensions. */
-export function projectDocTableAxis(
-  axis: TableAxisCSR,
-  count: number,
-  project: (index: number) => number | undefined,
-): TableAxisCSR {
-  const data: number[] = [];
-  const indptr: number[] = [];
-  axis.indptr.forEach((index, position) => {
-    const target = project(index);
-    if (target !== undefined && target >= 0 && target < count) {
-      data.push(axis.data[position]);
-      indptr.push(target);
-    }
-  });
-  return { ...axis, shape: [1, count], data, indptr, indices: [0, data.length] };
+/** Applies the same sparse structural operations used by Sheet dimension matrices. */
+export function editDocTableAxis(axis: TableAxisCSR, count: number, change: AxisChange): TableAxisCSR {
+  const matrix = createTableAxisDimensions(axis, axis.shape[1], axis.defaultValue);
+  // Normalize the persisted extent against the current logical grid before applying its edit.
+  resizeAxisLength(matrix, count);
+  if (change.delta > 0) matrix.addEmptyColumns(change.index, change.delta);
+  else if (change.delta < 0) matrix.deleteColumns(change.index, -change.delta);
+  return tableAxisData(matrix, axis.defaultValue);
+}
+
+function resizeAxisLength(matrix: DimensionsCSRMatrix, count: number): void {
+  const previous = matrix.shape[1];
+  if (count > previous) matrix.addEmptyColumns(previous, count - previous);
+  else if (count < previous) matrix.deleteColumns(count, previous - count);
 }

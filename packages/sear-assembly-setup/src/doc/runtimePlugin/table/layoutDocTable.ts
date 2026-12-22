@@ -8,7 +8,7 @@ import {
   type RichTextBlockBox,
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
-import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
+import { createTableAxisDimensions } from '@searsuite/sear-assembly-doc';
 import { type DocBlockContentLayout, type DocBlockLayoutInput } from '../../DocBlockLayoutRegistry';
 import { horizontalScrollbarHeight } from '@searsuite/sear-render-node';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';

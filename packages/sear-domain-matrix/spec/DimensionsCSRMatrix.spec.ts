@@ -30,6 +30,17 @@ describe('', () => {
     expect(matrix.getDimensionsMap()).toEqual(answer);
   });
 
+  it('invalidates cached dimension boundaries through shared sparse axis edits', () => {
+    const matrix = new DimensionsCSRMatrix(undefined, [1, 3]);
+    matrix.setDefaultValue(10);
+    matrix.addItem(0, 1, 30);
+    expect(matrix.getDimensionsMap()).toEqual([10, 40, 50]);
+    matrix.addEmptyColumns(1, 2);
+    expect(matrix.getDimensionsMap()).toEqual([10, 20, 30, 60, 70]);
+    matrix.deleteColumns(1, 2);
+    expect(matrix.getDimensionsMap()).toEqual([10, 40, 50]);
+  });
+
   it('does not allow a caller to change cached dimensions through a read result', () => {
     const matrix = new DimensionsCSRMatrix(void 0, [1, 2]);
     matrix.setDefaultValue(24);

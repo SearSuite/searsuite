@@ -303,6 +303,9 @@ importers:
       '@searsuite/sear-domain-doc-schema':
         specifier: workspace:*
         version: link:../sear-domain-doc-schema
+      '@searsuite/sear-domain-matrix':
+        specifier: workspace:*
+        version: link:../sear-domain-matrix
       '@searsuite/sear-domain-ot':
         specifier: workspace:*
         version: link:../sear-domain-ot
@@ -1131,6 +1134,9 @@ importers:
       '@searsuite/sear-foundation-error':
         specifier: workspace:*
         version: link:../sear-foundation-error
+      '@searsuite/sear-foundation-rect':
+        specifier: workspace:*
+        version: link:../sear-foundation-rect
       '@searsuite/sear-foundation-utils':
         specifier: workspace:*
         version: link:../sear-foundation-utils

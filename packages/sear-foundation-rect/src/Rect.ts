@@ -1,4 +1,5 @@
 import { SearError } from '@searsuite/sear-foundation-error';
+import { projectAxisInterval, type AxisChange } from './AxisChange';
 
 /**
  * A tuple representing a two-dimensional point in grid coordinates.
@@ -133,13 +134,7 @@ export class Rect {
    * @param rowIndex The inserted row index.
    */
   public addRow(rowIndex: number): this {
-    if (rowIndex <= this.getPoint(0)[0]) {
-      this.getPoint(0)[0]++;
-      this.getPoint(1)[0]++;
-    } else if (rowIndex > this.getPoint(0)[0] && rowIndex <= this.getPoint(1)[0]) {
-      this.getPoint(1)[0]++;
-    }
-    return this;
+    return this.#applyAxisChange(0, { index: rowIndex, delta: 1 });
   }
 
   /**
@@ -151,13 +146,7 @@ export class Rect {
    * @param rowIndex The removed row index.
    */
   public removeRow(rowIndex: number): this {
-    if (rowIndex < this.getPoint(0)[0]) {
-      this.getPoint(0)[0]--;
-      this.getPoint(1)[0]--;
-    } else if (rowIndex >= this.getPoint(0)[0] && rowIndex <= this.getPoint(1)[0]) {
-      this.getPoint(1)[0]--;
-    }
-    return this;
+    return this.#applyAxisChange(0, { index: rowIndex, delta: -1 });
   }
 
   /**
@@ -166,13 +155,7 @@ export class Rect {
    * @param colIndex The inserted column index.
    */
   public addCol(colIndex: number): this {
-    if (colIndex <= this.getPoint(0)[1]) {
-      this.getPoint(0)[1]++;
-      this.getPoint(1)[1]++;
-    } else if (colIndex > this.getPoint(0)[1] && colIndex <= this.getPoint(1)[1]) {
-      this.getPoint(1)[1]++;
-    }
-    return this;
+    return this.#applyAxisChange(1, { index: colIndex, delta: 1 });
   }
 
   /**
@@ -181,12 +164,16 @@ export class Rect {
    * @param colIndex The removed column index.
    */
   public removeCol(colIndex: number): this {
-    if (colIndex < this.getPoint(0)[1]) {
-      this.getPoint(0)[1]--;
-      this.getPoint(1)[1]--;
-    } else if (colIndex >= this.getPoint(0)[1] && colIndex <= this.getPoint(1)[1]) {
-      this.getPoint(1)[1]--;
-    }
+    return this.#applyAxisChange(1, { index: colIndex, delta: -1 });
+  }
+
+  #applyAxisChange(axis: 0 | 1, change: AxisChange): this {
+    const start = this.getPoint(0);
+    const end = this.getPoint(1);
+    // Rect stores inclusive coordinates; the common axis projection uses half-open intervals.
+    const [first, last] = projectAxisInterval(start[axis], end[axis] + 1, change);
+    if (first !== start[axis]) start[axis] = first;
+    if (last - 1 !== end[axis]) end[axis] = last - 1;
     return this;
   }
 

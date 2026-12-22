@@ -240,27 +240,7 @@ export class SheetCellMergePlugin extends Plugin<SheetCellMergePluginState> {
 }
 
 function applyStructureToRanges(ranges: Rect[], operation: MatrixStructureOTOperation<unknown>): void {
-  ranges.forEach((range) => {
-    const start = range.getPoint(0);
-    const end = range.getPoint(1);
-    if (
-      MatrixOTActionName.RowInsert in operation &&
-      operation.ri !== void 0 &&
-      operation.p[0] === end[0] &&
-      start[0] < end[0]
-    ) {
-      end[0] += 1;
-    } else if (
-      MatrixOTActionName.ColInsert in operation &&
-      operation.ci !== void 0 &&
-      operation.p[0] === end[1] &&
-      start[1] < end[1]
-    ) {
-      end[1] += 1;
-    } else {
-      RectOT.apply(range, [operation]);
-    }
-  });
+  ranges.forEach((range) => RectOT.apply(range, [operation]));
   for (let index = ranges.length - 1; index >= 0; index -= 1) {
     const range = ranges[index];
     const start = range?.getPoint(0);

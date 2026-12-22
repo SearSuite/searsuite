@@ -1,11 +1,9 @@
 import { DocSelectionType, DocSelectionUpdateMode, createDocTextSelectionState, getPrimaryDocSelection, isDocTextSelection, DocTableSelectionMode, docPathsEqual, isDocTableSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
-import { resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
 import { SheetAdditionalSelectionMode, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand, ReadSheetAxisDimensionsQuery, SheetResizeAxis } from '@searsuite/sear-plugin-resize';
-import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
-import { convertDocTableToSheet, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
+import { createTableAxisDimensions, convertDocTableToSheet, resolveDocTableSelectionRange, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
 import { SheetChangesObservation, type SheetChangesEvent } from '@searsuite/sear-assembly-sheet-kernel';
 import { ApplySheetCellProjectionsCommand, SheetDataPlugin, type SheetCellProjectionInput } from '@searsuite/sear-plugin-sheet-data';
 import { CellType } from '@searsuite/sear-domain-cell-types';

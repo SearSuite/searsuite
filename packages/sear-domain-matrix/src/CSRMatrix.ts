@@ -1,4 +1,5 @@
 import { SearError } from '@searsuite/sear-foundation-error';
+import { projectAxisIndex } from '@searsuite/sear-foundation-rect';
 import { SparseMatrix } from './SparseMatrix';
 import { MatrixOT, MatrixOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { BuildInStateName, type CSRMatrixData } from '@searsuite/sear-foundation-common';
@@ -582,39 +583,41 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
   public addColumn(targetIndex: number, col: (T | null)[]) {
     this.assertMutable();
     if (col.length !== this.numRows) throw new SearError('Number of inserted col elements must equal current numRows.');
+    if (col.every((value) => value === null || value === undefined)) return this.addEmptyColumns(targetIndex, 1);
+    assertColumnInsertion(targetIndex, 1, this.numCols);
 
-    for (let i = 0; i < col.length; i++) {
-      const currentRowIndptrs = this.indptr.slice(this.indices[i], this.indices[i + 1]);
-      if (col[i] !== null && col[i] !== undefined) {
-        if (currentRowIndptrs.length) {
-          let index = currentRowIndptrs.length - 1;
-          while (index >= 0) {
-            if (currentRowIndptrs[index] >= targetIndex) {
-              this.indptr[this.indices[i] + index]++;
-            } else {
-              break;
-            }
-            index--;
-          }
-          this.indptr.splice(this.indices[i] + index + 1, 0, targetIndex);
-          this.data.splice(this.indices[i] + index + 1, 0, col[i] as T);
-        } else {
-          this.indptr.splice(this.indices[i], 0, targetIndex);
-          this.data.splice(this.indices[i], 0, col[i] as T);
-        }
-
-        for (let j = i + 1; j < this.indices.length; j++) this.indices[j]++;
-      } else {
-        for (let m = this.indices[i]; m < this.indices[i + 1]; m++) {
-          if (this.indptr[m] >= targetIndex) this.indptr[m]++;
-        }
+    const change = { index: targetIndex, delta: 1 };
+    for (let row = 0; row < col.length; row++) {
+      const start = this.indices[row];
+      let position = this.indices[row + 1];
+      // Existing column coordinates in each row are ordered.
+      while (position > start && this.indptr[position - 1] >= targetIndex) {
+        position--;
+        this.indptr[position] = projectAxisIndex(this.indptr[position], change)!;
       }
+      const value = col[row];
+      if (value === null || value === undefined) continue;
+      this.indptr.splice(position, 0, targetIndex);
+      this.data.splice(position, 0, value);
+      for (let following = row + 1; following < this.indices.length; following++) this.indices[following]++;
     }
-
     this.numCols++;
     this.notifyListeners();
     return this;
   }
+
+  /** Inserts a contiguous block of implicit columns in time proportional to stored entries. */
+  public addEmptyColumns(targetIndex: number, count: number): this {
+    this.assertMutable();
+    assertColumnInsertion(targetIndex, count, this.numCols);
+    const change = { index: targetIndex, delta: count };
+    for (let index = 0; index < this.indptr.length; index++)
+      this.indptr[index] = projectAxisIndex(this.indptr[index], change)!;
+    this.numCols += count;
+    this.notifyListeners();
+    return this;
+  }
+
 
   /**
    * Deletes one or more columns from the matrix starting at the specified index.
@@ -628,14 +631,15 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
     this.assertMutable();
     if (!Number.isInteger(targetIndex) || !Number.isInteger(numDeleteColumns) || targetIndex < 0 || numDeleteColumns < 1 || targetIndex + numDeleteColumns > this.numCols) throw new SearError('NumDeleteColumns out of bounds');
 
+    const change = { index: targetIndex, delta: -numDeleteColumns };
     const nextData: T[] = [];
     const nextColumns: number[] = [];
     const nextRows = [0];
     for (let row = 0; row < this.numRows; row++) {
       for (let index = this.indices[row]; index < this.indices[row + 1]; index++) {
-        const column = this.indptr[index];
-        if (column >= targetIndex && column < targetIndex + numDeleteColumns) continue;
-        nextColumns.push(column >= targetIndex + numDeleteColumns ? column - numDeleteColumns : column);
+        const column = projectAxisIndex(this.indptr[index], change);
+        if (column === undefined) continue;
+        nextColumns.push(column);
         nextData.push(this.data[index]);
       }
       nextRows.push(nextData.length);
@@ -820,4 +824,10 @@ function freezeStoredValue(value: unknown, seen: WeakSet<object>): void {
   }
   Object.freeze(value);
   validatedFrozenValues.add(value);
+}
+
+function assertColumnInsertion(index: number, count: number, size: number): void {
+  if (!Number.isSafeInteger(index) || index < 0 || index > size ||
+      !Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(size + count))
+    throw new SearError('Column insertion out of bounds.');
 }

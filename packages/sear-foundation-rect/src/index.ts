@@ -12,6 +12,7 @@
  * value lookup.
  */
 export { Rect, expandGridSelection, createEmptyRect, createEmptyRectShape, type Point } from './Rect';
+export { projectAxisIndex, projectAxisInterval, type AxisChange } from './AxisChange';
 
 export { RangeRect } from './RangeRect';
 export { RangeRectManager } from './RangeRectManager';

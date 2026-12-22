@@ -23,6 +23,7 @@ import {
   defineDocQuery,
   type DocCommandBus,
   type DocQueryRegistry,
+  InsertRowCommand, InsertColumnCommand, DeleteRowCommand, DeleteColumnCommand,
 } from '@searsuite/sear-assembly-commands';
 import {
   DocPlugin,
@@ -57,7 +58,11 @@ import {
 import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
 import { Injectable, type Container } from '@searsuite/sear-foundation-di';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
-import { createHeadlessDocEditor } from '../src';
+import { createHeadlessDocEditor, createHeadlessEditor } from '../src';
+import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
+import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
+import { UndoSheetCommand, RedoSheetCommand } from '@searsuite/sear-plugin-history';
+import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 
 function documentOf(text: string): RichDocNode[] {
   return [
@@ -574,6 +579,14 @@ test('changes table grid shape atomically, rejects stale sources and undoes or r
 });
 
 
+function selectTableAxis(editor: ReturnType<typeof createHeadlessDocEditor>, mode: DocTableSelectionMode, start: number, end: number) {
+  const point = (index: number) => ({ row: mode === DocTableSelectionMode.Rows ? index : 0, column: mode === DocTableSelectionMode.Columns ? index : 0 });
+  const selection = { id: 'axis', groupId: 'axis', type: DocSelectionType.Table as const, tablePath: [0], mode, anchor: point(start), head: point(end) };
+  editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: { selectionId: selection.id,
+    anchor: { ...selection.anchor, type: DocSelectionPointType.Cell, tablePath: [0] },
+    head: { ...selection.head, type: DocSelectionPointType.Cell, tablePath: [0] } } } });
+}
+
 test('edits selected rows and columns through contextual Headless commands and history', () => {
   const cell = (text: string) => ({ type: DocTableNodeType.Cell, content: documentOf(text) });
   const table = DocNodeRegistry.create({ type: DocTableNodeType.Table, attrs: { rows: 4, columns: 4 },
@@ -583,16 +596,9 @@ test('edits selected rows and columns through contextual Headless commands and h
   try {
     const read = () => editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
     const original = read();
-    const select = (mode: DocTableSelectionMode, start: number, end: number) => {
-      const point = (index: number) => ({ row: mode === DocTableSelectionMode.Rows ? index : 0, column: mode === DocTableSelectionMode.Columns ? index : 0 });
-      const selection = { id: 'axis', groupId: 'axis', type: DocSelectionType.Table as const, tablePath: [0], mode, anchor: point(start), head: point(end) };
-      editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: { selectionId: selection.id,
-        anchor: { ...selection.anchor, type: DocSelectionPointType.Cell, tablePath: [0] },
-        head: { ...selection.head, type: DocSelectionPointType.Cell, tablePath: [0] } } } });
-    };
     const actions = () => editor.queries.run(ReadDocTableActionsQuery, undefined)?.actions ?? [];
     const texts = () => read().content!.map((row) => row.content!.map((cell) => paraText(cell.content![0])));
-    select(DocTableSelectionMode.Rows, 2, 1);
+    selectTableAxis(editor, DocTableSelectionMode.Rows, 2, 1);
     expect(actions().slice(0, 3).map((action) => action.commandId)).toEqual([InsertDocTableRowsAboveCommand.id, InsertDocTableRowsBelowCommand.id, DeleteDocTableRowsCommand.id]);
     expect(actions().find((action) => action.commandId === DeleteDocTableRowsCommand.id)).toMatchObject({ enabled: true, destructive: true });
     editor.commands.run(InsertDocTableRowsAboveCommand, undefined);
@@ -608,29 +614,99 @@ test('edits selected rows and columns through contextual Headless commands and h
     expect(read().content).toHaveLength(6);
     editor.commands.run(RedoDocCommand, undefined);
     expect(read()).toEqual(original);
-    select(DocTableSelectionMode.Rows, 2, 2);
+    selectTableAxis(editor, DocTableSelectionMode.Rows, 2, 2);
     editor.commands.run(InsertDocTableRowsBelowCommand, undefined);
     expect(texts().map((row) => row[0])).toEqual(['0:0', '1:0', '2:0', '', '3:0']);
     editor.commands.run(UndoDocCommand, undefined);
-    select(DocTableSelectionMode.Columns, 1, 2);
+    selectTableAxis(editor, DocTableSelectionMode.Columns, 1, 2);
     expect(actions().slice(0, 3).map((action) => action.commandId)).toEqual([InsertDocTableColumnsLeftCommand.id, InsertDocTableColumnsRightCommand.id, DeleteDocTableColumnsCommand.id]);
     editor.commands.run(InsertDocTableColumnsRightCommand, undefined);
     expect(texts()[0]).toEqual(['0:0', '0:1', '0:2', '', '', '0:3']);
     editor.commands.run(DeleteDocTableColumnsCommand, undefined);
     expect(read()).toEqual(original);
-    select(DocTableSelectionMode.Columns, 0, 0);
+    selectTableAxis(editor, DocTableSelectionMode.Columns, 0, 0);
     editor.commands.run(InsertDocTableColumnsLeftCommand, undefined);
     expect(texts()[0]).toEqual(['', '0:0', '0:1', '0:2', '0:3']);
-    select(DocTableSelectionMode.Columns, 0, 4);
+    selectTableAxis(editor, DocTableSelectionMode.Columns, 0, 4);
     expect(actions().find((action) => action.commandId === DeleteDocTableColumnsCommand.id)?.enabled).toBe(false);
     const before = read();
     editor.commands.run(DeleteDocTableColumnsCommand, undefined);
     editor.commands.run(DeleteDocTableRowsCommand, undefined);
     expect(read()).toBe(before);
-    select(DocTableSelectionMode.Columns, 1, 2);
+    selectTableAxis(editor, DocTableSelectionMode.Columns, 1, 2);
     editor.commands.run(DeleteDocTableColumnsCommand, undefined);
     expect(texts()[0]).toEqual(['', '0:2', '0:3']);
     editor.commands.run(UndoDocCommand, undefined);
     expect(read()).toEqual(before);
   } finally { editor.destroy(); }
+});
+
+
+test('Doc and Sheet apply equivalent sparse axis changes and merged geometry through their public commands', () => {
+  const state = createEmptySheetDocumentState(4, 4);
+  state.rowSizes.setDefaultValue(32);
+  state.columnSizes.setDefaultValue(120);
+  state.rowSizes.addItem(0, 1, 40);
+  state.rowSizes.addItem(0, 3, 48);
+  state.columnSizes.addItem(0, 1, 80);
+  state.columnSizes.addItem(0, 3, 200);
+  const axis = (matrix: DimensionsCSRMatrix) => ({ shape: [1, matrix.shape[1]],
+    defaultValue: matrix.getDefaultValue(), ...matrix.toCSRData() });
+  const cell = (text: string, attrs = {}) => ({ type: DocTableNodeType.Cell, attrs, content: documentOf(text) });
+  const row = (...content: ReturnType<typeof cell>[]) => ({ type: DocTableNodeType.Row, content });
+  const source = DocNodeRegistry.create({ type: DocTableNodeType.Table, attrs: { rows: 4, columns: 4,
+    rowHeights: axis(state.rowSizes), columnWidths: axis(state.columnSizes) }, content: [
+      row(cell('A'), cell('B'), cell('C'), cell('D')),
+      row(cell('E'), cell('merged', { rowspan: 2, colspan: 2 }), cell('H')),
+      row(cell('I'), cell('L')),
+      row(cell('M'), cell('N'), cell('O'), cell('P')),
+    ] });
+  const initial = convertDocTableToSheet(source);
+  state.sheetData = initial.sheetMatrix;
+  state.cellMerges = initial.cellMergeMatrix;
+  const doc = createHeadlessDocEditor({ documentState: { document: [source] } });
+  const sheet = createHeadlessEditor({ sheetState: state });
+  const originalDoc = doc.queries.run(ReadDocDocumentQuery, undefined).document[0];
+  const compare = () => {
+    const projected = convertDocTableToSheet(doc.queries.run(ReadDocDocumentQuery, undefined).document[0]);
+    const committed = sheet.commands.run(ExportSheetStateCommand, undefined).sheetState;
+    expect(projected.sheetMatrix.shape).toEqual(committed.sheetData.shape);
+    expect(projected.rowSizes).toEqual(axis(committed.rowSizes));
+    expect(projected.columnSizes).toEqual(axis(committed.columnSizes));
+    expect(projected.cellMergeMatrix.getRanges().map((range) => range.shape))
+      .toEqual(committed.cellMerges!.getRanges().map((range) => range.shape));
+  };
+  try {
+    compare();
+    selectTableAxis(doc, DocTableSelectionMode.Rows, 0, 0);
+    doc.commands.run(InsertDocTableRowsAboveCommand, undefined);
+    sheet.commands.run(InsertRowCommand, { index: 0 });
+    compare();
+    selectTableAxis(doc, DocTableSelectionMode.Columns, 0, 0);
+    doc.commands.run(InsertDocTableColumnsLeftCommand, undefined);
+    sheet.commands.run(InsertColumnCommand, { index: 0 });
+    compare();
+    selectTableAxis(doc, DocTableSelectionMode.Rows, 0, 1);
+    doc.commands.run(DeleteDocTableRowsCommand, undefined);
+    sheet.commands.run(DeleteRowCommand, { index: 0, count: 2 });
+    compare();
+    selectTableAxis(doc, DocTableSelectionMode.Columns, 0, 1);
+    doc.commands.run(DeleteDocTableColumnsCommand, undefined);
+    sheet.commands.run(DeleteColumnCommand, { index: 0, count: 2 });
+    compare();
+    for (let index = 0; index < 4; index++) {
+      doc.commands.run(UndoDocCommand, undefined);
+      sheet.commands.run(UndoSheetCommand, undefined);
+      compare();
+    }
+    expect(doc.queries.run(ReadDocDocumentQuery, undefined).document[0]).toEqual(originalDoc);
+    for (let index = 0; index < 4; index++) {
+      doc.commands.run(RedoDocCommand, undefined);
+      sheet.commands.run(RedoSheetCommand, undefined);
+      compare();
+    }
+  } finally {
+    doc.destroy();
+    sheet.destroy();
+  }
 });

@@ -1,6 +1,6 @@
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { docTextPoint, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
-import { ResizeDocTableCommand, resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
+import { createTableAxisDimensions, ResizeDocTableCommand, resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
 import { ReadDocCommittedStateQuery, ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import {
   DocTableAttribute,
@@ -39,7 +39,6 @@ import {
 } from '@searsuite/sear-render-node';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { type TextShaper } from '@searsuite/sear-render-metrics';
-import { createTableAxisDimensions } from '../../../createTableAxisDimensions';
 import { type DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
 import { type DocViewRuntime } from '../../DocViewContracts';

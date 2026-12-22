@@ -1,7 +1,10 @@
 import { DocTransaction } from '@searsuite/sear-domain-commands';
 import { DocNodeRegistry, DocTableCellAttribute, DocTableNodeType, type RichDocNode, registerTableDocNodes, resolveDocTableGrid, paraText } from '@searsuite/sear-domain-doc';
 import { RichDocOT, RichDocOTActionName } from '@searsuite/sear-domain-ot';
-import { editDocTableGrid, type DocTableAxisChange } from '../src/blockPlugin/table/DocTableGridEdit';
+import { type AxisChange } from '@searsuite/sear-foundation-rect';
+import { editDocTableGrid } from '../src/blockPlugin/table/DocTableGridEdit';
+import { sliceDocTableAxis } from '../src/blockPlugin/table/DocTableStructure';
+import { type TableAxisCSR } from '@searsuite/sear-domain-doc';
 
 const nodes = new DocNodeRegistry();
 registerTableDocNodes(nodes);
@@ -18,7 +21,7 @@ function fixture() {
   ] });
 }
 const unchanged = { index: 0, delta: 0 };
-function edit(table: RichDocNode, rows: DocTableAxisChange, columns: DocTableAxisChange) {
+function edit(table: RichDocNode, rows: AxisChange, columns: AxisChange) {
   const transaction = new DocTransaction();
   editDocTableGrid(transaction, table, [0], resolveDocTableGrid(table), rows, columns, nodes);
   const operations = transaction.steps.flatMap((step) => step.ops);
@@ -62,6 +65,17 @@ describe('Doc table logical axis edits', () => {
     expect(resolveDocTableGrid(result).rows[2].cells.find((entry) => entry.end - entry.start === 2)).toMatchObject({ start: 3, end: 5 });
     expect(result.content[1].content[2].attrs).toEqual({ rowspan: 2 });
     expect(texts(result)).toEqual([['', '', '', '', ''], ['A', '', 'B', 'C', ''], ['', '', 'D']]);
+  });
+
+  it('uses matrix operations to slice dimensions and extend missing implicit widths', () => {
+    const source: TableAxisCSR = { shape: [1, 4], defaultValue: 32, data: [40, 60], indices: [0, 2], indptr: [1, 3] };
+    expect(sliceDocTableAxis(source, 1, 5)).toEqual({ shape: [1, 5], defaultValue: 32, data: [40, 60], indices: [0, 2], indptr: [0, 2] });
+    expect(sliceDocTableAxis(source, 5, 6)).toEqual({ shape: [1, 2], defaultValue: 32, data: [], indices: [0, 0], indptr: [] });
+    expect(source.indptr).toEqual([1, 3]);
+    const table = fixture();
+    table.attrs['columnWidths'] = { shape: [1, 2], defaultValue: 32, data: [40], indices: [0, 1], indptr: [1] };
+    const result = edit(table, unchanged, { index: 3, delta: 2 });
+    expect(result.attrs['columnWidths']).toEqual({ shape: [1, 6], defaultValue: 32, data: [40], indices: [0, 1], indptr: [1] });
   });
 
   it('removes a fully covered merge and preserves untouched rows and cells', () => {

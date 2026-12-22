@@ -11,6 +11,35 @@ describe('', () => {
     expect([columns.getItem(0, 0), columns.getItem(1, 0)]).toEqual([0, false]);
   });
 
+  it('shares sparse column insertion between single and bulk implicit columns', () => {
+    const matrix = CSRMatrix.fromRowEntries([3, 7], [[0, 1, 12], [0, 4, 50], [2, 6, 90]]);
+    const before = matrix.toCSRData();
+    const single = matrix.clone();
+    for (let i = 0; i < 3; i++) single.addColumn(2, [null, null, null]);
+    matrix.addEmptyColumns(2, 3);
+    expect(matrix.shape).toEqual([3, 10]);
+    expect(matrix.toCSRData()).toEqual(single.toCSRData());
+    expect(matrix.toCSRData()).toEqual({ data: [12, 50, 90], indices: [0, 2, 2, 3], indptr: [1, 7, 9] });
+    matrix.deleteColumns(2, 3);
+    expect(matrix.toCSRData()).toEqual(before);
+    expect(() => matrix.addEmptyColumns(-1, 1)).toThrow();
+    expect(() => matrix.addEmptyColumns(8, 1)).toThrow();
+    expect(() => matrix.addEmptyColumns(0, 0)).toThrow();
+    expect(matrix.toCSRData()).toEqual(before);
+  });
+
+  it('inserts a million implicit dimension slots without materializing values', () => {
+    const matrix = new CSRMatrix<number>(undefined, [1, 1_000_000]);
+    matrix.setDefaultValue(32);
+    matrix.addItem(0, 999_999, 60);
+    matrix.addEmptyColumns(10, 1_000_000);
+    expect(matrix.shape).toEqual([1, 2_000_000]);
+    expect(matrix.toCSRData()).toEqual({ data: [60], indices: [0, 1], indptr: [1_999_999] });
+    expect(matrix.getItem(0, 500_000)).toBe(32);
+    matrix.deleteColumns(10, 1_000_000);
+    expect(matrix.getItem(0, 999_999)).toBe(60);
+  });
+
   it('deletes every requested column while retaining row boundaries', () => {
     const matrix = new CSRMatrix<string>(undefined, [2, 5]);
     for (let col = 0; col < 5; col++) matrix.addItem(0, col, `a${col}`);
