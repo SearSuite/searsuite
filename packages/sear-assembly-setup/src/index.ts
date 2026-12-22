@@ -321,3 +321,6 @@ export { BoardGridView } from './board/runtimePlugin/grid/BoardGridView';
 export { BoardDocView } from './board/runtimePlugin/doc/BoardDocView';
 export { BoardSheetView } from './board/runtimePlugin/sheet/BoardSheetView';
 export { BoardNestedView } from './board/runtimePlugin/board/BoardNestedView';
+export { BoardSelectionView } from './board/runtimePlugin/selection/BoardSelectionView';
+export * from './board/runtimePlugin/selection/BoardSelectionCommands';
+export { BoardResizeCorner } from './board/runtimePlugin/selection/BoardSelectionGeometry';

@@ -1,5 +1,7 @@
 /** Pointer position normalized to the editor render root's view coordinates. */
 export interface PointerCapturePoint {
+  /** Shift modifier at the captured event, when available. */
+  readonly shiftKey?: boolean;
   readonly view: {
     readonly x: number;
     readonly y: number;
@@ -12,6 +14,8 @@ export interface PointerCaptureHandlers {
   readonly onMove?: (event: PointerCapturePoint) => void;
   /** Receives the release that ends the capture session. */
   readonly onRelease: (event: PointerCapturePoint) => void;
+  /** Receives host cancellation without committing the gesture. */
+  readonly onCancel?: () => void;
 }
 
 /** Platform-neutral, editor-local host-wide pointer capture contract. */

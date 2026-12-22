@@ -1,5 +1,10 @@
-import { sameBoardResource, type BoardDocumentState } from '@searsuite/sear-domain-board';
-import { PositionRect } from '@searsuite/sear-foundation-rect';
+import {
+  sameBoardResource,
+  validateBoardNode,
+  type BoardDocumentState,
+  type BoardNode,
+} from '@searsuite/sear-domain-board';
+import { PositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
@@ -12,11 +17,12 @@ import {
   projectViewToWorld,
   type EventWithOffset,
 } from '@searsuite/sear-render-context';
-import { SceneGraph, type NodeProperties, type Tree } from '@searsuite/sear-render-node';
+import { SceneGraph, type Node, type NodeProperties, type Tree } from '@searsuite/sear-render-node';
 import { type ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { type BoardPresentationExtension, type BoardViewFrame } from './BoardPresentationExtension';
 import { type BoardCamera } from './BoardCamera';
 import { BoardRenderNode } from './BoardRenderNode';
+import { getBoardCardPaintOutset } from './BoardCardStyle';
 import { type FrameDirtyTracker } from '@searsuite/sear-render-node';
 
 /** Board presentation consumes committed placements and projects the unbounded camera. */
@@ -60,7 +66,27 @@ export class SearCoreBoard {
   /** Reconciles only changed spatial records and grows the spatial index to negative coordinates as needed. */
   public reconcile(state: BoardDocumentState): void {
     this.#assertWrite?.();
-    const nodes = state.nodes.filter((node) => this.embeddedViews.has(node.type));
+    const projections: BoardPresentationExtension[] = [];
+    this.extensions.forEach((view) => {
+      if (view.projectPlacement) projections.push(view);
+    });
+    const nodes = state.nodes
+      .filter((node) => this.embeddedViews.has(node.type))
+      .map((placement) => {
+        let projected = placement;
+        for (const view of projections) {
+          const bounds = view.projectPlacement?.({ ...projected });
+          if (bounds)
+            projected = validateBoardNode({
+              ...projected,
+              x: bounds.x,
+              y: bounds.y,
+              width: bounds.width,
+              height: bounds.height,
+            });
+        }
+        return projected;
+      });
     this.expandSceneBoundary(nodes);
     const remaining = new Set(this.#nodes.keys());
     for (const node of nodes) {
@@ -104,6 +130,23 @@ export class SearCoreBoard {
   /** Returns detached frame geometry for feature view projections. */
   public readFrame(): BoardViewFrame {
     return { camera: this.camera.read(), viewport: { ...this.viewport } };
+  }
+
+  /** Reads detached projected placement geometry, using the same scene entries as drawing. */
+  public readPlacement(id: string): BoardNode | undefined {
+    const placement = this.#nodes.get(id)?.node;
+    return placement && { ...placement };
+  }
+
+  /** Resolves the placement associated with a hit-tested scene target. */
+  public readPlacementTarget(target: Node<NodeProperties> | null): BoardNode | undefined {
+    return target instanceof BoardRenderNode ? { ...target.node } : undefined;
+  }
+
+  /** Queries rendered placements in a world-space region, in drawing order. */
+  public queryPlacements(bounds: PositionRectProps): readonly BoardNode[] {
+    const region = new PositionRect<HexColor>(bounds.x, bounds.y, bounds.width, bounds.height);
+    return this.stage.query(region).flatMap((node) => (node instanceof BoardRenderNode ? [{ ...node.node }] : []));
   }
 
   /** Dispatches normalized pointer events in view registration order. */
@@ -168,8 +211,23 @@ export class SearCoreBoard {
     });
     context.setTransform(1, 0, 0, 1, -x, -y);
     try {
-      const visible = new PositionRect<HexColor>(x, y, width / zoom, height / zoom);
+      const outset = getBoardCardPaintOutset(zoom);
+      const visible = new PositionRect<HexColor>(
+        x - outset,
+        y - outset,
+        width / zoom + 2 * outset,
+        height / zoom + 2 * outset,
+      );
       for (const node of this.stage.query(visible)) node.drawScene(context);
+      this.extensions.forEach((view) => {
+        if (!view.paintOverlay) return;
+        context.save();
+        try {
+          view.paintOverlay(context, frame);
+        } finally {
+          context.restore();
+        }
+      });
     } finally {
       context.setTransform(1, 0, 0, 1, 0, 0);
       this.dirty.clear();

@@ -1,0 +1,449 @@
+import { ReadBoardDocumentQuery, ReadBoardNodeQuery, UpdateBoardNodesCommand } from '@searsuite/sear-assembly-board';
+import { type BoardCommandBus, type QueryRegistry } from '@searsuite/sear-assembly-commands';
+import { type BoardViewFrame, type SearCoreBoard } from '@searsuite/sear-assembly-core';
+import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { validateBoardNode, type BoardNode } from '@searsuite/sear-domain-board';
+import { Injectable } from '@searsuite/sear-foundation-di';
+import { SearError } from '@searsuite/sear-foundation-error';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
+import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
+import {
+  appendCirclePath,
+  EmbeddedEditorViewRegistry,
+  projectViewToWorld,
+  type CoordinatePoint,
+  type RenderContext,
+} from '@searsuite/sear-render-context';
+import { CursorEngine, CursorToken } from '@searsuite/sear-render-cursor';
+import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
+import { type KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
+import { type NodeProperties } from '@searsuite/sear-render-node';
+import { type BoardViewRuntime, BoardView, type BoardViewSetupContext } from '../../BoardView';
+import { RenderBoardCommand } from '../../BoardViewCommands';
+import {
+  type BeginBoardGesture,
+  type BoardPointerPosition,
+  BeginBoardGestureCommand,
+  UpdateBoardGestureCommand,
+  EndBoardGestureCommand,
+  CancelBoardGestureCommand,
+  SetBoardSelectionCommand,
+  ReadBoardSelectionQuery,
+  BoardSelectionObservation,
+  MoveBoardSelectionCommand,
+} from './BoardSelectionCommands';
+import {
+  BoardResizeCorner,
+  boardResizeCorners,
+  boardMarqueeBounds,
+  boardSelectionBounds,
+  hitBoardResizeCorner,
+  moveBoardSelection,
+  resizeBoardSelection,
+} from './BoardSelectionGeometry';
+
+const selectionColor = '#3267fa';
+const handleRadius = 6;
+const handleHitRadius = handleRadius + 4;
+const dragThreshold = 3;
+
+type TransformGesture = {
+  readonly kind: 'move' | 'resize';
+  readonly start: CoordinatePoint;
+  readonly nodes: readonly BoardNode[];
+  readonly corner?: BoardResizeCorner;
+  readonly clickId?: string;
+};
+type MarqueeGesture = {
+  readonly kind: 'marquee';
+  readonly start: CoordinatePoint;
+  readonly initialSelection: readonly string[];
+  readonly extend: boolean;
+};
+type Gesture = TransformGesture | MarqueeGesture;
+type PointerEvent = EventWithOffsetAndTarget<NodeProperties>;
+
+/** Optional Board selection, marquee, placement movement and corner resizing. */
+@Injectable()
+export class BoardSelectionView extends BoardView {
+  public static readonly symbol = Symbol.for('BoardSelectionView');
+  readonly #listeners = new Set<(ids: readonly string[]) => void>();
+  #runtime!: BoardViewRuntime;
+  #core!: SearCoreBoard;
+  #pointer?: PointerCapture;
+  #resources!: EmbeddedEditorViewRegistry;
+  #disposeResourceRemoval: (() => void) | undefined;
+  #cursor?: CursorEngine;
+  #releaseCapture: (() => void) | undefined;
+  #selected: readonly string[] = [];
+  #gesture: Gesture | undefined;
+  #preview = new Map<string, PositionRectProps>();
+  #marquee: PositionRectProps | undefined;
+  #dragged = false;
+
+  public constructor() {
+    super(new PluginKey('BoardSelectionView'));
+  }
+
+  public configure({ container, core, runtime }: BoardViewSetupContext): void {
+    this.#core = core;
+    this.#runtime = runtime;
+    this.#resources = container.resolve(EmbeddedEditorViewRegistry.symbol);
+    this.#disposeResourceRemoval = this.#resources.subscribeRemovals(() => {
+      this.#clearGesture();
+      this.#pruneSelection();
+    });
+    if (runtime.renderOnly) return;
+    if (container.hasBinding(PointerCapture.symbol)) this.#pointer = container.resolve(PointerCapture.symbol);
+    if (container.hasBinding(CursorEngine.symbol)) this.#cursor = container.resolve(CursorEngine.symbol);
+  }
+
+  public initialize(): void {
+    this.#cursor?.mount(this.#runtime.render.context.getRoot());
+  }
+
+  public registerCommands(commands: BoardCommandBus): void {
+    commands.register(SetBoardSelectionCommand, (ids) => {
+      this.#clearGesture();
+      this.#setSelection([...new Set(ids)].filter((id) => this.#core.readPlacement(id) !== undefined));
+      this.#render();
+    });
+    commands.register(BeginBoardGestureCommand, (input) => this.#begin(input));
+    commands.register(UpdateBoardGestureCommand, (input) => this.#update(input));
+    commands.register(EndBoardGestureCommand, (input) => this.#end(input));
+    commands.register(CancelBoardGestureCommand, () => this.#cancel());
+    commands.register(MoveBoardSelectionCommand, (delta) => {
+      this.#validatePoint(delta);
+      if (this.#gesture) return;
+      this.#commit(moveBoardSelection(this.#readSelectedNodes(), delta));
+    });
+  }
+
+  public registerQueries(queries: QueryRegistry): void {
+    queries.register(ReadBoardSelectionQuery, () => [...this.#selected]);
+  }
+
+  public registerObservations(observations: ObservationRegistry): void {
+    observations.register(BoardSelectionObservation, {
+      getSnapshot: () => [...this.#selected],
+      subscribe: (listener) => {
+        this.#listeners.add(listener);
+        return () => this.#listeners.delete(listener);
+      },
+    });
+  }
+
+  public registerKeyboardHandlers(router: KeyboardRouter): void | (() => void) {
+    const nudge = (x: number, y: number) => (shift: boolean, primary: boolean, alt?: boolean) => {
+      if (primary || alt) return;
+      const step = shift ? 10 : 1;
+      this.#runtime.commands.run(MoveBoardSelectionCommand, { x: x * step, y: y * step });
+    };
+    return router.subscribe({
+      onEscape: () => {
+        if (!this.#gesture && !this.#selected.length) return false;
+        this.#runtime.commands.run(CancelBoardGestureCommand, undefined);
+        return true;
+      },
+      onSelectAll: () => {
+        const ids = this.#runtime.queries.run(ReadBoardDocumentQuery, undefined).nodes.map((node) => node.id);
+        this.#runtime.commands.run(SetBoardSelectionCommand, ids);
+      },
+      onArrowLeft: nudge(-1, 0),
+      onArrowRight: nudge(1, 0),
+      onArrowUp: nudge(0, -1),
+      onArrowDown: nudge(0, 1),
+    });
+  }
+
+  public onMouseDown(_core: SearCoreBoard, { origin, target }: PointerEvent): boolean | void {
+    if (origin.button !== undefined && origin.button !== 0) return;
+    const view = { x: origin.offsetX, y: origin.offsetY };
+    const corner = this.#hitCorner(view);
+    const placement = this.#core.readPlacementTarget(target);
+    this.#runtime.commands.run(BeginBoardGestureCommand, {
+      view,
+      shiftKey: origin.shiftKey === true || origin.metaKey === true,
+      ...(corner ? { corner } : placement ? { targetId: placement.id } : {}),
+    });
+    return false;
+  }
+
+  public onMouseMove(_core: SearCoreBoard, { origin, target }: PointerEvent): void {
+    const view = { x: origin.offsetX, y: origin.offsetY };
+    if (this.#gesture) {
+      // Host-wide capture handles movement and release, including outside the canvas.
+      if (!this.#pointer)
+        this.#runtime.commands.run(UpdateBoardGestureCommand, { view, shiftKey: origin.shiftKey === true });
+      return;
+    }
+    const corner = this.#hitCorner(view);
+    this.#cursor?.apply(
+      corner
+        ? this.#resizeCursor(corner)
+        : this.#core.readPlacementTarget(target)
+        ? CursorToken.Move
+        : CursorToken.Default,
+    );
+  }
+
+  public onMouseUp(_core: SearCoreBoard, { origin }: PointerEvent): void {
+    if (this.#gesture && !this.#pointer)
+      this.#runtime.commands.run(EndBoardGestureCommand, {
+        view: { x: origin.offsetX, y: origin.offsetY },
+        shiftKey: origin.shiftKey === true,
+      });
+  }
+
+  public onMouseLeave(): void {
+    if (!this.#gesture) this.#cursor?.apply(CursorToken.Default);
+  }
+
+  public projectPlacement(placement: BoardNode): PositionRectProps | undefined {
+    const bounds = this.#preview.get(placement.id);
+    return bounds && { ...bounds };
+  }
+
+  public paintOverlay(context: RenderContext, { camera }: BoardViewFrame): void {
+    const nodes = this.#selected.flatMap((id) => {
+      const placement = this.#core.readPlacement(id);
+      return placement ? [placement] : [];
+    });
+    const bounds = boardSelectionBounds(nodes);
+    if (bounds && !this.#marquee) {
+      context.setFillStyle(selectionColor);
+      context.setStrokeStyle('#ffffff');
+      context.setLineWidth(1 / camera.zoom);
+      for (const corner of boardResizeCorners) {
+        context.beginPath();
+        appendCirclePath(
+          context,
+          bounds.x + corner.x * bounds.width,
+          bounds.y + corner.y * bounds.height,
+          handleRadius / camera.zoom,
+        );
+        context.fill();
+        context.stroke();
+      }
+    }
+    if (this.#marquee) {
+      const { x, y, width, height } = this.#marquee;
+      context.beginPath();
+      context.rect(x, y, width, height);
+      context.setFillStyle('rgba(50,103,250,0.12)');
+      context.fill();
+      context.setStrokeStyle(selectionColor);
+      context.setLineWidth(1 / camera.zoom);
+      context.stroke();
+    }
+  }
+
+  public onCommit(): void {
+    // An independently committed change invalidates a gesture's original geometry.
+    this.#clearGesture();
+    this.#pruneSelection();
+  }
+
+  public destroyView(): void {
+    this.#disposeResourceRemoval?.();
+    this.#clearGesture();
+    this.#cursor?.unmount();
+    this.#listeners.clear();
+  }
+
+  #begin(input: BeginBoardGesture): void {
+    this.assertRuntimeWriteAllowed();
+    this.#validatePoint(input.view);
+    if (input.corner && !boardResizeCorners.some(({ corner }) => corner === input.corner))
+      throw new SearError('Invalid Board resize corner.', { corner: input.corner });
+    this.#clearGesture();
+    const start = this.#world(input.view);
+    const target = input.targetId && this.#core.readPlacement(input.targetId);
+    if (input.corner && this.#readSelectedNodes().length) {
+      this.#gesture = { kind: 'resize', start, nodes: this.#readSelectedNodes(), corner: input.corner };
+      this.#cursor?.apply(this.#resizeCursor(input.corner));
+    } else if (target) {
+      const selected = this.#selected.includes(target.id);
+      if (input.shiftKey) {
+        this.#setSelection(selected ? this.#selected.filter((id) => id !== target.id) : [...this.#selected, target.id]);
+        if (selected) {
+          this.#render();
+          return;
+        }
+      } else if (!selected) this.#setSelection([target.id]);
+      this.#gesture = {
+        kind: 'move',
+        start,
+        nodes: this.#readSelectedNodes(),
+        ...(input.shiftKey ? {} : { clickId: target.id }),
+      };
+      this.#cursor?.apply(CursorToken.Move);
+    } else {
+      const initialSelection = this.#selected;
+      if (!input.shiftKey) this.#setSelection([]);
+      this.#gesture = { kind: 'marquee', start, initialSelection, extend: input.shiftKey === true };
+    }
+    this.#render();
+    try {
+      this.#releaseCapture = this.#pointer?.start({
+        onMove: (point) => this.#runtime.commands.run(UpdateBoardGestureCommand, point),
+        onRelease: (point) => this.#runtime.commands.run(EndBoardGestureCommand, point),
+        onCancel: () => this.#runtime.commands.run(CancelBoardGestureCommand, undefined),
+      });
+    } catch (error) {
+      this.#cancel();
+      throw error;
+    }
+  }
+
+  #update(input: BoardPointerPosition, redraw = true): void {
+    this.assertRuntimeWriteAllowed();
+    const gesture = this.#gesture;
+    if (!gesture) return;
+    this.#validatePoint(input.view);
+    const point = this.#world(input.view);
+    const delta = { x: point.x - gesture.start.x, y: point.y - gesture.start.y };
+    if (!this.#dragged && Math.hypot(delta.x, delta.y) * this.#core.readFrame().camera.zoom < dragThreshold) return;
+    this.#dragged = true;
+    if (gesture.kind === 'marquee') {
+      this.#marquee = boardMarqueeBounds(gesture.start, point);
+      const enclosed = this.#core.queryPlacements(this.#marquee).map((node) => node.id);
+      this.#setSelection([...new Set([...(gesture.extend ? gesture.initialSelection : []), ...enclosed])]);
+    } else if (gesture.kind === 'resize') {
+      this.#preview = resizeBoardSelection(
+        gesture.nodes,
+        boardSelectionBounds(gesture.nodes)!,
+        gesture.corner!,
+        delta,
+        input.shiftKey === true,
+      );
+    } else {
+      this.#preview = moveBoardSelection(gesture.nodes, delta);
+    }
+    if (gesture.kind !== 'marquee') {
+      try {
+        for (const node of gesture.nodes) validateBoardNode({ ...node, ...this.#preview.get(node.id) });
+      } catch (error) {
+        this.#cancel();
+        throw error;
+      }
+    }
+    if (redraw) this.#render();
+  }
+
+  #end(input: BoardPointerPosition): void {
+    this.assertRuntimeWriteAllowed();
+    const gesture = this.#gesture;
+    if (!gesture) return;
+    this.#update(input, false);
+    const preview = this.#preview;
+    if (!this.#dragged && gesture.kind === 'move' && gesture.clickId) this.#setSelection([gesture.clickId]);
+    this.#clearGesture();
+    try {
+      if (this.#commit(preview)) return;
+    } catch (error) {
+      this.#render();
+      throw error;
+    }
+    this.#render();
+  }
+
+  #cancel(): void {
+    this.assertRuntimeWriteAllowed();
+    const gesture = this.#gesture;
+    this.#clearGesture();
+    if (gesture?.kind === 'marquee') this.#setSelection(gesture.initialSelection);
+    else if (!gesture) this.#setSelection([]);
+    this.#render();
+  }
+
+  #clearGesture(): void {
+    this.#releaseCapture?.();
+    this.#releaseCapture = undefined;
+    this.#gesture = undefined;
+    this.#preview = new Map();
+    this.#marquee = undefined;
+    this.#dragged = false;
+    this.#cursor?.apply(CursorToken.Default);
+  }
+
+  #setSelection(ids: readonly string[]): void {
+    this.assertRuntimeWriteAllowed();
+    if (ids.length === this.#selected.length && ids.every((id, index) => id === this.#selected[index])) return;
+    this.#selected = [...ids];
+    this.#runtime.commands.runWithoutMutationAuthority(() => {
+      for (const listener of this.#listeners) {
+        try {
+          listener([...this.#selected]);
+        } catch (error) {
+          this.#runtime.platform.warn('Board selection listener failed.', error);
+        }
+      }
+    });
+  }
+
+  #pruneSelection(): void {
+    this.#setSelection(
+      this.#selected.filter((id) => {
+        const node = this.#runtime.queries.run(ReadBoardNodeQuery, id);
+        return node !== null && this.#resources.has(node.type);
+      }),
+    );
+  }
+
+  #readSelectedNodes(): BoardNode[] {
+    return this.#selected.flatMap((id) => {
+      const node = this.#runtime.queries.run(ReadBoardNodeQuery, id);
+      return node ? [node] : [];
+    });
+  }
+
+  #commit(preview: ReadonlyMap<string, PositionRectProps>): boolean {
+    const updates = [...preview].flatMap(([id, geometry]) => {
+      const original = this.#runtime.queries.run(ReadBoardNodeQuery, id);
+      return original &&
+        (original.x !== geometry.x ||
+          original.y !== geometry.y ||
+          original.width !== geometry.width ||
+          original.height !== geometry.height)
+        ? [{ id, geometry }]
+        : [];
+    });
+    if (!updates.length) return false;
+    this.#runtime.commands.run(UpdateBoardNodesCommand, updates);
+    return true;
+  }
+
+  #world(view: CoordinatePoint): CoordinatePoint {
+    const { camera } = this.#core.readFrame();
+    const point = projectViewToWorld(view, camera, camera.zoom);
+    this.#validatePoint(point);
+    return point;
+  }
+
+  #hitCorner(view: CoordinatePoint): BoardResizeCorner | undefined {
+    const bounds = boardSelectionBounds(
+      this.#selected.flatMap((id) => {
+        const node = this.#core.readPlacement(id);
+        return node ? [node] : [];
+      }),
+    );
+    return (
+      bounds && hitBoardResizeCorner(bounds, this.#world(view), handleHitRadius / this.#core.readFrame().camera.zoom)
+    );
+  }
+
+  #resizeCursor(corner: BoardResizeCorner): CursorToken {
+    return corner === BoardResizeCorner.TopLeft || corner === BoardResizeCorner.BottomRight
+      ? CursorToken.DiagonalResizeNWSE
+      : CursorToken.DiagonalResizeNESW;
+  }
+
+  #validatePoint(point: CoordinatePoint): void {
+    if (![point.x, point.y].every(Number.isFinite)) throw new SearError('Invalid Board pointer position.', { point });
+  }
+
+  #render(): void {
+    this.#runtime.commands.run(RenderBoardCommand, undefined);
+  }
+}

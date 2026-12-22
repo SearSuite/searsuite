@@ -1,3 +1,5 @@
+import { type BoardNode } from '@searsuite/sear-domain-board';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type BoardPluginRuntime } from '@searsuite/sear-assembly-board';
 import { type BoardPresentationExtension, type BoardViewFrame, SearCoreBoard } from '@searsuite/sear-assembly-core';
 import { type Container } from '@searsuite/sear-foundation-di';
@@ -10,6 +12,7 @@ import {
   type SessionStateRegistry,
 } from '@searsuite/sear-assembly-plugin';
 import { type BoardCommandBus, type QueryRegistry } from '@searsuite/sear-assembly-commands';
+import { type KeyboardRouter } from '@searsuite/sear-render-input';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 
 /** Presentation services without direct access to business transaction authority. */
@@ -49,10 +52,14 @@ export abstract class BoardView
   public registerObservations?(observations: ObservationRegistry): void;
   public registerSessionState?(registry: SessionStateRegistry): void;
   public registerCapabilities?(registry: RuntimeCapabilityRegistry): void;
+  /** Contributes keyboard intents using the host's existing key router. */
+  public registerKeyboardHandlers?(router: KeyboardRouter): void | (() => void);
   public initialize?(context: BoardViewSetupContext): void;
   public start?(context: BoardViewSetupContext): void;
   public destroyView?(): void;
   public paintBackground?(context: RenderContext, frame: BoardViewFrame): void;
+  public projectPlacement?(placement: BoardNode): PositionRectProps | undefined;
+  public paintOverlay?(context: RenderContext, frame: BoardViewFrame): void;
 }
 
 export interface BoardViewImplementation<T extends BoardView = BoardView> {

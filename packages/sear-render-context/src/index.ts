@@ -58,3 +58,6 @@ export { EmbeddedEditorViewRegistry } from './EmbeddedEditorViewRegistry';
 export { EmbeddedEditorViewSlot } from './EmbeddedEditorViewSlot';
 
 export { appendCirclePath } from './appendCirclePath';
+
+export { appendRoundedRectPath } from './appendRoundedRectPath';
+export { paintRoundedRectShadow, type RoundedRectShadow } from './paintRoundedRectShadow';

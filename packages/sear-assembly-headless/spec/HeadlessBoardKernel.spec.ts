@@ -12,6 +12,7 @@ import {
   ReadBoardResourceQuery,
   RemoveBoardNodeCommand,
   UpdateBoardNodeCommand,
+  UpdateBoardNodesCommand,
 } from '@searsuite/sear-assembly-board';
 import {
   BoardOT,
@@ -113,6 +114,47 @@ describe('Headless Board composition', () => {
     expect(left.queries.run(ReadBoardNodeQuery, node.id)).toEqual({ ...node, x: -50 });
     left.destroy();
     right.destroy();
+  });
+
+  it('atomically updates multiple placements through the existing Board OT owner', () => {
+    const first = {
+      id: 'a',
+      type: BoardNodeType.Doc,
+      resourceId: 'doc',
+      x: 10,
+      y: 20,
+      width: 60,
+      height: 80,
+      zIndex: 0,
+    };
+    const second = { ...first, id: 'b', x: 100 };
+    const editor = createHeadlessBoardEditor({ documentState: { nodes: [first, second] } });
+    const changes = jest.fn();
+    editor.observations.subscribe(BoardChangesObservation, changes);
+    expect(() =>
+      editor.commands.run(UpdateBoardNodesCommand, [
+        { id: 'a', geometry: { x: 50 } },
+        { id: 'b', geometry: { width: 0 } },
+      ]),
+    ).toThrow();
+    expect(() =>
+      editor.commands.run(UpdateBoardNodesCommand, [
+        { id: 'a', geometry: { x: 50 } },
+        { id: 'a', geometry: { x: 60 } },
+      ]),
+    ).toThrow(/Duplicate/);
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [first, second] });
+    expect(changes).not.toHaveBeenCalled();
+    editor.commands.run(UpdateBoardNodesCommand, [
+      { id: 'a', geometry: { x: 50 } },
+      { id: 'b', geometry: { x: 140 } },
+    ]);
+    expect(changes).toHaveBeenCalledTimes(1);
+    const operations = changes.mock.calls[0]![0].operations;
+    expect(operations).toHaveLength(2);
+    editor.commands.run(ApplyBoardOperationsCommand, BoardOT.invert(operations));
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [first, second] });
+    editor.destroy();
   });
 
   it('persists an optional Board block in a Headless Doc without presentation dependencies', () => {

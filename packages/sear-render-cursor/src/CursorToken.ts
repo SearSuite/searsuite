@@ -8,6 +8,8 @@ export const CursorToken = {
   ColumnSelect: 'col-select',
   RowResize: 'row-resize',
   ColumnResize: 'col-resize',
+  DiagonalResizeNWSE: 'nwse-resize',
+  DiagonalResizeNESW: 'nesw-resize',
   Move: 'move',
   Grab: 'grab',
   Grabbing: 'grabbing',

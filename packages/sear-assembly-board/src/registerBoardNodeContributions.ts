@@ -17,6 +17,8 @@ import {
   ReadBoardResourceQuery,
   RemoveBoardNodeCommand,
   UpdateBoardNodeCommand,
+  UpdateBoardNodesCommand,
+  type UpdateBoardNodeInput,
 } from './BoardCommands';
 import { type BoardNodesPlugin } from './BoardNodesPlugin';
 import { type BoardPluginRuntime } from './BoardPlugin';
@@ -39,11 +41,19 @@ export function registerBoardNodeContributions(nodes: BoardNodesPlugin, host: Bo
     if (!node) throw new SearError('Unknown Board node.', { id });
     host.commit(createTransaction(nodes.key, [createRemoveBoardNodeOTOperation(node)]));
   });
-  commands.register(UpdateBoardNodeCommand, ({ id, geometry }) => {
-    const node = nodes.getState().get(id);
-    if (!node) throw new SearError('Unknown Board node.', { id });
-    host.commit(createTransaction(nodes.key, [createUpdateBoardNodeOTOperation(node, geometry)]));
-  });
+  function updatePlacements(updates: readonly UpdateBoardNodeInput[]): void {
+    const ids = new Set<string>();
+    const operations = updates.map(({ id, geometry }) => {
+      if (ids.has(id)) throw new SearError('Duplicate Board geometry update.', { id });
+      ids.add(id);
+      const node = nodes.getState().get(id);
+      if (!node) throw new SearError('Unknown Board node.', { id });
+      return createUpdateBoardNodeOTOperation(node, geometry);
+    });
+    if (operations.length) host.commit(createTransaction(nodes.key, operations));
+  }
+  commands.register(UpdateBoardNodeCommand, (update) => updatePlacements([update]));
+  commands.register(UpdateBoardNodesCommand, updatePlacements);
   commands.register(ApplyBoardOperationsCommand, (operations) => {
     host.commit(
       createTransaction(nodes.key, BoardTransactionOT.decode(operations), {

@@ -1,3 +1,5 @@
+import { type BoardNode } from '@searsuite/sear-domain-board';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type RenderContext, type RenderViewportSize } from '@searsuite/sear-render-context';
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
 import { type NodeProperties } from '@searsuite/sear-render-node';
@@ -14,4 +16,8 @@ export interface BoardViewFrame {
 export interface BoardPresentationExtension extends ViewExtension<SearCoreBoard, NodeProperties> {
   /** Draws a viewport-wide background in camera-relative logical units before spatial nodes. */
   paintBackground?(context: RenderContext, frame: BoardViewFrame): void;
+  /** Projects a placement's transient bounds without changing its committed resource or geometry. */
+  projectPlacement?(placement: BoardNode): PositionRectProps | undefined;
+  /** Paints view decorations over the spatial scene in world coordinates. */
+  paintOverlay?(context: RenderContext, frame: BoardViewFrame): void;
 }

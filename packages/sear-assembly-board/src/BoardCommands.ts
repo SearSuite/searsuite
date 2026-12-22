@@ -14,6 +14,10 @@ export type UpdateBoardNodeInput = { readonly id: string; readonly geometry: Par
 export const AddBoardNodeCommand = defineCommand<'board', AddBoardNodeInput, string>('board.node.add');
 export const RemoveBoardNodeCommand = defineCommand<'board', string, void>('board.node.remove');
 export const UpdateBoardNodeCommand = defineCommand<'board', UpdateBoardNodeInput, void>('board.node.update');
+/** Updates multiple placements in one Board-owned geometry transaction. */
+export const UpdateBoardNodesCommand = defineCommand<'board', readonly UpdateBoardNodeInput[], void>(
+  'board.nodes.update',
+);
 /** Applies an already rebased remote operation batch atomically. */
 export const ApplyBoardOperationsCommand = defineCommand<'board', readonly BoardOTOperation[], void>(
   'board.operations.apply',

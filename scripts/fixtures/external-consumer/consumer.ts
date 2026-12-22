@@ -16,6 +16,9 @@ import {
 import {
   BoardDocView,
   BoardSheetView,
+  BoardSelectionView,
+  SetBoardSelectionCommand,
+  ReadBoardSelectionQuery,
   createBoardEditor,
   createDocEditor,
   createSheetEditor,
@@ -307,7 +310,7 @@ function createExternalBoard(
   doc: EmbeddedDocViewOptions,
   sheet: EmbeddedSheetViewOptions,
 ) {
-  return createBoardEditor({
+  const editor = createBoardEditor({
     ...configuration,
     adapters: {
       ...configuration.adapters,
@@ -317,7 +320,11 @@ function createExternalBoard(
         container.registerBorrowedInstance(BoardSheetView.optionsSymbol, sheet);
       },
     },
-    viewExtensions: [BoardDocView, BoardSheetView],
+    viewExtensions: [BoardDocView, BoardSheetView, BoardSelectionView],
   });
+  editor.commands.run(SetBoardSelectionCommand, []);
+  const selected: readonly string[] = editor.queries.run(ReadBoardSelectionQuery, undefined);
+  void selected;
+  return editor;
 }
 void createExternalBoard;

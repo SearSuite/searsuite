@@ -2,6 +2,15 @@ import {
   BoardDocView,
   BoardGridView,
   BoardSheetView,
+  BoardSelectionView,
+  BoardResizeCorner,
+  BoardSelectionObservation,
+  ReadBoardSelectionQuery,
+  BeginBoardGestureCommand,
+  UpdateBoardGestureCommand,
+  EndBoardGestureCommand,
+  CancelBoardGestureCommand,
+  SetBoardSelectionCommand,
   RenderBoardCommand,
   BoardView,
   createBoardEditor,
@@ -11,6 +20,7 @@ import {
 } from '../src';
 import {
   AddBoardNodeCommand,
+  BoardChangesObservation,
   ApplyBoardOperationsCommand,
   ReadBoardDocumentQuery,
   RemoveBoardNodeCommand,
@@ -88,6 +98,41 @@ describe('Board visual composition', () => {
     expect(destroy).toHaveBeenCalledTimes(1);
     editor.destroy();
     expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('paints a resource shadow at the visible edge and clips its body to the rounded contour', () => {
+    const context = new HeadlessRenderContext();
+    const clip = jest.spyOn(context, 'clip');
+    const fill = jest.spyOn(context, 'setFillStyle');
+    const render = jest.fn(() => expect(clip).toHaveBeenCalledTimes(1));
+    const node = {
+      id: 'd',
+      resourceId: 'doc',
+      type: BoardNodeType.Doc,
+      x: 104,
+      y: 20,
+      width: 80,
+      height: 60,
+      zIndex: 0,
+    };
+    const editor = createBoardEditor({
+      adapters: {
+        ...fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]),
+        createRenderContext: () => context,
+      },
+      documentState: { nodes: [node] },
+      viewport: { width: 100, height: 100, rasterScale: 1 },
+      viewExtensions: [FixtureResourceView],
+    });
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(
+      fill.mock.calls.filter(([color]) => typeof color === 'string' && color.startsWith('rgba(30,38,52,')),
+    ).toHaveLength(8);
+    expect(fill).toHaveBeenLastCalledWith('#ffffff');
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [node] });
+    editor.commands.run(PanBoardCameraCommand, { x: -20, y: 0 });
+    expect(render).toHaveBeenCalledTimes(1);
+    editor.destroy();
   });
 
   it('releases the old presentation when OT replaces a placement resource at the same id', () => {
@@ -305,11 +350,17 @@ describe('Board resource plugins', () => {
       expect(sheetDestroy).toHaveBeenCalledTimes(1);
       const both = createBoardEditor({
         ...configuration,
-        viewExtensions: [BoardDocView, BoardSheetView, RemoveResourceView],
+        viewExtensions: [BoardDocView, BoardSheetView, RemoveResourceView, BoardSelectionView],
       });
       expect(docMount).toHaveBeenCalledTimes(2);
       expect(sheetMount).toHaveBeenCalledTimes(2);
+      both.commands.run(SetBoardSelectionCommand, ['doc', 'sheet']);
+      both.commands.run(BeginBoardGestureCommand, { view: { x: 20, y: 20 }, targetId: 'doc' });
+      both.commands.run(UpdateBoardGestureCommand, { view: { x: 25, y: 25 } });
       both.commands.run(RemoveDocView, undefined);
+      expect(both.queries.run(ReadBoardSelectionQuery, undefined)).toEqual(['sheet']);
+      both.commands.run(EndBoardGestureCommand, { view: { x: 25, y: 25 } });
+      expect(both.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(documentState);
       expect(docDestroy).toHaveBeenCalledTimes(2);
       expect(sheetDestroy).toHaveBeenCalledTimes(1);
       both.commands.run(ZoomBoardCameraCommand, { zoom: 1.5, anchor: { x: 0, y: 0 } });
@@ -322,5 +373,75 @@ describe('Board resource plugins', () => {
       docFactory.mockRestore();
       sheetFactory.mockRestore();
     }
+  });
+});
+
+describe('Board placement interaction composition', () => {
+  const doc = { id: 'd', type: BoardNodeType.Doc, resourceId: 'doc', x: 20, y: 30, width: 100, height: 80, zIndex: 0 };
+  const sheet = { ...doc, id: 's', resourceId: 'sheet', x: 180, zIndex: 1 };
+  function setup(views = [FixtureResourceView, BoardSelectionView]) {
+    const render = jest.fn();
+    const editor = createBoardEditor({
+      adapters: fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]),
+      documentState: { nodes: [doc, sheet] },
+      viewport: { width: 400, height: 400, rasterScale: 1 },
+      viewExtensions: views,
+    });
+    return { editor, render };
+  }
+
+  it('previews selected placements and commits the entire move in one reversible operation batch', () => {
+    const { editor, render } = setup();
+    const changes = jest.fn(),
+      selection = jest.fn();
+    editor.observations.subscribe(BoardChangesObservation, changes);
+    editor.observations.subscribe(BoardSelectionObservation, selection);
+    editor.commands.run(SetBoardSelectionCommand, ['d', 's', 'd', 'missing']);
+    expect(selection).toHaveBeenLastCalledWith(['d', 's']);
+    const selected = editor.queries.run(ReadBoardSelectionQuery, undefined) as string[];
+    selected.pop();
+    expect(editor.queries.run(ReadBoardSelectionQuery, undefined)).toEqual(['d', 's']);
+    editor.commands.run(BeginBoardGestureCommand, { view: { x: 40, y: 40 }, targetId: 'd' });
+    editor.commands.run(UpdateBoardGestureCommand, { view: { x: 80, y: 70 } });
+    expect(changes).not.toHaveBeenCalled();
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [doc, sheet] });
+    expect(render).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ x: 60, y: 60, width: 100, height: 80 }),
+    );
+    editor.commands.run(EndBoardGestureCommand, { view: { x: 80, y: 70 } });
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(changes.mock.calls[0]![0].operations).toHaveLength(2);
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined).nodes).toMatchObject([
+      { x: 60, y: 60 },
+      { x: 220, y: 60 },
+    ]);
+    editor.destroy();
+  });
+
+  it('cancels resize previews, handles signed camera coordinates and prunes deleted nodes', () => {
+    const { editor } = setup();
+    editor.commands.run(SetBoardSelectionCommand, ['d']);
+    editor.commands.run(ZoomBoardCameraCommand, { zoom: 2, anchor: { x: 0, y: 0 } });
+    editor.commands.run(BeginBoardGestureCommand, { view: { x: 240, y: 220 }, corner: BoardResizeCorner.BottomRight });
+    editor.commands.run(UpdateBoardGestureCommand, { view: { x: 280, y: 260 } });
+    editor.commands.run(CancelBoardGestureCommand, undefined);
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [doc, sheet] });
+    editor.commands.run(BeginBoardGestureCommand, { view: { x: 240, y: 220 }, corner: BoardResizeCorner.BottomRight });
+    editor.commands.run(EndBoardGestureCommand, { view: { x: 280, y: 260 } });
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined).nodes[0]).toMatchObject({ width: 120, height: 100 });
+    editor.commands.run(BeginBoardGestureCommand, { view: { x: 40, y: 60 }, targetId: 'd' });
+    editor.commands.run(UpdateBoardGestureCommand, { view: { x: 80, y: 100 } });
+    editor.commands.run(RemoveBoardNodeCommand, 'd');
+    editor.commands.run(EndBoardGestureCommand, { view: { x: 80, y: 100 } });
+    expect(editor.queries.run(ReadBoardSelectionQuery, undefined)).toEqual([]);
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [sheet] });
+    editor.destroy();
+  });
+
+  it('does not register selection in a composition that omits the optional view', () => {
+    const { editor } = setup([FixtureResourceView]);
+    expect(editor.queries.has(ReadBoardSelectionQuery)).toBe(false);
+    editor.destroy();
   });
 });
