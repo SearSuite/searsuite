@@ -68,11 +68,11 @@ export class SheetViewportResizeController implements SheetLifecycleController {
   }
 
   /** Applies a resize inside the command dispatched by the owning editor. */
-  applyViewportResize(width: number, height: number): void {
+  applyViewportResize(width: number, height: number, rasterScale?: number): void {
     const context = this.#context;
     if (!context || width <= 0 || height <= 0) return;
     const { core } = context;
-    const scale = (core.configEngine.getDefaultConfig() as Partial<SheetConfig>).devicePixelRatio ?? 4;
+    const scale = rasterScale ?? (core.configEngine.getDefaultConfig() as Partial<SheetConfig>).devicePixelRatio ?? 4;
     core.renderEngine.scrollManager.resize(width, height);
     core.renderEngine.resize(width, height, scale);
     context.refreshSheetBoundaries();

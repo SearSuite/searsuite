@@ -24,9 +24,11 @@ export const SheetViewportSessionStateDefinition = defineSessionState<SheetViewp
 
 export const ScrollViewportToCommand = defineSheetCommand<SheetScrollToInput>('view.scrollTo');
 export const ApplyViewportScrollCommand = defineSheetCommand<SheetScrollInput>('view.scroll');
-export const ResizeSheetViewportCommand = defineSheetCommand<{ readonly width: number; readonly height: number }>(
-  'view.resize',
-);
+export const ResizeSheetViewportCommand = defineSheetCommand<{
+  readonly width: number;
+  readonly height: number;
+  readonly rasterScale?: number;
+}>('view.resize');
 
 /** Registers viewport-owned commands on the editor command bus. */
 export function registerSheetViewportCommands(
@@ -35,11 +37,14 @@ export function registerSheetViewportCommands(
   resizeController: SheetViewportResizeController,
 ): void {
   registerSheetScrollCommands(commands, scrollManager);
-  commands.register(ResizeSheetViewportCommand, function createResizeSheetViewportCommand({ width, height }) {
-    return new LocalActionCommand(ResizeSheetViewportCommand.id, () =>
-      resizeController.applyViewportResize(width, height),
-    );
-  });
+  commands.register(
+    ResizeSheetViewportCommand,
+    function createResizeSheetViewportCommand({ width, height, rasterScale }) {
+      return new LocalActionCommand(ResizeSheetViewportCommand.id, () =>
+        resizeController.applyViewportResize(width, height, rasterScale),
+      );
+    },
+  );
   resizeController.setResizeExecutor((size) => commands.run(ResizeSheetViewportCommand, size));
 }
 

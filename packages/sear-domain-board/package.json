@@ -1,0 +1,45 @@
+{
+  "name": "@searsuite/sear-domain-board",
+  "description": "Persisted board nodes and spatial document state.",
+  "version": "0.0.1",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://searsuite.com/",
+  "keywords": [
+    "searsuite",
+    "board",
+    "editor"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "pnpm run clean && pnpm run compile",
+    "clean": "rimraf ./dist",
+    "compile": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "pnpm run build"
+  },
+  "dependencies": {
+    "@searsuite/sear-domain-state": "workspace:*",
+    "@searsuite/sear-foundation-error": "workspace:*"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SearSuite/searsuite.git",
+    "directory": "packages/sear-domain-board"
+  },
+  "bugs": {
+    "url": "https://github.com/SearSuite/searsuite/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

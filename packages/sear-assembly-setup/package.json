@@ -22,6 +22,8 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
+    "@searsuite/sear-assembly-board": "workspace:*",
+    "@searsuite/sear-assembly-board-kernel": "workspace:*",
     "@searsuite/sear-assembly-commands": "workspace:*",
     "@searsuite/sear-assembly-config": "workspace:*",
     "@searsuite/sear-assembly-core": "workspace:*",
@@ -31,6 +33,7 @@
     "@searsuite/sear-assembly-sheet-doc": "workspace:*",
     "@searsuite/sear-assembly-sheet-kernel": "workspace:*",
     "@searsuite/sear-assembly-sheet-state": "workspace:*",
+    "@searsuite/sear-domain-board": "workspace:*",
     "@searsuite/sear-domain-cell": "workspace:*",
     "@searsuite/sear-domain-cell-types": "workspace:*",
     "@searsuite/sear-domain-commands": "workspace:*",

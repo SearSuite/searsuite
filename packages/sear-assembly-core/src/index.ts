@@ -67,3 +67,5 @@ export {
   type DocEditorRenderLayoutInput,
   type DocPreparedEditorRenderLayout,
 } from './DocEditorLayout';
+export { BoardCamera, defaultBoardCamera, type BoardCameraState } from './BoardCamera';
+export { SearCoreBoard } from './SearCoreBoard';

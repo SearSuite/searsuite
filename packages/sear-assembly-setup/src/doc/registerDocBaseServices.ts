@@ -1,3 +1,4 @@
+import { registerSceneGraph } from '../registerSceneGraph';
 import { DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine, type DocConfig, type EditorDefaultConfigOverrides } from '@searsuite/sear-assembly-config';
 import { DocCompositionManager, DocCursorManager, SearCoreDoc } from '@searsuite/sear-assembly-core';
@@ -10,26 +11,17 @@ import {
 import { DocLayoutEngine } from '@searsuite/sear-domain-editor';
 import { Scope, type Container } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
-import { PositionRect } from '@searsuite/sear-foundation-rect';
-import { DataStorage, MapDataStorageFactory } from '@searsuite/sear-foundation-storage';
 import { SubscriptionManager } from '@searsuite/sear-foundation-subscription';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { EventEngine, ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
   BlockManager,
-  DirtyTree,
-  FrameDirtyTracker,
-  HitColorRegistry,
-  QuadTreeFactory,
-  Container as RenderContainer,
   RichTextLineRenderer,
   RichTextRunRenderRegistry,
   RichTextRunRenderer,
   SceneGraph,
-  Tree,
   type NodeProperties,
-  type RenderNodeKey,
   type RichTextRenderNodeProperties,
 } from '@searsuite/sear-render-node';
 import { DocEditorLifecycleState } from './DocEditorLifecycleState';
@@ -64,27 +56,6 @@ export function registerDocBaseServices(
   container.register(DocTextLayoutMeasurer.symbol, DocTextLayoutMeasurer, Scope.Singleton);
   container.register(ViewExtensionRegistry.symbol, ViewExtensionRegistry, Scope.Singleton);
   const configEngine = container.resolve<ConfigEngine>(ConfigEngine.symbol);
-  container.registerFactory(
-    Tree.symbol,
-    () => new QuadTreeFactory().create(new PositionRect(0, 0, 1, 1), 16),
-    Scope.Singleton,
-  );
-  container.registerFactory(
-    DirtyTree.symbol,
-    () => new QuadTreeFactory().create(new PositionRect(0, 0, 0, 0), 16),
-    Scope.Singleton,
-  );
-  container.registerFactory(
-    FrameDirtyTracker.symbol,
-    () => new FrameDirtyTracker(container.resolve(DirtyTree.symbol)),
-    Scope.Singleton,
-  );
-  container.registerFactory<DataStorage<RenderNodeKey, RenderContainer>>(
-    DataStorage.symbol,
-    () => new MapDataStorageFactory<RenderNodeKey, RenderContainer>().create(),
-    Scope.Singleton,
-  );
-  container.register(HitColorRegistry.symbol, HitColorRegistry, Scope.Singleton);
   container.register(SubscriptionManager.symbol, SubscriptionManager, Scope.Prototype);
   container.registerFactory(
     BlockManager.symbol,
@@ -138,8 +109,7 @@ export function registerDocBaseServices(
     Scope.Singleton,
   );
   container.register(SearCoreDoc.symbol, SearCoreDoc, Scope.Singleton);
-  const stage = new SceneGraph<RichTextRenderNodeProperties>(container);
-  container.registerInstance(SceneGraph.symbol, stage);
+  const stage = registerSceneGraph<RichTextRenderNodeProperties>(container, { x: 0, y: 0, width: 1, height: 1 });
 
   return { configEngine, stage };
 }

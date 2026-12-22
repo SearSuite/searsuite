@@ -34,6 +34,7 @@ export function prepareSheetKernel(
 ) {
   const { adapters } = options;
   const base = registerSheetBaseServices(container, adapters, {
+    ...(options.devicePixelRatio === undefined ? {} : { devicePixelRatio: options.devicePixelRatio }),
     ...(options.cellFontSize === undefined ? {} : { sheetCellFontSize: options.cellFontSize }),
     ...(options.cellFontFamily === undefined ? {} : { sheetCellFontFamily: options.cellFontFamily }),
   });

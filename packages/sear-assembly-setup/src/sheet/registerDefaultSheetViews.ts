@@ -32,7 +32,11 @@ import { registerSheetViews } from './runtimePlugin/render/registerSheetViews';
 import { SheetCellVisualReaderRegistry } from '@searsuite/sear-render-registry';
 import { registerSheetClipboardViewBindings } from './runtimePlugin/clipboard/registerSheetClipboardViewBindings';
 /** Attaches the selected built-in presentations to existing business state owners. */
-export function registerDefaultSheetViews(container: Container, adapters: SheetEditorAdapters): void {
+export function registerDefaultSheetViews(
+  container: Container,
+  adapters: SheetEditorAdapters,
+  renderOnly = false,
+): void {
   const views = container.resolve<ViewExtensionRegistry<SearCoreSheet, CellProperties>>(ViewExtensionRegistry.symbol);
   const validationPlugin = container.resolve<SheetDataValidationPlugin>(SheetDataValidationPlugin.symbol);
   const filterPlugin = container.resolve<SheetFilterPlugin>(SheetFilterPlugin.symbol);
@@ -53,8 +57,8 @@ export function registerDefaultSheetViews(container: Container, adapters: SheetE
   views.register(new SheetCellBorderView());
   views.register(container.resolve<CoordinateEngine>(CoordinateEngine.symbol));
   registerSheetViews(container);
-  registerSheetInteractionViews(container, adapters);
-  registerSheetClipboardViewBindings(container);
+  registerSheetInteractionViews(container, adapters, renderOnly);
+  if (!renderOnly) registerSheetClipboardViewBindings(container);
   views.register(
     createBuiltinSheetCellView(
       container.resolve<SheetRenderCoordinatorManager>(SheetRenderCoordinatorManager.symbol),
@@ -65,7 +69,7 @@ export function registerDefaultSheetViews(container: Container, adapters: SheetE
     container.resolve<SheetCellVisualReaderRegistry>(SheetCellVisualReaderRegistry.symbol),
     filterPlugin,
   );
-  registerSheetInteractionDecorationViews(container);
+  if (!renderOnly) registerSheetInteractionDecorationViews(container);
   registerSheetCheckboxView(container);
   registerSheetDropdownView(container);
 }

@@ -26,6 +26,7 @@
     "compile": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@searsuite/sear-assembly-board-kernel": "workspace:*",
     "@searsuite/sear-assembly-commands": "workspace:*",
     "@searsuite/sear-assembly-doc-kernel": "workspace:*",
     "@searsuite/sear-assembly-sheet-kernel": "workspace:*",

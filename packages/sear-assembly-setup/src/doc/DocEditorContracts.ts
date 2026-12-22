@@ -22,6 +22,8 @@ export interface DocEditorViewport {
   width: number;
   /** Viewport height in the caller's coordinate space. */
   height: number;
+  /** Optional target raster density for a host-managed viewport resize. */
+  rasterScale?: number;
 }
 
 /** Rectangle used for document text layout and rendering. */
@@ -63,6 +65,8 @@ export interface DocEditorAdapters {
 
 /** Configuration for assembling a standalone rich-document editor. */
 export interface DocEditorConfiguration {
+  /** Mounts only drawing views and leaves native input and viewport observation to the embedding host. */
+  renderOnly?: boolean;
   /** Initial viewport size; defaults to 800 by 600 when the host cannot know it yet. */
   viewport?: DocEditorViewport;
   /** Platform adapters supplied by the host application. */

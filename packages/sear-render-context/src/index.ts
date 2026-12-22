@@ -45,3 +45,14 @@ export { HeadlessRenderContext } from './HeadlessRenderContext';
 export { HeadlessOffScreenRenderContext } from './HeadlessOffScreenRenderContext';
 export { HeadlessHitRenderContext } from './HeadlessHitRenderContext';
 export { CoordinateTransformer, type CoordinatePoint } from './CoordinateTransformer';
+export {
+  EmbeddedEditorAncestrySymbol,
+  type EmbeddedEditorReference,
+  type EmbeddedEditorView,
+  type EmbeddedEditorViewFactory,
+  type EmbeddedEditorViewRequest,
+  type RenderViewportSize,
+} from './EmbeddedEditorView';
+export { projectViewToWorld, projectWorldToView } from './CoordinateTransformer';
+export { EmbeddedEditorViewRegistry } from './EmbeddedEditorViewRegistry';
+export { EmbeddedEditorViewSlot } from './EmbeddedEditorViewSlot';

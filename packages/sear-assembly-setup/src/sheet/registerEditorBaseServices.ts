@@ -5,19 +5,8 @@ import { SheetLifecycleCoordinator, SheetViewportResizeController } from '@sears
 
 import { Scope, type Container } from '@searsuite/sear-foundation-di';
 
-import { PositionRect } from '@searsuite/sear-foundation-rect';
-import { DataStorage, MapDataStorageFactory } from '@searsuite/sear-foundation-storage';
-
-import {
-  DirtyTree,
-  FrameDirtyTracker,
-  HitColorRegistry,
-  QuadTreeFactory,
-  Container as RenderContainer,
-  SceneGraph,
-  Tree,
-  type RenderNodeKey,
-} from '@searsuite/sear-render-node';
+import { type SceneGraph } from '@searsuite/sear-render-node';
+import { registerSceneGraph } from '../registerSceneGraph';
 
 import { SheetDataEngine } from '@searsuite/sear-domain-sheet';
 import { type CellProperties } from '@searsuite/sear-render-registry';
@@ -45,33 +34,11 @@ export function registerEditorBaseServices(
 ): EditorBaseServices {
   const configEngine = container.resolve<ConfigEngine>(ConfigEngine.symbol);
   const dataEngine = container.resolve<SheetDataEngine>(DataEngine.symbol);
-  container.registerFactory(
-    Tree.symbol,
-    () => new QuadTreeFactory().create(new PositionRect(0, 0, viewport.width, viewport.height), 16),
-    Scope.Singleton,
-  );
-  container.registerFactory(
-    DirtyTree.symbol,
-    () => new QuadTreeFactory().create(new PositionRect(0, 0, 0, 0), 16),
-    Scope.Singleton,
-  );
-  container.registerFactory(
-    FrameDirtyTracker.symbol,
-    () => new FrameDirtyTracker(container.resolve(DirtyTree.symbol)),
-    Scope.Singleton,
-  );
   container.register(SheetLifecycleCoordinator.symbol, SheetLifecycleCoordinator, Scope.Singleton);
   container.register(SheetViewportResizeController.symbol, SheetViewportResizeController, Scope.Singleton);
   container
     .resolve<SheetLifecycleCoordinator>(SheetLifecycleCoordinator.symbol)
     .register(container.resolve<SheetViewportResizeController>(SheetViewportResizeController.symbol));
-  container.registerFactory<DataStorage<RenderNodeKey, RenderContainer>>(
-    DataStorage.symbol,
-    () => new MapDataStorageFactory<RenderNodeKey, RenderContainer>().create(),
-    Scope.Singleton,
-  );
-  container.register(HitColorRegistry.symbol, HitColorRegistry, Scope.Singleton);
-  const stage = new SceneGraph<CellProperties>(container);
-  container.registerInstance(SceneGraph.symbol, stage);
+  const stage = registerSceneGraph<CellProperties>(container, { x: 0, y: 0, ...viewport });
   return { configEngine, dataEngine, stage };
 }

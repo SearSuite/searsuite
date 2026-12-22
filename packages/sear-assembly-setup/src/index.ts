@@ -164,7 +164,23 @@
 export { registerDefaultDependencies } from './registerDefaultDependencies';
 
 export { PublishSheetDisplayedValueChangesCommand } from '@searsuite/sear-assembly-commands';
-export { CaptureDocSessionStateCommand, DefaultDocFeaturePlugins, DocDocumentObservation, DocInlineStyleObservation, ExportDocStateCommand, UpdateDocDefaultConfigCommand, registerDefaultDocFeatures, registerDocConfigCommands, registerDocDocumentObservation, registerDocFeaturePlugins, registerDocInlineStyleObservation, registerDocSessionStateCommands, registerDocStateSnapshotCommands, type CaptureDocSessionStateCommandResult, type ExportDocStateCommandResult } from '@searsuite/sear-assembly-doc-kernel';
+export {
+  CaptureDocSessionStateCommand,
+  DefaultDocFeaturePlugins,
+  DocDocumentObservation,
+  DocInlineStyleObservation,
+  ExportDocStateCommand,
+  UpdateDocDefaultConfigCommand,
+  registerDefaultDocFeatures,
+  registerDocConfigCommands,
+  registerDocDocumentObservation,
+  registerDocFeaturePlugins,
+  registerDocInlineStyleObservation,
+  registerDocSessionStateCommands,
+  registerDocStateSnapshotCommands,
+  type CaptureDocSessionStateCommandResult,
+  type ExportDocStateCommandResult,
+} from '@searsuite/sear-assembly-doc-kernel';
 export {
   SessionStateError,
   SessionStateErrorCode,
@@ -280,3 +296,15 @@ export {
   type EmbeddedSheetView,
   type EmbeddedSheetViewImplementation,
 } from './sheet/embedded/EmbeddedSheetViewExtensions';
+
+export { createBoardEditor, type BoardEditorConfiguration } from './board/createBoardEditor';
+export * from './board/BoardViewCommands';
+export {
+  createEmbeddedDocViewFactory,
+  createEmbeddedSheetViewFactory,
+  createEmbeddedBoardViewFactory,
+  type EmbeddedDocViewOptions,
+  type EmbeddedSheetViewOptions,
+  type EmbeddedBoardViewOptions,
+} from './embedded/createEmbeddedEditorViews';
+export { DocBoardView } from './doc/runtimePlugin/board/DocBoardView';

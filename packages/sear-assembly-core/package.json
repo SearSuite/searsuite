@@ -28,6 +28,7 @@
     "@searsuite/sear-assembly-doc-kernel": "workspace:*",
     "@searsuite/sear-assembly-plugin": "workspace:*",
     "@searsuite/sear-assembly-sheet-kernel": "workspace:*",
+    "@searsuite/sear-domain-board": "workspace:*",
     "@searsuite/sear-domain-doc": "workspace:*",
     "@searsuite/sear-domain-doc-schema": "workspace:*",
     "@searsuite/sear-domain-editor": "workspace:*",

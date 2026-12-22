@@ -100,9 +100,12 @@ function assembleSheetEditor(
   const business = prepareSheetKernel(editorDIContainer, lifecycle, options);
   const { configEngine, dataEngine } = business;
   const { stage } = registerEditorBaseServices(editorDIContainer, viewport);
-  const embeddedEditor = options.embeddedEditor ?? createSheetEmbeddedSearCoreEditor({
-    inlineStyleContributions: () => editorDIContainer.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).getContributions(),
-  });
+  const embeddedEditor =
+    options.embeddedEditor ??
+    createSheetEmbeddedSearCoreEditor({
+      inlineStyleContributions: () =>
+        editorDIContainer.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).getContributions(),
+    });
   editorDIContainer.registerFactory(SheetEmbeddedEditor.symbol, () => embeddedEditor, Scope.Singleton);
   const pluginServiceContext: SheetPluginServiceContext = {
     container: editorDIContainer,
@@ -119,7 +122,7 @@ function assembleSheetEditor(
     embeddedEditor: runtimeEmbeddedEditor,
     pluginManager,
   } = registerEditorRuntime(editorDIContainer, adapters, viewport, configEngine.getDefaultConfig().devicePixelRatio);
-  registerDefaultSheetViews(editorDIContainer, adapters);
+  registerDefaultSheetViews(editorDIContainer, adapters, options.renderOnly);
   const viewSetupRuntime = createSheetViewSetupRuntime({
     stateRuntime: business.runtime,
     container: editorDIContainer,
@@ -170,6 +173,7 @@ function assembleSheetEditor(
   registerSheetPluginCapabilities(views.getAll(), viewSetupRuntime.extensions);
   editorDIContainer.register(SearCoreSheet.symbol, SearCoreSheet, Scope.Singleton);
   const core = editorDIContainer.resolve<SearCoreSheet>(SearCoreSheet.symbol);
+  if (options.renderOnly) core.eventEngine.disableInput();
   const kernel = editorDIContainer.resolve<SheetKernel>(SheetKernel.symbol);
   const disposeDisplayedValueRender = bindDisplayedValueRender(editorDIContainer, core);
   const effectRegistry = editorDIContainer.resolve<SheetCommandEffectRegistry>(SheetCommandEffectRegistry.symbol);

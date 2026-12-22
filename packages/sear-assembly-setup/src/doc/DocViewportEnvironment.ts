@@ -161,7 +161,7 @@ export class DocViewportEnvironment {
     this.#renderEngine.resize(
       this.#currentViewport.width,
       this.#currentViewport.height,
-      this.#configEngine.getDefaultConfig().devicePixelRatio,
+      size.rasterScale ?? this.#configEngine.getDefaultConfig().devicePixelRatio,
     );
     const viewport = this.getViewport();
     this.#currentContentRect = { ...this.#configuration.resolveContentRect(viewport) };

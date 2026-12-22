@@ -40,19 +40,24 @@ import { type SheetEditorAdapters } from '../../SheetEditorContracts';
 
 import { SheetInputAdapterLifecycle } from '../../SheetInputAdapterLifecycle';
 /** Registers native input adapters and the editing view for an assembled business kernel. */
-export function registerSheetInteractionViews(container: Container, adapters: SheetEditorAdapters): void {
+export function registerSheetInteractionViews(
+  container: Container,
+  adapters: SheetEditorAdapters,
+  renderOnly = false,
+): void {
   container.register(TextInput.symbol, adapters.textInput, Scope.Singleton);
   container.register(KeyboardRouter.symbol, adapters.keyboardRouter, Scope.Singleton);
   container.register(PointerCapture.symbol, adapters.pointerCapture, Scope.Singleton);
-  container.register(SheetInputAdapterLifecycle.symbol, SheetInputAdapterLifecycle, Scope.Singleton);
-  container
-    .resolve<SheetLifecycleCoordinator>(SheetLifecycleCoordinator.symbol)
-    .register(container.resolve<SheetInputAdapterLifecycle>(SheetInputAdapterLifecycle.symbol));
 
   container.register(SheetRangeDrag.symbol, SheetRangeDrag, Scope.Singleton);
   container.register(CursorRegistry.symbol, CursorRegistry, Scope.Singleton);
   container.register(CursorEngine.symbol, adapters.cursorEngine, Scope.Singleton);
   container.register(SheetHighlightRegistry.symbol, SheetHighlightRegistry, Scope.Singleton);
+  if (renderOnly) return;
+  container.register(SheetInputAdapterLifecycle.symbol, SheetInputAdapterLifecycle, Scope.Singleton);
+  container
+    .resolve<SheetLifecycleCoordinator>(SheetLifecycleCoordinator.symbol)
+    .register(container.resolve<SheetInputAdapterLifecycle>(SheetInputAdapterLifecycle.symbol));
   container
     .resolve<SheetRangeDrag>(SheetRangeDrag.symbol)
     .setUserInteraction(

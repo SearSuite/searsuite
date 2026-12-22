@@ -37,7 +37,7 @@ export class CoordinateTransformer {
     scroll: Pick<ScrollManagerState, 'x' | 'y'> = this.#scrollManager.getState(),
   ): CoordinatePoint {
     const scale = this.#renderContext.getViewScale();
-    return { x: point.x / scale + scroll.x, y: point.y / scale + scroll.y };
+    return projectViewToWorld(point, scroll, scale);
   }
 
   /** Converts a world point into host-view coordinates. */
@@ -46,7 +46,7 @@ export class CoordinateTransformer {
     scroll: Pick<ScrollManagerState, 'x' | 'y'> = this.#scrollManager.getState(),
   ): CoordinatePoint {
     const scale = this.#renderContext.getViewScale();
-    return { x: (point.x - scroll.x) * scale, y: (point.y - scroll.y) * scale };
+    return projectWorldToView(point, scroll, scale);
   }
 
   /** Converts a host-view point into raster coordinates for pixel reads. */
@@ -61,4 +61,14 @@ export class CoordinateTransformer {
     const [width, height] = this.#scrollManager.getShape();
     return new PositionRect(x, y, width, height);
   }
+}
+
+/** Shared inverse projection, also valid for an unbounded camera origin. */
+export function projectViewToWorld(point: CoordinatePoint, origin: CoordinatePoint, scale: number): CoordinatePoint {
+  return { x: point.x / scale + origin.x, y: point.y / scale + origin.y };
+}
+
+/** Shared forward projection between world and viewport coordinates. */
+export function projectWorldToView(point: CoordinatePoint, origin: CoordinatePoint, scale: number): CoordinatePoint {
+  return { x: (point.x - origin.x) * scale, y: (point.y - origin.y) * scale };
 }

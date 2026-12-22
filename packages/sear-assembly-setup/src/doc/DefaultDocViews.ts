@@ -33,3 +33,6 @@ export { DocClipboardView } from './runtimePlugin/clipboard/DocClipboardView';
 export { DocSoftBreakView } from './runtimePlugin/softBreak/DocSoftBreakView';
 export { DocTextDragView } from './runtimePlugin/textDrag/DocTextDragView';
 export { DocTableView } from './runtimePlugin/table/DocTableView';
+
+/** Drawing contributions shared by standalone and embedded document presentations. */
+export const DefaultDocRenderViews = [DocSoftBreakView, DocTextStyleView, DocTableView, DocContentView] as const;

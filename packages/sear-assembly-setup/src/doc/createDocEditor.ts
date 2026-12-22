@@ -25,7 +25,7 @@ import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { RichTextRunRenderRegistry } from '@searsuite/sear-render-node';
-import { DefaultDocViews } from './DefaultDocViews';
+import { DefaultDocRenderViews, DefaultDocViews } from './DefaultDocViews';
 import { DocBlockLayoutRegistry } from './DocBlockLayoutRegistry';
 import { DocCaretState } from './DocCaretState';
 import { bindDocEditorCommandHost } from './DocEditorCommandHost';
@@ -114,7 +114,9 @@ function assembleDocView(
   );
   registerDocBaseServices(container, options.adapters, viewport);
   const implementations = [
-    ...(options.defaultViews === false ? [] : options.defaultViews ?? DefaultDocViews),
+    ...(options.defaultViews === false
+      ? []
+      : options.defaultViews ?? (options.renderOnly ? DefaultDocRenderViews : DefaultDocViews)),
     ...(options.viewExtensions ?? []),
   ];
   for (const implementation of implementations) {
@@ -125,6 +127,7 @@ function assembleDocView(
   const blockLayouts = container.resolve<DocBlockLayoutRegistry>(DocBlockLayoutRegistry.symbol);
   lifecycle.add(blockLayouts.subscribeDocumentChanges(container.resolve(DocKernel.symbol), business.runtime.queries));
   const visual = registerDocRuntime(container, options.adapters, viewport);
+  if (options.renderOnly) visual.eventEngine.disableInput();
   const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
   const { commands, observations, session, extensions, platform } = business.runtime;
   core.enforceViewCommandBoundary(commands.isExecuting.bind(commands));
@@ -203,8 +206,10 @@ function assembleDocView(
     scrollManager: visual.scrollManager,
   });
   renderCoordinator.bind();
-  viewportEnvironment.start();
-  inputLifecycle.start();
+  if (!options.renderOnly) {
+    viewportEnvironment.start();
+    inputLifecycle.start();
+  }
   const context: DocViewRuntimeContext = { ...setup, core };
   lifecycle.add(() => {
     for (const view of [...views].reverse()) view.destroyView?.();

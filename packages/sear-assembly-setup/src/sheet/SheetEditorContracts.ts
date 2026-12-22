@@ -78,6 +78,10 @@ export interface SheetEditorAdapters {
  * set, while `sessionState` restores editor-local values after a remount.
  */
 export interface SheetEditorConfiguration {
+  /** Mounts drawing views without native editing and selection interactions. */
+  renderOnly?: boolean;
+  /** Raster density of the initial presentation target. */
+  devicePixelRatio?: number;
   viewport?: { width: number; height: number };
   adapters: SheetEditorAdapters;
   sheetState: SheetDocumentState;

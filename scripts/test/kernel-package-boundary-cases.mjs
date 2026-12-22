@@ -52,3 +52,12 @@ test('rejects measured layout services in business-only runtimes', () => {
   const layout = '@searsuite/sear-domain-editor';
   assert.deepEqual(findKernelPresentationPaths(new Map([[doc, [layout]]])), [[doc, layout]]);
 });
+
+test('rejects a visual dependency reached through the Board kernel', () => {
+  const board = '@searsuite/sear-assembly-board-kernel';
+  const render = '@searsuite/sear-render-context';
+  assert.deepEqual(findKernelPresentationPaths(new Map([
+    [board, ['board-feature']],
+    ['board-feature', [render]],
+  ])), [[board, 'board-feature', render]]);
+});

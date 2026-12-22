@@ -218,6 +218,8 @@ function inspectBusinessPluginDependencies(violations) {
       'sear-assembly-doc',
       'sear-assembly-sheet-state',
       'sear-assembly-workbook-kernel',
+      'sear-assembly-board',
+      'sear-assembly-board-kernel',
     ].map((name) => `@searsuite/${name}`),
   );
   const graph = new Map();

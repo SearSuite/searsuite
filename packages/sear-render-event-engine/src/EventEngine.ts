@@ -37,6 +37,7 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
   #cachedStageNode: Node<NodeTypeProperties> | null = null;
   readonly #renderContextEventDisposers: Array<() => void> = [];
   #destroyed = false;
+  #inputEnabled = true;
 
   /** Creates the event engine and installs built-in event strategies. */
   constructor(
@@ -82,8 +83,22 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
     return this.#strategies.get(name);
   }
 
+  /** Disables native event routing and hit refresh for a host-managed presentation. */
+  public disableInput(): void {
+    this.assertWriteAllowed();
+    this.#inputEnabled = false;
+    for (const dispose of this.#renderContextEventDisposers.splice(0).reverse()) dispose();
+    this.#cachedStageNode = null;
+  }
+
+  /** Reports whether the presentation accepts native pointer input. */
+  public get inputEnabled(): boolean {
+    return this.#inputEnabled;
+  }
+
   /** Rebuilds the hit layer for the given scene graph. */
   render(node: Node<NodeTypeProperties>) {
+    if (!this.#inputEnabled) return;
     const strategy = this.getStrategy(HitRenderStrategy.symbol);
     if (!strategy) throw new SearError('Render strategy not found');
     strategy.render(node);
@@ -96,6 +111,7 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
    * See HitRenderStrategy.renderImmediate() for details.
    */
   renderImmediate(node: Node<NodeTypeProperties>) {
+    if (!this.#inputEnabled) return;
     const strategy = this.getStrategy(HitRenderStrategy.symbol) as HitRenderStrategy<NodeTypeProperties>;
     if (!strategy) throw new SearError('Render strategy not found');
     strategy.renderImmediate(node);
@@ -104,6 +120,7 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
 
   /** Coalesces scroll-driven hit refreshes to at most one per animation frame. */
   renderHitOnNextFrame(node: Node<NodeTypeProperties>) {
+    if (!this.#inputEnabled) return;
     this.hitRenderStrategy.renderOnNextFrame(node);
     this.#cachedStageNode = node;
   }
@@ -111,6 +128,7 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
   /** Attaches platform event listeners to the underlying render context. */
   registerEventListenersToRenderContext() {
     this.assertWriteAllowed();
+    if (!this.#inputEnabled) return;
     const eventRenderStrategy = this.getStrategy(EventRenderStrategy.symbol);
     if (!eventRenderStrategy) throw new SearError('Event render strategy not found');
 

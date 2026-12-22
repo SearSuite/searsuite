@@ -134,7 +134,7 @@ export class DocTableView extends DocView {
 
   public start(): void {
     const runtime = this.#runtime;
-    if (!runtime || this.#renderer) return;
+    if (!runtime || runtime.events.engine.inputEnabled === false || this.#renderer) return;
     const root = runtime.render.context.getRoot();
     this.#dispose.push(
       addDocEmbeddedWheelListener(runtime.platform, root, (pointer, delta) => {

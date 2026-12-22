@@ -218,6 +218,7 @@ export class DocSheetTableView extends DocView {
 
   public start(): void {
     const runtime = this.#runtime;
+    if (runtime && runtime.events.engine.inputEnabled === false) return;
     if (!runtime) return;
     this.#stopPointerStart = addDocPointerStartCapture(runtime.platform, runtime.render.context.getRoot(), (pointer) =>
       this.#handlePointerStart(runtime, pointer),

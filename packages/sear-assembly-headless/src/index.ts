@@ -23,3 +23,5 @@ export {
   type HeadlessDocEditor,
   type HeadlessDocEditorOptions,
 } from './createHeadlessDocEditor';
+
+export { createHeadlessBoardEditor, type HeadlessBoardEditor, type HeadlessBoardEditorOptions } from './createHeadlessBoardEditor';

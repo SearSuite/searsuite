@@ -37,6 +37,7 @@ export interface SheetKernelConfiguration {
   readonly adapters: SheetRuntimeAdapters;
   readonly sheetState: SheetDocumentState;
   readonly sessionState?: SheetSessionState;
+  readonly devicePixelRatio?: number;
   readonly cellFontSize?: number;
   readonly cellFontFamily?: string;
   readonly plugins?: readonly SheetPluginImplementation<SheetPlugin<unknown>>[];

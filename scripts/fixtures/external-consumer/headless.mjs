@@ -1,3 +1,5 @@
+import { AddBoardNodeCommand, ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
+import { BoardNodeType } from '@searsuite/sear-domain-board';
 import { InsertDocTextCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
 import { ReadDocTextQuery, DocCommitObservation } from '@searsuite/sear-assembly-doc-kernel';
 import assert from 'node:assert/strict';
@@ -7,6 +9,7 @@ import {
   createHeadlessEditor,
   createHeadlessWorkbookEditor,
   createHeadlessDocEditor,
+  createHeadlessBoardEditor,
 } from '@searsuite/sear-assembly-headless';
 import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { SheetPlugin, ReadSheetCellStyleQuery } from '@searsuite/sear-assembly-commands';
@@ -85,6 +88,15 @@ Injectable()(ExternalStylePlugin);
   } finally {
     doc.destroy();
   }
+  const board = createHeadlessBoardEditor({ documentState: { nodes: [] } });
+  try {
+    board.commands.run(AddBoardNodeCommand, {
+      type: BoardNodeType.Doc, resourceId: 'external-doc', x: -20, y: 0, width: 200, height: 120, zIndex: 0,
+    });
+    assert.equal(board.queries.run(ReadBoardDocumentQuery, undefined).nodes[0]?.resourceId, 'external-doc');
+  } finally {
+    board.destroy();
+  }
   const presentation = Object.keys(require.cache).filter((path) =>
     /[\\/]sear-(?:render(?:-|[\\/])|domain-editor[\\/]|assembly-(?:core|setup|sheet-doc|workbook)[\\/]|sheet-editor-contract[\\/])/.test(
       path,
@@ -92,7 +104,7 @@ Injectable()(ExternalStylePlugin);
   );
   assert.deepEqual(presentation, [], 'Headless must not load presentation packages');
   console.log(
-    'Packed Headless runtime passed: plugin styles, formulas, commits, undo, Workbook and Doc; no presentation loaded.',
+    'Packed Headless runtime passed: plugin styles, formulas, commits, undo, Workbook, Doc and Board; no presentation loaded.',
   );
 })().catch((error) => {
   console.error(error);
