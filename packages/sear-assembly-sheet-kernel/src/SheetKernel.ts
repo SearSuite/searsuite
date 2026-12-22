@@ -10,13 +10,13 @@ import {
   SearPipelineStepExecutorNotFoundError,
   SheetInteractionStore,
   adoptCommittedPluginState,
+  clonePluginStateForStaging,
   warnIfOutsideCommandExecution,
   type PipelineStep,
   type PipelineStepExecutionContext,
   type SheetInteractionSignal,
   type SheetInteractionState,
 } from '@searsuite/sear-assembly-plugin';
-import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { getAllActionNames } from '@searsuite/sear-domain-ot';
 import { SheetDataEngine, readSheetDataMatrix, type SheetProjectionInvalidation } from '@searsuite/sear-domain-sheet';
 import {
@@ -28,7 +28,6 @@ import {
 import { Transaction } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
-import { Rect } from '@searsuite/sear-foundation-rect';
 import { type SheetCommitSnapshot } from './SheetCommitSnapshot';
 import { SheetOwnerLifecycle } from './SheetOwnerLifecycle';
 import { projectSheetTransaction } from './SheetTransactionProjection';
@@ -89,7 +88,7 @@ export class SheetKernel {
           });
         },
         read: (plugin) => plugin.getState(),
-        clone: (state) => this.#cloneStagedState(state),
+        clone: (state) => clonePluginStateForStaging(state),
         apply: (plugin, state, transaction) => plugin.apply(state, transaction),
         prepare: (plugin, state) => {
           plugin.lockCommittedState?.(state);
@@ -453,30 +452,6 @@ export class SheetKernel {
     execute: (context: PipelineStepExecutionContext, step: Pipeline['steps'][number]) => void;
   }): void {
     if (!this.#stepExecutorRegistry.get(executor.kind)) this.#stepExecutorRegistry.register(executor);
-  }
-
-  /** Deeply copies a committed state before applying speculative pipeline work. */
-  #cloneStagedState<T>(value: T): T {
-    if (value === null || typeof value !== 'object') return value;
-
-    if (value instanceof CSRMatrix) return CSRMatrix.prototype.cloneForStaging.call(value) as T;
-    if (Object.getPrototypeOf(value) === Rect.prototype) return Rect.prototype.clone.call(value) as T;
-
-    if (Array.isArray(value)) return value.map((item) => this.#cloneStagedState(item)) as T;
-
-    const prototype = Object.getPrototypeOf(value) as object | null;
-    const clonedObject = Object.create(prototype) as Record<PropertyKey, unknown>;
-    Reflect.ownKeys(value).forEach((key) => {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor) return;
-      if ('value' in descriptor) {
-        descriptor.value = this.#cloneStagedState(descriptor.value);
-        descriptor.writable = true;
-      }
-      descriptor.configurable = true;
-      Object.defineProperty(clonedObject, key, descriptor);
-    });
-    return clonedObject as T;
   }
 
   #warn = (message: string, ...details: unknown[]): void => {

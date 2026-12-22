@@ -1,8 +1,3 @@
-import { type CommandDefinition } from '@searsuite/sear-foundation-common';
-import { type QueryRegistry } from '@searsuite/sear-assembly-commands';
-import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
-import { type Platform } from '@searsuite/sear-foundation-platform';
-import { type BoardResourceReader } from '@searsuite/sear-domain-board';
 import {
   BoardTransactionOT,
   type BoardOTOperation,
@@ -10,16 +5,12 @@ import {
   createRemoveBoardNodeOTOperation,
   createUpdateBoardNodeOTOperation,
 } from '@searsuite/sear-domain-ot';
-import {
-  createTransaction,
-  TRANSACTION_ORIGIN_META_KEY,
-  TransactionOrigin,
-  type Transaction,
-} from '@searsuite/sear-domain-transaction';
+import { createTransaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin } from '@searsuite/sear-domain-transaction';
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
   AddBoardNodeCommand,
   ApplyBoardOperationsCommand,
+  BoardChangesObservation,
   BoardDocumentObservation,
   ReadBoardDocumentQuery,
   ReadBoardNodeQuery,
@@ -28,25 +19,10 @@ import {
   UpdateBoardNodeCommand,
 } from './BoardCommands';
 import { type BoardNodesPlugin } from './BoardNodesPlugin';
-
-/** Board business contributions receive only the neutral command and transaction authority they require. */
-interface BoardNodeContributionHost {
-  readonly commands: {
-    register<Input, Result>(
-      command: CommandDefinition<'board', Input, Result>,
-      handler: (input: Input) => Result,
-    ): () => void;
-  };
-  readonly queries: QueryRegistry;
-  readonly observations: ObservationRegistry;
-  readonly platform: Platform;
-  readonly resourceReader?: BoardResourceReader;
-  commit(transaction: Transaction<BoardOTOperation>): void;
-  subscribe(listener: () => void): () => void;
-}
+import { type BoardPluginRuntime } from './BoardPlugin';
 
 /** Installs the nodes owner's semantic commands and committed read contracts. */
-export function registerBoardNodeContributions(nodes: BoardNodesPlugin, host: BoardNodeContributionHost): void {
+export function registerBoardNodeContributions(nodes: BoardNodesPlugin, host: BoardPluginRuntime): void {
   const { commands, queries, observations, platform } = host;
   commands.register(AddBoardNodeCommand, (input) => {
     let id = input.id;
@@ -84,6 +60,19 @@ export function registerBoardNodeContributions(nodes: BoardNodesPlugin, host: Bo
   });
   observations.register(BoardDocumentObservation, {
     getSnapshot: () => nodes.getState().snapshot(),
-    subscribe: (listener) => host.subscribe(() => listener(nodes.getState().snapshot())),
+    subscribe: (listener) => host.subscribeOwner(nodes.key, () => listener(nodes.getState().snapshot())),
+  });
+  observations.register(BoardChangesObservation, {
+    subscribe: (listener) =>
+      host.subscribeOwner(nodes.key, ({ revision, transactions }) => {
+        for (const transaction of transactions) {
+          if (transaction.pluginKey.key !== nodes.key.key) continue;
+          listener({
+            revision,
+            origin: transaction.getMeta<TransactionOrigin>(TRANSACTION_ORIGIN_META_KEY) ?? TransactionOrigin.Local,
+            operations: transaction.operations as BoardOTOperation[],
+          });
+        }
+      }),
   });
 }

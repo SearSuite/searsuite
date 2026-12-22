@@ -13,6 +13,11 @@ export class BoardNodeCollection extends ValidatedDocumentCollection<BoardNode> 
     });
   }
 
+  /** Copies the validated collection for independent prospective reduction. */
+  public clone(): BoardNodeCollection {
+    return new BoardNodeCollection(this.snapshot());
+  }
+
   /** Returns a detached, deterministic document snapshot. */
   public snapshot(): BoardDocumentState {
     return { nodes: this.list() };

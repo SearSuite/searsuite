@@ -14,8 +14,14 @@ import {
   type SessionStateRegistry,
 } from '@searsuite/sear-assembly-plugin';
 import {
+  BoardDocView,
+  BoardSheetView,
+  createBoardEditor,
   createDocEditor,
   createSheetEditor,
+  type BoardEditorConfiguration,
+  type EmbeddedDocViewOptions,
+  type EmbeddedSheetViewOptions,
   type DocEditorConfiguration,
   type SheetEditorConfiguration,
 } from '@searsuite/sear-assembly-setup';
@@ -294,3 +300,24 @@ void independentDocText;
 void independentDocDocument;
 unsubscribeDoc();
 independentDoc.destroy();
+
+/** Compiles the DI-selected Board resource view contracts against packed public packages. */
+function createExternalBoard(
+  configuration: Omit<BoardEditorConfiguration, 'viewExtensions'>,
+  doc: EmbeddedDocViewOptions,
+  sheet: EmbeddedSheetViewOptions,
+) {
+  return createBoardEditor({
+    ...configuration,
+    adapters: {
+      ...configuration.adapters,
+      registerEnvironment(container) {
+        configuration.adapters.registerEnvironment?.(container);
+        container.registerBorrowedInstance(BoardDocView.optionsSymbol, doc);
+        container.registerBorrowedInstance(BoardSheetView.optionsSymbol, sheet);
+      },
+    },
+    viewExtensions: [BoardDocView, BoardSheetView],
+  });
+}
+void createExternalBoard;

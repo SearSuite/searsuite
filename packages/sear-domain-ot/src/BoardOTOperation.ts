@@ -1,4 +1,9 @@
-import { type BoardNode, type BoardNodeGeometry, validateBoardNode } from '@searsuite/sear-domain-board';
+import {
+  type BoardNode,
+  type BoardNodeGeometry,
+  sameBoardResource,
+  validateBoardNode,
+} from '@searsuite/sear-domain-board';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type OTOperation } from './BaseOT';
 
@@ -83,9 +88,4 @@ export function isBoardOTOperation(operation: OTOperation): operation is BoardOT
   } catch {
     return false;
   }
-}
-
-/** Compares the independently owned source identity of two placements. */
-export function sameBoardResource(left: BoardNode, right: BoardNode): boolean {
-  return left.type === right.type && left.resourceId === right.resourceId;
 }

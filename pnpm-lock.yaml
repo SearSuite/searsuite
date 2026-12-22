@@ -111,6 +111,9 @@ importers:
       '@searsuite/sear-assembly-commands':
         specifier: workspace:*
         version: link:../sear-assembly-commands
+      '@searsuite/sear-assembly-config':
+        specifier: workspace:*
+        version: link:../sear-assembly-config
       '@searsuite/sear-assembly-plugin':
         specifier: workspace:*
         version: link:../sear-assembly-plugin

@@ -30,3 +30,8 @@ export interface BoardDocumentState {
 export interface BoardResourceReader {
   read(reference: Pick<BoardNode, 'type' | 'resourceId'>): unknown;
 }
+
+/** Compares the independently owned source identity of two placements. */
+export function sameBoardResource(left: BoardNode, right: BoardNode): boolean {
+  return left.type === right.type && left.resourceId === right.resourceId;
+}

@@ -1,4 +1,4 @@
-import { CommandBusRuntime } from '@searsuite/sear-assembly-commands';
+import { CommandBusRuntime } from './CommandBusRuntime';
 import {
   CommandExecutionPhase,
   type CommandExecutionEvent,

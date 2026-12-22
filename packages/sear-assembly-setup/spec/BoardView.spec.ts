@@ -1,25 +1,71 @@
-import { createBoardEditor, PanBoardCameraCommand, ZoomBoardCameraCommand } from '../src';
+import {
+  BoardDocView,
+  BoardGridView,
+  BoardSheetView,
+  RenderBoardCommand,
+  BoardView,
+  createBoardEditor,
+  PanBoardCameraCommand,
+  ResizeBoardViewportCommand,
+  ZoomBoardCameraCommand,
+} from '../src';
 import {
   AddBoardNodeCommand,
+  ApplyBoardOperationsCommand,
   ReadBoardDocumentQuery,
   RemoveBoardNodeCommand,
   UpdateBoardNodeCommand,
 } from '@searsuite/sear-assembly-board';
+import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { Inject, Injectable, type Container } from '@searsuite/sear-foundation-di';
+import { type EmbeddedEditorViewFactory, type EventWithOffset } from '@searsuite/sear-render-context';
+import { type BoardViewFrame, type SearCoreBoard } from '@searsuite/sear-assembly-core';
+import { defineCommand } from '@searsuite/sear-foundation-common';
+import { ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
+import { defineQuery, type BoardCommandBus, type QueryRegistry } from '@searsuite/sear-assembly-commands';
+import { createBoardNodeOTOperation } from '@searsuite/sear-domain-ot';
 import { BoardNodeType } from '@searsuite/sear-domain-board';
+import { type NodeProperties } from '@searsuite/sear-render-node';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
+import * as embeddedFactories from '../src/embedded/createEmbeddedEditorViews';
 import { EmbeddedEditorViewRegistry, HeadlessRenderContext } from '@searsuite/sear-render-context';
+
+@Injectable()
+class FixtureResourceView extends BoardView {
+  public static readonly symbol = Symbol.for('FixtureResourceView');
+  public static readonly optionsSymbol = Symbol.for('FixtureResourceView.Options');
+
+  public constructor(
+    @Inject(FixtureResourceView.optionsSymbol) private readonly factories: readonly EmbeddedEditorViewFactory[],
+  ) {
+    super(new PluginKey('FixtureResourceView'));
+  }
+
+  public registerEmbeddedViews(): readonly EmbeddedEditorViewFactory[] {
+    return this.factories;
+  }
+}
+
+function fixtureAdapters(factories: readonly EmbeddedEditorViewFactory[]) {
+  return {
+    platform: NodePlatform,
+    createRenderContext: () => new HeadlessRenderContext(),
+    registerEnvironment(container: Container) {
+      container.registerBorrowedInstance(FixtureResourceView.optionsSymbol, factories);
+    },
+  };
+}
 
 describe('Board visual composition', () => {
   it('culls, retains and disposes child views with shared committed state', () => {
     const render = jest.fn(),
       destroy = jest.fn();
     const mount = jest.fn(() => ({ render, destroy }));
-    const registry = new EmbeddedEditorViewRegistry([{ type: BoardNodeType.Doc, mount }]);
     const editor = createBoardEditor({
-      adapters: { platform: NodePlatform, createRenderContext: () => new HeadlessRenderContext() },
+      adapters: fixtureAdapters([{ type: BoardNodeType.Doc, mount }]),
       documentState: { nodes: [] },
       viewport: { width: 400, height: 400, rasterScale: 1 },
-      nodeViews: registry,
+      viewExtensions: [FixtureResourceView],
     });
     const { result: id } = editor.commands.run(AddBoardNodeCommand, {
       type: BoardNodeType.Doc,
@@ -44,6 +90,39 @@ describe('Board visual composition', () => {
     expect(destroy).toHaveBeenCalledTimes(1);
   });
 
+  it('releases the old presentation when OT replaces a placement resource at the same id', () => {
+    const destroyOriginal = jest.fn();
+    const destroyReplacement = jest.fn();
+    const mount = jest.fn(({ reference }: { reference: { resourceId: string } }) => ({
+      render: jest.fn(),
+      destroy: reference.resourceId === 'original' ? destroyOriginal : destroyReplacement,
+    }));
+    const node = {
+      id: 'placement',
+      type: BoardNodeType.Doc,
+      resourceId: 'original',
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 60,
+      zIndex: 0,
+    };
+    const editor = createBoardEditor({
+      adapters: fixtureAdapters([{ type: BoardNodeType.Doc, mount }]),
+      documentState: { nodes: [node] },
+      viewport: { width: 100, height: 100, rasterScale: 1 },
+      viewExtensions: [FixtureResourceView],
+    });
+    expect(mount).toHaveBeenCalledTimes(1);
+    editor.commands.run(ApplyBoardOperationsCommand, [
+      createBoardNodeOTOperation(node.id, { ...node, resourceId: 'replacement' }, node),
+    ]);
+    expect(destroyOriginal).toHaveBeenCalledTimes(1);
+    expect(mount).toHaveBeenCalledTimes(2);
+    editor.destroy();
+    expect(destroyReplacement).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects cycles before invoking a resource factory', () => {
     const mount = jest.fn(() => ({ render: jest.fn(), destroy: jest.fn() }));
     const registry = new EmbeddedEditorViewRegistry([{ type: 'board', mount }]);
@@ -57,5 +136,191 @@ describe('Board visual composition', () => {
       }),
     ).toThrow(/Cyclic/);
     expect(mount).not.toHaveBeenCalled();
+  });
+});
+
+const ReadViewport = defineQuery<void, BoardViewFrame>('test.board.viewFrame');
+const lifecycleCalls: string[] = [];
+const click = jest.fn();
+@Injectable()
+class SampleBoardView extends BoardView {
+  public static readonly symbol = Symbol.for('SampleBoardView');
+  #core!: SearCoreBoard;
+  public constructor() {
+    super(new PluginKey('SampleBoardView'));
+  }
+  public configure({ core }: { core: SearCoreBoard }): void {
+    this.#core = core;
+    lifecycleCalls.push('configure');
+  }
+  public registerQueries(queries: QueryRegistry): void {
+    queries.register(ReadViewport, () => this.#core.readFrame());
+  }
+  public initializeView(): void {
+    lifecycleCalls.push('initializeView');
+  }
+  public start(): void {
+    lifecycleCalls.push('start');
+  }
+  public onResize(): void {
+    lifecycleCalls.push('resize');
+  }
+  public onCommit(): void {
+    lifecycleCalls.push('commit');
+  }
+  public onClick(): boolean {
+    click();
+    return false;
+  }
+  public destroyView(): void {
+    lifecycleCalls.push('destroy');
+  }
+}
+
+describe('Board presentation extensions', () => {
+  it('selects the grid and third-party view independently, paints every frame and disposes input', () => {
+    lifecycleCalls.length = 0;
+    const context = new HeadlessRenderContext();
+    const fill = jest.spyOn(context, 'setFillStyle');
+    const dot = jest.spyOn(context, 'moveTo');
+    let clickListener: ((event: EventWithOffset) => void) | undefined;
+    const dispose = jest.fn();
+    jest.spyOn(context, 'addEventListener').mockImplementation((name, listener) => {
+      if (name === 'click') clickListener = listener;
+      return dispose;
+    });
+    const options = {
+      documentState: { nodes: [] },
+      viewport: { width: 100, height: 80, rasterScale: 1 },
+      adapters: { platform: NodePlatform, createRenderContext: () => context },
+    };
+    const plain = createBoardEditor(options);
+    expect(dot).not.toHaveBeenCalled();
+    expect(plain.queries.has(ReadViewport)).toBe(false);
+    plain.destroy();
+    const editor = createBoardEditor({ ...options, viewExtensions: [BoardGridView, SampleBoardView] });
+    expect(lifecycleCalls).toEqual(['configure', 'initializeView', 'start']);
+    expect(fill).toHaveBeenCalledWith('#bfc2c6');
+    expect(dot).toHaveBeenCalled();
+    const count = dot.mock.calls.length;
+    editor.commands.run(PanBoardCameraCommand, { x: -41, y: 15 });
+    editor.commands.run(ZoomBoardCameraCommand, { zoom: 2, anchor: { x: 50, y: 40 } });
+    editor.commands.run(ResizeBoardViewportCommand, { width: 130, height: 90, rasterScale: 2 });
+    expect(dot.mock.calls.length).toBeGreaterThan(count);
+    expect(editor.queries.run(ReadViewport, undefined)).toMatchObject({
+      camera: { zoom: 2 },
+      viewport: { width: 130, height: 90, rasterScale: 2 },
+    });
+    expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [] });
+    expect(lifecycleCalls).not.toContain('commit');
+    editor.commands.run(AddBoardNodeCommand, {
+      type: BoardNodeType.Doc,
+      resourceId: 'outside-viewport',
+      x: 2000,
+      y: 2000,
+      width: 50,
+      height: 50,
+      zIndex: 0,
+    });
+    expect(lifecycleCalls.filter((call) => call === 'commit')).toHaveLength(1);
+    const preventDefault = jest.fn(),
+      stopPropagation = jest.fn();
+    clickListener?.({ offsetX: 8, offsetY: 8, preventDefault, stopPropagation });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    editor.destroy();
+    editor.destroy();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(lifecycleCalls).toEqual(['configure', 'initializeView', 'start', 'resize', 'commit', 'destroy']);
+  });
+});
+
+const RemoveDocView = defineCommand<'board', void, void>('test.board.removeDocView');
+
+@Injectable()
+class RemoveResourceView extends BoardView {
+  public static readonly symbol = Symbol.for('RemoveResourceView');
+  #registry!: ViewExtensionRegistry<SearCoreBoard, NodeProperties>;
+  public constructor() {
+    super(new PluginKey('RemoveResourceView'));
+  }
+  public configure({ container }: { container: Container }): void {
+    this.#registry = container.resolve(ViewExtensionRegistry.symbol);
+  }
+  public registerCommands(commands: BoardCommandBus): void {
+    commands.register(RemoveDocView, () => {
+      const view = this.#registry.getAll().find((entry) => entry instanceof BoardDocView);
+      if (view) this.#registry.unregister(view.key);
+      commands.run(RenderBoardCommand, undefined);
+    });
+  }
+}
+
+describe('Board resource plugins', () => {
+  it('independently selects Doc and Sheet resources, retains unsupported placements and releases removed views', () => {
+    const docMount = jest.fn(() => ({ render: jest.fn(), destroy: docDestroy }));
+    const sheetMount = jest.fn(() => ({ render: jest.fn(), destroy: sheetDestroy }));
+    const docDestroy = jest.fn(),
+      sheetDestroy = jest.fn();
+    const mockDocOptions = { resolve: jest.fn(), adapters: jest.fn() };
+    const mockSheetOptions = { resolve: jest.fn(), adapters: jest.fn() };
+    const docFactory = jest
+      .spyOn(embeddedFactories, 'createEmbeddedDocViewFactory')
+      .mockReturnValue({ type: BoardNodeType.Doc, mount: docMount });
+    const sheetFactory = jest
+      .spyOn(embeddedFactories, 'createEmbeddedSheetViewFactory')
+      .mockReturnValue({ type: BoardNodeType.Sheet, mount: sheetMount });
+    const documentState = {
+      nodes: [
+        { id: 'doc', type: BoardNodeType.Doc, resourceId: 'd', x: 0, y: 0, width: 40, height: 40, zIndex: 0 },
+        { id: 'sheet', type: BoardNodeType.Sheet, resourceId: 's', x: 50, y: 0, width: 40, height: 40, zIndex: 1 },
+      ],
+    };
+    const configuration = {
+      adapters: {
+        platform: NodePlatform,
+        createRenderContext: () => new HeadlessRenderContext(),
+        registerEnvironment(container: Container) {
+          container.registerBorrowedInstance(BoardDocView.optionsSymbol, mockDocOptions);
+          container.registerBorrowedInstance(BoardSheetView.optionsSymbol, mockSheetOptions);
+        },
+      },
+      documentState,
+      viewport: { width: 100, height: 100, rasterScale: 1 },
+    };
+    try {
+      const docOnly = createBoardEditor({ ...configuration, viewExtensions: [BoardDocView] });
+      expect(docFactory).toHaveBeenCalledWith(mockDocOptions);
+      expect(docMount).toHaveBeenCalledTimes(1);
+      expect(sheetFactory).not.toHaveBeenCalled();
+      expect(docOnly.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(documentState);
+      docOnly.destroy();
+      expect(docDestroy).toHaveBeenCalledTimes(1);
+      const sheetOnly = createBoardEditor({ ...configuration, viewExtensions: [BoardSheetView] });
+      expect(sheetFactory).toHaveBeenCalledWith(mockSheetOptions);
+      expect(sheetMount).toHaveBeenCalledTimes(1);
+      expect(docMount).toHaveBeenCalledTimes(1);
+      sheetOnly.destroy();
+      expect(sheetDestroy).toHaveBeenCalledTimes(1);
+      const both = createBoardEditor({
+        ...configuration,
+        viewExtensions: [BoardDocView, BoardSheetView, RemoveResourceView],
+      });
+      expect(docMount).toHaveBeenCalledTimes(2);
+      expect(sheetMount).toHaveBeenCalledTimes(2);
+      both.commands.run(RemoveDocView, undefined);
+      expect(docDestroy).toHaveBeenCalledTimes(2);
+      expect(sheetDestroy).toHaveBeenCalledTimes(1);
+      both.commands.run(ZoomBoardCameraCommand, { zoom: 1.5, anchor: { x: 0, y: 0 } });
+      expect(docMount).toHaveBeenCalledTimes(2);
+      expect(both.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(documentState);
+      both.destroy();
+      expect(docDestroy).toHaveBeenCalledTimes(2);
+      expect(sheetDestroy).toHaveBeenCalledTimes(2);
+    } finally {
+      docFactory.mockRestore();
+      sheetFactory.mockRestore();
+    }
   });
 });

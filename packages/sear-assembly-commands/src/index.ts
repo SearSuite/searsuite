@@ -245,3 +245,5 @@ export { type DocEditor } from './DocEditor';
 export { CommandBusRuntime } from './CommandBusRuntime';
 
 export { createDocRegistryRegistrar, recordDocCommandRegistrations } from './DocRegistrationRecorder';
+
+export { BoardCommandBus } from './BoardCommandBus';

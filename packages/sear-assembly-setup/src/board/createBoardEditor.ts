@@ -1,17 +1,27 @@
-import { BoardDocumentObservation, ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
+import { ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
 import {
   prepareBoardKernel,
   type BoardEditor,
   type BoardKernelConfiguration,
 } from '@searsuite/sear-assembly-board-kernel';
-import { BoardCamera, SearCoreBoard, type BoardCameraState } from '@searsuite/sear-assembly-core';
-import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
-import { Container } from '@searsuite/sear-foundation-di';
+import {
+  BoardCamera,
+  SearCoreBoard,
+  type BoardCameraState,
+  type BoardPresentationExtension,
+} from '@searsuite/sear-assembly-core';
+import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
+import { defineCommand } from '@searsuite/sear-foundation-common';
+import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
+import { PlatformEventName } from '@searsuite/sear-foundation-platform';
+import { getViewHandlerName, ViewExtensionBase, ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
+import { type NodeProperties } from '@searsuite/sear-render-node';
+import { BoardView, type BoardViewImplementation, type BoardViewSetupContext } from './BoardView';
 import {
   EmbeddedEditorViewRegistry,
   type EmbeddedEditorReference,
-  type RenderContext,
+  RenderContext,
 } from '@searsuite/sear-render-context';
 import { FrameDirtyTracker, Tree } from '@searsuite/sear-render-node';
 import { registerSceneGraph } from '../registerSceneGraph';
@@ -25,12 +35,14 @@ import {
   type BoardViewport,
 } from './BoardViewCommands';
 
+const RenderBoardCommitCommand = defineCommand<'board', void, void>('board.render.commit');
+
 export interface BoardEditorConfiguration extends Omit<BoardKernelConfiguration, 'adapters'> {
   readonly adapters: BoardKernelConfiguration['adapters'] & { createRenderContext(): RenderContext };
   readonly viewport: BoardViewport;
   readonly camera?: BoardCameraState;
-  /** Host-provided registry selects concrete editor presentations. */
-  readonly nodeViews: EmbeddedEditorViewRegistry;
+  /** Presentation contributions selected independently of business plugins. */
+  readonly viewExtensions?: readonly BoardViewImplementation[];
   readonly ancestry?: readonly EmbeddedEditorReference[];
   /** Nested viewports are controlled by their parent instead of resize observation. */
   readonly renderOnly?: boolean;
@@ -43,7 +55,8 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
   lifecycle.add(() => container.reset());
   try {
     const business = prepareBoardKernel(container, lifecycle, options);
-    const { editor, platform } = business;
+    const { editor, runtime } = business;
+    const { platform } = runtime;
     const { commands, queries, observations } = editor;
     const context = options.adapters.createRenderContext();
     const viewport = options.viewport;
@@ -51,25 +64,68 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
     context.initialize(viewport.rasterScale);
     context.resize(viewport.width, viewport.height, viewport.rasterScale);
     const camera = new BoardCamera(options.camera);
-    container.registerBorrowedInstance(EmbeddedEditorViewRegistry.symbol, options.nodeViews);
+    const embeddedViews = new EmbeddedEditorViewRegistry();
+    container.registerBorrowedInstance(EmbeddedEditorViewRegistry.symbol, embeddedViews);
+    container.registerBorrowedInstance(RenderContext.symbol, context);
+    const extensions = new ViewExtensionRegistry<SearCoreBoard, NodeProperties, BoardPresentationExtension>();
+    container.registerBorrowedInstance(ViewExtensionRegistry.symbol, extensions);
+    const implementations = options.viewExtensions ?? [];
+    const symbols = new Set<symbol>();
+    for (const implementation of implementations) {
+      if (symbols.has(implementation.symbol) || container.hasBinding(implementation.symbol))
+        throw new SearError('Duplicate Board view implementation.', { symbol: String(implementation.symbol) });
+      symbols.add(implementation.symbol);
+      container.register(implementation.symbol, implementation, Scope.Singleton);
+      implementation.registerServices?.({ container });
+    }
     const stage = registerSceneGraph(container, { x: 0, y: 0, width: 1, height: 1 });
     const core = new SearCoreBoard(
       stage,
       container.resolve(Tree.symbol),
       container.resolve(FrameDirtyTracker.symbol),
       context,
-      container.resolve(EmbeddedEditorViewRegistry.symbol),
+      embeddedViews,
       camera,
       options.ancestry ?? [],
       viewport,
+      extensions,
     );
-    lifecycle.add(() => core.destroyView());
+    container.registerBorrowedInstance(SearCoreBoard.symbol, core);
+    const coreToken = {};
+    lifecycle.add(() => core.destroyView(coreToken));
+    const resourceRegistrations = new Map<BoardPresentationExtension, EditorLifecycleStack>();
+    const resourceLifecycle = new EditorLifecycleStack();
+    lifecycle.add(() => resourceLifecycle.dispose());
+    lifecycle.add(() => extensions.destroy());
+    const views = implementations.map((implementation) => {
+      const view = container.resolve<BoardView>(implementation.symbol);
+      if (!(view instanceof BoardView)) throw new SearError('Board presentation requires a BoardView.');
+      extensions.register(view);
+      return view;
+    });
+    lifecycle.add(
+      extensions.subscribeRemovals((view) => {
+        const owned = resourceRegistrations.get(view);
+        resourceRegistrations.delete(view);
+        owned?.dispose();
+      }),
+    );
+    for (const view of views) {
+      if (!view.registerEmbeddedViews) continue;
+      const owned = new EditorLifecycleStack();
+      resourceRegistrations.set(view, owned);
+      resourceLifecycle.add(() => owned.dispose());
+      for (const factory of view.registerEmbeddedViews()) owned.add(embeddedViews.register(factory));
+    }
     const listeners = new Set<(state: BoardCameraState) => void>();
     lifecycle.add(() => listeners.clear());
-    commands.register(RenderBoardCommand, () => {
+    function renderFrame(committed: boolean): void {
       core.reconcile(queries.run(ReadBoardDocumentQuery, undefined));
+      if (committed) core.onCommit();
       core.render();
-    });
+    }
+    commands.register(RenderBoardCommand, () => renderFrame(false));
+    commands.register(RenderBoardCommitCommand, () => renderFrame(true));
     function publishCamera(): void {
       core.render();
       commands.runWithoutMutationAuthority(() => {
@@ -103,22 +159,76 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
         return () => listeners.delete(listener);
       },
     });
+    const setup: BoardViewSetupContext = {
+      container,
+      core,
+      runtime: {
+        commands,
+        queries,
+        observations,
+        platform,
+        extensions: runtime.extensions,
+        session: runtime.session,
+        render: { context },
+        renderOnly: options.renderOnly ?? false,
+      },
+    };
+    for (const view of views) {
+      for (const unit of view.registerConfig()) business.config.registerConfig(unit.key, unit.config);
+      view.configure?.(setup);
+      view.registerCommands?.(commands);
+      view.registerQueries?.(queries);
+      view.registerObservations?.(observations);
+      view.registerSessionState?.(runtime.session);
+      view.registerCapabilities?.(runtime.extensions);
+    }
     let initialized = false;
     lifecycle.add(
-      observations.subscribe(BoardDocumentObservation, () => {
-        if (initialized) commands.run(RenderBoardCommand, undefined);
+      business.kernel.subscribe(() => {
+        if (initialized) commands.run(RenderBoardCommitCommand, undefined);
       }),
     );
-    if (!options.renderOnly)
+    if (!options.renderOnly) {
+      for (const name of [
+        PlatformEventName.Click,
+        PlatformEventName.DoubleClick,
+        PlatformEventName.MouseDown,
+        PlatformEventName.MouseMove,
+        PlatformEventName.MouseUp,
+        PlatformEventName.MouseLeave,
+      ]) {
+        if (views.some((view) => typeof Reflect.get(view, getViewHandlerName(name)) === 'function'))
+          lifecycle.add(context.addEventListener(name, (event) => core.dispatchInput(name, event)));
+      }
       lifecycle.add(
         platform.observeResize(context.getRoot(), (size) => {
           if (size.width > 0 && size.height > 0)
             commands.run(ResizeBoardViewportCommand, { ...size, rasterScale: context.getRasterScale() });
         }),
       );
-    commands.run(RenderBoardCommand, undefined);
+    }
+    let tearingDown = false;
+    lifecycle.add(() => {
+      tearingDown = true;
+      business.beginTeardown();
+    });
+    business.initialize();
+    core.initialize();
+    for (const view of views) view.initialize?.(setup);
     initialized = true;
+    commands.run(RenderBoardCommand, undefined);
+    for (const view of views) view.start?.(setup);
+    business.start();
+    const assertViewWrite = () => {
+      if (!tearingDown && !commands.isExecuting()) throw new SearError('Board views require a command.');
+    };
+    for (const view of views) ViewExtensionBase.prototype.enforceRuntimeWriteBoundary.call(view, assertViewWrite);
+    sealSheetContributionWrites(extensions, assertViewWrite);
+    embeddedViews.enforceWriteBoundary(assertViewWrite);
+    core.enforceViewBoundary(assertViewWrite, coreToken);
     business.seal();
+    options.onCreated?.(editor);
+    business.sealCommands();
     return editor;
   } catch (error) {
     lifecycle.dispose();

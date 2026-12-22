@@ -10,13 +10,17 @@ import { assertSheetContributionWrite } from '@searsuite/sear-assembly-plugin';
 
 /** Editor-local presentation registrations, independent of state-owner registration. */
 @Injectable()
-export class ViewExtensionRegistry<Context, Properties extends NodeProperties> {
+export class ViewExtensionRegistry<
+  Context,
+  Properties extends NodeProperties,
+  Extension extends ViewExtension<Context, Properties> = ViewExtension<Context, Properties>,
+> {
   public static readonly symbol = Symbol.for('ViewExtensionRegistry');
-  readonly #extensions = new Map<string, ViewExtension<Context, Properties>>();
-  readonly #removalListeners = new Set<(extension: ViewExtension<Context, Properties>) => void>();
+  readonly #extensions = new Map<string, Extension>();
+  readonly #removalListeners = new Set<(extension: Extension) => void>();
 
   /** Registers one presentation and returns its owned disposer. */
-  public register(extension: ViewExtension<Context, Properties>): () => void {
+  public register(extension: Extension): () => void {
     assertSheetContributionWrite(this);
     if (extension[ViewExtensionRole] !== true)
       throw new SearError('Presentation registration requires a view extension.');
@@ -31,7 +35,7 @@ export class ViewExtensionRegistry<Context, Properties extends NodeProperties> {
   }
 
   /** Resolves a view identity without accessing a state plugin. */
-  public get(key: StateOwnerKey): ViewExtension<Context, Properties> | undefined {
+  public get(key: StateOwnerKey): Extension | undefined {
     return this.#extensions.get(key.key);
   }
 
@@ -49,12 +53,12 @@ export class ViewExtensionRegistry<Context, Properties extends NodeProperties> {
   }
 
   /** Lists presentation contributions without exposing business state owners. */
-  public getAll(): readonly ViewExtension<Context, Properties>[] {
+  public getAll(): readonly Extension[] {
     return [...this.#extensions.values()];
   }
 
   /** Lets a scene consumer release retained nodes and input bindings on removal. */
-  public subscribeRemovals(listener: (extension: ViewExtension<Context, Properties>) => void): () => void {
+  public subscribeRemovals(listener: (extension: Extension) => void): () => void {
     this.#removalListeners.add(listener);
     return () => {
       this.#removalListeners.delete(listener);
@@ -62,12 +66,12 @@ export class ViewExtensionRegistry<Context, Properties extends NodeProperties> {
   }
 
   /** Visits view extensions in drawing order. */
-  public forEach(visit: (extension: ViewExtension<Context, Properties>) => void): void {
+  public forEach(visit: (extension: Extension) => void): void {
     [...this.#extensions.values()].sort((left, right) => (left.depth ?? 0) - (right.depth ?? 0)).forEach(visit);
   }
 
   /** Dispatch order follows registration so input controllers can consume events before selection. */
-  public forEachInput(visit: (extension: ViewExtension<Context, Properties>) => void): void {
+  public forEachInput(visit: (extension: Extension) => void): void {
     this.#extensions.forEach(visit);
   }
 

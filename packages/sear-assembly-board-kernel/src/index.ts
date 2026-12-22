@@ -3,7 +3,7 @@
  * @packageDocumentation
  */
 
-export { BoardCommandBus } from './BoardCommandBus';
+export { BoardCommandBus } from '@searsuite/sear-assembly-commands';
 export { BoardKernel } from './BoardKernel';
 export {
   createBoardKernelEditor,

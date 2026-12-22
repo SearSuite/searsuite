@@ -5,6 +5,7 @@
 
 export {
   BoardNodeType,
+  sameBoardResource,
   type BoardNode,
   type BoardDocumentState,
   type BoardNodeGeometry,

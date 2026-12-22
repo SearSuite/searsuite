@@ -30,9 +30,11 @@ export interface EmbeddedSheetViewOptions {
 
 export interface EmbeddedBoardViewOptions {
   resolve(resourceId: string): BoardDocumentState;
-  configuration(): {
-    readonly adapters: Pick<BoardEditorConfiguration['adapters'], 'platform'>;
-    readonly nodeViews: BoardEditorConfiguration['nodeViews'];
+  configuration(): Omit<
+    BoardEditorConfiguration,
+    'documentState' | 'viewport' | 'renderOnly' | 'ancestry' | 'adapters'
+  > & {
+    readonly adapters: Omit<BoardEditorConfiguration['adapters'], 'createRenderContext'>;
   };
 }
 

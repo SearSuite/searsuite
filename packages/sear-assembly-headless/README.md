@@ -53,4 +53,4 @@ See the [complete Headless example](https://searsuite.com/docs/quickstart/#headl
 Collaboration is optional. Sheet and Workbook hosts register collaboration capabilities and commands only when they explicitly provide a transport. An editor without a transport retains local history and editing; it does not claim a successful network connection.
 
 
-`createHeadlessBoardEditor({ documentState, resourceReader })` creates the Board business kernel directly. Use the commands and queries exported by `sear-assembly-board` to manage placements, extract a detached document snapshot and resolve resource snapshots through the supplied reader. No scene, camera, render context or native input adapter is allocated.
+`createHeadlessBoardEditor({ documentState, resourceReader, plugins, sessionState })` creates the Board business kernel directly. Use the commands and queries exported by `sear-assembly-board` to manage placements, extract a detached document snapshot and resolve resource snapshots through the supplied reader. No scene, camera, render context or native input adapter is allocated.

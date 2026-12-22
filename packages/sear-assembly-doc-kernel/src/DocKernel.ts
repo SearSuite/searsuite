@@ -14,17 +14,16 @@ import {
   SearContractViolationError,
   SearPipelineStepExecutorNotFoundError,
   adoptCommittedPluginState,
+  clonePluginStateForStaging,
   runOutsideCommandExecution,
   warnIfOutsideCommandExecution,
   type PipelineStep,
   type PipelineStepExecutionContext,
 } from '@searsuite/sear-assembly-plugin';
-import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { StateKernel } from '@searsuite/sear-domain-state';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type Platform } from '@searsuite/sear-foundation-platform';
-import { Rect } from '@searsuite/sear-foundation-rect';
 import {
   type DocCommitSnapshot,
   type DocKernelPublication,
@@ -64,7 +63,10 @@ export class DocKernel {
         read: (plugin) => plugin.getState(),
         clone: (state) => state,
         apply: (plugin, state, transaction) =>
-          plugin.apply(plugin instanceof DocEditingStatePlugin ? state : this.#cloneStagedState(state), transaction),
+          plugin.apply(
+            plugin instanceof DocEditingStatePlugin ? state : clonePluginStateForStaging(state),
+            transaction,
+          ),
         prepare: (plugin, state) => {
           if (plugin instanceof DocEditingStatePlugin) return adoptCommittedDocEditingState(state as DocEditingState);
           plugin.lockCommittedState?.(state);
@@ -287,53 +289,6 @@ export class DocKernel {
     this.#destroyed = true;
     this.#kernel.destroy();
     for (const plugin of this.pluginManager.getAllPlugins()) this.unregisterPlugin(plugin.key);
-  }
-
-  #cloneStagedState<T>(value: T): T {
-    if (value === null || typeof value !== 'object') return value;
-
-    if (value instanceof CSRMatrix) return CSRMatrix.prototype.cloneForStaging.call(value) as T;
-    if (Object.getPrototypeOf(value) === Rect.prototype) return Rect.prototype.clone.call(value) as T;
-
-    const cloneable = value as { clone?: () => unknown };
-    if (typeof cloneable.clone === 'function') {
-      const copy = cloneable.clone();
-      if (copy === value) throw new SearError('Staged state clone must return an independent value.');
-      return copy as T;
-    }
-
-    if (Array.isArray(value)) {
-      const clonedArray: unknown[] = [];
-      for (const item of value) clonedArray.push(this.#cloneStagedState(item));
-      return clonedArray as T;
-    }
-
-    if (value instanceof Map) {
-      const cloned = new Map<unknown, unknown>();
-      for (const [mapKey, mapValue] of value)
-        cloned.set(this.#cloneStagedState(mapKey), this.#cloneStagedState(mapValue));
-      return cloned as T;
-    }
-
-    if (value instanceof Set) {
-      const cloned = new Set<unknown>();
-      for (const setValue of value) cloned.add(this.#cloneStagedState(setValue));
-      return cloned as T;
-    }
-
-    const prototype = Object.getPrototypeOf(value) as object | null;
-    const clonedObject = Object.create(prototype) as Record<PropertyKey, unknown>;
-    for (const key of Reflect.ownKeys(value)) {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor) continue;
-      if ('value' in descriptor) {
-        descriptor.value = this.#cloneStagedState(descriptor.value);
-        descriptor.writable = true;
-        descriptor.configurable = true;
-      }
-      Object.defineProperty(clonedObject, key, descriptor);
-    }
-    return clonedObject as T;
   }
 
   #handlePlugin(plugins: Plugin<any>[]): void {

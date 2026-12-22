@@ -69,3 +69,5 @@ export {
 } from './DocEditorLayout';
 export { BoardCamera, defaultBoardCamera, type BoardCameraState } from './BoardCamera';
 export { SearCoreBoard } from './SearCoreBoard';
+
+export { type BoardViewFrame, type BoardPresentationExtension } from './BoardPresentationExtension';

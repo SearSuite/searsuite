@@ -1,3 +1,4 @@
+import { type SessionStateSnapshot } from '@searsuite/sear-assembly-plugin';
 import { defineCommand } from '@searsuite/sear-foundation-common';
 import { defineQuery } from '@searsuite/sear-assembly-commands';
 import { defineEventObservation, defineStateObservation } from '@searsuite/sear-foundation-subscription';
@@ -31,3 +32,8 @@ export interface BoardChangesEvent {
 }
 
 export const BoardChangesObservation = defineEventObservation<BoardChangesEvent>('board.changes', OTClone);
+
+/** Captures local plugin sessions independently of persisted Board placements. */
+export const CaptureBoardSessionStateCommand = defineCommand<'board', void, SessionStateSnapshot>(
+  'board.session.capture',
+);

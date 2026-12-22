@@ -278,3 +278,5 @@ export * from './SheetInteractionStore';
 
 export { adoptCommittedPluginState } from './adoptCommittedPluginState';
 export { lockCommittedPluginState } from './lockCommittedPluginState';
+
+export { clonePluginStateForStaging } from './clonePluginStateForStaging';

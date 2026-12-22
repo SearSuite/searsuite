@@ -2,7 +2,7 @@ import { CellVisualIconShape } from '@searsuite/sear-domain-cell-types';
 import { TextShaper, createFontDescriptor } from '@searsuite/sear-render-metrics';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
 import { drawCellVisualLabels } from './drawCellVisualLabels';
-import { RenderContext } from '@searsuite/sear-render-context';
+import { appendCirclePath, RenderContext } from '@searsuite/sear-render-context';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { CellVisualLayerShape, type CellVisualLayer, type NodeProperties } from './types';
 import { RenderNode } from './RenderNode';
@@ -135,12 +135,9 @@ function drawIcon(
       ]);
       break;
     case CellVisualIconShape.Circle:
-      polygon(
-        Array.from({ length: 16 }, (_, index) => {
-          const angle = (index * Math.PI) / 8;
-          return [0.5 + Math.cos(angle) * 0.43, 0.5 + Math.sin(angle) * 0.43] as const;
-        }),
-      );
+      context.beginPath();
+      appendCirclePath(context, x + size * 0.5, y + size * 0.5, size * 0.43);
+      context.fill();
       break;
     case CellVisualIconShape.Diamond:
       polygon([

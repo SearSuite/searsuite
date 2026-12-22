@@ -5,7 +5,7 @@ import { type NodeProperties, Node } from '@searsuite/sear-render-node';
 /** A spatial scene node that lazily acquires a reusable child presentation. */
 export class BoardRenderNode extends Node<NodeProperties> {
   public constructor(public readonly node: BoardNode, public readonly slot: EmbeddedEditorViewSlot) {
-    super(node, { nodeKey: node.id, depth: node.zIndex, skipHit: true });
+    super(node, { nodeKey: node.id, depth: node.zIndex });
   }
 
   public drawScene(context: RenderContext): void {

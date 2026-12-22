@@ -1,10 +1,14 @@
-import { BoardNodeCollection, type BoardNode, type BoardNodeGeometry } from '@searsuite/sear-domain-board';
+import {
+  BoardNodeCollection,
+  sameBoardResource,
+  type BoardNode,
+  type BoardNodeGeometry,
+} from '@searsuite/sear-domain-board';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { BaseOT, OTTransformPriority, type OTOperation } from './BaseOT';
 import {
   BoardOTActionName,
   BoardOTChangeType,
-  sameBoardResource,
   createBoardNodeOTOperation,
   isBoardOTOperation,
   type BoardOTOperation,

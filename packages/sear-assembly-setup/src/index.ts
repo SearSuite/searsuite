@@ -308,3 +308,16 @@ export {
   type EmbeddedBoardViewOptions,
 } from './embedded/createEmbeddedEditorViews';
 export { DocBoardView } from './doc/runtimePlugin/board/DocBoardView';
+
+export {
+  BoardView,
+  type BoardViewImplementation,
+  type BoardViewSetupContext,
+  type BoardViewRuntime,
+  type BoardViewServiceContext,
+} from './board/BoardView';
+
+export { BoardGridView } from './board/runtimePlugin/grid/BoardGridView';
+export { BoardDocView } from './board/runtimePlugin/doc/BoardDocView';
+export { BoardSheetView } from './board/runtimePlugin/sheet/BoardSheetView';
+export { BoardNestedView } from './board/runtimePlugin/board/BoardNestedView';
