@@ -606,7 +606,7 @@ export class NativeDocTableInteraction {
     });
   }
 
-  public render(): ViewportOverlayNode[] {
+  public render(moveOffset: (index: number) => Readonly<CoordinatePoint>): ViewportOverlayNode[] {
     return this.#frames()
       .filter((frame) => {
         if (frame.block.id === this.#hovered || this.#selections(frame).length > 0) return true;
@@ -614,15 +614,16 @@ export class NativeDocTableInteraction {
         return !!primary && isDocTextSelection(primary) && !primary.draft && primary.head.path.length >= 3 &&
           primary.head.path[0] === frame.block.index && primary.anchor.path[0] === frame.block.index;
       })
-      .map(
-        (frame) =>
-          new ViewportOverlayNode({
-            nodeKey: `native-table-chrome:${frame.block.id}`,
-            rect: this.#body(frame),
-            depth: 10_009,
-            drawOverlay: (context) => this.#paint(context, frame),
-          }),
-      );
+      .map((frame) => {
+        const offset = moveOffset(frame.block.index);
+        const projected = { ...frame, x: frame.x + offset.x, y: frame.y + offset.y };
+        return new ViewportOverlayNode({
+          nodeKey: `native-table-chrome:${frame.block.id}`,
+          rect: this.#body(projected),
+          depth: 10_009,
+          drawOverlay: (context) => this.#paint(context, projected),
+        });
+      });
   }
 
   #paint(context: RenderContext, frame: NativeDocTableFrame): void {

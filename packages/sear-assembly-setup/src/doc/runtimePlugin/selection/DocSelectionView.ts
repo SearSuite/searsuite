@@ -21,6 +21,7 @@ import {
 } from '../../DocViewContracts';
 
 import { DocSelectionViewKey } from '../../DocViewKeys';
+import { readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
 
 enum SelectionPointerPhase {
   Start = 'start',
@@ -59,14 +60,15 @@ export class DocSelectionView extends DocView {
     super(DocSelectionViewKey);
   }
   public render(): Node<NodeProperties>[] | null {
-    const layout = this.#runtime?.layout.core.getDocRenderLayoutState();
-    if (!layout) return null;
-    const scroll = this.#runtime?.scroll.manager.getState() ?? { x: 0, y: 0 };
+    const runtime = this.#runtime;
+    const layout = runtime?.layout.core.getDocRenderLayoutState();
+    if (!layout || !runtime || readDocBlockMoveProjection(runtime.queries)) return null;
+    const scroll = runtime.scroll.manager.getState();
     return [
       new RichTextSelectionNode({
         nodeKey: `${this.key.key}:selection`,
         rect: createVisibleWorldRect(layout),
-        rects: this.#runtime?.layout.cursor.getSelectionRects() ?? [],
+        rects: runtime.layout.cursor.getSelectionRects(),
         offset: { x: -scroll.x, y: -scroll.y },
         viewportOverlay: true,
         depth: 10_010,

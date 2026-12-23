@@ -8,7 +8,7 @@ import {
   type DocRenderOperations,
 } from '@searsuite/sear-assembly-core';
 import { warnIfOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
-import { DocCommandBus } from '@searsuite/sear-assembly-commands';
+import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
@@ -41,6 +41,8 @@ import { type DocBlockRenderDebugSnapshot } from './DocVirtualLayoutStore';
 import { DocViewportEnvironment } from './DocViewportEnvironment';
 import { RenderDocViewportCommand } from './DocViewportCommands';
 import { createDocFontDescriptor } from './createDocFontDescriptor';
+import { readDocBlockMoveProjection } from './runtimePlugin/blockInteraction/DocBlockMovePreview';
+import { DocSceneProjectionKey } from './DocViewKeys';
 
 /** Owns layout snapshots, text-input placement, and render pass execution. */
 @Injectable()
@@ -61,6 +63,7 @@ export class DocRenderCoordinator {
   readonly #incrementalRenderPolicy: IncrementalRenderPolicy;
   readonly #coordinates: CoordinateTransformer;
   readonly #inputBindings: DocInputBindingRegistry;
+  readonly #queries: DocQueryRegistry;
 
   /** DI token for resolving the render coordinator. */
   public static readonly symbol = Symbol.for('DocRenderCoordinator');
@@ -71,6 +74,7 @@ export class DocRenderCoordinator {
   #scrollPending = false;
   #paintPending = false;
   #contentPrepared = false;
+  #projectedBlockOrder = false;
   #recordPaintedFrame: (() => void) | undefined;
   #teardownToken: object | undefined;
   #destroyed = false;
@@ -116,6 +120,8 @@ export class DocRenderCoordinator {
     coordinates: CoordinateTransformer,
     @Inject(DocInputBindingRegistry.symbol)
     inputBindings: DocInputBindingRegistry,
+    @Inject(DocQueryRegistry.symbol)
+    queries: DocQueryRegistry,
   ) {
     this.#searCoreDoc = searCoreDoc;
     this.#renderEngine = renderEngine;
@@ -133,6 +139,7 @@ export class DocRenderCoordinator {
     this.#incrementalRenderPolicy = incrementalRenderPolicy;
     this.#coordinates = coordinates;
     this.#inputBindings = inputBindings;
+    this.#queries = queries;
     this.#frames = new RenderFrameScheduler(platform, () => {
       if (!this.#lifecycle.isDestroyed()) this.#commands.run(RenderDocViewportCommand, undefined);
     });
@@ -178,7 +185,7 @@ export class DocRenderCoordinator {
     warnIfOutsideCommandExecution('DocRenderCoordinator.renderViewportScrollFrame');
     this.#frames.cancel();
     const requests = this.#takePendingRequests();
-    const preparesContent = requests.length > 0 && !this.#createInteractionPluginKeySet(requests);
+    const preparesContent = requests.length > 0 && !this.#canDeferRequests(requests);
     // A content request prepares the latest viewport itself, including any intervening scroll.
     if (!preparesContent && (this.#scrollPending || (!this.#paintPending && !requests.length))) this.#renderScrollFrame();
     if (requests.length) this.#prepareDocumentRequests(requests);
@@ -194,16 +201,20 @@ export class DocRenderCoordinator {
   }
 
   #renderDocumentRequests(requests: readonly DocRenderRequest[]): void {
-    // Only interaction view invalidations may defer preparation. Layout-dependent
-    // requests must update geometry for subsequent hit testing and navigation immediately.
-    if (requests.length && requests.every((request) => request.projectionKey &&
-      request.renderOperations !== null && !request.renderOperations?.length) &&
-      this.#createInteractionPluginKeySet(requests)) {
+    // Layout-dependent requests update shared geometry before hit testing or navigation resumes.
+    if (this.#canDeferRequests(requests)) {
       for (const request of requests) this.#pendingRequests.set(request.projectionKey!.key, request);
     } else {
       this.#prepareDocumentRequests([...this.#takePendingRequests(), ...requests]);
     }
     this.#frames.request();
+  }
+
+  #canDeferRequests(requests: readonly DocRenderRequest[]): boolean {
+    if (!requests.length || requests.some((request) => !request.projectionKey ||
+      request.renderOperations === null || request.renderOperations?.length)) return false;
+    const interaction = requests.filter((request) => request.projectionKey?.key !== DocSceneProjectionKey.key);
+    return !interaction.length || !!this.#createInteractionPluginKeySet(interaction);
   }
 
   #takePendingRequests(): DocRenderRequest[] {
@@ -213,8 +224,30 @@ export class DocRenderCoordinator {
   }
 
   #prepareDocumentRequests(requests: readonly DocRenderRequest[]): void {
+    if (this.#canDeferRequests(requests) && requests.some(({ projectionKey }) => projectionKey?.key === DocSceneProjectionKey.key)) {
+      const interaction = requests.filter(({ projectionKey }) => projectionKey?.key !== DocSceneProjectionKey.key);
+      if ((!interaction.length || this.#renderInteractionRequests(interaction)) && this.#refreshSceneProjection()) return;
+    }
     if (this.#renderInteractionRequests(requests)) return;
     this.#renderContentFrame(requests);
+  }
+
+  #refreshSceneProjection(): boolean {
+    if (!this.#searCoreDoc.getDocRenderLayoutState() || this.#lifecycle.isDestroyed()) return false;
+    const projection = readDocBlockMoveProjection(this.#queries);
+    this.#projectedBlockOrder = !!projection;
+    this.#renderEngine.setBlockRasterCopyPlan(null);
+    this.#renderEngine.invalidateScreenCache();
+    this.#refreshAllPluginNodes(true, false);
+    this.#recordPaintedFrame = undefined;
+    this.#paintPending = true;
+    if (projection?.animating) this.#scheduleSceneProjection();
+    return true;
+  }
+
+  #scheduleSceneProjection(): void {
+    this.#pendingRequests.set(DocSceneProjectionKey.key, { projectionKey: DocSceneProjectionKey });
+    this.#frames.request();
   }
 
   #renderContentFrame(requests: readonly DocRenderRequest[]): boolean {
@@ -272,13 +305,17 @@ export class DocRenderCoordinator {
     const contentViews = this.#searCoreDoc.getViewExtensions().getAll().filter((view) => view.requiresDocumentLayout);
     const canReuseBlocks = contentViews.length > 0 && contentViews.every((view) => view.retainsDocumentBlocks);
     const alreadyPrepared = this.#contentPrepared;
-    const blockRasterCopy = options.reuseLayout || !canReuseBlocks || alreadyPrepared
+    const projection = readDocBlockMoveProjection(this.#queries);
+    const projectedBlockOrder = !!projection;
+    const projectionChangesPixels = this.#projectedBlockOrder || projectedBlockOrder;
+    this.#projectedBlockOrder = projectedBlockOrder;
+    const blockRasterCopy = options.reuseLayout || !canReuseBlocks || alreadyPrepared || projectionChangesPixels
       ? NO_INCREMENTAL_RENDER_PLAN
       : this.#resolveBlockRasterCopyPlan(frameLayout, currentViewport);
     this.#renderEngine.setBlockRasterCopyPlan(blockRasterCopy.plan);
     // A second prepared document layout has no corresponding raster yet.
     // Repaint the final viewport once instead of copying from an intermediate layout.
-    if (alreadyPrepared) this.#renderEngine.invalidateScreenCache();
+    if (alreadyPrepared || projectionChangesPixels) this.#renderEngine.invalidateScreenCache();
     // A structural edit without reusable pixels should paint the viewport once, not replay overlapping dirty blocks.
     if (
       !options.reuseLayout &&
@@ -302,6 +339,7 @@ export class DocRenderCoordinator {
       ),
     );
     this.#refreshAllPluginNodes(options.markSceneDirty, blockRasterCopy.plan !== null);
+    if (projection?.animating) this.#scheduleSceneProjection();
 
     this.#updateTextInputPosition(layout.cursorX, layout.cursorY, layout.composingCaretPixelOffset);
     this.#paintPending = true;

@@ -40,6 +40,7 @@ import { tableSizeAtDelta } from './DocTableSizeGeometry';
 import { type DocTableGridGeometry } from './DocTableViewProtocol';
 
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
+import { readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
 import { DocLayoutProjectionKey } from '../../DocViewKeys';
 
 const refreshTableSize = defineDocCommand<{ readonly reflow: boolean } | void>('doc.table.sizeView.refresh');
@@ -529,7 +530,7 @@ export class DocTableSizeView extends DocView {
 
   public render(): ViewportOverlayNode[] {
     const runtime = this.#runtime;
-    if (!runtime || runtime.events.engine.inputEnabled === false) return [];
+    if (!runtime || runtime.events.engine.inputEnabled === false || readDocBlockMoveProjection(runtime.queries)) return [];
     const frame = this.#frame();
     if (!frame) {
       this.#setHover(undefined, false);

@@ -167,7 +167,7 @@ import {
   type DocViewSetupContext,
 } from '../src/doc/DocViewContracts';
 import { DocViewportEnvironment } from '../src/doc/DocViewportEnvironment';
-import { DocVirtualLayoutObservation, ReadDocVirtualLayoutQuery } from '../src/doc/DocViewQueries';
+import { DocVirtualLayoutObservation, ReadDocBlockBoundsQuery, ReadDocVirtualLayoutQuery } from '../src/doc/DocViewQueries';
 
 import { CaptureDocSessionStateCommand, DocDocumentObservation, DocInlineStyleObservation, ExportDocStateCommand, UpdateDocDefaultConfigCommand } from '@searsuite/sear-assembly-doc-kernel';
 import { DocBlockLayoutDiff, DocPageMap } from '@searsuite/sear-domain-editor';
@@ -1892,6 +1892,141 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocBlockGestureQuery, undefined)).toMatchObject({ pointerId: 1 });
       editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Cancel });
       expect(editor.queries.run(ReadDocBlockGestureQuery, undefined)).toBeNull();
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('repositions visible blocks during a drag and changes the document only on drop', () => {
+    const { editor } = createRecordingDocEditor({
+      viewport: { width: 320, height: 180 },
+      paragraphs: ['Alpha', 'Bravo', 'Charlie'],
+    });
+    let now = 1000;
+    const clock = jest.spyOn(container.resolve<Platform>(Platform.symbol), 'now').mockImplementation(() => now);
+    const measure = jest.spyOn(DocRenderLayoutService.prototype, 'prepareRenderLayout');
+    const remeasureViewport = jest.spyOn(DocRenderLayoutService.prototype, 'prepareViewportLayout');
+    try {
+      const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
+      const readBlocks = () => scene.getPluginNodes(DocContentViewKey.key).filter(isDocBlockNode).sort(compareDocBlockNodes);
+      const readTops = () => readBlocks().map((node) => node.y);
+      const readLefts = () => readBlocks().map((node) => node.x);
+      const readDocument = () => editor.queries.run(ReadDocCommittedStateQuery, undefined).document;
+      const original = readDocument();
+      const originalTops = readTops();
+      const originalLefts = readLefts();
+      const [first, , third] = editor.queries.run(ReadDocBlockBoundsQuery, undefined);
+      const selection: DocBlockSelection = {
+        id: 'block', groupId: 'block', type: DocSelectionType.Block, parentPath: [], from: 2, to: 3,
+      };
+      editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: null } });
+      measure.mockClear();
+      remeasureViewport.mockClear();
+      const paint = (elapsed: number) => {
+        now += elapsed;
+        editor.commands.run(RenderDocViewportCommand, undefined);
+      };
+      const pointerAt = (y: number, x = 90) => ({ pointerId: 1, point: { x, y }, width: 320, height: 180 });
+      const dragAboveFirst = () => {
+        editor.commands.run(HandleDocBlockGestureCommand, {
+          phase: DocBlockGesturePhase.Begin, index: 2, id: third.id, pointer: pointerAt(third.rect.y + 1),
+        });
+        editor.commands.run(HandleDocBlockGestureCommand, {
+          phase: DocBlockGesturePhase.Update, pointer: pointerAt(first.rect.y + 1, 148),
+        });
+      };
+
+      dragAboveFirst();
+      paint(55);
+      expect(readTops()[2]).toBe(originalTops[0]);
+      expect(readLefts()).toEqual([originalLefts[0], originalLefts[1], originalLefts[2] + 58]);
+      const dragBackground = () => scene.getPluginNodes(DocContentViewKey.key).find((node) => node.nodeKey.endsWith(':move-background'));
+      expect(dragBackground()?.x).toBeLessThan(readLefts()[2]);
+      expect(dragBackground()?.properties.stroke).toBeUndefined();
+      expect(scene.getPluginNodes(DocContentViewKey.key).find((node) => node.nodeKey.endsWith(':move-slot'))?.x).toBe(originalLefts[2]);
+      expect(readTops()[0]).toBeGreaterThan(originalTops[0]);
+      expect(readTops()[1]).toBeGreaterThan(originalTops[1]);
+      const midpoint = readTops()[0];
+      paint(150);
+      expect(readTops()[0]).toBeGreaterThan(midpoint);
+      expect(measure).not.toHaveBeenCalled();
+      expect(remeasureViewport).not.toHaveBeenCalled();
+      expect(readDocument()).toBe(original);
+      editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Cancel });
+      paint(50);
+      expect(readTops()[0]).toBeGreaterThan(originalTops[0]);
+      expect(readLefts()[2]).toBeGreaterThan(originalLefts[2]);
+      expect(readLefts()[2]).toBeLessThan(originalLefts[2] + 58);
+      paint(150);
+      expect(readTops()).toEqual(originalTops);
+      expect(readLefts()).toEqual(originalLefts);
+      expect(dragBackground()).toBeUndefined();
+      expect(readDocument()).toBe(original);
+
+      dragAboveFirst();
+      editor.commands.run(HandleDocBlockGestureCommand, {
+        phase: DocBlockGesturePhase.End, pointer: pointerAt(first.rect.y + 1, 35),
+      });
+      expect(readDocument()).toEqual([original[2], original[0], original[1]]);
+      paint(50);
+      expect(readLefts()[0]).toBeLessThan(originalLefts[0]);
+      paint(150);
+      expect(readLefts()).toEqual(originalLefts);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(readDocument()).toEqual(original);
+    } finally {
+      clock.mockRestore();
+      measure.mockRestore();
+      remeasureViewport.mockRestore();
+      editor.destroy();
+    }
+  });
+
+  it('scrolls a held block past its materialized window and stops after the gesture', () => {
+    const { editor } = createRecordingDocEditor({
+      viewport: { width: 320, height: 100 },
+      paragraphs: Array.from({ length: 150 }, (_, index) => `Paragraph ${index}`),
+    });
+    try {
+      const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
+      const readDocument = () => editor.queries.run(ReadDocCommittedStateQuery, undefined).document;
+      const readScroll = () => editor.observations.getSnapshot(DocViewportObservation).y;
+      const original = readDocument();
+      const selection: DocBlockSelection = {
+        id: 'block', groupId: 'block', type: DocSelectionType.Block, parentPath: [], from: 0, to: 1,
+      };
+      editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: null } });
+      const source = editor.queries.run(ReadDocBlockBoundsQuery, undefined)[0]!;
+      const pointerAt = (y: number) => ({ pointerId: 1, point: { x: 35, y }, width: 320, height: 100 });
+      const tick = () => {
+        editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Scroll });
+        editor.commands.run(RenderDocViewportCommand, undefined);
+      };
+      editor.commands.run(HandleDocBlockGestureCommand, {
+        phase: DocBlockGesturePhase.Begin, index: 0, id: source.id, pointer: pointerAt(source.rect.y + 3),
+      });
+      editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Update, pointer: pointerAt(98) });
+      for (let frame = 0; frame < 60; frame++) tick();
+      const bottomScroll = readScroll();
+      expect(bottomScroll).toBeGreaterThan(500);
+      expect(editor.queries.run(ReadDocVirtualLayoutQuery, undefined)!.rangeStart).toBeGreaterThan(0);
+      const floating = scene.getPluginNodes(DocContentViewKey.key).find((node) => node.nodeKey === source.id);
+      expect(floating?.y).toBeCloseTo(bottomScroll + 95);
+      expect(readDocument()).toBe(original);
+
+      editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Update, pointer: pointerAt(50) });
+      tick();
+      expect(readScroll()).toBe(bottomScroll);
+      editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Update, pointer: pointerAt(2) });
+      tick();
+      expect(readScroll()).toBeLessThan(bottomScroll);
+      editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.End, pointer: pointerAt(2) });
+      const afterDrop = readScroll();
+      tick();
+      expect(readScroll()).toBe(afterDrop);
+      expect(readDocument()[0]).toEqual(original[1]);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(readDocument()).toEqual(original);
     } finally {
       editor.destroy();
     }

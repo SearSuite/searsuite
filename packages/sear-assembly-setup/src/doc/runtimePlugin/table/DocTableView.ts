@@ -6,6 +6,7 @@ import { defineDocCommand, type DocCommandBus, type DocQueryRegistry } from '@se
 import { DocTableAttribute, DocTableNodeType, DocTableSelectionMode, DocNodeRegistry, type DocNodeId, type TableAttrs, type RichDocNode, type DocTableSelection } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
+import { docBlockMoveOffset, readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
 import { CoordinateTransformer, type CoordinatePoint } from '@searsuite/sear-render-context';
 import { beginHorizontalScrollbarDrag, HorizontalScrollbarPresentation, horizontalScrollbarHeight, paintHorizontalScrollbar, ViewportOverlayNode } from '@searsuite/sear-render-node';
@@ -254,7 +255,9 @@ export class DocTableView extends DocView {
     const layout = runtime?.layout.core.getDocRenderLayoutState();
     if (!runtime || !layout || this.#renderer) return [];
     if (this.#pointer || this.#hoveredId) this.#refreshHover();
-    const interaction = this.#nativeInteraction?.render() ?? [];
+    const preview = readDocBlockMoveProjection(runtime.queries);
+    const moveOffset = (index: number) => docBlockMoveOffset(preview, index);
+    const interaction = this.#nativeInteraction?.render(moveOffset) ?? [];
     if (!this.#scrollbars.size) return interaction;
     const visible = new Set(layout.visibleBlocks.filter((block) => block.horizontalViewport).map((block) => block.id));
     for (const [id, scrollbar] of this.#scrollbars) {
@@ -267,7 +270,8 @@ export class DocTableView extends DocView {
       const viewport = block.horizontalViewport;
       const appearance = this.#scrollbars.get(block.id)?.appearance;
       if (!viewport || !appearance?.opacity) return [];
-      const rect = { x: layout.documentRect.x, y: layout.documentRect.y + block.rect.y + viewport.contentHeight,
+      const offset = moveOffset(block.index);
+      const rect = { x: layout.documentRect.x + offset.x, y: layout.documentRect.y + block.rect.y + viewport.contentHeight + offset.y,
         width: viewport.width, height: horizontalScrollbarHeight };
       return [new ViewportOverlayNode({
         nodeKey: `${this.key.key}:scrollbar:${block.id}`,

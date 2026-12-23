@@ -247,7 +247,7 @@ export class DocVirtualLayoutStore {
     const cursor = primary ? docSelectionPointPath(primary)[0] ?? -1 : -1;
     const head = textRange?.head ?? { path: [Math.max(0, cursor), 0], offset: 0 };
     const cursorBlockIndex = Number.isInteger(cursor) && cursor >= 0 && cursor < index.length ? cursor : null;
-    const materializedIndexes = this.#createMaterializedIndexes(visibleRange, cursorBlockIndex, input.previewIndexes?.filter((rank) => rank >= 0 && rank < index.length));
+    const materializedIndexes = this.#createMaterializedIndexes(visibleRange, cursorBlockIndex, input);
     const viewportRangeMs = this.#readElapsed(viewportRangeStart);
 
     const materializeBlocksStart = this.#platform.now();
@@ -448,11 +448,13 @@ export class DocVirtualLayoutStore {
   #createMaterializedIndexes(
     range: { readonly start: number; readonly end: number },
     cursorBlockIndex: number | null,
-    previewIndexes: readonly number[] = [],
+    input: Pick<DocVirtualLayoutInput, 'previewIndexes' | 'retainedBlockIndex' | 'document'>,
   ): readonly number[] {
-    const indexes = new Set<number>(previewIndexes);
+    const indexes = new Set((input.previewIndexes ?? []).filter((rank) => rank >= 0 && rank < input.document.length));
     for (let index = range.start; index <= range.end; index++) indexes.add(index);
     if (cursorBlockIndex !== null) indexes.add(cursorBlockIndex);
+    const retained = input.retainedBlockIndex;
+    if (retained !== undefined && retained >= 0 && retained < input.document.length) indexes.add(retained);
     return [...indexes].sort(compareNumericIndex);
   }
 

@@ -7,10 +7,13 @@ import { type DocRenderLayoutState, type SearCoreDoc } from '@searsuite/sear-ass
 import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { RichTextBlockNode, RichTextLineRenderer, type Node, type NodeProperties } from '@searsuite/sear-render-node';
+import { type CoordinatePoint } from '@searsuite/sear-render-context';
+import { FixBoxNode, RichTextBlockNode, RichTextLineRenderer, type Node, type NodeProperties } from '@searsuite/sear-render-node';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
 import { DocContentViewKey } from '../../DocViewKeys';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
+import { docBlockMoveOffset, readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
+import { DocBlockDragBackgroundNode } from './DocBlockDragBackgroundNode';
 
 /** Default content renderer for text nodes laid out by the document layout engine. */
 @Injectable()
@@ -40,20 +43,39 @@ export class DocContentView extends DocView {
     if (!layout) return null;
     const nodes: Node<NodeProperties>[] = [];
     const layouts = this.#blockLayouts;
+    const preview = this.#runtime ? readDocBlockMoveProjection(this.#runtime.queries) : undefined;
     const document = layouts?.hasBlockRenderers()
       ? this.#runtime?.queries.run(ReadDocCommittedStateQuery, undefined).document
       : undefined;
     const visibleSources: RichDocNode[] = [];
     for (const block of layout.visibleBlocks) {
+      const offset = docBlockMoveOffset(preview, block.index);
       const source = document?.[block.index];
       if (source) visibleSources.push(source);
       const custom = source && layouts?.createBlock(source, block, {
-        x: layout.documentRect.x,
-        y: layout.documentRect.y + block.rect.y,
+        x: layout.documentRect.x + offset.x,
+        y: layout.documentRect.y + block.rect.y + offset.y,
         width: block.rect.width,
         height: block.rect.height,
       });
-      nodes.push(custom ?? this.#createRichTextBlockNode(layout, block));
+      const node = custom ?? this.#createRichTextBlockNode(layout, block, offset);
+      if (preview?.sourceIndex === block.index) {
+        if (preview.slotOffset !== undefined) {
+          nodes.push(new FixBoxNode<NodeProperties>({
+            x: layout.documentRect.x,
+            y: layout.documentRect.y + block.rect.y + preview.slotOffset,
+            width: node.width,
+            height: block.rect.height,
+          }, {
+            nodeKey: `${block.id}:move-slot`, depth: 0, fill: '#edf2fc', strokeWidth: 0, strokeInside: true, skipHit: true,
+          }));
+        }
+        nodes.push(new DocBlockDragBackgroundNode(`${block.id}:move-background`, {
+          x: node.x, y: node.y, width: node.width, height: block.rect.height,
+        }, this.#runtime!.render.context.getViewScale()));
+        node.depth = 3;
+      }
+      nodes.push(node);
     }
     if (document) layouts?.retainVisibleBlocks(visibleSources);
     return nodes;
@@ -72,21 +94,22 @@ export class DocContentView extends DocView {
     this.#blockLayouts = undefined;
   }
 
-  #createRichTextBlockNode(layout: DocRenderLayoutState, block: DocBlockLayout): RichTextBlockNode {
+  #createRichTextBlockNode(layout: DocRenderLayoutState, block: DocBlockLayout, offset: Readonly<CoordinatePoint>): RichTextBlockNode {
     const lineRenderer = this.#lineRenderer;
     if (!lineRenderer) throw new SearError('DocContentView is not configured.');
     const lines = layout.layoutCache.snapshot.lines.slice(block.lineStart, block.lineEnd);
+    const origin = { x: layout.documentRect.x + offset.x, y: layout.documentRect.y + offset.y };
     return new RichTextBlockNode({
       block,
       lines,
       font: layout.font,
       rect: {
-        x: layout.documentRect.x,
-        y: layout.documentRect.y + block.rect.y,
+        x: origin.x,
+        y: origin.y + block.rect.y,
         width: block.rect.width,
         height: Math.max(block.rect.height, block.flowHeight, 1),
       },
-      origin: layout.documentRect,
+      origin,
       lineRenderer,
       ...(block.boxes ? { boxes: block.boxes } : {}),
       ...(block.horizontalViewport ? { horizontalViewport: block.horizontalViewport } : {}),
