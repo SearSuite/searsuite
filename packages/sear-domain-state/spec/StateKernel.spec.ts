@@ -32,14 +32,16 @@ function fixture() {
   };
   const errors: unknown[] = [];
   const kernel = new StateKernel<NumberOwner, Change>(adapter, (error) => errors.push(error));
-  return { owners, kernel, adapter, errors };
+  const subscribe = kernel.createObserver((commit) => ({ revision: commit.revision }));
+  kernel.sealPublicationRegistration();
+  return { owners, kernel, adapter, errors, subscribe };
 }
 
 describe('presentation-independent state kernel', () => {
   it('publishes multiple owners atomically and permits a view to detach and reattach', () => {
-    const { kernel, owners } = fixture();
+    const { kernel, owners, subscribe } = fixture();
     const view = jest.fn(() => expect(owners.map((owner) => owner.getState().value)).toEqual([10, 20]));
-    const dispose = kernel.subscribe(view);
+    const dispose = subscribe(view);
     const batch = kernel.begin();
     batch.stage({ owner: 'a', value: 10 });
     batch.stage({ owner: 'b', value: 20 });
@@ -56,7 +58,7 @@ describe('presentation-independent state kernel', () => {
     expect(view).toHaveBeenCalledTimes(1);
     expect(owners[0].getState().value).toBe(30);
     const nextView = jest.fn();
-    kernel.subscribe(nextView);
+    subscribe(nextView);
     const final = kernel.begin();
     final.stage({ owner: 'a', value: 40 });
     kernel.notify(kernel.commit(final));
@@ -64,9 +66,9 @@ describe('presentation-independent state kernel', () => {
   });
 
   it('discards every staged owner when a later reducer fails', () => {
-    const { kernel, owners } = fixture();
+    const { kernel, owners, subscribe } = fixture();
     const listener = jest.fn();
-    kernel.subscribe(listener);
+    subscribe(listener);
     const batch = kernel.begin();
     batch.stage({ owner: 'a', value: 10 });
     expect(() => batch.stage({ owner: 'b', value: 20, fail: true })).toThrow('reducer failed');
@@ -101,7 +103,7 @@ describe('presentation-independent state kernel', () => {
   });
 
   it('rejects stale writes while permitting a nested publication to an unrelated owner', () => {
-    const { kernel, owners } = fixture();
+    const { kernel, owners, subscribe } = fixture();
     const outer = kernel.begin();
     outer.stage({ owner: 'a', value: 1 });
     const inner = kernel.begin();
@@ -119,12 +121,12 @@ describe('presentation-independent state kernel', () => {
   });
 
   it('isolates observer errors and delivers nested commits in publication order', () => {
-    const { kernel, owners, errors } = fixture();
+    const { kernel, owners, errors, subscribe } = fixture();
     const seen: number[] = [];
-    kernel.subscribe(() => {
+    subscribe(() => {
       throw new Error('view failed');
     });
-    kernel.subscribe((event) => {
+    subscribe((event) => {
       seen.push(event.revision);
       if (event.revision === 1) {
         const nested = kernel.begin();
@@ -141,9 +143,9 @@ describe('presentation-independent state kernel', () => {
   });
 
   it('queues an inner post-commit publication until the enclosing publication is ready', () => {
-    const { kernel } = fixture();
+    const { kernel, subscribe } = fixture();
     const seen: number[] = [];
-    kernel.subscribe((event) => seen.push(event.revision));
+    subscribe((event) => seen.push(event.revision));
     const a = kernel.begin();
     a.stage({ owner: 'a', value: 1 });
     const first = kernel.commit(a);
@@ -167,9 +169,9 @@ describe('presentation-independent state kernel', () => {
   });
 
   it('releases listeners and rejects new work after destruction', () => {
-    const { kernel, owners } = fixture();
+    const { kernel, owners, subscribe } = fixture();
     const listener = jest.fn();
-    kernel.subscribe(listener);
+    subscribe(listener);
     const batch = kernel.begin();
     batch.stage({ owner: 'a', value: 1 });
     const commit = kernel.commit(batch);
@@ -179,6 +181,6 @@ describe('presentation-independent state kernel', () => {
     expect(listener).not.toHaveBeenCalled();
     expect(owners[0].getState().value).toBe(1);
     expect(() => kernel.begin()).toThrow('destroyed');
-    expect(() => kernel.subscribe(listener)).toThrow('destroyed');
+    expect(() => subscribe(listener)).toThrow('destroyed');
   });
 });

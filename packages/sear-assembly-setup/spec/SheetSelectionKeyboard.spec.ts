@@ -277,7 +277,13 @@ describe('Sheet selection keyboard regression', () => {
       editor.commands.run(SetSheetRowsFixedCommand, { index: 9, fixed: true });
       editor.commands.run(SelectRangeCommand, { anchor: [9, 1], focus: [9, 1] });
       editor.commands.run(ScrollViewportToCommand, { x: 0, y: 3000 });
+      const commands: string[] = [];
+      const unsubscribe = editor.commands.subscribe((event) => {
+        if (event.phase === 'started') commands.push(event.id);
+      });
       keyboard.handlers.onArrowDown?.(false, false);
+      unsubscribe();
+      expect(commands).toContain('sheet.selection.navigate');
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([10, 1]);
       const rows = readSheetRowSizes(core.getDataEngine())!;
       const nextRowTop = rows.getDimensionLeftBoundaryByIndex(10);
@@ -432,7 +438,7 @@ describe('Sheet selection keyboard regression', () => {
         origin: [0, 0],
         cursor: [0, 0],
       });
-      expect(() => selection.initializeView({} as never)).toThrow('cannot be replaced');
+      expect(() => selection.initializeView({} as never)).toThrow('editor.commands.run');
       selection.onMouseMove(core, pointer(1, 1));
       selection.onMouseUp(core, pointer(1, 1));
       editor.commands.run(RestartSheetSelectionNavigationCommand, undefined);

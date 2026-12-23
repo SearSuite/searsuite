@@ -1,35 +1,39 @@
 import {
+  CopyDocSelectionCommand,
   CutDocSelectionCommand,
   PasteDocClipboardCommand,
-  ReadDocClipboardSelectionQuery,
+  CaptureDocClipboardSelectionCommand,
 } from '@searsuite/sear-assembly-doc';
-import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
+import { type DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
-import { DocView, type DocViewSetupContext } from '../../DocViewContracts';
+import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
 
 /** Bridges native clipboard events to document queries and atomic semantic commands. */
 @Injectable()
 export class DocClipboardView extends DocView {
   public static readonly symbol = Symbol.for('DocClipboardView');
   #dispose: (() => void) | undefined;
+  #runtime: DocViewRuntime | undefined;
   public constructor() {
     super(new PluginKey('DocClipboardView'));
   }
   public configure({ container, runtime }: DocViewSetupContext): void {
-    if (!runtime.queries.has(ReadDocClipboardSelectionQuery) || !runtime.commands.has(PasteDocClipboardCommand)) return;
+    if (!runtime.commands.has(CaptureDocClipboardSelectionCommand) || !runtime.commands.has(PasteDocClipboardCommand)) return;
+    this.#runtime = runtime;
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     this.#dispose = runtime.input.text.subscribeClipboard({
       onCopy: () => {
         const owner = input.getEmbeddedInputOwner();
         return owner
           ? owner.clipboard?.onCopy?.() ?? null
-          : runtime.queries.run(ReadDocClipboardSelectionQuery, undefined)?.data ?? null;
+          : runtime.commands.run(CaptureDocClipboardSelectionCommand, undefined).capture?.data ?? null;
       },
       onCut: () => {
         const owner = input.getEmbeddedInputOwner();
         if (owner) return owner.clipboard?.onCut?.() ?? null;
-        const capture = runtime.queries.run(ReadDocClipboardSelectionQuery, undefined);
+        const capture = runtime.commands.run(CaptureDocClipboardSelectionCommand, undefined).capture;
         return capture
           ? {
               data: capture.data,
@@ -49,7 +53,19 @@ export class DocClipboardView extends DocView {
       },
     });
   }
+  public registerCommands(commands: DocCommandBus): void {
+    const runtime = this.#runtime;
+    if (!runtime?.input.text.supportsProgrammaticCopy) return;
+    commands.register(CopyDocSelectionCommand, () => ({
+      id: CopyDocSelectionCommand.id,
+      execute: () => ({
+        pipeline: new Pipeline(CopyDocSelectionCommand.id)
+          .addLocalAction(CopyDocSelectionCommand.id, () => runtime.input.text.requestCopy()),
+      }),
+    }));
+  }
   public destroyView(): void {
+    this.#runtime = undefined;
     this.#dispose?.();
     this.#dispose = undefined;
   }

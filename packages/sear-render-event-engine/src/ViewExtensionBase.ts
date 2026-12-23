@@ -27,6 +27,7 @@ export abstract class ViewExtensionBase<Context, Properties extends NodeProperti
   public enforceRuntimeWriteBoundary(assertWrite: () => void): void {
     if (this.#assertWrite) throw new SearError('View extension write boundary is already installed.');
     this.#assertWrite = assertWrite;
+    sealViewExtensionLifecycle(this, assertWrite);
   }
 
   protected assertRuntimeWriteAllowed(): void {
@@ -51,5 +52,21 @@ export abstract class ViewExtensionBase<Context, Properties extends NodeProperti
     config: object;
   }> {
     return [];
+  }
+}
+
+/** Guards lifecycle entry points before an attached view changes local state. */
+export function sealViewExtensionLifecycle(view: object, assertWrite: () => void): void {
+  for (const name of ['configure', 'initialize', 'initializeView', 'start', 'onCommit', 'destroyView']) {
+    const method: unknown = Reflect.get(view, name);
+    if (typeof method !== 'function') continue;
+    Object.defineProperty(view, name, {
+      value: (...args: unknown[]) => {
+        assertWrite();
+        return Reflect.apply(method, view, args);
+      },
+      writable: false,
+      configurable: false,
+    });
   }
 }

@@ -1,4 +1,4 @@
-import { Pipeline } from '@searsuite/sear-assembly-plugin';
+import { Pipeline, PipelineStepKind } from '@searsuite/sear-assembly-plugin';
 import { createSheetTransaction, type SheetCommand, type SheetCommandContext } from '@searsuite/sear-assembly-commands';
 import type { CellFormat } from '@searsuite/sear-domain-cell-types';
 import type {
@@ -29,6 +29,20 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
   }
 
   public execute(_context: SheetCommandContext): SheetPasteRangeResult {
+    const pending = this.#source.cutSession?.getPending();
+    const cutId = this.#input.payload.structured?.cutId;
+    if (
+      (this.#input.mode ?? SheetPasteMode.All) === SheetPasteMode.All &&
+      cutId && pending?.id === cutId && pending.sourceId !== this.#source.cutSourceId &&
+      this.#source.scheduleCrossSheetMove
+    ) {
+      const { range, completion } = this.#source.scheduleCrossSheetMove(cutId, pending.sourceId, this.#input);
+      return { pipeline: new Pipeline(this.id), range, completion, workbookMove: true };
+    }
+    return this.plan();
+  }
+
+  public plan(): SheetPasteRangeResult {
     const target = resolvePasteTarget(this.#input.target, this.#source);
     const mode = this.#input.mode ?? SheetPasteMode.All;
     const pasteFormats = mode === SheetPasteMode.All || mode === SheetPasteMode.Formats;
@@ -157,26 +171,6 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
           createSheetTransaction(mergePlan.target, [...mergePlan.operations]),
         );
     }
-    if (
-      mode === SheetPasteMode.All &&
-      cutId &&
-      pending?.id === cutId &&
-      pending.sourceId !== this.#source.cutSourceId &&
-      this.#source.scheduleCrossSheetMove
-    ) {
-      return {
-        pipeline: new Pipeline(this.id),
-        completion: this.#source.scheduleCrossSheetMove(cutId, pending.sourceId, pipeline),
-        workbookMove: true,
-        range: {
-          start: target,
-          end: [
-            target[0] + decoded.rows.length - 1,
-            target[1] + decoded.rows.reduce((width, row) => Math.max(width, row.length), 0) - 1,
-          ],
-        },
-      };
-    }
     return {
       pipeline,
       range: {
@@ -269,4 +263,17 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
       ...(decoded.merges ? { merges } : {}),
     };
   }
+}
+
+/** Plans the target of a Workbook move with the normal Sheet paste codec and validation. */
+export function planSheetClipboardPaste(
+  source: SheetClipboardDataSource,
+  codec: SheetClipboardCodec,
+  input: SheetPasteRangeInput,
+) {
+  const { range, pipeline } = new PasteRangeSheetCommand(source, codec, input).plan();
+  const transactions = pipeline.steps.flatMap((step) =>
+    step.kind === PipelineStepKind.Transaction && step.transaction ? [step.transaction] : [],
+  );
+  return { range, transactions };
 }

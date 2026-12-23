@@ -7,7 +7,7 @@ import {
   SheetCellInputValidationRegistry,
   SheetDisplayedValueChanges,
 } from '@searsuite/sear-domain-cell-types';
-import { SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
+import { Pipeline, SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
 import { SheetCommandBus, SheetRuntimeCapability, registerSheetPluginSessionStates, registerSheetPluginCapabilities, type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
 import { registerDefaultSheetStructureCommands } from './SheetStructureCommands';
 import { registerDefaultSheetRangeCommands } from './SheetRangeCommands';
@@ -19,8 +19,8 @@ import { registerSheetSessionStateCommands } from './SheetSessionStateCommands';
 import { type SheetKernelConfiguration } from './SheetKernelContracts';
 import { SheetKernel } from './SheetKernel';
 import { registerSheetCommitObservations } from './SheetChangesObservation';
-import { DefaultSheetClipboardDataSource } from './DefaultSheetClipboardDataSource';
-import { SheetClipboardDataSourceSymbol } from '@searsuite/sear-plugin-clipboard';
+import { DefaultSheetClipboardDataSource, PreviewSheetClipboardCutCommand, PreviewSheetClipboardPasteCommand } from './DefaultSheetClipboardDataSource';
+import { SheetClipboardCodecSymbol, SheetClipboardDataSourceSymbol, type SheetClipboardCodec } from '@searsuite/sear-plugin-clipboard';
 import { SheetClipboardWorkbookBridgeSymbol, type SheetClipboardWorkbookBridge } from './SheetClipboardWorkbookBridge';
 
 /** Registers business contributions and default state commands through one shared assembly path. */
@@ -60,13 +60,19 @@ export function bindSheetKernelCommands(
   runtime.extensions.register(SheetRuntimeCapability.Commands, commands);
   bindSheetKernelDispatch(container, kernel, runtime.interaction.store);
   registerSheetCommitObservations(kernel, runtime.observations);
-  container
-    .resolve<DefaultSheetClipboardDataSource>(SheetClipboardDataSourceSymbol)
-    .bindPreviewRuntime(
-      kernel,
-      runtime.plugins,
-      container.hasBinding(SheetClipboardWorkbookBridgeSymbol)
-        ? container.resolve<SheetClipboardWorkbookBridge>(SheetClipboardWorkbookBridgeSymbol)
-        : null,
-    );
+  const clipboard = container.resolve<DefaultSheetClipboardDataSource>(SheetClipboardDataSourceSymbol);
+  const bridge = container.hasBinding(SheetClipboardWorkbookBridgeSymbol)
+    ? container.resolve<SheetClipboardWorkbookBridge>(SheetClipboardWorkbookBridgeSymbol) : null;
+  clipboard.bindPreviewRuntime(kernel, runtime.plugins, bridge);
+  if (bridge) {
+    commands.register(PreviewSheetClipboardCutCommand, (range) => ({
+      id: PreviewSheetClipboardCutCommand.id,
+      execute: () => ({ pipeline: new Pipeline(PreviewSheetClipboardCutCommand.id), ...clipboard.previewCut(range) }),
+    }));
+    const codec = container.resolve<SheetClipboardCodec>(SheetClipboardCodecSymbol);
+    commands.register(PreviewSheetClipboardPasteCommand, (input) => ({
+      id: PreviewSheetClipboardPasteCommand.id,
+      execute: () => ({ pipeline: new Pipeline(PreviewSheetClipboardPasteCommand.id), ...clipboard.previewPaste(input, codec) }),
+    }));
+  }
 }

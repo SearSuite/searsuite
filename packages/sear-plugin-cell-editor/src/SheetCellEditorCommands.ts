@@ -193,3 +193,8 @@ export const HandleFormulaBarKeyCommand = defineSheetCommand<SheetFormulaBarKeyI
 export const PublishCellEditDraftCommand = defineSheetCommand('cellEditor.publishDraft');
 /** Synchronizes the edit model after a command-owned text-selection change. */
 export const SynchronizeCellEditModelCommand = defineSheetCommand('cellEditor.synchronizeModel');
+
+/** Captures selected rich-text editor content for the Sheet clipboard. */
+export const CaptureSheetCellEditTextCommand = defineSheetCommand<void, SheetCommandResult & {
+  readonly text: string | null;
+}>('cellEditor.captureSelectedText');

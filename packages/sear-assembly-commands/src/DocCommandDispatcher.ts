@@ -1,4 +1,4 @@
-import { describeCommandExecution, type CommandExecutionResult } from './CommandExecutionResult';
+import { createPublicCommandResult, describeCommandExecution, type PublicCommandResult } from './CommandExecutionResult';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type DocCommandContext, type DocCommandResult, type DocEditorCommand } from './DocEditorCommandTypes';
 
@@ -16,12 +16,12 @@ export class DocCommandDispatcher {
    * @throws SearError if the command returns no result or no pipeline. Errors
    * from command execution, the pipeline, or an effect propagate to the caller.
    */
-  execute<Result extends DocCommandResult>(context: DocCommandContext, command: DocEditorCommand<Result>): Result & CommandExecutionResult {
+  execute<Result extends DocCommandResult>(context: DocCommandContext, command: DocEditorCommand<Result>): PublicCommandResult<Result> {
     const result = command.execute(context);
     if (!result) throw new SearError(`Doc command ${command.id} completed without a result.`);
     if (!result.pipeline) throw new SearError(`Doc command ${command.id} completed without a pipeline.`);
     context.executePipeline(result.pipeline);
     result.effects?.forEach((effect) => context.applyEffect(effect));
-    return { ...result, ...describeCommandExecution(command.id, result.pipeline, result.effects?.map(effect => effect.type) ?? []) };
+    return createPublicCommandResult(result, describeCommandExecution(command.id, result.pipeline, result.effects?.map(effect => effect.type) ?? []));
   }
 }

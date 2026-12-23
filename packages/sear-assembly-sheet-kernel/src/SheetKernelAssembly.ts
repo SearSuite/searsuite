@@ -128,6 +128,7 @@ export function prepareSheetKernel(
     seal(): () => void {
       if (!assertWrite) {
         kernelLifecycle.seal();
+        kernel.sealPublicationRegistration();
         assertWrite = sealSheetKernelRuntime(container, runtime, lifecycle);
       }
       return assertWrite;

@@ -30,6 +30,7 @@ import { registerSceneGraph } from '../registerSceneGraph';
 import {
   BoardCameraObservation,
   PanBoardCameraCommand,
+  HandleBoardPanGestureCommand, BoardPanGesturePhase,
   ReadBoardCameraQuery,
   RenderBoardCommand,
   ResizeBoardViewportCommand,
@@ -153,6 +154,19 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
     commands.register(PanBoardCameraCommand, (delta) => {
       camera.pan(delta);
       publishCamera();
+    });
+    let pan: { readonly pointerId: number; readonly point: { readonly x: number; readonly y: number } } | undefined;
+    commands.register(HandleBoardPanGestureCommand, (input) => {
+      if (input.phase === BoardPanGesturePhase.Begin) {
+        if (![input.point.x, input.point.y].every(Number.isFinite)) return;
+        pan = { pointerId: input.pointerId, point: { ...input.point } };
+      } else if (pan?.pointerId === input.pointerId) {
+        if (input.phase === BoardPanGesturePhase.Update) {
+          const previous = pan.point;
+          commands.run(PanBoardCameraCommand, { x: previous.x - input.point.x, y: previous.y - input.point.y });
+          pan = { pointerId: input.pointerId, point: { ...input.point } };
+        } else pan = undefined;
+      }
     });
     commands.register(ZoomBoardCameraCommand, ({ zoom, anchor }) => {
       camera.zoom(zoom, anchor);

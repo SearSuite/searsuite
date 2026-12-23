@@ -1,3 +1,5 @@
+import { defineDocCommand, type DocCommandBus } from '@searsuite/sear-assembly-commands';
+import { Pipeline, type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocKeyboardHandlerScope, DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { docTextPoint, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
 import { createTableAxisDimensions, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, ResizeDocTableCommand, resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
@@ -24,7 +26,7 @@ import {
   type SheetDimensionResizeInput,
 } from '@searsuite/sear-plugin-resize';
 import {
-  AxisReorderDrag,
+  AxisReorderDrag, AxisReorderDragAction, type AxisReorderDragInput,
   getSheetSelectionShadeRects,
   sheetHeaderHighlightPluginConfig,
   sheetSelectionColors,
@@ -54,6 +56,19 @@ import {
   type NativeDocTableGeometry,
 } from './layoutDocTable';
 
+enum NativeTableGesturePhase {
+  Begin = 'begin',
+  Resize = 'resize',
+  ReleaseResize = 'release-resize',
+  CancelResize = 'cancel-resize',
+  Reorder = 'reorder',
+}
+type NativeTableGestureInput =
+  | { readonly phase: NativeTableGesturePhase.Begin; readonly view: CoordinatePoint; readonly clickCount: number }
+  | { readonly phase: NativeTableGesturePhase.Resize | NativeTableGesturePhase.ReleaseResize; readonly point: PointerCapturePoint }
+  | { readonly phase: NativeTableGesturePhase.CancelResize }
+  | { readonly phase: NativeTableGesturePhase.Reorder; readonly input: AxisReorderDragInput };
+const handleNativeTableGesture = defineDocCommand<NativeTableGestureInput>('doc.table.nativeGesture');
 const headerWidth = defaultSheetConfig.sheetOffsetX;
 const headerHeight = nativeDocTableHeaderHeight;
 const handleTolerance = 4;
@@ -140,8 +155,10 @@ export class NativeDocTableInteraction {
   readonly #releaseKeyboard: () => void;
   readonly #releaseCommands: () => void;
   readonly #axisDrag: AxisReorderDrag<NativeDocTableFrame>;
+  #reorderDirty = false;
   #hovered: DocNodeId | undefined;
-  #drag: (() => void) | undefined;
+  #drag: { readonly stop: () => void; readonly frame: NativeDocTableFrame; readonly handle: ResizeHandle;
+    readonly sizes: ReadonlyMap<number, number>; readonly start: CoordinatePoint } | undefined;
   #guide: { readonly frame: NativeDocTableFrame; readonly handle: ResizeHandle; readonly position: number } | undefined;
 
   public constructor(
@@ -173,20 +190,55 @@ export class NativeDocTableInteraction {
         }
         this.#cursor.override(active ? CursorToken.Grabbing : null);
       },
-      invalidate: refresh,
+      invalidate: () => { this.#reorderDirty = true; },
       commit: (frame, destination) => this.#commitReorder(frame, destination),
+      dispatch: (input) => this.#dispatch({ phase: NativeTableGesturePhase.Reorder, input }),
       onError: (error) => runtime.platform.warn('Doc table axis move rejected.', error),
     });
     this.#releaseKeyboard = input.registerKeyboardHandlers({
-      onEscape: () => this.#axisDrag.cancel(),
+      onEscape: () => {
+        if (this.#drag) {
+          this.#dispatch({ phase: NativeTableGesturePhase.CancelResize });
+          return true;
+        }
+        if (!this.#axisDrag.preview) return false;
+        this.#dispatch({ phase: NativeTableGesturePhase.Reorder, input: { action: AxisReorderDragAction.Cancel } });
+        return true;
+      },
     }, DocKeyboardHandlerScope.Editor);
     this.#releaseCommands = runtime.commands.subscribe((event) => {
-      if (event.result?.pipeline.steps.some((step) => step.transaction?.operations.length)) this.#axisDrag.cancel();
+      if (!(event.result?.execution.operationCount)) return;
+      if (this.#axisDrag.preview) this.#dispatch({ phase: NativeTableGesturePhase.Reorder, input: { action: AxisReorderDragAction.Cancel } });
+      if (this.#drag && this.#frame(this.#drag.frame.block.id)?.table !== this.#drag.frame.table)
+        this.#dispatch({ phase: NativeTableGesturePhase.CancelResize });
     });
   }
 
+  public registerCommands(commands: DocCommandBus, viewKey: PluginKey): void {
+    commands.register(handleNativeTableGesture, (input) => ({
+      id: handleNativeTableGesture.id,
+      execute: () => {
+        switch (input.phase) {
+          case NativeTableGesturePhase.Begin: this.#startGesture(input.view, input.clickCount); break;
+          case NativeTableGesturePhase.Resize: this.#updateResize(input.point, false); break;
+          case NativeTableGesturePhase.ReleaseResize: this.#updateResize(input.point, true); break;
+          case NativeTableGesturePhase.CancelResize: this.#clearResize(); break;
+          case NativeTableGesturePhase.Reorder: this.#axisDrag.apply(input.input); break;
+        }
+        const invalidate = input.phase !== NativeTableGesturePhase.Reorder || this.#reorderDirty;
+        this.#reorderDirty = false;
+        return { pipeline: invalidate ? Pipeline.fromInvalidation(handleNativeTableGesture.id, viewKey)
+          : new Pipeline(handleNativeTableGesture.id) };
+      },
+    }));
+  }
+
+  #dispatch(input: NativeTableGestureInput): void {
+    this.runtime.commands.run(handleNativeTableGesture, input);
+  }
+
   public destroy(): void {
-    this.#drag?.();
+    this.#clearResize();
     this.#axisDrag.destroy();
     this.#releaseCommands();
     this.#releaseKeyboard();
@@ -388,22 +440,27 @@ export class NativeDocTableInteraction {
     if (!frame || !frame.geometry.grid.rows.length || !frame.geometry.grid.columns) return;
     const kind = this.#headerKind(frame, point);
     const handle = this.#resizeHandle(frame, point, kind);
+    if (!handle && (pointer.shiftKey || pointer.metaKey || pointer.ctrlKey || !this.#reorderSource(frame, kind, point))) return;
+    this.#claim(pointer);
+    const offset = this.runtime.platform.readViewOffset(this.runtime.render.context.getRoot());
+    this.#dispatch({ phase: NativeTableGesturePhase.Begin,
+      view: { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y }, clickCount: pointer.clickCount ?? 1 });
+  }
+
+  #startGesture(view: CoordinatePoint, clickCount: number): void {
+    const point = this.coordinates.viewToWorld(view);
+    const frame = this.#hit(point);
+    if (!frame) return;
+    const kind = this.#headerKind(frame, point);
+    const handle = this.#resizeHandle(frame, point, kind);
+    this.#hovered = frame.block.id;
     if (handle) {
-      this.#claim(pointer);
-      this.#hovered = frame.block.id;
-      if ((pointer.clickCount ?? 1) >= 2) this.#resize(frame, handle.axis, this.autoFit(frame, handle.axis, this.#resizeIndices(frame, handle)));
+      if (clickCount >= 2) this.#resize(frame, handle.axis, this.autoFit(frame, handle.axis, this.#resizeIndices(frame, handle)));
       else this.#beginResize(frame, handle, point);
       return;
     }
-    if (pointer.shiftKey || pointer.metaKey || pointer.ctrlKey) return;
     const reorder = this.#reorderSource(frame, kind, point);
-    if (!reorder) return;
-    this.#claim(pointer);
-    this.#hovered = frame.block.id;
-    const offset = this.runtime.platform.readViewOffset(this.runtime.render.context.getRoot());
-    this.#axisDrag.start(frame, reorder.axis, reorder.source, {
-      view: { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y },
-    });
+    if (reorder) this.#axisDrag.start(frame, reorder.axis, reorder.source, { view });
   }
 
   #reorderSource(
@@ -486,37 +543,47 @@ export class NativeDocTableInteraction {
   }
 
   #beginResize(frame: NativeDocTableFrame, handle: ResizeHandle, start: CoordinatePoint): void {
-    this.#drag?.();
+    this.#clearResize();
     const boundaries = axisBoundaries(frame, handle.axis);
     const sizes = new Map(
       this.#resizeIndices(frame, handle).map((index) => [index, boundaries[index + 1] - boundaries[index]]),
     );
-    const row = handle.axis === SheetResizeAxis.Row;
-    const delta = (point: CoordinatePoint) => (row ? point.y - start.y : point.x - start.x);
-    this.#cursor.apply(row ? CursorToken.RowResize : CursorToken.ColumnResize);
+    this.#cursor.apply(handle.axis === SheetResizeAxis.Row ? CursorToken.RowResize : CursorToken.ColumnResize);
     this.#cursor.activate();
     const stop = this.runtime.input.pointer.start({
-      onMove: ({ view }) => {
-        const position =
-          boundaries[handle.index] +
-          Math.max(minimumSize, (sizes.get(handle.index) ?? 0) + delta(this.coordinates.viewToWorld(view)));
-        this.#guide = { frame, handle, position };
-        this.refresh();
-      },
-      onRelease: ({ view }) => {
-        this.#guide = undefined;
-        this.#drag = undefined;
-        const current = this.#frame(frame.block.id);
-        if (current?.table === frame.table)
-          this.#resize(
-            current,
-            handle.axis,
-            planAxisResize(handle.index, sizes, delta(this.coordinates.viewToWorld(view)), minimumSize),
-          );
-        this.refresh();
-      },
+      onMove: (point) => this.#dispatch({ phase: NativeTableGesturePhase.Resize, point }),
+      onRelease: (point) => this.#dispatch({ phase: NativeTableGesturePhase.ReleaseResize, point }),
+      onCancel: () => this.#dispatch({ phase: NativeTableGesturePhase.CancelResize }),
     });
-    this.#drag = stop;
+    this.#drag = { stop, frame, handle, sizes, start };
+  }
+
+  #updateResize(event: PointerCapturePoint, release: boolean): void {
+    const drag = this.#drag;
+    if (!drag) return;
+    const { frame, start, handle, sizes } = drag;
+    const current = this.#frame(frame.block.id);
+    if (current?.table !== frame.table) {
+      this.#clearResize();
+      return;
+    }
+    const point = this.coordinates.viewToWorld(event.view);
+    const delta = handle.axis === SheetResizeAxis.Row ? point.y - start.y : point.x - start.x;
+    if (release) {
+      this.#clearResize();
+      this.#resize(current, handle.axis, planAxisResize(handle.index, sizes, delta, minimumSize));
+      return;
+    }
+    const boundaries = axisBoundaries(frame, handle.axis);
+    const position = boundaries[handle.index] + Math.max(minimumSize, (sizes.get(handle.index) ?? 0) + delta);
+    this.#guide = { frame, handle, position };
+  }
+
+  #clearResize(): void {
+    const drag = this.#drag;
+    this.#drag = undefined;
+    this.#guide = undefined;
+    drag?.stop();
   }
 
   #resize(frame: NativeDocTableFrame, axis: SheetResizeAxis, changes: readonly SheetDimensionResizeInput[]): void {

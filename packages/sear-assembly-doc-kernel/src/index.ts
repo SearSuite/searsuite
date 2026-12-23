@@ -11,7 +11,7 @@ export * from './DocInlineStyleObservations';
 export { DocKernel } from './DocKernel';
 export { prepareDocKernel, type DocKernelAssembly } from './DocKernelAssembly';
 export * from './DocKernelContracts';
-export type { DocCommitSnapshot, DocKernelPublication, DocProjectionInvalidation } from './DocKernelPublication';
+export type { DocCommitSnapshot, DocKernelPublication, DocOwnerPublication, DocProjectionInvalidation } from './DocKernelPublication';
 export * from './DocSessionStateCommands';
 export * from './DocStateObservations';
 export * from './DocStateQueries';

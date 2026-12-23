@@ -9,7 +9,7 @@ import {
   registerDocPluginQueries,
   registerDocPluginSessionStates,
 } from '@searsuite/sear-assembly-doc';
-import { DocKernel, prepareDocKernel } from '@searsuite/sear-assembly-doc-kernel';
+import { prepareDocKernel } from '@searsuite/sear-assembly-doc-kernel';
 import {
   createRuntimeCapabilityReader,
   EditorLifecycleError,
@@ -125,10 +125,11 @@ function assembleDocView(
   }
   // Custom block projections consume the same committed transactions before Core schedules layout.
   const blockLayouts = container.resolve<DocBlockLayoutRegistry>(DocBlockLayoutRegistry.symbol);
-  lifecycle.add(blockLayouts.subscribeDocumentChanges(container.resolve(DocKernel.symbol), business.runtime.queries));
+  lifecycle.add(blockLayouts.subscribeDocumentChanges(business.registerPublicationConsumer, business.runtime.queries));
   const visual = registerDocRuntime(container, options.adapters, viewport);
   if (options.renderOnly) visual.eventEngine.disableInput();
   const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
+  core.attachPublications(business.registerPublicationConsumer);
   const { commands, observations, session, extensions, platform } = business.runtime;
   core.enforceViewCommandBoundary(commands.isExecuting.bind(commands));
   const cursor = container.resolve<DocCursorManager>(DocCursorManager.symbol),

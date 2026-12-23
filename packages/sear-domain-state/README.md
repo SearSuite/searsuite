@@ -15,3 +15,5 @@ Call `begin()`, stage transactions on the batch, and `commit()` only after valid
 Repository: [searsuite/packages/sear-domain-state](https://github.com/SearSuite/searsuite/tree/main/packages/sear-domain-state).
 
 `ValidatedDocumentCollection` supplies unique-ID storage, detached reads and write locking for validated durable records. The feature supplies its own validation and error policy, and owns its transaction and snapshot contracts.
+
+The assembly registers privileged publication consumers during setup. Observer channels project detached values and deliver them through the configured authority-free scope. Registration closes when the editor becomes live, and observers can subscribe and unsubscribe for the lifetime of the editor. Each publication reaches the assembly consumers before its observers, preserving order across nested commits.

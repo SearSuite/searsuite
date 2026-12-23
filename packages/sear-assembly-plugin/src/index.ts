@@ -280,3 +280,4 @@ export { adoptCommittedPluginState } from './adoptCommittedPluginState';
 export { lockCommittedPluginState } from './lockCommittedPluginState';
 
 export { clonePluginStateForStaging } from './clonePluginStateForStaging';
+export { snapshotPluginPublication, type PluginPublicationSnapshot } from './PluginPublicationSnapshot';

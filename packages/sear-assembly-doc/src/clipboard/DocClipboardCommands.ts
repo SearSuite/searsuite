@@ -1,4 +1,4 @@
-import { defineDocCommand, defineDocQuery } from '@searsuite/sear-assembly-commands';
+import { defineDocCommand, defineDocQuery, type DocCommandResult } from '@searsuite/sear-assembly-commands';
 import { type TextClipboardData } from '@searsuite/sear-domain-commands';
 import { type DocSelectionState } from '@searsuite/sear-domain-doc';
 import { type DocClipboardSelection } from './readDocClipboardSelection';
@@ -21,3 +21,11 @@ export const PasteDocClipboardCommand = defineDocCommand<{
   readonly data: TextClipboardData;
   readonly plainText?: boolean;
 }>('doc.clipboard.paste');
+
+/** Requests the host's native copy operation for the current selection. */
+export const CopyDocSelectionCommand = defineDocCommand<void>('doc.clipboard.copySelection');
+
+/** Captures the portable selection for a native copy or cut event. */
+export const CaptureDocClipboardSelectionCommand = defineDocCommand<void, DocCommandResult & {
+  readonly capture: DocClipboardCapture | null;
+}>('doc.clipboard.captureSelection');

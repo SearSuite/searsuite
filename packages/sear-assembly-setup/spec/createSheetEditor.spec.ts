@@ -433,6 +433,16 @@ class RangeMovePlatform extends HeadlessPlatform {
   }
 }
 
+function observeExecutedTransactions(container: Container) {
+  const transactions: import('@searsuite/sear-domain-transaction').Transaction[] = [];
+  container.resolve<SheetKernel>(SheetKernel.symbol).subscribePublications((commit) => {
+    for (const [owner, entries] of commit.changes) {
+      transactions.push(...entries.filter((entry) => entry.pluginKey.key === owner.key.key));
+    }
+  });
+  return () => transactions.splice(0);
+}
+
 describe('createSheetEditor', () => {
   it('omits toolbar and collaboration services when the host does not select them', () => {
     const { toolbar: _toolbar, collabTransport: _transport, ...adapters } = createHeadlessAdapters();
@@ -620,10 +630,11 @@ describe('createSheetEditor', () => {
   });
 
   it('replays a single 27-range fill and its undo on a second editor', () => {
-    const makeEditor = () =>
-      createSheetEditor({ sheetState: createSheetState({ size: 27 }), adapters: createHeadlessAdapters() });
-    const local = makeEditor();
-    const remote = makeEditor();
+    let container!: Container;
+    const local = createSheetEditor({ sheetState: createSheetState({ size: 27 }),
+      adapters: { ...createHeadlessAdapters(), registerEnvironment: (value) => { container = value; } } });
+    const remote = createSheetEditor({ sheetState: createSheetState({ size: 27 }), adapters: createHeadlessAdapters() });
+    const readTransactions = observeExecutedTransactions(container);
     const fills = Array.from(
       { length: 27 },
       (_, row) =>
@@ -633,8 +644,8 @@ describe('createSheetEditor', () => {
           fill: row % 2 === 0 ? '#FFF2CC' : '#DDEBF7',
         } as const),
     );
-    function replay(result: ReturnType<typeof local.commands.run>, cleared: boolean): void {
-      const transactions = result.pipeline.steps.flatMap((step) => (step.transaction ? [step.transaction] : []));
+    function replay(_result: ReturnType<typeof local.commands.run>, cleared: boolean): void {
+      const transactions = readTransactions();
       expect(transactions).toHaveLength(1);
       remote.commands.run(ApplyRemoteOperationsCommand, {
         ownerId: 'sheet.cellFill',
@@ -658,14 +669,17 @@ describe('createSheetEditor', () => {
   });
 
   it('merges 23 ranges as one edit, replays them remotely, and undoes or redoes the whole batch', () => {
-    const local = createSheetEditor({ sheetState: createSheetState({ size: 24 }), adapters: createHeadlessAdapters() });
+    let container!: Container;
+    const local = createSheetEditor({ sheetState: createSheetState({ size: 24 }),
+      adapters: { ...createHeadlessAdapters(), registerEnvironment: (value) => { container = value; } } });
+    const readTransactions = observeExecutedTransactions(container);
     const remote = createSheetEditor({
       sheetState: createSheetState({ size: 24 }),
       adapters: createHeadlessAdapters(),
     });
     const ranges = Array.from({ length: 23 }, (_, row) => ({ anchor: [row, 0] as const, focus: [row, 6] as const }));
-    const check = (result: ReturnType<typeof local.commands.run>, count: number) => {
-      const transactions = result.pipeline.steps.flatMap((step) => (step.transaction ? [step.transaction] : []));
+    const check = (_result: ReturnType<typeof local.commands.run>, count: number) => {
+      const transactions = readTransactions();
       expect(transactions).toHaveLength(1);
       expect(transactions[0].operations).toHaveLength(23);
       remote.commands.run(ApplyRemoteOperationsCommand, {
@@ -1339,9 +1353,9 @@ describe('createSheetEditor', () => {
       });
       const remote = createSheetEditor({ sheetState: makeState(), adapters: createHeadlessAdapters() });
       const plugins = container!.resolve<PluginManager>(PluginManager.symbol);
-      const replay = (result: ReturnType<typeof local.commands.run>) => {
-        result.pipeline.steps.forEach(({ transaction }) => {
-          if (!transaction) return;
+      const readTransactions = observeExecutedTransactions(container!);
+      const replay = (_result: ReturnType<typeof local.commands.run>) => {
+        readTransactions().forEach((transaction) => {
           const owner = plugins.getTransactionOTContribution(transaction);
           if (owner?.collaborative)
             remote.commands.run(ApplyRemoteOperationsCommand, {
@@ -1664,11 +1678,9 @@ describe('createSheetEditor', () => {
     });
     const remote = createSheetEditor({ sheetState: makeState(), adapters: createHeadlessAdapters() });
     const plugins = container!.resolve<PluginManager>(PluginManager.symbol);
-    const replay = (result: {
-      pipeline: { steps: readonly { transaction?: import('@searsuite/sear-domain-transaction').Transaction }[] };
-    }) => {
-      result.pipeline.steps.forEach(({ transaction }) => {
-        if (!transaction) return;
+    const readTransactions = observeExecutedTransactions(container!);
+    const replay = (_result: ReturnType<typeof local.commands.run>) => {
+      readTransactions().forEach((transaction) => {
         const owner = plugins.getTransactionOTContribution(transaction);
         if (owner?.collaborative)
           remote.commands.run(ApplyRemoteOperationsCommand, {
@@ -3286,9 +3298,9 @@ describe('createSheetEditor', () => {
     });
     const remote = createSheetEditor({ sheetState: createSheetState({ size: 4 }), adapters: createHeadlessAdapters() });
     const plugins = container!.resolve<PluginManager>(PluginManager.symbol);
-    const replay = (result: ReturnType<typeof local.commands.run>) => {
-      result.pipeline.steps.forEach(({ transaction }) => {
-        if (!transaction) return;
+    const readTransactions = observeExecutedTransactions(container!);
+    const replay = (_result: ReturnType<typeof local.commands.run>) => {
+      readTransactions().forEach((transaction) => {
         const owner = plugins.getTransactionOTContribution(transaction);
         if (owner?.collaborative)
           remote.commands.run(ApplyRemoteOperationsCommand, {

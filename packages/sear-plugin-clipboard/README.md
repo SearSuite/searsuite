@@ -7,3 +7,5 @@ Provides Sheet copy, paste, traversal, and clipboard serialization. The shared c
 ## Repository
 
 Repository: [searsuite/packages/sear-plugin-clipboard](https://github.com/SearSuite/searsuite/tree/main/packages/sear-plugin-clipboard).
+
+A pending cut owns a detached, immutable source range independently of the public cut command response. Workbook cut preparation enters its own command and asks the active source Sheet to plan and preview the clear with the same clipboard rules. Only the validated prospective source snapshot is retained by the workbook.

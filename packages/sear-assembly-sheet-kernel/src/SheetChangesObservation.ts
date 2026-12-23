@@ -1,6 +1,6 @@
 import { defineEventObservation, type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type OTEncodedValue } from '@searsuite/sear-domain-ot';
-import { type SheetKernel, type SheetKernelPublication } from './SheetKernel';
+import { type SheetKernel, type SheetOwnerPublication } from './SheetKernel';
 
 import { SheetCommitObservation } from './SheetCommitObservation';
 
@@ -26,7 +26,7 @@ export interface SheetChangesEvent {
 export const SheetChangesObservation = defineEventObservation<SheetChangesEvent>('sheet.changes');
 
 /** Describe owner operations through their own codecs, including extensions with custom operation families. */
-export function describeSheetChanges(commit: SheetKernelPublication): SheetOwnerChange[] {
+export function describeSheetChanges(commit: SheetOwnerPublication): SheetOwnerChange[] {
   const changes: SheetOwnerChange[] = [];
   for (const [owner, transactions] of commit.changes) {
     if (!owner.documentState) continue;
@@ -57,9 +57,6 @@ export function registerSheetCommitObservations(kernel: SheetKernel, observation
     subscribe: (listener) => kernel.subscribeCommits(listener),
   });
   observations.register(SheetChangesObservation, {
-    subscribe: (listener) => kernel.subscribePublications((commit) => {
-      const changes = describeSheetChanges(commit);
-      if (changes.length) listener({ revision: commit.revision, changes });
-    }),
+    subscribe: (listener) => kernel.subscribeChanges(listener),
   });
 }

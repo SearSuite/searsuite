@@ -11,6 +11,7 @@ import {
 } from '@searsuite/sear-assembly-plugin';
 import {
   PipelineStepExecutorRegistry,
+  PluginManager,
   SheetInteractionReducerRegistry,
   SheetInteractionStore,
 } from '@searsuite/sear-assembly-plugin';
@@ -93,6 +94,21 @@ export function registerSheetBaseServices(
   container.registerInstance(ConfigEngine.symbol, configEngine);
   container.register(SheetOwnerLifecycle.symbol, SheetOwnerLifecycle, Scope.Singleton);
   container.register(SheetFormulaPriority.symbol, SheetFormulaPriority, Scope.Singleton);
-  container.register(SheetKernel.symbol, SheetKernel, Scope.Singleton);
-  return { configEngine, dataEngine };
+  const publicationToken = {};
+  container.registerFactory(SheetKernel.symbol, () => new SheetKernel(
+    container.resolve(PluginManager.symbol),
+    dataEngine,
+    configEngine,
+    container.resolve(SheetInteractionStore.symbol),
+    container.resolve(PipelineStepExecutorRegistry.symbol),
+    container.resolve(Platform.symbol),
+    container.resolve(SheetOwnerLifecycle.symbol),
+    publicationToken,
+  ), Scope.Singleton);
+  return {
+    configEngine,
+    dataEngine,
+    registerPublicationConsumer: (listener: Parameters<SheetKernel['registerPublicationConsumer']>[0]) =>
+      container.resolve<SheetKernel>(SheetKernel.symbol).registerPublicationConsumer(listener, publicationToken),
+  };
 }

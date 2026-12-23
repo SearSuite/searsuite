@@ -63,6 +63,7 @@ import {
   extendSelection,
   moveSelection,
   PipelineExecutionCommand,
+  LocalActionCommand,
   TransactionPipelineCommand,
   selectRange,
   SelectionMoveDirection,
@@ -77,6 +78,7 @@ import {
   GetSelectionNavigation,
   registerSelectionQueries,
   SelectRangeCommand,
+  NavigateSheetSelectionCommand,
   SheetAdditionalSelectionMode,
   type SheetSelectRangeInput,
 } from '../SheetSelectionCommands';
@@ -354,8 +356,9 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
   }
 
   public extendForDownwardEntry(historyGroup?: SheetCommandResult['historyGroup']): void {
-    const index = this.getDownwardEntryExtensionIndex();
-    if (index !== null) this.#commands?.run(InsertRowCommand, { index, historyGroup });
+    this.#commands?.run(NavigateSheetSelectionCommand, {
+      direction: SelectionMoveDirection.Down, extendForEntry: true, entryOnly: true, historyGroup,
+    });
   }
 
   public getRightwardEntryExtensionIndex(): number | null {
@@ -366,14 +369,23 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
   }
 
   public extendForRightwardEntry(historyGroup?: SheetCommandResult['historyGroup']): void {
-    const index = this.getRightwardEntryExtensionIndex();
-    if (index !== null) this.#commands?.run(InsertColumnCommand, { index, historyGroup });
+    this.#commands?.run(NavigateSheetSelectionCommand, {
+      direction: SelectionMoveDirection.Right, extendForEntry: true, entryOnly: true, historyGroup,
+    });
   }
 
   public navigate(
     direction: (typeof SelectionMoveDirection)[keyof typeof SelectionMoveDirection],
     shiftKey: boolean = false,
     metaKey: boolean = false,
+  ): void {
+    this.#commands?.run(NavigateSheetSelectionCommand, { direction, shiftKey, metaKey });
+  }
+
+  #navigate(
+    direction: (typeof SelectionMoveDirection)[keyof typeof SelectionMoveDirection],
+    shiftKey = false,
+    metaKey = false,
   ): void {
     const dataEngine = this.#data;
     const selectionState = this.readSelectionState();
@@ -839,6 +851,16 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
         return new PipelineExecutionCommand(MoveSheetRangeCommand.id, pipeline);
       });
     }
+    commands.register(NavigateSheetSelectionCommand, (input) =>
+      new LocalActionCommand(NavigateSheetSelectionCommand.id, () => {
+        if (input.extendForEntry) {
+          const row = input.direction === SelectionMoveDirection.Down;
+          const index = row ? this.getDownwardEntryExtensionIndex()
+            : input.direction === SelectionMoveDirection.Right ? this.getRightwardEntryExtensionIndex() : null;
+          if (index !== null) commands.run(row ? InsertRowCommand : InsertColumnCommand, { index, historyGroup: input.historyGroup });
+        }
+        if (!input.entryOnly) this.#navigate(input.direction, input.shiftKey, input.metaKey);
+      }));
     commands.register(SelectRangeCommand, (input) => ({
       id: SelectRangeCommand.id,
       execute: () => this.planSelection(input),

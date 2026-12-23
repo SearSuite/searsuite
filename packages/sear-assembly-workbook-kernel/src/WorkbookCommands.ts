@@ -116,3 +116,35 @@ export function registerDefaultWorkbookCommands(
   commands.register(HideWorkbookSheetCommand, (input) => controller.hideSheet(input));
   commands.register(UnhideWorkbookSheetCommand, (input) => controller.unhideSheet(input));
 }
+
+/** Identifies a sheet relative to another sheet in the current workbook order. */
+export interface WorkbookSheetRelativeMove {
+  /** Sheet to move. */
+  readonly sheetId: WorkbookSheetId;
+  /** Current neighbor used to resolve the destination. */
+  readonly targetSheetId: WorkbookSheetId;
+  /** Inserts before the target when true, or after it otherwise. */
+  readonly before: boolean;
+}
+/** Resolves a relative destination against the latest committed sheet order. */
+export const MoveWorkbookSheetRelativeCommand = defineWorkbookCommand<WorkbookSheetRelativeMove, void>('workbook.moveSheetRelative');
+/** Workbook tab gesture lifecycle. */
+export enum WorkbookTabDragPhase {
+  /** Captures the source sheet. */
+  Begin = 'begin',
+  /** Returns a valid drop destination for the host preview. */
+  Update = 'update',
+  /** Commits a valid relative move. */
+  Release = 'release',
+  /** Discards the captured source. */
+  Cancel = 'cancel',
+}
+/** Typed input for native tab drag events. */
+export type WorkbookTabDragInput =
+  | { readonly phase: WorkbookTabDragPhase.Begin; readonly sheetId: WorkbookSheetId }
+  | { readonly phase: WorkbookTabDragPhase.Update | WorkbookTabDragPhase.Release; readonly targetSheetId: WorkbookSheetId; readonly before: boolean }
+  | { readonly phase: WorkbookTabDragPhase.Cancel };
+/** Owns transient tab reordering; release executes the relative move command. */
+export const HandleWorkbookTabDragCommand = defineWorkbookCommand<WorkbookTabDragInput, WorkbookSheetRelativeMove | null>(
+  'workbook.tabDrag',
+);

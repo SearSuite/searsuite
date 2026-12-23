@@ -1,4 +1,4 @@
-import { RichDocOTActionName, createMoveRowOTOperation, createMoveColOTOperation } from '@searsuite/sear-domain-ot';
+import { createMoveRowOTOperation, createMoveColOTOperation } from '@searsuite/sear-domain-ot';
 import { type AxisReorderPlan } from '@searsuite/sear-assembly-commands';
 import { transformMergedRangesByMoves } from '@searsuite/sear-plugin-cell-merge';
 import { DocTransaction, createDocSelectionOTStep } from '@searsuite/sear-domain-commands';
@@ -199,7 +199,7 @@ function moveRetainedNode(edits: DocTransaction, path: readonly number[], curren
   source: number, destination: number): void {
   if (current[destination] === source) return;
   const from = current.indexOf(source, destination + 1);
-  edits.addStep(createDocSelectionOTStep([{ p: [...path, from], [RichDocOTActionName.NodeMove]: [destination] }]));
+  edits.moveNode([...path, from], destination);
   current.splice(from, 1);
   current.splice(destination, 0, source);
 }

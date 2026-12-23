@@ -32,6 +32,7 @@ import {
   ExportWorkbookStateCommand,
   HideWorkbookSheetCommand,
   MoveWorkbookSheetCommand,
+  HandleWorkbookTabDragCommand, WorkbookTabDragPhase, type WorkbookTabDragInput,
   RecalculateWorkbookFormulasCommand,
   RedoWorkbookCommand,
   RemoveWorkbookDefinedNameCommand,
@@ -901,12 +902,16 @@ describe('createWorkbookEditor', () => {
       'workbook.addSheet',
       'workbook.captureSessionState',
       'workbook.clipboard.commitMove',
+      'workbook.clipboard.prepareCut',
+      'workbook.clipboard.prepareMove',
       'workbook.exportState',
       'workbook.hideSheet',
       'workbook.moveSheet',
+      'workbook.moveSheetRelative',
       'workbook.redo',
       'workbook.removeSheet',
       'workbook.renameSheet',
+      'workbook.tabDrag',
       'workbook.undo',
       'workbook.unhideSheet',
       'workbookFormula.cancelReferencePick',
@@ -928,6 +933,33 @@ describe('createWorkbookEditor', () => {
     expect(() => editor.commands.run(RenameWorkbookSheetCommand, { sheetId: 'sheet-1', name: 'Again' })).toThrow(
       'WorkbookCommandBus has been destroyed.',
     );
+  });
+
+  it('keeps tab drag preview and cancellation outside persisted sheet order', () => {
+    const { factory } = createFakeFactory();
+    const editor = createWorkbookEditor({ documentState: createWorkbook(), adapters, sheetEditorFactory: factory });
+    try {
+      const original = editor.document.getState().sheets.map((sheet) => sheet.id);
+      const order = () => editor.document.getState().sheets.map((sheet) => sheet.id);
+      const run = (input: WorkbookTabDragInput) =>
+        editor.commands.run(HandleWorkbookTabDragCommand, input).result;
+      run({ phase: WorkbookTabDragPhase.Begin, sheetId: original[1]! });
+      expect(run({ phase: WorkbookTabDragPhase.Update, targetSheetId: original[0]!, before: true }))
+        .toEqual({ sheetId: original[1], targetSheetId: original[0], before: true });
+      expect(order()).toEqual(original);
+      run({ phase: WorkbookTabDragPhase.Cancel });
+      expect(run({ phase: WorkbookTabDragPhase.Release, targetSheetId: original[0]!, before: true })).toBeNull();
+      expect(order()).toEqual(original);
+      run({ phase: WorkbookTabDragPhase.Begin, sheetId: 'missing' });
+      expect(run({ phase: WorkbookTabDragPhase.Release, targetSheetId: original[0]!, before: true })).toBeNull();
+      run({ phase: WorkbookTabDragPhase.Begin, sheetId: original[1]! });
+      run({ phase: WorkbookTabDragPhase.Release, targetSheetId: original[0]!, before: true });
+      expect(order()).toEqual([original[1], original[0], ...original.slice(2)]);
+      editor.commands.run(UndoWorkbookCommand, undefined);
+      expect(order()).toEqual(original);
+    } finally {
+      editor.destroy();
+    }
   });
 
   it('publishes detached sheet names for workbook navigation', () => {

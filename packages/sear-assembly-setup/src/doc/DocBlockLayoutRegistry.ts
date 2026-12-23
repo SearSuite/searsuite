@@ -165,8 +165,8 @@ export class DocBlockLayoutRegistry {
   }
 
   /** Subscribes the block projections before Core renders committed document publications. */
-  public subscribeDocumentChanges(kernel: DocKernel, queries: DocQueryRegistry): () => void {
-    return kernel.subscribePublications((publication) => {
+  public subscribeDocumentChanges(register: (listener: Parameters<DocKernel['registerPublicationConsumer']>[0]) => () => void, queries: DocQueryRegistry): () => void {
+    return register((publication) => {
       if (!this.hasDocumentUpdates()) return;
       const document = queries.run(ReadDocCommittedStateQuery, undefined).document;
       if (document === this.#previousDocument) return;

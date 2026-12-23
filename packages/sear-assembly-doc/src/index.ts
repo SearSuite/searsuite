@@ -93,3 +93,7 @@ export { DocClipboardPlugin } from './clipboard/DocClipboardPlugin';
 export { convertDocTableToSheet, type DocTableCellAddress } from './blockPlugin/tableSheetAdapter/convertDocTableToSheet';
 
 export { resolveDocTableSelectionRange } from './blockPlugin/table/DocTableSelection';
+
+export * from './blockInteraction/DocBlockInteractionRegistry';
+export * from './blockInteraction/DocBlockInteractionPlugin';
+export * from './blockInteraction/DocBlockEditingPlugin';

@@ -18,6 +18,12 @@ MoveDocCursorCommand and DeleteDocContentCommand accept semantic editing intents
 
 `MoveDocTableRowsCommand` and `MoveDocTableColumnsCommand` use the same axis permutation and merge-contiguity validation as Sheet. `TablePlugin` projects the logical table anchors and CSR dimensions through the shared grid operation planner and commits granular node moves and attribute changes with the moved structural selection in one Doc transaction. They reject stale sources and permutations that would split a merged cell, and are available to Headless Doc.
 
+## Block interactions
+
+`DocBlockInteractionPlugin` exposes the editor-local `DocBlockInteractionRegistry` and `ReadDocBlockInteractionQuery`. Node plugins contribute a node type, typed contextual commands, optional pure availability predicates and an optional typed drag command during setup. The registry seals at startup. Hosts select a complete root block using the existing Doc selection commands, resolve its registered action descriptors and dispatch through the editor command bus. The interaction plugin owns neither document data nor node-specific operations.
+
+`DocBlockEditingPlugin` provides reusable whole-block duplication and sibling moves with one reversible Doc transaction and updated block selection. Duplication shares the structured-insertion node identity allocator; moves use the same node-move OT as table reordering. The paragraph and table plugins opt into the standard actions, which also reuse selection deletion and the native clipboard copy command. Additional node plugins may contribute their own commands without modifying the interaction plugin or host.
+
 [API reference](https://searsuite.com/docs/ref/#sear-assembly-doc)
 
 ## Repository

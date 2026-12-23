@@ -1,3 +1,5 @@
+import { DocBlockInteractionRegistry } from '../../blockInteraction/DocBlockInteractionRegistry';
+import { registerStandardDocBlockActions } from '../../blockInteraction/DocBlockEditingPlugin';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import {
   DocParagraphStyleObservation,
@@ -12,6 +14,7 @@ import {
   createDefaultRichTextBlockFlowContribution,
   createRichTextLineSpacingContribution,
   DocNodeRegistry,
+  ParagraphNode,
   readSelectedDocTextBlocks,
   registerParagraphDocNode,
   RichTextParagraphAttribute,
@@ -72,6 +75,8 @@ export class ParagraphPlugin extends DocPlugin<null> {
 
   public configure(context: DocPluginSetupContext): void {
     this.#runtime = context.runtime;
+    if (context.container.hasBinding(DocBlockInteractionRegistry.symbol))
+      registerStandardDocBlockActions(context.container.resolve(DocBlockInteractionRegistry.symbol), ParagraphNode.nodeType);
   }
 
   public registerLineBoxes(registry: RichTextLineBoxRegistry): void {

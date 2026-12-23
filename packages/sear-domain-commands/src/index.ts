@@ -31,3 +31,5 @@ export { moveDocFragmentCommand } from './editing/moveDocFragment';
 export * from './DocSelectionChangeMap';
 export * from './editing/editDocSelection';
 export * from './editing/styleDocSelection';
+
+export * from './editing/cloneDocNodeWithFreshIds';

@@ -1,4 +1,4 @@
-import { DocKernel } from '@searsuite/sear-assembly-doc-kernel';
+import { type DocOwnerPublication, DocKernel } from '@searsuite/sear-assembly-doc-kernel';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocNodeRegistry, RichDocNode, type DocCursorPos, type LayoutSnapshot } from '@searsuite/sear-domain-doc';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
@@ -92,7 +92,7 @@ export class SearCoreDoc {
   readonly #editorLayout: DocEditorLayout;
   readonly #kernel: DocKernel;
   readonly #commands: DocCommandBus;
-  readonly #unsubscribe: () => void;
+  #unsubscribe: (() => void) | undefined;
 
   /** DI token for resolving SearCoreDoc. */
   public static readonly symbol: symbol = Symbol.for('SearCoreDoc');
@@ -198,7 +198,12 @@ export class SearCoreDoc {
     this.eventEngine = layers.eventEngine ?? null;
     this.configEngine = layers.configEngine ?? null;
     this.#platform = layers.platform ?? null;
-    this.#unsubscribe = kernel.subscribePublications((publication) => {
+  }
+
+  /** Connects commit-time presentation to the assembly-owned publication port. */
+  public attachPublications(register: (listener: (commit: DocOwnerPublication) => void) => () => void): void {
+    if (this.#unsubscribe) throw new SearContractViolationError('Doc presentation is already attached.');
+    this.#unsubscribe = register((publication) => {
       const transactions = publication.effect?.transactions ?? [];
       const requests: DocRenderRequest[] = (publication.effect?.projections ?? []).map((key) => ({
         projectionKey: key,
@@ -314,7 +319,7 @@ export class SearCoreDoc {
     this.#destroyed = true;
     this.#editorLayout.destroy(ownerToken);
     this.#started = false;
-    this.#unsubscribe();
+    this.#unsubscribe?.();
     for (const disposers of this.#pluginEventDisposers.values()) for (const dispose of disposers) dispose();
     this.#pluginEventDisposers.clear();
   }

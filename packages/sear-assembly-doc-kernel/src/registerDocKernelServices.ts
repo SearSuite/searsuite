@@ -26,7 +26,8 @@ export function registerDocKernelServices(
   container: Container,
   adapters: DocRuntimeAdapters,
   overrides?: EditorDefaultConfigOverrides<DocConfig>,
-): void {
+) {
+  const publicationToken = {};
   container.register(Platform.symbol, adapters.platform, Scope.Singleton);
   const config = new ConfigEngine(defaultDocConfig, overrides);
   container.registerInstance(ConfigEngine.symbol, config);
@@ -61,7 +62,12 @@ export function registerDocKernelServices(
         container.resolve(PipelineStepExecutorRegistry.symbol),
         config,
         container.resolve(Platform.symbol),
+        publicationToken,
       ),
     Scope.Singleton,
   );
+  return {
+    registerPublicationConsumer: (listener: Parameters<DocKernel['registerPublicationConsumer']>[0]) =>
+      container.resolve<DocKernel>(DocKernel.symbol).registerPublicationConsumer(listener, publicationToken),
+  };
 }

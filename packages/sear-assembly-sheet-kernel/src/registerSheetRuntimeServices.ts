@@ -40,8 +40,10 @@ export function registerSheetRuntimeServices(container: Container, adapters: Pic
   if (adapters.userInteraction)
     container.register(UserInteractionService.symbol, adapters.userInteraction, Scope.Singleton);
   container.register(SheetClipboard.symbol, adapters.clipboard ?? InMemorySheetClipboard, Scope.Singleton);
-  if (!container.hasBinding(SheetClipboardCutSession.symbol))
-    container.registerInstance(SheetClipboardCutSession.symbol, new SheetClipboardCutSession());
+  if (!container.hasBinding(SheetClipboardCutSession.symbol)) {
+    const commands = container.resolve<SheetCommandBus>(SheetCommandBus.symbol);
+    container.registerInstance(SheetClipboardCutSession.symbol, new SheetClipboardCutSession(() => commands.isExecuting()));
+  }
   if (!container.hasBinding(SheetClipboardSheetIdentity.symbol))
     container.registerInstance(
       SheetClipboardSheetIdentity.symbol,

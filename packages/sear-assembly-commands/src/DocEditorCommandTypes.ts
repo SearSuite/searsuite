@@ -69,7 +69,7 @@ export type DocCommandListener = (event: DocCommandEvent) => void;
 /** Lifecycle event emitted by the document command bus for diagnostics and host UI. */
 export interface DocCommandEvent extends CommandExecutionEvent {
   /** Result returned by a completed command. */
-  readonly result?: DocCommandResult & CommandExecutionResult;
+  readonly result?: CommandExecutionResult;
 }
 
 export interface DocCommandRegistration {

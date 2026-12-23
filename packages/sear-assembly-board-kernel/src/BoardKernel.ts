@@ -18,6 +18,8 @@ export class BoardKernel {
   public static readonly symbol = Symbol.for('BoardKernel');
   readonly #kernel: StateKernel<BoardPlugin<unknown>, Transaction<OTOperation>>;
   readonly #commitToken = {};
+  readonly #observeCommits: (listener: () => void) => () => void;
+  readonly #observeOwners = new Map<string, (listener: (publication: BoardOwnerPublication | null) => void) => () => void>();
   #teardownToken: object | undefined;
   #registrationClosed = false;
 
@@ -51,7 +53,9 @@ export class BoardKernel {
         },
       },
       (error) => this.warn(error),
+      commands.runWithoutMutationAuthority.bind(commands),
     );
+    this.#observeCommits = this.#kernel.createObserver(() => undefined);
   }
 
   /** Adopts one plugin's initial state and reserves publication for the kernel. */
@@ -61,6 +65,10 @@ export class BoardKernel {
     if (plugin.getState !== Plugin.prototype.getState || plugin.setState !== Plugin.prototype.setState)
       throw new SearError('Board plugins must use guarded Plugin state accessors.');
     this.plugins.registerPlugin(plugin, this.#commitToken);
+    this.#observeOwners.set(plugin.key.key, this.#kernel.createObserver(({ changes, revision }) => {
+      const transactions = changes.get(plugin);
+      return transactions ? { revision, transactions: cloneSessionStateValue(transactions) } : null;
+    }));
     const registration = plugin.registerState();
     if (registration.key.key !== plugin.key.key) throw new SearError('Board plugin must own its registered state.');
     Plugin.prototype.setState.call(plugin, plugin.prepareCommittedState(registration.state));
@@ -77,6 +85,7 @@ export class BoardKernel {
   /** Freezes the owner inventory before feature contributions initialize. */
   public closeRegistration(): void {
     this.#registrationClosed = true;
+    this.#kernel.sealPublicationRegistration();
   }
 
   /** Seals owner transaction metadata at startup. */
@@ -118,19 +127,18 @@ export class BoardKernel {
           }
         }
       }
-      this.#kernel.notify(commit);
     });
+    this.#kernel.notify(commit);
   }
 
   public subscribe(listener: () => void): () => void {
-    return this.#kernel.subscribe(listener);
+    return this.#observeCommits(listener);
   }
 
   public subscribeOwner(key: PluginKey, listener: (publication: BoardOwnerPublication) => void): () => void {
-    return this.#kernel.subscribe(({ changes, revision }) => {
-      for (const [plugin, transactions] of changes)
-        if (plugin.key.key === key.key) listener({ revision, transactions: cloneSessionStateValue(transactions) });
-    });
+    const observe = this.#observeOwners.get(key.key);
+    if (!observe) return () => {};
+    return observe((publication) => { if (publication) listener(publication); });
   }
 
   public destroy(token?: object): void {

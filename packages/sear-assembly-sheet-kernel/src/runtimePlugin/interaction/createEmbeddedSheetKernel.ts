@@ -43,7 +43,8 @@ export function createEmbeddedSheetKernel(
   registerCellTypes: (catalog: CellTypeCatalog, strategies: CellCommitStrategyRegistry) => void,
   contributions: readonly EmbeddedSheetPluginContribution[] = [],
 ) {
-  const { dataEngine, configEngine } = registerSheetBaseServices(container, {}, config);
+  const base = registerSheetBaseServices(container, {}, config);
+  const { dataEngine, configEngine } = base;
   const { pluginManager } = registerSheetRuntimeServices(container, {});
   const sheetData = new SheetDataPlugin({ sheetData: state.sheetMatrix });
   container.registerInstance(SheetDataPlugin.symbol, sheetData);
@@ -99,10 +100,12 @@ export function createEmbeddedSheetKernel(
     configEngine,
     dataEngine,
     kernel,
+    registerPublicationConsumer: base.registerPublicationConsumer,
     commands,
     queries,
     observations,
     seal(): () => void {
+      kernel.sealPublicationRegistration();
       queries.enforceWriteBoundary(assertWrite);
       observations.enforceWriteBoundary(assertWrite, commands.runWithoutMutationAuthority.bind(commands), cloneSessionStateValue);
       sealCellExtensionWrites(styles, assertWrite);

@@ -3,7 +3,7 @@ import { excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import { DocEditModel } from '@searsuite/sear-assembly-doc';
 import { readSheetColumnSizes } from '@searsuite/sear-plugin-resize';
 import { type CellDocumentFormatting, type SheetCellEditorOptions } from './SheetCellEditorOptions';
-import { PublishCellEditDraftCommand, SynchronizeCellEditModelCommand } from './SheetCellEditorCommands';
+import { CaptureSheetCellEditTextCommand, PublishCellEditDraftCommand, SynchronizeCellEditModelCommand } from './SheetCellEditorCommands';
 import { IsCellEditingQuery } from './IsCellEditingQuery';
 import { ReadSelectedCellEditTextQuery } from './ReadSelectedCellEditTextQuery';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -782,6 +782,10 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
 
   /** Registers the commands. */
   public registerCommands(commands: SheetCommandBus): void {
+    commands.register(CaptureSheetCellEditTextCommand, () => ({
+      id: CaptureSheetCellEditTextCommand.id,
+      execute: () => ({ pipeline: new Pipeline(CaptureSheetCellEditTextCommand.id), text: this.readSelectedCellEditText() }),
+    }));
     if (this.#commands && this.#commands !== commands) {
       throw new SearError('Sheet cell editor commands are already bound to an editor.');
     }

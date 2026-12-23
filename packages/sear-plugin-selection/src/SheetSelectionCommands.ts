@@ -1,5 +1,7 @@
 import {
   defineSheetCommand,
+  SelectionMoveDirection,
+  type SheetCommandResult,
   defineSheetQuery,
   type SheetRangeBounds,
   type SheetQueryRegistry,
@@ -64,3 +66,13 @@ export function registerSelectionQueries(
 ): void {
   queries.register(GetSelection, () => readSelection());
 }
+
+/** Keyboard navigation, including optional entry into a newly appended row or column. */
+export const NavigateSheetSelectionCommand = defineSheetCommand<{
+  readonly direction: (typeof SelectionMoveDirection)[keyof typeof SelectionMoveDirection];
+  readonly shiftKey?: boolean;
+  readonly metaKey?: boolean;
+  readonly extendForEntry?: boolean;
+  readonly entryOnly?: boolean;
+  readonly historyGroup?: SheetCommandResult['historyGroup'];
+}>('sheet.selection.navigate');

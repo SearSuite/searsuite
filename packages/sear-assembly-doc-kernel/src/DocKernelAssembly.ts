@@ -35,6 +35,7 @@ import { sealDocPluginTeardownWrites } from './sealDocPluginTeardownWrites';
 /** Assembly-owned lifecycle shared by document hosts without exposing a service locator to callers. */
 export interface DocKernelAssembly {
   readonly kernel: DocKernel;
+  readonly registerPublicationConsumer: (listener: Parameters<DocKernel['registerPublicationConsumer']>[0]) => () => void;
   readonly runtime: DocPluginRuntime;
   readonly editor: DocEditor;
   initialize(): void;
@@ -51,7 +52,7 @@ export function prepareDocKernel(
   options: DocKernelConfiguration,
   configOverrides?: EditorDefaultConfigOverrides<DocConfig>,
 ): DocKernelAssembly {
-  registerDocKernelServices(container, options.adapters, configOverrides);
+  const { registerPublicationConsumer } = registerDocKernelServices(container, options.adapters, configOverrides);
   options.adapters.registerEnvironment?.(container);
   const implementations: DocPluginImplementation<DocPlugin<unknown>>[] = [
     ...(options.defaultPlugins === false ? [] : options.defaultPlugins ?? DefaultDocFeaturePlugins),
@@ -134,6 +135,7 @@ export function prepareDocKernel(
   };
   return {
     kernel,
+    registerPublicationConsumer,
     runtime,
     editor,
     beginTeardown(): void {
@@ -163,6 +165,7 @@ export function prepareDocKernel(
       if (sealed) return;
       sealed = true;
       kernel.enforceTeardownBoundary(ownerToken);
+      kernel.sealPublicationRegistration();
       sealDocPluginTeardownWrites(plugins, assertWrite);
       DocNodeRegistry.prototype.enforceWriteBoundary.call(runtime.document.nodes, assertWrite);
       runtime.document.input.selectionRegistry.enforceWriteBoundary(assertWrite);

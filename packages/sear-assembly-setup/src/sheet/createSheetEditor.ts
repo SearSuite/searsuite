@@ -173,6 +173,7 @@ function assembleSheetEditor(
   registerSheetPluginCapabilities(views.getAll(), viewSetupRuntime.extensions);
   editorDIContainer.register(SearCoreSheet.symbol, SearCoreSheet, Scope.Singleton);
   const core = editorDIContainer.resolve<SearCoreSheet>(SearCoreSheet.symbol);
+  core.attachPublications(business.registerPublicationConsumer);
   if (options.renderOnly) core.eventEngine.disableInput();
   const kernel = editorDIContainer.resolve<SheetKernel>(SheetKernel.symbol);
   const disposeDisplayedValueRender = bindDisplayedValueRender(editorDIContainer, core);

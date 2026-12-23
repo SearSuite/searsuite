@@ -15,9 +15,8 @@ import {
   type SheetCellInputValidationResult,
 } from '@searsuite/sear-domain-cell-types';
 import type { SheetRangeMovePlan } from '@searsuite/sear-assembly-plugin';
-import type { SheetClipboardRangeInput } from './SheetClipboardCommands';
+import type { SheetClipboardRangeInput, SheetPasteRangeInput } from './SheetClipboardCommands';
 import type { SheetClipboardCutSession } from './SheetClipboardCutSession';
-import type { Pipeline } from '@searsuite/sear-assembly-plugin';
 
 /** Current version of the transient structured sheet clipboard payload. */
 export const SHEET_CLIPBOARD_PAYLOAD_VERSION = 3 as const;
@@ -119,8 +118,13 @@ export interface SheetClipboardDataSource {
     source: SheetClipboardRangeInput,
     destination: SheetClipboardRangeInput,
   ): readonly SheetRangeMovePlan[];
-  prepareCrossSheetCut?(cutId: string, clearPipeline: Pipeline): void;
-  scheduleCrossSheetMove?(cutId: string, sourceId: string, pastePipeline: Pipeline): Promise<void>;
+  /** When present, validates and prepares the source through its owning Workbook command. */
+  readonly prepareCrossSheetCut?: ((cutId: string, range: SheetClipboardRangeInput) => void) | undefined;
+  /** Prepares a Workbook move using semantic input from the active target Sheet. */
+  scheduleCrossSheetMove?(cutId: string, sourceId: string, input: SheetPasteRangeInput): {
+    readonly range: SheetClipboardRangeInput;
+    readonly completion: Promise<void>;
+  };
   getSelection(): SheetRangeBounds | null;
   getRowCount(): number;
   getColumnCount(): number;

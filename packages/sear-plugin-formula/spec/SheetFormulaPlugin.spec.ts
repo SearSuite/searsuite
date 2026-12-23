@@ -620,8 +620,8 @@ describe('SheetFormulaPlugin', () => {
     });
     expect(trace.subscribeFormulaCalculationTrace).toHaveBeenCalledWith(expect.any(Function));
     expect(executePipeline).toHaveBeenCalledTimes(2);
-    expect(result.pipeline.steps).toEqual([]);
-    expect(dependencyResult.pipeline.steps).toEqual([]);
+    expect(result.execution.steps).toEqual([]);
+    expect(dependencyResult.execution.steps).toEqual([]);
     dispose();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });

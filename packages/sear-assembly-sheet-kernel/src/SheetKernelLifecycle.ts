@@ -70,7 +70,7 @@ export function createSheetKernelLifecycle(
   const queries = container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol);
   const effects = container.resolve<SheetCommandEffectRegistry>(SheetCommandEffectRegistry.symbol);
   const token = {};
-  kernel.enforceCommandBoundary(commands.isExecuting.bind(commands));
+  kernel.enforceCommandBoundary(commands.isExecuting.bind(commands), commands.runWithoutMutationAuthority.bind(commands));
   lifecycle.add(() => kernel.destroy(token));
   lifecycle.add(() => commands.destroy());
   extra.afterCommands?.();

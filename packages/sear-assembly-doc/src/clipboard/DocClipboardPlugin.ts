@@ -1,5 +1,5 @@
 import { type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
-import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   deleteBackwardCommand,
   insertDocFragmentCommand,
@@ -25,6 +25,7 @@ import { createDocCommand } from '../plugin/DocPluginCommandUtils';
 import { DocClipboardCodecRegistry } from './DocClipboardCodecRegistry';
 import {
   ReadDocClipboardSelectionQuery,
+  CaptureDocClipboardSelectionCommand,
   CutDocSelectionCommand,
   PasteDocClipboardCommand,
 } from './DocClipboardCommands';
@@ -70,13 +71,20 @@ export class DocClipboardPlugin extends DocPlugin<null> {
   }
 
   public registerQueries(queries: DocQueryRegistry): void {
-    queries.register(ReadDocClipboardSelectionQuery, () => {
-      const { input, nodes } = this.#requireRuntime().document;
-      const capture = readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes, input.selectionRegistry);
-      return capture ? { ...capture, data: this.#codecs.encode(capture.fragment, this.#codecContext()) } : null;
-    });
+    queries.register(ReadDocClipboardSelectionQuery, () => this.#captureSelection());
   }
+
+  #captureSelection() {
+    const { input, nodes } = this.#requireRuntime().document;
+    const capture = readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes, input.selectionRegistry);
+    return capture ? { ...capture, data: this.#codecs.encode(capture.fragment, this.#codecContext()) } : null;
+  }
+
   public registerCommands(commands: DocCommandBus): void {
+    commands.register(CaptureDocClipboardSelectionCommand, () => ({
+      id: CaptureDocClipboardSelectionCommand.id,
+      execute: () => ({ pipeline: new Pipeline(CaptureDocClipboardSelectionCommand.id), capture: this.#captureSelection() }),
+    }));
     commands.register(CutDocSelectionCommand, (expected) =>
       createDocCommand(
         CutDocSelectionCommand.id,

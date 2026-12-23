@@ -43,6 +43,7 @@ function harness() {
     executePipeline: (pipeline) => {
       last = pipeline;
       pipeline.steps.forEach((step) => step.localAction?.());
+      pipeline.steps.forEach((step) => step.postCommit?.());
       pipeline.emitComplete();
     },
     applyEffect: () => undefined,

@@ -49,6 +49,17 @@ const projectTableSize = defineDocCommand<{
   readonly preview: RichDocNode | null;
   readonly render: boolean;
 }>('doc.table.sizeView.project');
+enum TableSizeGesturePhase {
+  Begin = 'begin',
+  Update = 'update',
+  Release = 'release',
+  Cancel = 'cancel',
+  Tick = 'tick',
+}
+type TableSizeGestureInput =
+  | { readonly phase: TableSizeGesturePhase.Begin | TableSizeGesturePhase.Update | TableSizeGesturePhase.Release; readonly point: PointerCapturePoint }
+  | { readonly phase: TableSizeGesturePhase.Cancel | TableSizeGesturePhase.Tick };
+const handleTableSizeGesture = defineDocCommand<TableSizeGestureInput>('doc.table.sizeView.gesture');
 const handleRadius = 9;
 const handleGap = 3;
 const handleColor = '#3267fa';
@@ -125,6 +136,19 @@ export class DocTableSizeView extends DocView {
   }
 
   public registerCommands(commands: DocCommandBus): void {
+    commands.register(handleTableSizeGesture, (input) => ({
+      id: handleTableSizeGesture.id,
+      execute: () => {
+        switch (input.phase) {
+          case TableSizeGesturePhase.Begin: this.#begin(input.point); break;
+          case TableSizeGesturePhase.Update: this.#move(input.point); break;
+          case TableSizeGesturePhase.Release: this.#release(input.point); break;
+          case TableSizeGesturePhase.Cancel: this.#cancel(); break;
+          case TableSizeGesturePhase.Tick: this.#tick(); break;
+        }
+        return { pipeline: Pipeline.fromInvalidation(handleTableSizeGesture.id, this.key) };
+      },
+    }));
     commands.register(refreshTableSize, (input) => ({
       id: refreshTableSize.id,
       execute: () => ({
@@ -148,7 +172,7 @@ export class DocTableSizeView extends DocView {
       {
         onEscape: () => {
           if (!this.#drag) return false;
-          this.#cancel();
+          this.#dispatch({ phase: TableSizeGesturePhase.Cancel });
           return true;
         },
       },
@@ -162,6 +186,10 @@ export class DocTableSizeView extends DocView {
       return;
     const root = runtime.render.context.getRoot();
     this.#disposers.push(
+      runtime.commands.subscribe((event) => {
+        if (this.#drag && (event.result?.execution.operationCount ?? 0) > 0
+          && !this.#isCurrent(this.#drag)) this.#dispatch({ phase: TableSizeGesturePhase.Cancel });
+      }),
       addDocPointerStartCapture(runtime.platform, root, (pointer) => this.#start(pointer)),
       addDocEmbeddedPointerListeners(
         runtime.platform,
@@ -251,13 +279,28 @@ export class DocTableSizeView extends DocView {
     const bounds = runtime.queries.run(ReadDocTableGridSizeQuery, { tableIndex: frame.index });
     if (!bounds || bounds.rows !== frame.geometry.rows.count || bounds.columns !== frame.geometry.columns.count) return;
     this.#claim(pointer);
+    this.#dispatch({ phase: TableSizeGesturePhase.Begin, point: { view, altKey: pointer.altKey === true } });
+  }
+
+  #dispatch(input: TableSizeGestureInput): void {
+    this.#runtime?.commands.run(handleTableSizeGesture, input);
+  }
+
+  #begin(event: PointerCapturePoint): void {
+    const runtime = this.#runtime!;
+    const view = event.view;
+    const frame = this.#frame();
+    const handle = this.#hit(frame, view);
+    if (!frame || !handle || this.#drag) return;
+    const bounds = runtime.queries.run(ReadDocTableGridSizeQuery, { tableIndex: frame.index });
+    if (!bounds || bounds.rows !== frame.geometry.rows.count || bounds.columns !== frame.geometry.columns.count) return;
     const start = this.#coordinates!.viewToWorld(view);
     this.#drag = {
       frame,
       bounds,
       handle: handle.type,
       start,
-      startView: view,
+      startView: { ...view },
       handleCenter: handle.center,
       preview: false,
       point: start,
@@ -265,13 +308,13 @@ export class DocTableSizeView extends DocView {
       moved: false,
       edgeRows: 0,
       edgeColumns: 0,
-      lastEvent: { view, altKey: pointer.altKey === true },
+      lastEvent: { ...event, view: { ...event.view } },
     };
     this.#setHover(handle.type, false);
     this.#stopCapture = runtime.input.pointer.start({
-      onMove: (event) => this.#move(event),
-      onRelease: (event) => this.#release(event),
-      onCancel: () => this.#cancel(),
+      onMove: (point) => this.#dispatch({ phase: TableSizeGesturePhase.Update, point }),
+      onRelease: (point) => this.#dispatch({ phase: TableSizeGesturePhase.Release, point }),
+      onCancel: () => this.#dispatch({ phase: TableSizeGesturePhase.Cancel }),
     });
     runtime.input.text.refocus();
     this.#refresh();
@@ -282,8 +325,7 @@ export class DocTableSizeView extends DocView {
     if (this.#drag && (name === PlatformEventName.MouseMove || name === PlatformEventName.MouseUp)) {
       this.#claim(pointer);
       const event = { view: this.#viewPoint(pointer), altKey: pointer.altKey === true };
-      if (name === PlatformEventName.MouseUp) this.#release(event);
-      else this.#move(event);
+      this.#dispatch({ phase: name === PlatformEventName.MouseUp ? TableSizeGesturePhase.Release : TableSizeGesturePhase.Update, point: event });
       return;
     }
     if (this.#suppressClick && (name === PlatformEventName.Click || name === PlatformEventName.DoubleClick)) {
@@ -333,7 +375,7 @@ export class DocTableSizeView extends DocView {
       this.#cancel();
       return;
     }
-    drag.lastEvent = event;
+    drag.lastEvent = { ...event, view: { ...event.view } };
     drag.point = this.#coordinates!.viewToWorld(event.view);
     drag.moved ||= Math.hypot(event.view.x - drag.startView.x, event.view.y - drag.startView.y) >= 3;
     const { bounds, frame, handle, point, start } = drag;
@@ -409,11 +451,17 @@ export class DocTableSizeView extends DocView {
         this.#stopEdgeTimer();
         return;
       }
-      const edge = this.#edgeDirections(drag);
-      if (edge.rows) drag.edgeRows++;
-      if (edge.columns) drag.edgeColumns++;
-      this.#move(drag.lastEvent);
+      this.#dispatch({ phase: TableSizeGesturePhase.Tick });
     }, 160);
+  }
+
+  #tick(): void {
+    const drag = this.#drag;
+    if (!drag) return;
+    const edge = this.#edgeDirections(drag);
+    if (edge.rows) drag.edgeRows++;
+    if (edge.columns) drag.edgeColumns++;
+    this.#move(drag.lastEvent);
   }
 
   #stopEdgeTimer(): void {
@@ -476,20 +524,19 @@ export class DocTableSizeView extends DocView {
   }
   #refresh(reflow = false): void {
     const commands = this.#runtime?.commands;
-    if (commands && !commands.isExecuting()) commands.run(refreshTableSize, { reflow });
+    if (commands && (!commands.isExecuting() || reflow)) commands.run(refreshTableSize, { reflow });
   }
 
   public render(): ViewportOverlayNode[] {
     const runtime = this.#runtime;
     if (!runtime || runtime.events.engine.inputEnabled === false) return [];
-    if (this.#drag && !this.#isCurrent(this.#drag)) this.#clearDrag();
     const frame = this.#frame();
     if (!frame) {
       this.#setHover(undefined, false);
       return [];
     }
     let handles = this.#handles(frame);
-    const drag = this.#drag;
+    const drag = this.#drag && this.#isCurrent(this.#drag) ? this.#drag : undefined;
     if (drag) {
       // The active control follows the pointer continuously, even while the live grid snaps to a whole cell count.
       const pointer = this.#coordinates!.viewToWorld(drag.lastEvent.view);
@@ -516,7 +563,7 @@ export class DocTableSizeView extends DocView {
     const scroll = runtime.scroll.manager.getState();
     const unit = 1 / context.getViewScale();
     context.translate(-scroll.x, -scroll.y);
-    if (this.#drag) this.#paintPreview(context, this.#drag, unit);
+    if (this.#drag && this.#isCurrent(this.#drag)) this.#paintPreview(context, this.#drag, unit);
     for (const {
       type,
       center: { x, y },
@@ -576,6 +623,7 @@ export class DocTableSizeView extends DocView {
   }
 
   public destroyView(): void {
+    this.assertRuntimeWriteAllowed();
     const drag = this.#drag;
     if (drag?.preview) this.#layouts?.setBlockPreview(drag.frame.index, drag.frame.table, null);
     this.#stopEdgeTimer();

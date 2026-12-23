@@ -1,6 +1,6 @@
 import { readSheetGeometry, type SheetGeometryFields } from '@searsuite/sear-domain-sheet';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
+import { SheetSelectionPlugin, NavigateSheetSelectionCommand } from '@searsuite/sear-plugin-selection';
 import { SheetCommandEffectRegistry } from '@searsuite/sear-assembly-commands';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
@@ -897,24 +897,23 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       this.#executeSelectionCommand([...start], [...end], SheetSelectionSource.Keyboard, false, target, target);
       return;
     }
-    if (!shiftKey) this.#owner.extendForDownwardEntry();
-    this.#owner.navigate(shiftKey ? SelectionMoveDirection.Up : SelectionMoveDirection.Down);
+    this.#commands!.run(NavigateSheetSelectionCommand, { direction: shiftKey ? SelectionMoveDirection.Up : SelectionMoveDirection.Down, extendForEntry: !shiftKey });
   }
 
   #handleSelectionArrowDown(shiftKey: boolean, metaKey: boolean): void {
-    this.#owner.navigate(SelectionMoveDirection.Down, shiftKey, metaKey);
+    this.#commands!.run(NavigateSheetSelectionCommand, { direction: SelectionMoveDirection.Down, shiftKey, metaKey });
   }
 
   #handleSelectionArrowUp(shiftKey: boolean, metaKey: boolean): void {
-    this.#owner.navigate(SelectionMoveDirection.Up, shiftKey, metaKey);
+    this.#commands!.run(NavigateSheetSelectionCommand, { direction: SelectionMoveDirection.Up, shiftKey, metaKey });
   }
 
   #handleSelectionArrowLeft(shiftKey: boolean, metaKey: boolean): void {
-    this.#owner.navigate(SelectionMoveDirection.Left, shiftKey, metaKey);
+    this.#commands!.run(NavigateSheetSelectionCommand, { direction: SelectionMoveDirection.Left, shiftKey, metaKey });
   }
 
   #handleSelectionArrowRight(shiftKey: boolean, metaKey: boolean): void {
-    this.#owner.navigate(SelectionMoveDirection.Right, shiftKey, metaKey);
+    this.#commands!.run(NavigateSheetSelectionCommand, { direction: SelectionMoveDirection.Right, shiftKey, metaKey });
   }
 
   #handleSelectionTabKey(shiftKey: boolean): void {
@@ -930,8 +929,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       merge.end[0] === end[0] &&
       merge.end[1] === end[1];
     if ((start[0] === end[0] && start[1] === end[1]) || singleMergedCell) {
-      if (!shiftKey) this.#owner.extendForRightwardEntry();
-      this.#owner.navigate(shiftKey ? SelectionMoveDirection.Left : SelectionMoveDirection.Right);
+      this.#commands!.run(NavigateSheetSelectionCommand, { direction: shiftKey ? SelectionMoveDirection.Left : SelectionMoveDirection.Right, extendForEntry: !shiftKey });
       return;
     }
     const active = state[0].getPoint(0);

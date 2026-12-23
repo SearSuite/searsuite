@@ -40,7 +40,7 @@ export * from './SheetFormulaPriority';
 export * from './SheetFormulaSchedulerDataSource';
 export * from './createDefaultSheetFormulaValueConverters';
 export * from './SheetInputValidationCommands';
-export { SheetKernel, type SheetKernelPublication } from './SheetKernel';
+export { SheetKernel, type SheetKernelPublication, type SheetOwnerPublication } from './SheetKernel';
 export * from './SheetKernelContracts';
 export * from './SheetKernelContributions';
 export * from './SheetOwnerLifecycle';
@@ -51,3 +51,5 @@ export * from './SheetStructureCommands';
 export * from './SheetTransactionProjection';
 
 export { prepareSheetKernel } from './SheetKernelAssembly';
+
+export { PreviewSheetClipboardCutCommand, PreviewSheetClipboardPasteCommand } from './DefaultSheetClipboardDataSource';

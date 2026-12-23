@@ -16,6 +16,7 @@ import {
   adoptCommittedPluginState,
   clonePluginStateForStaging,
   runOutsideCommandExecution,
+  snapshotPluginPublication,
   warnIfOutsideCommandExecution,
   type PipelineStep,
   type PipelineStepExecutionContext,
@@ -27,6 +28,7 @@ import { type Platform } from '@searsuite/sear-foundation-platform';
 import {
   type DocCommitSnapshot,
   type DocKernelPublication,
+  type DocOwnerPublication,
   type DocProjectionInvalidation,
 } from './DocKernelPublication';
 
@@ -38,6 +40,9 @@ export class DocKernel {
   readonly #steps: PipelineStepExecutorRegistry;
   readonly #platform: Platform | null;
   readonly #kernel: StateKernel<Plugin<unknown>, Transaction, DocProjectionInvalidation>;
+  readonly #publicationToken: object;
+  readonly #observeCommits: (listener: (snapshot: DocCommitSnapshot) => void) => () => void;
+  readonly #observePublications: (listener: (snapshot: DocKernelPublication) => void) => () => void;
   readonly #stateCommitToken = {};
   #initialized = false;
   #destroyed = false;
@@ -52,7 +57,9 @@ export class DocKernel {
     steps: PipelineStepExecutorRegistry,
     config: ConfigEngine | null = null,
     platform: Platform | null = null,
+    publicationToken: object = {},
   ) {
+    this.#publicationToken = publicationToken;
     this.pluginManager = manager;
     this.configEngine = config;
     this.#steps = steps;
@@ -76,13 +83,16 @@ export class DocKernel {
           states.forEach((state, plugin) => Plugin.prototype.setState.call(plugin, state, this.#stateCommitToken)),
       },
       (error) => this.#warn('Doc commit listener failed.', error),
+      (callback) => this.#runWithoutMutationAuthority(callback),
     );
-    this.#kernel.subscribe((commit) => {
+    this.#kernel.registerConsumer((commit) => {
       this.#commitSnapshot = Object.freeze({
         revision: commit.revision,
         changedOwners: Object.freeze([...commit.changes.keys()].map((plugin) => plugin.key.key)),
       });
     });
+    this.#observeCommits = this.#kernel.createObserver(() => this.#commitSnapshot);
+    this.#observePublications = this.#kernel.createObserver(snapshotPluginPublication);
     for (const kind of Object.values(PipelineStepKind)) {
       if (steps.get(kind)) continue;
       steps.register({
@@ -170,12 +180,24 @@ export class DocKernel {
 
   /** Observes commit metadata without inheriting command mutation authority. */
   public subscribeCommits(listener: (snapshot: DocCommitSnapshot) => void): () => void {
-    return this.#kernel.subscribe(() => this.#runWithoutMutationAuthority(() => listener(this.#commitSnapshot)));
+    return this.#observeCommits(listener);
   }
 
   /** Attaches an independent, assembly-owned state publication consumer. */
   public subscribePublications(listener: (publication: DocKernelPublication) => void): () => void {
-    return this.#kernel.subscribe(listener);
+    return this.#observePublications(listener);
+  }
+
+  /** Registers an assembly-owned consumer of committed state during setup. */
+  public registerPublicationConsumer(listener: (publication: DocOwnerPublication) => void, ownerToken: object): () => void {
+    if (ownerToken !== this.#publicationToken)
+      throw new SearContractViolationError('Raw Doc publications require the assembly owner.');
+    return this.#kernel.registerConsumer(listener);
+  }
+
+  /** Closes publication setup for the mounted editor. */
+  public sealPublicationRegistration(): void {
+    this.#kernel.sealPublicationRegistration();
   }
 
   /** Stages every transaction and prepares every owner before publishing the batch. */
@@ -229,7 +251,7 @@ export class DocKernel {
         }
       },
     };
-    let publication: DocKernelPublication | undefined;
+    let publication: DocOwnerPublication | undefined;
     try {
       for (const step of pipeline.steps) {
         pipeline.emitStepStart(step);

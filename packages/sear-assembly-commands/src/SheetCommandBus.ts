@@ -1,4 +1,4 @@
-import type { CommandExecutionResult } from './CommandExecutionResult';
+import { commandLifecycleReceipt, type CommandExecutionResult, type PublicCommandResult } from './CommandExecutionResult';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -28,7 +28,7 @@ export type SheetCommandListener = (event: SheetCommandEvent) => void;
 /** Lifecycle event emitted by the command bus for diagnostics and host UI. */
 export interface SheetCommandEvent extends CommandExecutionEvent {
   /** Result returned by a completed command. */
-  readonly result?: SheetCommandResult & CommandExecutionResult<boolean | undefined>;
+  readonly result?: CommandExecutionResult<boolean | undefined>;
 }
 
 /**
@@ -70,7 +70,7 @@ export class SheetCommandBus {
   public run<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(
     definition: Definition,
     input: SheetCommandInput<Definition>,
-  ): SheetCommandDefinitionResult<Definition> & CommandExecutionResult<boolean | undefined> {
+  ): PublicCommandResult<SheetCommandDefinitionResult<Definition>, boolean | undefined> {
     const registration = this.#runtime.get(definition);
     const { id } = definition;
     if (registration.definition !== definition) warnIfSyntheticCommandDefinition('SheetCommandBus', id, this.#warn);
@@ -83,11 +83,11 @@ export class SheetCommandBus {
       const result = this.#dispatcher.execute(context, command);
       if (result.completion) {
         void result.completion.then(
-          () => this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result }),
+          () => this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result: commandLifecycleReceipt(result) }),
           (error) => this.#runtime.notify({ phase: CommandExecutionPhase.Failed, id, error }),
         );
-      } else this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result });
-      return result as SheetCommandDefinitionResult<Definition> & CommandExecutionResult<boolean | undefined>;
+      } else this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result: commandLifecycleReceipt(result) });
+      return result as PublicCommandResult<SheetCommandDefinitionResult<Definition>, boolean | undefined>;
     });
   }
   public register<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(

@@ -32,6 +32,10 @@ export class TextInput extends Input {
   subscribeClipboard(_handlers: TextClipboardHandlers): () => void {
     return () => {};
   }
+  /** Indicates that the host can request a native clipboard copy from a command. */
+  public readonly supportsProgrammaticCopy: boolean = false;
+  /** Invokes the same copy path as the host's native clipboard event. */
+  public requestCopy(): void {}
   /** Updates the position. */
   setPosition(_x: number, _y: number): void {
     // no-op by default; WebTextInput overrides to move the hidden input

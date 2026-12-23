@@ -174,6 +174,7 @@ export class DocTableView extends DocView {
   }
 
   public registerCommands(commands: DocCommandBus): void {
+    this.#nativeInteraction?.registerCommands(commands, this.key);
     commands.register(scrollNativeTable, ({ rank, id, offsetX }) => ({
       id: scrollNativeTable.id,
       execute: () => ({ pipeline: Pipeline.fromInvalidation(scrollNativeTable.id, DocContentViewKey)
@@ -340,6 +341,7 @@ export class DocTableView extends DocView {
 
   /** Releases the table presentation contribution during editor teardown. */
   public destroyView(): void {
+    this.assertRuntimeWriteAllowed();
     this.#nativeInteraction?.destroy();
     this.#nativeInteraction = undefined;
     this.#stopDrag?.();

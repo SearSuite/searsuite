@@ -1,4 +1,4 @@
-import { type DocTableSelection } from '@searsuite/sear-domain-doc';
+import { type DocTableSelection, type DocNodeId } from '@searsuite/sear-domain-doc';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { defineDocQuery } from '@searsuite/sear-assembly-commands';
 import { defineStateObservation } from '@searsuite/sear-foundation-subscription';
@@ -22,3 +22,13 @@ export const ReadDocTableSelectionBoundsQuery = defineDocQuery<DocTableSelection
 export const ReadDocTableActionBoundsQuery = defineDocQuery<DocTableSelection, PositionRectProps | null>(
   'doc.view.tableActionBounds.read',
 );
+
+/** View-relative geometry of a currently materialized document block. */
+export interface DocBlockBounds {
+  readonly index: number;
+  readonly id: DocNodeId;
+  readonly rect: PositionRectProps;
+}
+
+/** Reads only viewport materialized block bounds for host block controls. */
+export const ReadDocBlockBoundsQuery = defineDocQuery<void, readonly DocBlockBounds[]>('doc.view.blockBounds.read');

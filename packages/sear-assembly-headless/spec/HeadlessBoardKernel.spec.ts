@@ -1,3 +1,4 @@
+import { ReadDocBlockInteractionQuery } from '@searsuite/sear-assembly-doc';
 import { createHeadlessBoardEditor, createHeadlessDocEditor } from '../src';
 import {
   AddBoardNodeCommand,
@@ -168,6 +169,7 @@ describe('Headless Board composition', () => {
       type: 'board',
       attrs: { resourceId: 'board-1' },
     });
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, 0)?.actions.map((action) => action.label)).toContain('Duplicate');
     editor.destroy();
   });
 });

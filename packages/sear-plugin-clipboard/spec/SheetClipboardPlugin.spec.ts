@@ -12,7 +12,7 @@ import {
 import { type SheetClipboardDataSource, type SheetClipboardPayload } from '../src/SheetClipboardContracts';
 import { SheetClipboardCutSession } from '../src/SheetClipboardCutSession';
 import { SheetClipboardError, SheetClipboardErrorCode } from '../src/SheetClipboardErrors';
-import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
+import { SheetCommandBus, type SheetCommandDefinition, type SheetCommandResult, type SheetCommandInput } from '@searsuite/sear-assembly-commands';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { CellClipboardCodecRegistry, CellFormats, type CellFormat } from '@searsuite/sear-domain-cell-types';
 import { createFormulaCellClipboardCodec } from '@searsuite/sear-domain-cell';
@@ -71,6 +71,8 @@ function createSource(): SheetClipboardDataSource & {
   };
 }
 
+const executedPlans = new WeakMap<SheetCommandBus, Pipeline>();
+
 function createCommands(source: SheetClipboardDataSource): SheetCommandBus {
   const commands = new SheetCommandBus();
   const codecs = new CellClipboardCodecRegistry();
@@ -86,6 +88,7 @@ function createCommands(source: SheetClipboardDataSource): SheetCommandBus {
   plugin.registerCommands(commands);
   commands.bind({
     executePipeline: jest.fn((pipeline: Pipeline) => {
+      executedPlans.set(commands, pipeline);
       pipeline.steps.forEach((step) => {
         if (step.transaction) {
           step.transaction.operations.forEach((operation) => {
@@ -102,6 +105,15 @@ function createCommands(source: SheetClipboardDataSource): SheetCommandBus {
   return commands;
 }
 
+// A test-only executor probe inspects construction of the internal command plan.
+function runAndInspectPlan<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(
+  commands: SheetCommandBus, definition: Definition, input: SheetCommandInput<Definition>,
+) {
+  const result = commands.run(definition, input);
+  const pipeline = executedPlans.get(commands)!;
+  return { ...result, pipeline };
+}
+
 describe('SheetClipboardPlugin', () => {
   it('BUG-081 copies a displayed projection without treating it as persisted source data', () => {
     const source = createSource();
@@ -111,14 +123,14 @@ describe('SheetClipboardPlugin', () => {
     source.validateCutCell = () => ({ valid: false, reject: true, message: 'Protected spill' });
     const commands = createCommands(source);
 
-    const copied = commands.run(CopyRangeCommand, void 0).payload;
+    const copied = runAndInspectPlan(commands, CopyRangeCommand, void 0).payload;
     expect(copied.plainText).toBe('projected');
     expect(copied.structured?.rows[0]?.[0]).toMatchObject({
       type: 'string',
       data: { type: 'string', value: 'projected' },
     });
     expect(source.readCell(2, 1)).toBeNull();
-    expect(() => commands.run(CutRangeCommand, void 0)).toThrow('Protected spill');
+    expect(() => runAndInspectPlan(commands, CutRangeCommand, void 0)).toThrow('Protected spill');
   });
 
   it('rejects cutting protected occupied cells while allowing copy', () => {
@@ -130,11 +142,11 @@ describe('SheetClipboardPlugin', () => {
       message: 'Protected result',
     });
     const commands = createCommands(source);
-    expect(() => commands.run(CutRangeCommand, void 0)).toThrow(
+    expect(() => runAndInspectPlan(commands, CutRangeCommand, void 0)).toThrow(
       expect.objectContaining({ code: SheetClipboardErrorCode.InputRejected, message: 'Protected result' }),
     );
     expect(source.cutSession?.getPending()).toBeNull();
-    expect(commands.run(CopyRangeCommand, void 0).payload.plainText).toContain('A');
+    expect(runAndInspectPlan(commands, CopyRangeCommand, void 0).payload.plainText).toContain('A');
     expect(source.readCell(0, 1)?.value).toBe(2);
   });
 
@@ -147,7 +159,7 @@ describe('SheetClipboardPlugin', () => {
     });
     const commands = createCommands(source);
     expect(() =>
-      commands.run(PasteRangeCommand, {
+      runAndInspectPlan(commands, PasteRangeCommand, {
         payload: { plainText: 'ok\t123' },
         target: [2, 1],
       }),
@@ -167,9 +179,9 @@ describe('SheetClipboardPlugin', () => {
     });
     source.planRangeMove = jest.fn(source.planRangeMove);
     const commands = createCommands(source);
-    const { payload } = commands.run(CutRangeCommand, void 0);
+    const { payload } = runAndInspectPlan(commands, CutRangeCommand, void 0);
 
-    expect(() => commands.run(PasteRangeCommand, { payload, target: [2, 2] })).toThrow(
+    expect(() => runAndInspectPlan(commands, PasteRangeCommand, { payload, target: [2, 2] })).toThrow(
       expect.objectContaining({ code: SheetClipboardErrorCode.InputRejected }),
     );
     expect(source.readCell(0, 0)?.value).toBe('123');
@@ -177,7 +189,7 @@ describe('SheetClipboardPlugin', () => {
     expect(source.planRangeMove).not.toHaveBeenCalled();
     expect(source.cutSession?.getPending()?.range).toEqual({ start: [0, 0], end: [0, 0] });
 
-    commands.run(PasteRangeCommand, { payload, target: [2, 1] });
+    runAndInspectPlan(commands, PasteRangeCommand, { payload, target: [2, 1] });
     expect(source.planRangeMove).toHaveBeenCalledWith({ start: [0, 0], end: [0, 0] }, { start: [2, 1], end: [2, 1] });
     expect(source.cutSession?.getPending()).toBeNull();
   });
@@ -186,7 +198,7 @@ describe('SheetClipboardPlugin', () => {
     const source = createSource();
     const commands = createCommands(source);
 
-    const result = commands.run(CopyRangeCommand, void 0);
+    const result = runAndInspectPlan(commands, CopyRangeCommand, void 0);
 
     expect(result.range).toEqual({ start: [0, 0], end: [1, 1] });
     expect(result.payload.plainText).toBe('A\t2\n=A1\t');
@@ -221,8 +233,8 @@ describe('SheetClipboardPlugin', () => {
     ];
     const commands = createCommands(source);
 
-    const copy = commands.run(CopyRangeCommand, void 0);
-    const paste = commands.run(PasteRangeCommand, { payload: copy.payload, target: [2, 2] });
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload, target: [2, 2] });
 
     expect(copy.payload.plainText).toBe('X\nX');
     expect(copy.payload.structured?.sourceRows).toEqual([0, 2]);
@@ -249,8 +261,8 @@ describe('SheetClipboardPlugin', () => {
     source.isRowVisible = (row) => row !== 1;
     const commands = createCommands(source);
 
-    const payload = commands.run(CopyRangeCommand, void 0).payload;
-    const paste = commands.run(PasteRangeCommand, { payload, target: [1, 2] });
+    const payload = runAndInspectPlan(commands, CopyRangeCommand, void 0).payload;
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload, target: [1, 2] });
 
     expect((paste.pipeline.steps[0]?.transaction?.operations[1] as any)?.uc.value.formula).toBe('=C3');
   });
@@ -258,8 +270,8 @@ describe('SheetClipboardPlugin', () => {
   it('keeps source cells on cut and moves them in one paste command', () => {
     const source = createSource();
     const commands = createCommands(source);
-    const cut = commands.run(CutRangeCommand, void 0);
-    const paste = commands.run(PasteRangeCommand, { payload: cut.payload, target: [2, 2] });
+    const cut = runAndInspectPlan(commands, CutRangeCommand, void 0);
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: cut.payload, target: [2, 2] });
 
     expect(cut.payload.structured?.rows).toHaveLength(2);
     expect(cut.pipeline.steps).toHaveLength(0);
@@ -277,9 +289,9 @@ describe('SheetClipboardPlugin', () => {
   it('cancels a pending cut without changing its source', () => {
     const source = createSource();
     const commands = createCommands(source);
-    commands.run(CutRangeCommand, void 0);
+    runAndInspectPlan(commands, CutRangeCommand, void 0);
 
-    commands.run(CancelCutRangeCommand, void 0);
+    runAndInspectPlan(commands, CancelCutRangeCommand, void 0);
 
     expect(source.cutSession?.getPending()).toBeNull();
     expect(source.readCell(0, 0)).toEqual({ type: 'string', value: 'A' });
@@ -306,9 +318,9 @@ describe('SheetClipboardPlugin', () => {
     ];
     const commands = createCommands(source);
 
-    const copy = commands.run(CopyRangeCommand, void 0);
-    const paste = commands.run(PasteRangeCommand, { payload: copy.payload, target: [2, 2] });
-    const cut = commands.run(CutRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload, target: [2, 2] });
+    const cut = runAndInspectPlan(commands, CutRangeCommand, void 0);
 
     expect(copy.payload.structured?.ownerFormats).toEqual([{ id: 'fill', portable: { color: '#ffdddd' } }]);
     expect(paste.pipeline.steps[2]?.transaction?.pluginKey).toBe(fill);
@@ -339,9 +351,9 @@ describe('SheetClipboardPlugin', () => {
     });
     const commands = createCommands(source);
 
-    const copy = commands.run(CopyRangeCommand, void 0);
-    const paste = commands.run(PasteRangeCommand, { payload: copy.payload, target: [2, 2] });
-    const cut = commands.run(CutRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload, target: [2, 2] });
+    const cut = runAndInspectPlan(commands, CutRangeCommand, void 0);
 
     expect(copy.payload.structured?.merges).toEqual([{ start: [0, 0], end: [0, 1] }]);
     expect(paste.pipeline.steps.at(-1)?.transaction?.pluginKey).toBe(mergeTarget);
@@ -355,9 +367,9 @@ describe('SheetClipboardPlugin', () => {
     const source = createSource();
     source.planPasteMergedRanges = () => ({ target: source.target, operations: [] });
     const commands = createCommands(source);
-    const copied = commands.run(CopyRangeCommand, void 0).payload.structured!;
+    const copied = runAndInspectPlan(commands, CopyRangeCommand, void 0).payload.structured!;
     expect(() =>
-      commands.run(PasteRangeCommand, {
+      runAndInspectPlan(commands, PasteRangeCommand, {
         payload: { plainText: 'A\t2\n=A1\t', structured: { ...copied, merges: [{ start: [0, 0], end: [2, 0] }] } },
         target: [2, 2],
       }),
@@ -369,7 +381,7 @@ describe('SheetClipboardPlugin', () => {
     const commands = createCommands(source);
     const payload: SheetClipboardPayload = { plainText: 'x\ty\nz\t' };
 
-    const result = commands.run(PasteRangeCommand, { payload, target: [0, 0] });
+    const result = runAndInspectPlan(commands, PasteRangeCommand, { payload, target: [0, 0] });
     const operations = result.pipeline.steps[0]?.transaction?.operations ?? [];
 
     expect(operations).toHaveLength(4);
@@ -382,10 +394,10 @@ describe('SheetClipboardPlugin', () => {
     source.matrix.addItem(0, 0, { type: 'string', value: 'one\ntwo\nthree' });
     source.selection = { start: [0, 0], end: [0, 0] };
     const commands = createCommands(source);
-    const copy = commands.run(CopyRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
 
     expect(copy.payload.plainText).toBe('"one\ntwo\nthree"');
-    const paste = commands.run(PasteRangeCommand, { payload: { plainText: copy.payload.plainText }, target: [2, 2] });
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: { plainText: copy.payload.plainText }, target: [2, 2] });
     expect(paste.pipeline.steps[0]?.transaction?.operations).toHaveLength(1);
     expect((paste.pipeline.steps[0]?.transaction?.operations[0] as any)?.uc.value).toEqual({
       type: 'string',
@@ -396,14 +408,14 @@ describe('SheetClipboardPlugin', () => {
   it('can paste only values or only formats through the same transaction boundary', () => {
     const source = createSource();
     const commands = createCommands(source);
-    const copy = commands.run(CopyRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
 
-    const values = commands.run(PasteRangeCommand, {
+    const values = runAndInspectPlan(commands, PasteRangeCommand, {
       payload: copy.payload,
       target: [2, 2],
       mode: SheetPasteMode.Values,
     });
-    const formats = commands.run(PasteRangeCommand, {
+    const formats = runAndInspectPlan(commands, PasteRangeCommand, {
       payload: copy.payload,
       target: [2, 2],
       mode: SheetPasteMode.Formats,
@@ -420,11 +432,11 @@ describe('SheetClipboardPlugin', () => {
     source.selection = { start: [1, 0], end: [1, 0] };
     source.readCopyValueCell = () => ({ type: 'number', value: 1 });
     const commands = createCommands(source);
-    const copy = commands.run(CopyRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
 
     expect(copy.payload.plainText).toBe('1');
-    const normal = commands.run(PasteRangeCommand, { payload: copy.payload, target: [2, 0] });
-    const values = commands.run(PasteRangeCommand, {
+    const normal = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload, target: [2, 0] });
+    const values = runAndInspectPlan(commands, PasteRangeCommand, {
       payload: copy.payload,
       target: [3, 0],
       mode: SheetPasteMode.Values,
@@ -440,10 +452,10 @@ describe('SheetClipboardPlugin', () => {
   it('BUG-053 repeats a copied block across an integer-multiple target selection', () => {
     const source = createSource();
     const commands = createCommands(source);
-    const copy = commands.run(CopyRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
     source.selection = { start: [0, 0], end: [3, 3] };
 
-    const paste = commands.run(PasteRangeCommand, { payload: copy.payload });
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload });
     const operations = paste.pipeline.steps[0]?.transaction?.operations ?? [];
 
     expect(paste.range).toEqual({ start: [0, 0], end: [3, 3] });
@@ -457,10 +469,10 @@ describe('SheetClipboardPlugin', () => {
     const source = createSource();
     source.selection = { start: [1, 0], end: [1, 0] };
     const commands = createCommands(source);
-    const copy = commands.run(CopyRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
     source.selection = { start: [2, 0], end: [3, 0] };
 
-    const paste = commands.run(PasteRangeCommand, { payload: copy.payload });
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload });
     const operations = paste.pipeline.steps[0]?.transaction?.operations ?? [];
 
     expect(paste.range).toEqual({ start: [2, 0], end: [3, 0] });
@@ -471,10 +483,10 @@ describe('SheetClipboardPlugin', () => {
   it('BUG-053 keeps source-sized paste when the selection is not an exact multiple', () => {
     const source = createSource();
     const commands = createCommands(source);
-    const copy = commands.run(CopyRangeCommand, void 0);
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
     source.selection = { start: [0, 0], end: [2, 2] };
 
-    const paste = commands.run(PasteRangeCommand, { payload: copy.payload });
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload });
 
     expect(paste.range).toEqual({ start: [0, 0], end: [1, 1] });
     expect(paste.pipeline.steps[0]?.transaction?.operations).toHaveLength(4);
@@ -486,14 +498,14 @@ describe('SheetClipboardPlugin', () => {
     const commands = createCommands(source);
 
     expect(() =>
-      commands.run(PasteRangeCommand, {
+      runAndInspectPlan(commands, PasteRangeCommand, {
         payload: { plainText: 'X\tY' },
         target: [0, 0],
       }),
     ).toThrow(expect.objectContaining({ code: SheetClipboardErrorCode.TargetIntersectsMergedCells }));
     expect(source.readCell(0, 1)).toEqual({ type: 'number', value: 2 });
     expect(
-      commands.run(PasteRangeCommand, {
+      runAndInspectPlan(commands, PasteRangeCommand, {
         payload: { plainText: 'X' },
         target: [0, 0],
       }).range,
@@ -505,8 +517,8 @@ describe('SheetClipboardPlugin', () => {
     source.matrix.addItem(1, 1, { type: 'formula', formula: '=A1+$B$2+Sheet2!C3', value: 0 });
     source.selection = { start: [1, 1], end: [1, 1] };
     const commands = createCommands(source);
-    const copy = commands.run(CopyRangeCommand, void 0);
-    const paste = commands.run(PasteRangeCommand, { payload: copy.payload, target: [2, 3] });
+    const copy = runAndInspectPlan(commands, CopyRangeCommand, void 0);
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload, target: [2, 3] });
     const value = (paste.pipeline.steps[0]?.transaction?.operations[0] as any)?.uc.value;
 
     expect(value.formula).toBe('=C2+$B$2+Sheet2!E4');
@@ -516,8 +528,8 @@ describe('SheetClipboardPlugin', () => {
     const source = createSource();
     source.selection = { start: [1, 0], end: [1, 0] };
     const commands = createCommands(source);
-    const cut = commands.run(CutRangeCommand, void 0);
-    const paste = commands.run(PasteRangeCommand, { payload: cut.payload, target: [3, 2] });
+    const cut = runAndInspectPlan(commands, CutRangeCommand, void 0);
+    const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: cut.payload, target: [3, 2] });
     const value = (paste.pipeline.steps[0]?.transaction?.operations[0] as any)?.uc.value;
 
     expect(cut.payload.structured?.isCut).toBe(true);
@@ -529,22 +541,22 @@ describe('SheetClipboardPlugin', () => {
     source.selection = null;
     const commands = createCommands(source);
 
-    expect(() => commands.run(CopyRangeCommand, void 0)).toThrow(SheetClipboardError);
+    expect(() => runAndInspectPlan(commands, CopyRangeCommand, void 0)).toThrow(SheetClipboardError);
     try {
-      commands.run(CopyRangeCommand, void 0);
+      runAndInspectPlan(commands, CopyRangeCommand, void 0);
     } catch (error) {
       expect(error).toMatchObject({ code: SheetClipboardErrorCode.NoSelection });
     }
 
     source.selection = { start: [0, 0], end: [0, 0] };
     expect(() =>
-      commands.run(PasteRangeCommand, {
+      runAndInspectPlan(commands, PasteRangeCommand, {
         payload: { plainText: 'a\tb\nc\td' },
         target: [3, 3],
       }),
     ).toThrow(SheetClipboardError);
     try {
-      commands.run(PasteRangeCommand, {
+      runAndInspectPlan(commands, PasteRangeCommand, {
         payload: { plainText: 'a\tb\nc\td' },
         target: [3, 3],
       });

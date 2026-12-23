@@ -1,19 +1,15 @@
 import { SearError } from '@searsuite/sear-foundation-error';
 
 import {
-  CommandExecutionPhase,
   createSheetTransaction,
-  defineSheetCommand,
-  LocalActionCommand,
   PipelineExecutionCommand,
   SheetCommandBus,
-  type SheetCommandEvent,
   type SheetCommandResult,
 } from '@searsuite/sear-assembly-commands';
 import {
   defineSessionState,
+  type CommandCommitContext,
   Pipeline,
-  PipelineStepKind,
   Plugin,
   PluginKey,
   PluginManager,
@@ -53,7 +49,6 @@ export const SheetHistorySessionStateDefinition = defineSessionState<SheetHistor
 
 const pluginKey = new PluginKey('SheetHistory');
 const MAX_HISTORY_ENTRIES = 100;
-const RecordCompletedSheetHistoryCommand = defineSheetCommand<void>('sheet.history.recordCompleted');
 
 /** Editor-local command history for plugin-owned Sheet state with registered transaction algebra. */
 @Injectable()
@@ -71,13 +66,11 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
   public readonly warnOnDuplicateDepth = false;
 
   readonly #listeners = new Set<(status: SheetHistoryStatus) => void>();
-  #disposeCommandListener: (() => void) | null = null;
   #disposeInteractionListener: (() => void) | null = null;
   #disposeExternalHistory: (() => void) | null = null;
   #localSequence = 0;
   #historyState: SheetHistorySessionState = { undoStack: [], redoStack: [] };
   readonly #commands: SheetCommandBus;
-  readonly #pendingCompletedEvents: SheetCommandEvent[] = [];
 
   public constructor(
     @Inject(PluginManager.symbol)
@@ -111,15 +104,7 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
       if (history.#useExternalRedo()) return history.#createExternalCommand('redo');
       return new PipelineExecutionCommand(RedoSheetCommand.id, history.#createHistoryPipeline('redo'));
     });
-    commands.register(
-      RecordCompletedSheetHistoryCommand,
-      () =>
-        new LocalActionCommand(RecordCompletedSheetHistoryCommand.id, () => {
-          const event = this.#pendingCompletedEvents.at(-1);
-          if (!event) throw new SearError('No completed Sheet command is pending for history.');
-          this.#processCompletedCommandEvent(event);
-        }),
-    );
+
   }
 
   /** Registers the host-facing history status observation for this editor. */
@@ -146,8 +131,7 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
 
   /** Starts observation of committed commands and local history status. */
   public start(): void {
-    if (this.#disposeCommandListener) return;
-    this.#disposeCommandListener = this.#commands.subscribe(this.#handleCommandEvent.bind(this));
+    if (this.#disposeInteractionListener) return;
     this.#disposeInteractionListener = this.#interaction.subscribe(() => this.#emitStatus());
     this.#disposeExternalHistory = this.#externalHistory?.subscribe(() => this.#emitStatus()) ?? null;
   }
@@ -155,8 +139,6 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
   /** Releases command/status subscriptions owned by this editor instance. */
   public destroy(): void {
     this.assertRuntimeWriteAllowed();
-    this.#disposeCommandListener?.();
-    this.#disposeCommandListener = null;
     this.#disposeInteractionListener?.();
     this.#disposeInteractionListener = null;
     this.#disposeExternalHistory?.();
@@ -247,53 +229,27 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
     return null;
   }
 
-  #handleCommandEvent(event: SheetCommandEvent): void {
-    if (event.phase !== CommandExecutionPhase.Completed) return;
-    if (event.id === RecordCompletedSheetHistoryCommand.id) return;
-    if (!eventHasTransactions(event)) return;
-    this.#pendingCompletedEvents.push(event);
-    try {
-      this.#commands.run(RecordCompletedSheetHistoryCommand, void 0);
-    } finally {
-      this.#pendingCompletedEvents.pop();
-    }
-  }
-
-  #processCompletedCommandEvent(event: SheetCommandEvent): void {
-    if (event.id === UndoSheetCommand.id) {
-      this.#completeUndo(event);
+  /** Records the actual committed transaction batch once, while its owning command is active. */
+  public override onTransactionCommitted(transaction: Transaction, batch?: readonly Transaction[], command?: CommandCommitContext): void {
+    if (!this.#disposeInteractionListener || !command || !batch || batch[0] !== transaction) return;
+    this.assertRuntimeWriteAllowed();
+    if (command.commandId === UndoSheetCommand.id) {
+      if (batch.some((entry) => entry.operations.length > 0)) this.#completeUndo();
       return;
     }
-    if (event.id === RedoSheetCommand.id) {
-      this.#completeRedo(event);
+    if (command.commandId === RedoSheetCommand.id) {
+      if (batch.some((entry) => entry.operations.length > 0)) this.#completeRedo();
       return;
     }
-
-    const transactions = this.#readHistoryTransactions(event);
-    if (transactions.length === 0) return;
-    if (
-      transactions.some(
-        (transaction) =>
-          transaction.getMeta<TransactionOrigin>(TRANSACTION_ORIGIN_META_KEY) === TransactionOrigin.Remote,
-      )
-    ) {
+    const transactions = batch.filter((entry) =>
+      entry.operations.length > 0 && this.#plugins.getTransactionOTContribution(entry)?.definition.invert !== void 0,
+    );
+    if (!transactions.length) return;
+    if (transactions.some((entry) => entry.getMeta<TransactionOrigin>(TRANSACTION_ORIGIN_META_KEY) === TransactionOrigin.Remote)) {
       this.#rebaseHistory(transactions);
       return;
     }
-    this.#record(transactions, event.result?.historyGroup);
-  }
-
-  #readHistoryTransactions(event: SheetCommandEvent): Transaction[] {
-    return (
-      event.result?.pipeline.steps
-        .filter((step) => step.kind === PipelineStepKind.Transaction && step.transaction)
-        .map((step) => step.transaction as Transaction)
-        .filter(
-          (transaction) =>
-            transaction.operations.length > 0 &&
-            this.#plugins.getTransactionOTContribution(transaction)?.definition.invert !== void 0,
-        ) ?? []
-    );
+    this.#record(transactions, command.historyGroup);
   }
 
   #record(transactions: Transaction[], group?: SheetCommandResult['historyGroup']): void {
@@ -365,8 +321,7 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
     return pipeline;
   }
 
-  #completeUndo(event: SheetCommandEvent): void {
-    if (!eventHasTransactions(event)) return;
+  #completeUndo(): void {
     const state = this.#historyState;
     const entry = state.undoStack.pop();
     if (!entry) return;
@@ -375,8 +330,7 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
     this.#emitStatus();
   }
 
-  #completeRedo(event: SheetCommandEvent): void {
-    if (!eventHasTransactions(event)) return;
+  #completeRedo(): void {
     const state = this.#historyState;
     const entry = state.redoStack.pop();
     if (!entry) return;
@@ -470,12 +424,4 @@ function cloneHistoryStack(entries: readonly SheetHistoryEntry[]): SheetHistoryE
     ...(entry.redoOrder !== void 0 ? { redoOrder: entry.redoOrder } : {}),
     ...(entry.groupId ? { groupId: entry.groupId } : {}),
   }));
-}
-
-function eventHasTransactions(event: SheetCommandEvent): boolean {
-  return (
-    event.result?.pipeline.steps.some(
-      (step) => step.kind === PipelineStepKind.Transaction && (step.transaction?.operations.length ?? 0) > 0,
-    ) === true
-  );
 }

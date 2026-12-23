@@ -30,3 +30,8 @@ unsubscribe();
 Sheet changes identify the affected document modules. Direct operations carry the owning plugin's encoded batches and codec version. A change with `detail: null` identifies modules to read again, including modules that reacted to another owner's transaction.
 
 Workbook transactions carry ordered tab descriptors before and after the commit. `changedSheetIds` identifies added, removed or replaced sheet payloads. `metadataChanged` signals a change to workbook metadata. `sequence` orders observed events within one live workbook instance. To initialize from existing content, use `ExportWorkbookStateCommand`.
+
+
+`HandleWorkbookTabDragCommand` captures a tab source, validates the latest relative destination and clears the gesture on release or cancellation. `MoveWorkbookSheetRelativeCommand` resolves the current order and delegates to `MoveWorkbookSheetCommand`, which owns the persisted reorder.
+
+Cross-Sheet cut and paste is prepared through the mounted source and target Sheets. The target builds its preview with the normal clipboard codec and validation. The Workbook keeps the prepared states private and commits a move once while the target revision is current. The shared history order advances under the owning Workbook or mounted Sheet command.

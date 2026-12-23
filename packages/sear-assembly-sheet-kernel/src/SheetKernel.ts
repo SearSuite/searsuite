@@ -1,3 +1,6 @@
+import { describeSheetChanges, type SheetChangesEvent } from './SheetChangesObservation';
+import { runOutsideCommandExecution, snapshotPluginPublication, type PluginPublicationSnapshot } from '@searsuite/sear-assembly-plugin';
+import { type CommandCommitContext } from '@searsuite/sear-assembly-plugin';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import {
   Pipeline,
@@ -33,7 +36,10 @@ import { SheetOwnerLifecycle } from './SheetOwnerLifecycle';
 import { projectSheetTransaction } from './SheetTransactionProjection';
 
 /** One committed state/effect publication available to independent consumers. */
-export type SheetKernelPublication = StateKernelCommit<Plugin<unknown>, Transaction, SheetProjectionInvalidation>;
+export type SheetOwnerPublication = StateKernelCommit<Plugin<unknown>, Transaction, SheetProjectionInvalidation>;
+
+/** Detached detailed publication for independent observers. */
+export type SheetKernelPublication = PluginPublicationSnapshot<SheetProjectionInvalidation>;
 
 /** Owns Sheet state reduction, command transactions and publication without presentation services. */
 @Injectable()
@@ -46,6 +52,11 @@ export class SheetKernel {
   readonly #stepExecutorRegistry: PipelineStepExecutorRegistry;
   readonly #platform: Platform;
   readonly #kernel: StateKernel<Plugin<unknown>, Transaction, SheetProjectionInvalidation>;
+  readonly #observeCommits: (listener: (snapshot: SheetCommitSnapshot) => void) => () => void;
+  readonly #publicationToken: object;
+  readonly #observeChanges: (listener: (event: SheetChangesEvent) => void) => () => void;
+  readonly #observePublications: (listener: (publication: SheetKernelPublication) => void) => () => void;
+  #runWithoutMutationAuthority: <Value>(callback: () => Value) => Value = runOutsideCommandExecution;
   readonly #ownerLifecycle: SheetOwnerLifecycle;
   readonly #stateCommitToken = {};
   #initialized = false;
@@ -62,7 +73,9 @@ export class SheetKernel {
     @Inject(PipelineStepExecutorRegistry.symbol) steps: PipelineStepExecutorRegistry,
     @Inject(Platform.symbol) platform: Platform,
     @Inject(SheetOwnerLifecycle.symbol) owners: SheetOwnerLifecycle,
+    publicationToken: object = {},
   ) {
+    this.#publicationToken = publicationToken;
     this.pluginManager = manager;
     this.dataEngine = data;
     this.configEngine = config;
@@ -103,21 +116,28 @@ export class SheetKernel {
         },
       },
       (error) => this.#warn('Sheet commit listener failed.', error),
+      (callback) => this.#runWithoutMutationAuthority(callback),
     );
-    this.#kernel.subscribe((commit) => {
+    this.#kernel.registerConsumer((commit) => {
       this.#commitSnapshot = Object.freeze({
         revision: commit.revision,
         changedOwners: Object.freeze([...commit.changes.keys()].map((plugin) => plugin.key.key)),
       });
     });
 
+    this.#observeCommits = this.#kernel.createObserver(() => this.#commitSnapshot);
+    this.#observePublications = this.#kernel.createObserver(snapshotPluginPublication);
+    this.#observeChanges = this.#kernel.createObserver((commit) => ({
+      revision: commit.revision, changes: describeSheetChanges(commit),
+    }));
     this.#registerBuiltInPipelineStepExecutors();
   }
   /** Installs the owning command dispatch boundary. */
-  public enforceCommandBoundary(isExecuting: () => boolean): void {
+  public enforceCommandBoundary(isExecuting: () => boolean, runWithoutMutationAuthority: <Value>(callback: () => Value) => Value = runOutsideCommandExecution): void {
     if (this.#commandBoundaryCheck)
       throw new SearContractViolationError('Sheet command boundary is already installed.');
     this.#commandBoundaryCheck = isExecuting;
+    this.#runWithoutMutationAuthority = runWithoutMutationAuthority;
   }
   /** Reserves destruction for the owning editor. */
   public enforceTeardownBoundary(token: object): void {
@@ -143,11 +163,25 @@ export class SheetKernel {
   }
   /** Observes immutable commit metadata without subscribing to a view. */
   public subscribeCommits(listener: (snapshot: SheetCommitSnapshot) => void): () => void {
-    return this.#kernel.subscribe(() => listener(this.#commitSnapshot));
+    return this.#observeCommits(listener);
   }
   /** Attaches an independent committed-state consumer. */
   public subscribePublications(listener: (commit: SheetKernelPublication) => void): () => void {
-    return this.#kernel.subscribe(listener);
+    return this.#observePublications(listener);
+  }
+  /** Registers an assembly-owned consumer of committed state during setup. */
+  public registerPublicationConsumer(listener: (publication: SheetOwnerPublication) => void, ownerToken: object): () => void {
+    if (ownerToken !== this.#publicationToken)
+      throw new SearContractViolationError('Raw Sheet publications require the assembly owner.');
+    return this.#kernel.registerConsumer(listener);
+  }
+  /** Observes only encoded persisted changes, without copying the internal transaction batch. */
+  public subscribeChanges(listener: (event: SheetChangesEvent) => void): () => void {
+    return this.#observeChanges((event) => { if (event.changes.length) listener(event); });
+  }
+  /** Closes publication setup for the mounted editor. */
+  public sealPublicationRegistration(): void {
+    this.#kernel.sealPublicationRegistration();
   }
   /** Releases state publication listeners. */
   public destroy(token?: object): void {
@@ -242,7 +276,7 @@ export class SheetKernel {
    * prepared work and leaves the staged plugin state uncommitted. Successful
    * commits notify plugins before independent consumers receive the publication.
    */
-  public executePipeline(pipeline: Pipeline): void {
+  public executePipeline(pipeline: Pipeline, command?: CommandCommitContext): void {
     const core = this;
     function assertCommandBoundary(): void {
       if (core.#commandBoundaryCheck && !core.#commandBoundaryCheck()) {
@@ -382,7 +416,7 @@ export class SheetKernel {
       committedTransactions.forEach((transaction) => {
         this.pluginManager.forEach((plugin) => {
           try {
-            plugin.onTransactionCommitted?.(transaction);
+            plugin.onTransactionCommitted?.(transaction, committedTransactions, command);
           } catch (error) {
             this.#warn('Sheet plugin transaction listener failed.', error);
           }

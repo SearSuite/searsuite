@@ -1,6 +1,6 @@
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type DocSelectionState, type DocTableSelection, type DocSelectionUpdateMode } from '@searsuite/sear-domain-doc';
-import { type DocCommandDefinition, type DocCommandResult } from '@searsuite/sear-assembly-commands';
+import { type DocCommandDefinition, type DocCommandResult, type PublicCommandResult } from '@searsuite/sear-assembly-commands';
 import { type DocTableCommandSource } from '@searsuite/sear-assembly-doc';
 import { type ReadonlyDocNodeSchema, type TableNode } from '@searsuite/sear-domain-doc';
 
@@ -32,7 +32,7 @@ export interface DocTableViewHost {
     revision: number,
     definition: DocCommandDefinition<Input, Result>,
     input: Omit<Input, keyof DocTableCommandSource>,
-  ): Result | undefined;
+  ): PublicCommandResult<Result> | undefined;
 }
 
 /** A renderer's measured logical axis, with boundaries from zero to its full count. */

@@ -1,3 +1,5 @@
+import { DocBlockInteractionRegistry } from '../../blockInteraction/DocBlockInteractionRegistry';
+import { registerStandardDocBlockActions } from '../../blockInteraction/DocBlockEditingPlugin';
 import { DocCommandBus, createAxisReorderPlan, defineDocCommand, type DocCommandResult, type DocQueryRegistry, type SheetMoveAxisInput } from '@searsuite/sear-assembly-commands';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
@@ -134,6 +136,8 @@ export class TablePlugin extends DocPlugin<null> {
 
   public configure(context: DocPluginSetupContext): void {
     this.#runtime = context.runtime;
+    if (context.container.hasBinding(DocBlockInteractionRegistry.symbol))
+      registerStandardDocBlockActions(context.container.resolve(DocBlockInteractionRegistry.symbol), TableNode.nodeType);
     this.#actions = context.container.resolve<DocTableActionRegistry>(DocTableActionRegistry.symbol);
     for (const action of docTableAxisActions) this.#actions.register(action);
     this.#actions.register({ command: MergeDocTableCellsCommand, label: 'Merge cells', isEnabled: (target) => target.canMerge });

@@ -1,4 +1,4 @@
-import type { CommandExecutionResult } from './CommandExecutionResult';
+import { commandLifecycleReceipt, type PublicCommandResult } from './CommandExecutionResult';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -64,7 +64,7 @@ export class DocCommandBus {
   public run<Definition extends DocCommandDefinition<unknown, DocCommandResult>>(
     definition: Definition,
     input: DocCommandInput<Definition>,
-  ): DocCommandDefinitionResult<Definition> & CommandExecutionResult {
+  ): PublicCommandResult<DocCommandDefinitionResult<Definition>> {
     const registration = this.#runtime.get(definition);
     const { id } = definition;
     if (registration.definition !== definition) warnIfSyntheticCommandDefinition('DocCommandBus', id, this.#warn);
@@ -75,8 +75,8 @@ export class DocCommandBus {
       if (command.id !== id)
         throw new SearError(`DocCommandBus factory for ${id} created a command with mismatched id ${command.id}.`);
       const result = this.#dispatcher.execute(context, command);
-      this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result });
-      return result as DocCommandDefinitionResult<Definition> & CommandExecutionResult;
+      this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result: commandLifecycleReceipt(result) });
+      return result as PublicCommandResult<DocCommandDefinitionResult<Definition>>;
     });
   }
   public register<Definition extends DocCommandDefinition<unknown, DocCommandResult>>(

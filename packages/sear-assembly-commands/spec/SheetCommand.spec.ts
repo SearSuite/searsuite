@@ -166,12 +166,12 @@ describe('sheet commands', () => {
   it('executes named commands through the bound command bus and reports lifecycle events', () => {
     const executePipeline = jest.fn();
     const events: string[] = [];
-    const completedResults: Pipeline[] = [];
+    const completedResults: unknown[] = [];
     const bus = new SheetCommandBus();
     bus.bind({ executePipeline, applyEffect: () => void 0 });
     bus.subscribe((event) => {
       events.push(`${event.phase}:${event.id}`);
-      if (event.phase === CommandExecutionPhase.Completed && event.result) completedResults.push(event.result.pipeline);
+      if (event.phase === CommandExecutionPhase.Completed && event.result) completedResults.push(event.result);
     });
     const Command = defineSheetCommand('feature.emptyTransaction');
     bus.register(
@@ -184,7 +184,8 @@ describe('sheet commands', () => {
     expect(events).toHaveLength(2);
     expect(events[0]).toBe('started:feature.emptyTransaction');
     expect(events[1]).toBe('completed:feature.emptyTransaction');
-    expect(completedResults).toEqual([executePipeline.mock.calls[0]?.[0]]);
+    expect(completedResults).toEqual([expect.objectContaining({ success: true, execution: expect.objectContaining({ command: Command.id }) })]);
+    expect(completedResults[0]).not.toHaveProperty('pipeline');
   });
 
   it('runs sheet lifecycle observers without mutation authority', () => {
@@ -231,6 +232,9 @@ describe('sheet commands', () => {
 
     const receipt = bus.run(Command, void 0);
     expect(receipt.success).toBeUndefined();
+    expect(Object.isFrozen(receipt)).toBe(true);
+    expect(Reflect.set(receipt, 'success', false)).toBe(false);
+    expect(Reflect.set(receipt, 'execution', null)).toBe(false);
     expect(phases).toEqual([CommandExecutionPhase.Started]);
     resolve();
     await completion;
@@ -373,7 +377,7 @@ describe('sheet commands', () => {
       new PipelineExecutionCommand('sheet.selectCell', pipeline),
     );
 
-    expect(executePipeline).toHaveBeenCalledWith(pipeline);
+    expect(executePipeline).toHaveBeenCalledWith(pipeline, { commandId: 'sheet.selectCell' });
   });
 
   it('rejects malformed command results', () => {

@@ -247,12 +247,14 @@ export class BoardSelectionView extends BoardView {
   }
 
   public onCommit(): void {
+    this.assertRuntimeWriteAllowed();
     // An independently committed change invalidates a gesture's original geometry.
     this.#clearGesture();
     this.#pruneSelection();
   }
 
   public destroyView(): void {
+    this.assertRuntimeWriteAllowed();
     this.#disposeResourceRemoval?.();
     this.#clearGesture();
     this.#cursor?.unmount();

@@ -45,6 +45,7 @@ function fixture() {
       columnHiddenOriginalSizes: new CSRMatrix(undefined, [1, 16_384]),
     }),
   );
+  const publicationToken = {};
   const kernel = new SheetKernel(
     manager,
     data,
@@ -53,6 +54,7 @@ function fixture() {
     new PipelineStepExecutorRegistry(),
     platform,
     new SheetOwnerLifecycle(),
+    publicationToken,
   );
   const stage = { addPluginNode: jest.fn(), positionRectStorage: null };
   const render = {
@@ -86,6 +88,7 @@ function fixture() {
     platform,
     views,
   );
+  core.attachPublications((listener) => kernel.registerPublicationConsumer(listener, publicationToken));
   const view: ViewExtension<SearCoreSheet, CellProperties> = {
     [ViewExtensionRole]: true,
     key: owner.key,

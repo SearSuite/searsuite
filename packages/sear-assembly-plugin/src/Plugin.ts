@@ -1,3 +1,4 @@
+import { type CommandCommitContext } from './Pipeline';
 import { StatePlugin } from '@searsuite/sear-domain-state';
 import { PluginKey } from './PluginKey';
 import { Transaction } from '@searsuite/sear-domain-transaction';
@@ -243,7 +244,7 @@ export abstract class Plugin<PluginStateType> extends StatePlugin<PluginStateTyp
    * {@link apply}, because a later pipeline step may still fail.
    * @param transaction - A committed transaction from the completed pipeline.
    */
-  public onTransactionCommitted?(transaction: Transaction, batch?: readonly Transaction[]): void;
+  public onTransactionCommitted?(transaction: Transaction, batch?: readonly Transaction[], command?: CommandCommitContext): void;
 
   /**
    * Receives one non-empty cell during the shared Sheet state initialization scan.

@@ -188,6 +188,9 @@ export class WorkbookHistoryPlugin extends WorkbookPlugin {
   }
 
   public nextSequence(): number {
+    const runtime = this.#requireRuntime();
+    if (!runtime.commands.isExecuting() && !runtime.sheets.getActiveClient().commands.isExecuting())
+      throw new SearError('Workbook history order allocation requires an owning Workbook or Sheet command.');
     return ++this.#sequence;
   }
 

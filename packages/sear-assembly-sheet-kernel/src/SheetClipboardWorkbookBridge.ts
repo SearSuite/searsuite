@@ -1,14 +1,17 @@
-import type { SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
+import { type SheetClipboardRangeInput, type SheetPasteRangeInput } from '@searsuite/sear-plugin-clipboard';
 
 /** Workbook-owned endpoint for an atomic move between two sheets. */
 export interface SheetClipboardWorkbookBridge {
   prepareCut(
     cutId: string,
     sourceId: string,
-    sourceBefore: SheetDocumentState,
-    clearedSource: SheetDocumentState,
+    range: SheetClipboardRangeInput,
   ): void;
-  commitMove(cutId: string, sourceId: string, targetId: string, targetAfter: SheetDocumentState): Promise<void>;
+  /** Validates and prepares a target using the mounted Sheet's clipboard command. */
+  prepareMove(cutId: string, sourceId: string, targetId: string, input: SheetPasteRangeInput): {
+    readonly range: SheetClipboardRangeInput;
+    readonly completion: Promise<void>;
+  };
 }
 
 export const SheetClipboardWorkbookBridgeSymbol = Symbol.for('SheetClipboardWorkbookBridge');

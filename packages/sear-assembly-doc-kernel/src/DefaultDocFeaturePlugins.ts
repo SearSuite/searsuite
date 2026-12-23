@@ -1,6 +1,8 @@
 import {
   BoldTextStylePlugin,
   DocCompositionPlugin,
+  DocBlockInteractionPlugin,
+  DocBlockEditingPlugin,
   DocClipboardPlugin,
   DocNavigationPlugin,
   FontFamilyTextStylePlugin,
@@ -27,6 +29,8 @@ export const DefaultDocFeaturePlugins = [
   SoftBreakPlugin,
   DocTextDragPlugin,
   SelectionPlugin,
+  DocBlockInteractionPlugin,
+  DocBlockEditingPlugin,
   DocNavigationPlugin,
   DocCompositionPlugin,
   RichTextLineBoxPlugin,

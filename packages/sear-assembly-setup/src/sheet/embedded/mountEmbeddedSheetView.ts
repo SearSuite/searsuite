@@ -71,6 +71,7 @@ import { ScopedCursorEngine } from '@searsuite/sear-render-cursor';
 import { DefaultEmbeddedSheetPlugins, DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation, type EmbeddedSheetView } from './EmbeddedSheetViewExtensions';
 import { sealSheetViewWrites } from '../sealSheetViewWrites';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
+import { defineSheetCommand, LocalActionCommand } from '@searsuite/sear-assembly-commands';
 import { registerSheetScrollCommands } from '../SheetViewportCommands';
 import { CancelCutRangeCommand, SheetClipboardCutSession } from '@searsuite/sear-plugin-clipboard';
 import { createSheetClipboardActions } from '../runtimePlugin/clipboard/SheetClipboardActions';
@@ -89,6 +90,9 @@ export interface EmbeddedSheetHost {
   readonly plugins?: readonly EmbeddedSheetPluginContribution[] | undefined;
   readonly viewExtensions?: readonly EmbeddedSheetViewImplementation[] | undefined;
 }
+
+/** A retained Sheet viewport gets its available logical width from the owning content layout. */
+const resizeEmbeddedSheetViewport = defineSheetCommand<number>('view.resizeEmbeddedViewport');
 
 /** Mounts the shared Sheet grid and headers on the host's paint surface. */
 export function mountEmbeddedSheetView(
@@ -216,6 +220,17 @@ function assembleEmbeddedSheetView(
     return new PositionRect(0, 0, width, height);
   }
   function resizeViewport(width: number): void {
+    const next = constrainEmbeddedSheetSize(surface, width);
+    const [currentWidth, currentHeight] = editorViewport.getShape();
+    const [maxX] = editorViewport.getContentBoundary();
+    // Layout can bind the same retained Sheet repeatedly. Only a changed logical viewport requires a command.
+    if (width === viewportWidth && next.width === currentWidth && surface.height === currentHeight
+      && maxX === surface.width - next.width) return;
+    commands.run(resizeEmbeddedSheetViewport, width);
+  }
+  commands.register(resizeEmbeddedSheetViewport, (width) =>
+    new LocalActionCommand(resizeEmbeddedSheetViewport.id, () => applyViewportResize(width)));
+  function applyViewportResize(width: number): void {
     viewportWidth = width;
     const next = constrainEmbeddedSheetSize(surface, width);
     editorViewport.resize(next.width, surface.height);
@@ -289,7 +304,7 @@ function assembleEmbeddedSheetView(
   editingView.registerCommands(commands);
   let lastRows = geometry.rowSizes;
   let lastColumns = geometry.columnSizes;
-  const stopPublications = business.kernel.subscribePublications((publication) => {
+  const stopPublications = business.registerPublicationConsumer((publication) => {
     const rows = geometry.rowSizes;
     const columns = geometry.columnSizes;
     if (rows !== lastRows || columns !== lastColumns) {
@@ -372,6 +387,7 @@ function assembleEmbeddedSheetView(
   sealCellExtensionWrites(visuals, assertWrite);
   sealSheetViewWrites(views, assertWrite);
   selectionView.enforceRuntimeWriteBoundary(assertWrite);
+  editorViewport.enforceCommandBoundary(commands.isExecuting.bind(commands));
 
   function prepareContent(rect: PositionRectProps): void {
     if (!contentDirty && previous && previous.x === rect.x && previous.y === rect.y &&

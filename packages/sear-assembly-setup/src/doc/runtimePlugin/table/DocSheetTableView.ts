@@ -1,6 +1,6 @@
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
-import { CutDocSelectionCommand, ReadDocClipboardSelectionQuery, SelectDocSelectionGroupCommand, UpdateDocSelectionGestureCommand, SelectAllDocCommand, PasteDocClipboardCommand, MoveDocCursorCommand, DeleteDocBackwardCommand, DeleteDocContentCommand, ClearDocSelectionCommand, ToggleDocBoldCommand, ToggleDocItalicCommand, ToggleDocUnderlineCommand, ToggleDocStrikethroughCommand } from '@searsuite/sear-assembly-doc';
+import { CutDocSelectionCommand, CaptureDocClipboardSelectionCommand, SelectDocSelectionGroupCommand, UpdateDocSelectionGestureCommand, SelectAllDocCommand, PasteDocClipboardCommand, MoveDocCursorCommand, DeleteDocBackwardCommand, DeleteDocContentCommand, ClearDocSelectionCommand, ToggleDocBoldCommand, ToggleDocItalicCommand, ToggleDocUnderlineCommand, ToggleDocStrikethroughCommand } from '@searsuite/sear-assembly-doc';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { RenderDocCommand } from '../../DocViewCommands';
@@ -177,15 +177,15 @@ export class DocSheetTableView extends DocView {
         onCopy: () => {
           const table = this.#getActiveTable();
           const sheet = table?.adapter.readView()?.clipboard.onCopy?.();
-          if (table?.isEditing() || !runtime.queries.has(ReadDocClipboardSelectionQuery)) return sheet ?? null;
-          const capture = runtime.queries.run(ReadDocClipboardSelectionQuery, undefined);
+          if (table?.isEditing() || !runtime.commands.has(CaptureDocClipboardSelectionCommand)) return sheet ?? null;
+          const capture = runtime.commands.run(CaptureDocClipboardSelectionCommand, undefined).capture;
           return capture ? { formats: { ...sheet?.formats, ...capture.data.formats } } : sheet ?? null;
         },
         onCut: () => {
           const table = this.#getActiveTable();
           if (table?.isEditing()) return table.adapter.readView()?.clipboard.onCut?.() ?? null;
-          if (!runtime.queries.has(ReadDocClipboardSelectionQuery) || !runtime.commands.has(CutDocSelectionCommand)) return null;
-          const capture = runtime.queries.run(ReadDocClipboardSelectionQuery, undefined);
+          if (!runtime.commands.has(CaptureDocClipboardSelectionCommand) || !runtime.commands.has(CutDocSelectionCommand)) return null;
+          const capture = runtime.commands.run(CaptureDocClipboardSelectionCommand, undefined).capture;
           if (!capture) return null;
           const sheet = table?.adapter.readView()?.clipboard.onCopy?.();
           return {

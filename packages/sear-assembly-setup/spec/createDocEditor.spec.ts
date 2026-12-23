@@ -38,6 +38,7 @@ import {
   DocSelectionObservation,
   DocSelectionSessionStateDefinition,
   HistoryPlugin,
+  ReadDocBlockInteractionQuery,
   InsertDocTableCommand,
   InsertDocTextCommand,
   LoadDocumentCommand,
@@ -97,6 +98,8 @@ import { WebKeyboardRouter } from '@searsuite/sear-browser-adapters';
 import { TextInputKind } from '@searsuite/sear-domain-commands';
 import {
   DocNodeRegistry,
+  DocSelectionType,
+  type DocBlockSelection,
   DocTableAttribute,
   DocTableCellAttribute,
   DocTableNodeType,
@@ -149,7 +152,8 @@ import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry
 import { ScrollManager, Scroller, type ScrollManagerState, type ScrollPublisher } from '@searsuite/sear-render-scroll';
 import { HitRenderStrategy, IncrementalRenderDecisionReason } from '@searsuite/sear-render-strategy';
 import { createDocEditor } from '../src/doc/createDocEditor';
-import { DocContentView, DocDebugOverlayView } from '../src/doc/DefaultDocViews';
+import { DocBlockInteractionView, DocContentView, DocDebugOverlayView } from '../src/doc/DefaultDocViews';
+import { HandleDocBlockGestureCommand, ReadDocBlockGestureQuery, DocBlockGesturePhase } from '../src/doc/runtimePlugin/blockInteraction/DocBlockGestureCommands';
 import { DocCaretState } from '../src/doc/DocCaretState';
 import { DocInputBindingRegistry } from '../src/doc/DocInputBindingRegistry';
 import { DocInputAdapterLifecycle } from '../src/doc/DocInputAdapterLifecycle';
@@ -1469,9 +1473,18 @@ describe('createDocEditor', () => {
       expect(getTableNode().readSelectedEditText()).toBe('NEW SOURCE');
       keyboard.onEscape?.();
 
+      const viewportCommands: string[] = [];
+      const stopViewportTrace = sheetView.commands.subscribe((event) => {
+        if (event.phase === CommandExecutionPhase.Started) viewportCommands.push(event.id);
+      });
+      editor.commands.run(RenderDocViewportCommand, undefined);
+      editor.commands.run(RenderDocViewportCommand, undefined);
+      expect(viewportCommands).not.toContain('view.resizeEmbeddedViewport');
       const beforeResize = editor.queries.run(ReadDocDocumentQuery, undefined);
       expect(sheetView.commands.run(ResizeSheetRowsCommand, { index: 0, size: 40 }).success).toBe(true);
       expect(sheetView.commands.run(ResizeSheetColumnsCommand, { sizes: [{ index: 0, size: 140 }, { index: 2, size: 80 }] }).success).toBe(true);
+      expect(viewportCommands).toContain('view.resizeEmbeddedViewport');
+      stopViewportTrace();
       const resized = editor.queries.run(ReadDocDocumentQuery, undefined);
       expect(resized.document[0].attrs).toMatchObject({
         rowHeights: { shape: [1, 2], defaultValue: 24, data: [40], indices: [0, 1], indptr: [0] },
@@ -1855,6 +1868,33 @@ describe('createDocEditor', () => {
     );
 
     editor.destroy();
+  });
+
+  it('rejects retained view teardown before clearing a live Doc block gesture', () => {
+    let editorContainer!: Container;
+    const editor = createDocEditor({
+      viewport: { width: 320, height: 180 },
+      documentState: { document: createRichDocument('one', 'two') },
+      adapters: createDefaultDocAdapters((value) => { editorContainer = value; }),
+    });
+    try {
+      const view = editorContainer.resolve<DocBlockInteractionView>(DocBlockInteractionView.symbol);
+      const selection: DocBlockSelection = {
+        id: 'block', groupId: 'block', type: DocSelectionType.Block, parentPath: [], from: 0, to: 1,
+      };
+      editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: null } });
+      const source = editor.queries.run(ReadDocBlockInteractionQuery, 0)!;
+      editor.commands.run(HandleDocBlockGestureCommand, {
+        phase: DocBlockGesturePhase.Begin, index: 0, id: source.id,
+        pointer: { pointerId: 1, point: { x: 10, y: 10 }, width: 320, height: 180 },
+      });
+      expect(() => view.destroyView()).toThrow('editor.commands.run');
+      expect(editor.queries.run(ReadDocBlockGestureQuery, undefined)).toMatchObject({ pointerId: 1 });
+      editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Cancel });
+      expect(editor.queries.run(ReadDocBlockGestureQuery, undefined)).toBeNull();
+    } finally {
+      editor.destroy();
+    }
   });
 
   it('rejects direct Doc viewport writes without leaving partial state', () => {
@@ -3591,16 +3631,14 @@ describe('createDocEditor', () => {
       ]),
     );
 
-    let fontPipeline: Pipeline | undefined;
-    const disposeCommandListener = editor.commands.subscribe((event) => {
-      if (event.phase === CommandExecutionPhase.Completed && event.id === SetDocFontFamilyCommand.id) {
-        fontPipeline = event.result?.pipeline;
-      }
-    });
+    const executed = jest.spyOn(container!.resolve<DocKernel>(DocKernel.symbol), 'executePipeline');
     editor.commands.run(SelectAllDocCommand, void 0);
-    editor.commands.run(SetDocFontFamilyCommand, { fontFamily: 'Noto Sans' });
+    executed.mockClear();
+    const fontResult = editor.commands.run(SetDocFontFamilyCommand, { fontFamily: 'Noto Sans' });
+    expect(fontResult).not.toHaveProperty('pipeline');
     expect(renderContext.calls.some((call) => call.name === 'setFont' && call.args[0] === '16px Noto Sans')).toBe(true);
-    const fontTransaction = fontPipeline?.steps.find((step) => step.transaction)?.transaction;
+    const fontTransaction = executed.mock.calls.flatMap(([pipeline]) => pipeline.steps)
+      .find((step) => step.transaction)?.transaction;
     expect(fontTransaction?.operations).toEqual([
       {
         p: [0, 0, 'textStyle'],
@@ -3608,7 +3646,7 @@ describe('createDocEditor', () => {
       },
     ]);
     expect(fontTransaction?.getMeta('docInput.replaceDocument')).toBeUndefined();
-    disposeCommandListener();
+    executed.mockRestore();
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({
       textStyle: { fontFamily: 'Noto Sans' },
     });

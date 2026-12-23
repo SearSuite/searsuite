@@ -1,7 +1,7 @@
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { SelectDocSelectionGroupCommand, SetDocSelectionCommand } from '@searsuite/sear-assembly-doc';
 import { DocSelectionPointType, type DocSelectionUpdateMode, type DocTableSelection } from '@searsuite/sear-domain-doc';
-import { type DocCommandBus, type DocQueryRegistry, type DocCommandDefinition, type DocCommandInput, type DocCommandResult } from '@searsuite/sear-assembly-commands';
+import { type DocCommandBus, type DocQueryRegistry, type DocCommandDefinition, type DocCommandInput, type DocCommandResult, type PublicCommandResult } from '@searsuite/sear-assembly-commands';
 import { type DocTableCommandSource } from '@searsuite/sear-assembly-doc';
 import { type DocTableViewHost, type DocTableViewSnapshot } from './DocTableViewProtocol';
 
@@ -27,10 +27,10 @@ export function createDocTableViewHost(
       revision: number,
       definition: DocCommandDefinition<Input, Result>,
       input: Omit<Input, keyof DocTableCommandSource>,
-    ): Result | undefined {
+    ): PublicCommandResult<Result> | undefined {
       if (snapshot.previewSource || revision !== snapshot.revision || !commands.has(definition)) return undefined;
       const bound = { ...input, table: snapshot.table, tableIndex } as DocCommandInput<typeof definition>;
-      return commands.run(definition, bound) as Result;
+      return commands.run(definition, bound) as PublicCommandResult<Result>;
     },
   };
 }

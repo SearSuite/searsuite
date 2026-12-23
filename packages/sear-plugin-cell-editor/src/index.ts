@@ -62,7 +62,7 @@ export {
 export { IsCellEditingQuery } from './IsCellEditingQuery';
 export { ReadSelectedCellEditTextQuery } from './ReadSelectedCellEditTextQuery';
 
-export { PublishCellEditDraftCommand, SynchronizeCellEditModelCommand } from './SheetCellEditorCommands';
+export { CaptureSheetCellEditTextCommand, PublishCellEditDraftCommand, SynchronizeCellEditModelCommand } from './SheetCellEditorCommands';
 export * from './SheetCellEditorOptions';
 export { type EditorState } from './EditorTypes';
 

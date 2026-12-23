@@ -15,3 +15,5 @@ Both axes use `createAxisReorderPlan` to compile a contiguous block move at an o
 Repository: [searsuite/packages/sear-assembly-commands](https://github.com/SearSuite/searsuite/tree/main/packages/sear-assembly-commands).
 
 Sheet, Doc, Board and Workbook command buses share registration, execution boundaries and lifecycle notifications. Their typed command handlers retain the transaction and result contracts of their respective editors.
+
+The Doc and Sheet command buses return feature result data and the immutable, bounded execution receipt. Pipelines, local actions, effects and history scheduling remain within command execution. Lifecycle observers receive the execution receipt only. Transaction owners consume the committed batch using the kernel lifecycle.

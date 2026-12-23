@@ -1,4 +1,4 @@
-import { type SheetRangeBounds } from '@searsuite/sear-assembly-commands';
+import { defineSheetCommand, type SheetCommandResult, type SheetRangeBounds } from '@searsuite/sear-assembly-commands';
 import {
   SheetClipboardTransferRegistry,
   SheetFormatTransferRegistry,
@@ -9,7 +9,6 @@ import {
   type SheetPortableFormatTransfer,
 } from '@searsuite/sear-assembly-plugin';
 import { type SheetKernel } from './SheetKernel';
-import { PipelineStepKind, type Pipeline } from '@searsuite/sear-assembly-plugin';
 import { SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { GetSelection } from '@searsuite/sear-plugin-selection';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
@@ -30,6 +29,10 @@ import {
   SheetClipboardCutSession,
   SheetClipboardSheetIdentity,
   type SheetClipboardRangeInput,
+  type SheetPasteRangeInput,
+  type SheetClipboardCodec,
+  planSheetClipboardPaste,
+  SheetPasteMode,
   type SheetClipboardCellPoint,
   type SheetClipboardDataSource,
   type SheetClipboardMergedRange,
@@ -40,6 +43,20 @@ import { Platform } from '@searsuite/sear-foundation-platform';
 
 import { previewSheetDocumentState } from './SheetStateSnapshotCommands';
 import { type SheetClipboardWorkbookBridge } from './SheetClipboardWorkbookBridge';
+import { planSheetCutClearTransactions } from '@searsuite/sear-plugin-clipboard';
+import { type SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
+
+/** Reads detached prospective source states using the current Sheet's own cut planners. */
+export const PreviewSheetClipboardCutCommand = defineSheetCommand<SheetClipboardRangeInput, SheetCommandResult & {
+  readonly before: SheetDocumentState;
+  readonly cleared: SheetDocumentState;
+}>('clipboard.previewCut');
+
+/** Previews a semantic paste through the mounted target Sheet's own state owners. */
+export const PreviewSheetClipboardPasteCommand = defineSheetCommand<SheetPasteRangeInput, SheetCommandResult & {
+  readonly range: SheetClipboardRangeInput;
+  readonly targetAfter: SheetDocumentState;
+}>('clipboard.previewPaste');
 
 /** Default data source bridging clipboard commands to the active Sheet data view. */
 @Injectable()
@@ -98,31 +115,39 @@ export class DefaultSheetClipboardDataSource implements SheetClipboardDataSource
     plugins: PluginManager,
     bridge: SheetClipboardWorkbookBridge | null,
   ): void {
+    if (this.#previewRuntime) throw new SearError('Clipboard preview runtime is already bound.');
     this.#previewRuntime = { core, plugins, bridge };
   }
 
-  public prepareCrossSheetCut(cutId: string, clearPipeline: Pipeline): void {
-    const runtime = this.#previewRuntime;
-    if (!runtime?.bridge) return;
-    const transactions = clearPipeline.steps
-      .filter((step) => step.kind === PipelineStepKind.Transaction && step.transaction)
-      .map((step) => step.transaction!);
-    runtime.bridge.prepareCut(
-      cutId,
-      this.cutSourceId,
-      previewSheetDocumentState(runtime.core, runtime.plugins, []),
-      previewSheetDocumentState(runtime.core, runtime.plugins, transactions),
-    );
+  public get prepareCrossSheetCut(): SheetClipboardDataSource['prepareCrossSheetCut'] {
+    const bridge = this.#previewRuntime?.bridge;
+    return bridge ? (cutId, range) => bridge.prepareCut(cutId, this.cutSourceId, range) : undefined;
   }
 
-  public scheduleCrossSheetMove(cutId: string, sourceId: string, pastePipeline: Pipeline): Promise<void> {
+  /** Command-owned prospective source state, built from the actual committed Sheet. */
+  public previewCut(range: SheetClipboardRangeInput): { before: SheetDocumentState; cleared: SheetDocumentState } {
     const runtime = this.#previewRuntime;
-    if (!runtime?.bridge) throw new SearError('Cross-sheet clipboard move requires a Workbook bridge.');
-    const transactions = pastePipeline.steps
-      .filter((step) => step.kind === PipelineStepKind.Transaction && step.transaction)
-      .map((step) => step.transaction!);
-    const targetAfter = previewSheetDocumentState(runtime.core, runtime.plugins, transactions);
-    return Promise.resolve().then(() => runtime.bridge!.commitMove(cutId, sourceId, this.cutSourceId, targetAfter));
+    if (!runtime?.bridge) throw new SearError('Cross-sheet cut preview requires a Workbook bridge.');
+    const transactions = planSheetCutClearTransactions(range, this);
+    const before = previewSheetDocumentState(runtime.core, runtime.plugins, []);
+    const cleared = previewSheetDocumentState(runtime.core, runtime.plugins, transactions);
+    return { before, cleared };
+  }
+
+  public previewPaste(input: SheetPasteRangeInput, codec: SheetClipboardCodec): {
+    range: SheetClipboardRangeInput;
+    targetAfter: SheetDocumentState;
+  } {
+    const runtime = this.#previewRuntime;
+    if (!runtime?.bridge) throw new SearError('Cross-sheet paste preview requires a Workbook bridge.');
+    const { range, transactions } = planSheetClipboardPaste(this, codec, { ...input, mode: SheetPasteMode.All });
+    return { range, targetAfter: previewSheetDocumentState(runtime.core, runtime.plugins, transactions) };
+  }
+
+  public scheduleCrossSheetMove(cutId: string, sourceId: string, input: SheetPasteRangeInput) {
+    const bridge = this.#previewRuntime?.bridge;
+    if (!bridge) throw new SearError('Cross-sheet clipboard move requires a Workbook bridge.');
+    return bridge.prepareMove(cutId, sourceId, this.cutSourceId, input);
   }
 
   public getSelection(): SheetRangeBounds | null {

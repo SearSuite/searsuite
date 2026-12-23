@@ -1,6 +1,8 @@
 import { createDocTextSelectionState, getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
 import {
   ClearDocCompositionCommand,
+  ReadDocBlockInteractionQuery, DuplicateDocBlockCommand, MoveDocBlockCommand, MoveDocBlockDownCommand, MoveDocBlockUpCommand,
+  DocBlockInteractionRegistry, ReadDocClipboardSelectionQuery, DeleteDocBackwardCommand,
   ResizeDocTableGridCommand, ReadDocTableGridSizeQuery, PreviewDocTableGridQuery,
   MoveDocTableRowsCommand, MoveDocTableColumnsCommand,
   ConvertDocTableToSheetCommand,
@@ -51,6 +53,7 @@ import {
   DocTableCellAttribute,
   DocTableNodeType,
   DocSelectionPointType, DocSelectionType, DocTableSelectionMode, resolveDocTableGrid, paraText,
+  type DocBlockSelection,
   ParagraphNode,
   TextNode,
   type RichDocNode,
@@ -794,5 +797,88 @@ test('Doc and Sheet apply equivalent sparse axis changes and merged geometry thr
   } finally {
     doc.destroy();
     sheet.destroy();
+  }
+});
+
+test('executes contributed block actions against the canonical selection and preserves node identity on moves', () => {
+  const paragraph = documentOf('before')[0];
+  const table = DocNodeRegistry.create({
+    id: 'table-block',
+    type: DocTableNodeType.Table,
+    attrs: { rows: 1, columns: 1 },
+    content: [{ type: DocTableNodeType.Row, content: [{ type: DocTableNodeType.Cell, content: documentOf('saved') }] }],
+  });
+  const after = documentOf('after')[0];
+  const editor = createHeadlessDocEditor({ documentState: { document: [paragraph, table, after] } });
+  try {
+    const read = () => editor.queries.run(ReadDocDocumentQuery, undefined).document;
+    const original = read();
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, 0)?.actions.find((action) => action.commandId === MoveDocBlockUpCommand.id)?.enabled).toBe(false);
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, -1)).toBeNull();
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, 1)?.moveCommandId).toBe(MoveDocBlockCommand.id);
+    const selection: DocBlockSelection = { id: 'table', groupId: 'table', type: DocSelectionType.Block, parentPath: [], from: 1, to: 2 };
+    editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: null } });
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, 1)?.selected).toBe(true);
+    expect(editor.queries.run(ReadDocClipboardSelectionQuery, undefined)?.fragment.blocks[0]).toEqual(original[1]);
+    editor.commands.run(MoveDocBlockCommand, { boundary: 3 });
+    expect(read()).toEqual([original[0], original[2], original[1]]);
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, 2)?.selected).toBe(true);
+    editor.commands.run(MoveDocBlockDownCommand, undefined);
+    editor.commands.run(MoveDocBlockCommand, { boundary: NaN });
+    expect(read()).toEqual([original[0], original[2], original[1]]);
+    editor.commands.run(MoveDocBlockUpCommand, undefined);
+    expect(read()).toEqual(original);
+    editor.commands.run(DuplicateDocBlockCommand, undefined);
+    const duplicated = read();
+    expect(duplicated).toHaveLength(4);
+    expect(duplicated[2]).toMatchObject({ type: 'table', attrs: original[1].attrs });
+    expect(duplicated[2].id).toBeDefined();
+    expect(duplicated[2].id).not.toBe(original[1].id);
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, 2)?.selected).toBe(true);
+    editor.commands.run(DeleteDocBackwardCommand, undefined);
+    expect(read()).toEqual(original);
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(read()).toEqual(duplicated);
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(read()).toEqual(original);
+    editor.commands.run(RedoDocCommand, undefined);
+    expect(read()).toEqual(duplicated);
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('runs a block-specific contributed command through its owning plugin without changes to the interaction plugin', () => {
+  const MarkBlock = defineDocCommand<void>('doc.test.markBlock');
+  let executed = false;
+  @Injectable()
+  class MarkContribution extends DocPlugin<null> {
+    public static readonly symbol = Symbol.for('TestMarkBlockContribution');
+    public readonly repaint = false;
+    public readonly reflow = false;
+    public constructor() { super({ key: new PluginKey('MarkBlockContribution'), state: null }); }
+    public registerState() { return { key: this.key, state: null }; }
+    public apply(): null { return null; }
+    public configure({ container }: DocPluginSetupContext): void {
+      container.resolve<DocBlockInteractionRegistry>(DocBlockInteractionRegistry.symbol).register({
+        nodeType: ParagraphNode.nodeType,
+        actions: [{ command: MarkBlock, label: 'Mark' }],
+      });
+    }
+    public registerCommands(commands: DocCommandBus): void {
+      commands.register(MarkBlock, () => ({ id: MarkBlock.id, execute: () => ({
+        pipeline: new Pipeline(MarkBlock.id).addLocalAction(MarkBlock.id, () => { executed = true; }),
+      }) }));
+    }
+  }
+  const editor = createHeadlessDocEditor({ documentState: { document: documentOf(' custom ') }, plugins: [MarkContribution] });
+  try {
+    const action = editor.queries.run(ReadDocBlockInteractionQuery, 0)?.actions.find((entry) => entry.commandId === MarkBlock.id);
+    expect(action).toEqual({ commandId: MarkBlock.id, label: 'Mark', enabled: true });
+    const registered = editor.commands.getRegisteredCommands().find((entry) => entry.id === action?.commandId)!;
+    expect(editor.commands.run(registered, undefined).success).toBe(true);
+    expect(executed).toBe(true);
+  } finally {
+    editor.destroy();
   }
 });

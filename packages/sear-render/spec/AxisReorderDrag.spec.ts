@@ -51,6 +51,20 @@ describe('AxisReorderDrag', () => {
     expect(f.host.commit).toHaveBeenCalledTimes(1);
   });
 
+  it('owns the captured pointer sample between commands', () => {
+    const f = fixture();
+    const start = point(45);
+    f.drag.start('table', SheetDragAxis.Column, { start: [0, 0], end: [3, 0] }, start);
+    start.view.x = 89;
+    f.frames[0](0);
+    expect(f.host.scrollBy).not.toHaveBeenCalled();
+    const update = point(45);
+    f.handlers().onMove!(update);
+    update.view.x = 89;
+    f.frames[1](16);
+    expect(f.host.scrollBy).not.toHaveBeenCalled();
+  });
+
   it('keeps advancing the insertion boundary as the host scrolls and cancels without writes', () => {
     const f = fixture();
     f.drag.start('table', SheetDragAxis.Column, { start: [0, 0], end: [3, 0] }, point(12));

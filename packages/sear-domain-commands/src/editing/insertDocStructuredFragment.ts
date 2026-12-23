@@ -5,7 +5,7 @@ import {
   type DocClipboardFragment,
   type DocCursorPos,
 } from '@searsuite/sear-domain-doc';
-import { type Schema } from '@searsuite/sear-domain-doc';
+import { cloneDocNodeWithFreshIds } from './cloneDocNodeWithFreshIds';
 import { type DocCommandContext } from '../DocCommand';
 import { type DocTransaction } from '../DocTransaction';
 
@@ -30,12 +30,8 @@ export function insertDocStructuredFragment(
   if (suffix) transaction.deleteText(position.path, position.offset, suffix);
   for (let index = block.content.length - 1; index > textIndex; index--)
     transaction.deleteNode([...blockPath, index], block.content[index]);
-  const fresh = (schema: Schema): Schema => ({
-    ...schema,
-    ...(state.createNodeId ? { id: state.createNodeId() } : { id: undefined }),
-    ...(schema.content ? { content: schema.content.map(fresh) } : {}),
-  });
-  fragment.blocks.forEach((source, index) => transaction.insertNode([...parent, rank + index + 1], fresh(source)));
+  fragment.blocks.forEach((source, index) =>
+    transaction.insertNode([...parent, rank + index + 1], cloneDocNodeWithFreshIds(source, state.createNodeId)));
   const after = nodes.create({
     type: block.type,
     attrs: block.attrs,

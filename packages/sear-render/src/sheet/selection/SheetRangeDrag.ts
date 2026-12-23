@@ -257,7 +257,7 @@ export class SheetRangeDrag {
     this.#keyboard?.subscribe({ onEscape: this.#escape });
     this.#disposers.push(
       this.#commands.subscribe((event) => {
-        if (event.result?.pipeline.steps.some((step) => step.transaction?.operations.length)) {
+        if ((event.result?.execution.operationCount ?? 0) > 0) {
           this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Cancel });
         }
       }),

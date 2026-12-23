@@ -50,3 +50,7 @@ export {
   SheetClipboardErrorCode,
   type SheetClipboardErrorCode as SheetClipboardErrorCodeType,
 } from './SheetClipboardErrors';
+
+export { assertSheetCutAllowed, planSheetCutClearTransactions } from './planSheetCutClearTransactions';
+
+export { planSheetClipboardPaste } from './PasteRangeSheetCommand';

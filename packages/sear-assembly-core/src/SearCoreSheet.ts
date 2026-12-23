@@ -1,7 +1,8 @@
+import { type CommandCommitContext } from '@searsuite/sear-assembly-plugin';
 import { type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { Pipeline, PluginKey, PluginManager, SearContractViolationError } from '@searsuite/sear-assembly-plugin';
-import { SheetKernel, type SheetCommitSnapshot } from '@searsuite/sear-assembly-sheet-kernel';
+import { SheetKernel, type SheetCommitSnapshot, type SheetOwnerPublication } from '@searsuite/sear-assembly-sheet-kernel';
 import { type SheetDataEngine } from '@searsuite/sear-domain-sheet';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
@@ -34,7 +35,7 @@ export class SearCoreSheet implements SheetPresentationContext {
   readonly #views: ViewExtensionRegistry<SearCoreSheet, CellProperties>;
   readonly #view: SheetViewRuntime;
   readonly #lifecycle: SheetLifecycleCoordinator;
-  readonly #unsubscribe: () => void;
+  #unsubscribe: (() => void) | undefined;
   #initialized = false;
   #started = false;
   #destroyed = false;
@@ -60,7 +61,11 @@ export class SearCoreSheet implements SheetPresentationContext {
     for (const key of ['dataEngine', 'pluginManager', 'configEngine', 'renderEngine', 'eventEngine'])
       Object.defineProperty(this, key, { writable: false, configurable: false });
     this.#view = new SheetViewRuntime(this, views, platform);
-    this.#unsubscribe = kernel.subscribePublications((commit) =>
+  }
+  /** Connects commit-time presentation to the assembly-owned publication port. */
+  public attachPublications(register: (listener: (commit: SheetOwnerPublication) => void) => () => void): void {
+    if (this.#unsubscribe) throw new SearContractViolationError('Sheet presentation is already attached.');
+    this.#unsubscribe = register((commit) =>
       this.#view.onCommit(
         Object.freeze({
           revision: commit.revision,
@@ -141,7 +146,7 @@ export class SearCoreSheet implements SheetPresentationContext {
   public beginTeardown(token?: object): void {
     if (this.#teardownToken && token !== this.#teardownToken)
       throw new SearContractViolationError('Sheet presentation teardown requires its editor owner.');
-    this.#unsubscribe();
+    this.#unsubscribe?.();
     this.#view.destroy();
   }
   /** Releases the visual subscriber and the kernel owned by this editor. */
@@ -176,8 +181,8 @@ export class SearCoreSheet implements SheetPresentationContext {
     this.#view.refreshViewport();
   }
   /** Dispatches a typed command's pipeline to the state kernel. */
-  public executePipeline(pipeline: Pipeline): void {
-    this.#kernel.executePipeline(pipeline);
+  public executePipeline(pipeline: Pipeline, command?: CommandCommitContext): void {
+    this.#kernel.executePipeline(pipeline, command);
   }
   /** Reads staged transaction results without publishing them. */
   public previewTransactionStates(transactions: readonly Transaction[]): ReadonlyMap<PluginKey, unknown> {

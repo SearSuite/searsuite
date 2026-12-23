@@ -36,8 +36,8 @@ export interface AxisReorderDragHost<Context> {
   invalidate(): void;
   commit(context: Context, destination: SheetAxisDragDestination): void | Promise<void>;
   onError(error: unknown): void;
-  /** Allows an owning editor to dispatch local inputs through its typed command bus. */
-  dispatch?(input: AxisReorderDragInput): void;
+  /** Routes local inputs through the owning editor's typed command bus. */
+  dispatch(input: AxisReorderDragInput): void;
 }
 
 interface AxisReorderSession<Context> {
@@ -69,7 +69,7 @@ export class AxisReorderDrag<Context> {
   public start(context: Context, axis: SheetDragAxis, source: SheetMoveRange, point: PointerCapturePoint): void {
     if (this.#destroyed) return;
     this.cancel();
-    const session = { context, destination: { source, axis, before: source.start[axis] }, pointer: point };
+    const session = { context, destination: { source, axis, before: source.start[axis] }, pointer: { ...point, view: { ...point.view } } };
     this.#session = session;
     this.host.setDragging(true);
     const dispatch = (input: AxisReorderDragInput) => {
@@ -127,8 +127,7 @@ export class AxisReorderDrag<Context> {
   }
 
   #dispatch(input: AxisReorderDragInput): void {
-    if (this.host.dispatch) this.host.dispatch(input);
-    else this.apply(input);
+    this.host.dispatch(input);
   }
 
   #update(point: PointerCapturePoint, invalidate: boolean): void {
@@ -140,7 +139,7 @@ export class AxisReorderDrag<Context> {
       return;
     }
     const before = resolveAxisInsertionBoundary(projection.geometry, projection.coordinate);
-    session.pointer = point;
+    session.pointer = { ...point, view: { ...point.view } };
     if (before === session.destination.before) return;
     session.destination = { ...session.destination, before };
     if (invalidate) this.host.invalidate();

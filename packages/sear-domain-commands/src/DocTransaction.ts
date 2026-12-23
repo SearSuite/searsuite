@@ -21,6 +21,7 @@ import {
   type InlineTextRangeAttrsPatcher,
 } from '@searsuite/sear-domain-doc';
 import { type DocStep } from './DocStep';
+import { createDocSelectionOTStep } from './DocSelectionChangeMap';
 
 /** Repositions a cursor after text is inserted into the same text node. */
 function mapCursorForInsertText(
@@ -193,6 +194,11 @@ export class DocTransaction {
       },
     });
     return this;
+  }
+
+  /** Moves one node to its final sibling index using the existing reversible node-move OT. */
+  public moveNode(path: number[], destination: number): this {
+    return this.addStep(createDocSelectionOTStep([{ p: path, [RichDocOTActionName.NodeMove]: [destination] }]));
   }
 
   /** Appends one attribute update operation and retains its previous value for inversion. */

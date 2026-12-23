@@ -32,7 +32,10 @@ export class SheetFormatPainterPlugin extends Plugin<null> {
   public constructor(options: SheetFormatPainterOptions) {
     super({ key: new PluginKey('SheetFormatPainterPlugin'), state: null });
     this.#options = options;
-    this.#session = options.session ?? new SheetFormatPainterSession();
+    this.#session = options.session ?? new SheetFormatPainterSession(() => {
+      this.assertRuntimeWriteAllowed();
+      return true;
+    });
   }
 
   public registerCommands(commands: SheetCommandBus): void {
@@ -86,8 +89,8 @@ export class SheetFormatPainterPlugin extends Plugin<null> {
               createSheetTransaction(plan.target, [...plan.operations]),
             );
         });
-        // Complete the local session only after Core has committed and rendered the pipeline.
-        if (this.#session.state.mode === FormatPainterMode.Once) pipeline.use({ onComplete: () => this.#clear() });
+        // Complete the local session only after the transaction commits.
+        if (this.#session.state.mode === FormatPainterMode.Once) pipeline.addPostCommit(ApplyFormatPainterCommand.id, () => this.#clear());
       }
       return { id: ApplyFormatPainterCommand.id, execute: () => ({ pipeline }) };
     });

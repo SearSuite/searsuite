@@ -11,4 +11,4 @@ export { HeadlessEventRegistrar } from './HeadlessEventRegistrar';
 export { normalizeEventKey, getViewHandlerName } from './EventNameUtils';
 export { ViewExtensionRole, type ViewExtension } from './ViewExtension';
 export { ViewExtensionRegistry } from './ViewExtensionRegistry';
-export { ViewExtensionBase } from './ViewExtensionBase';
+export { ViewExtensionBase, sealViewExtensionLifecycle } from './ViewExtensionBase';

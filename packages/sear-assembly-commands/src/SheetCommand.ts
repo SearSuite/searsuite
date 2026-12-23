@@ -1,6 +1,6 @@
-import { describeCommandExecution, type CommandExecutionResult } from './CommandExecutionResult';
+import { createPublicCommandResult, describeCommandExecution, type PublicCommandResult } from './CommandExecutionResult';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { type Pipeline } from '@searsuite/sear-assembly-plugin';
+import { type Pipeline, type CommandCommitContext } from '@searsuite/sear-assembly-plugin';
 
 /**
  * The active Sheet editor's execution boundary for a command result.
@@ -10,7 +10,7 @@ import { type Pipeline } from '@searsuite/sear-assembly-plugin';
  */
 export interface SheetCommandContext {
   /** Applies the command-produced pipeline through the owning kernel transaction boundary. */
-  executePipeline(pipeline: Pipeline): void;
+  executePipeline(pipeline: Pipeline, command?: CommandCommitContext): void;
   /** Applies a local UI/runtime effect after pipeline execution. */
   applyEffect(effect: SheetCommandEffect): void;
 }
@@ -58,7 +58,7 @@ export interface SheetCommandResult {
   /** Optional asynchronous completion of a command-owned external effect. */
   readonly completion?: Promise<unknown>;
   /** Optional identifier for combining two committed commands into one undo entry. */
-  readonly historyGroup?: { readonly id: string; readonly phase: 'begin' | 'end' };
+  readonly historyGroup?: CommandCommitContext['historyGroup'];
 }
 
 /**
@@ -75,20 +75,21 @@ export class SheetCommandDispatcher {
    * @throws SearError if the command returns no result or no pipeline. Errors
    * from command execution, the pipeline, or an effect propagate to the caller.
    */
-  execute<Result extends SheetCommandResult>(context: SheetCommandContext, command: SheetCommand<Result>): Result & CommandExecutionResult<boolean | undefined> {
+  execute<Result extends SheetCommandResult>(context: SheetCommandContext, command: SheetCommand<Result>): PublicCommandResult<Result, boolean | undefined> {
     const result = command.execute(context);
     if (!result) throw new SearError(`Command ${command.id} completed without a result.`);
     if (!result.pipeline) throw new SearError(`Command ${command.id} completed without a pipeline.`);
-    context.executePipeline(result.pipeline);
+    context.executePipeline(result.pipeline, { commandId: command.id, ...(result.historyGroup ? { historyGroup: result.historyGroup } : {}) });
     result.effects?.forEach((effect) => context.applyEffect(effect));
     const receipt = describeCommandExecution(command.id, result.pipeline, result.effects?.map(effect => effect.kind) ?? []);
-    if (!result.completion) return { ...result, ...receipt };
+    if (!result.completion) return createPublicCommandResult(result, receipt);
 
     // Clipboard moves and collaboration can finish after the pipeline has committed.
-    const pending = { ...result, execution: receipt.execution, success: undefined as boolean | undefined };
+    let success: boolean | undefined;
+    const pending = createPublicCommandResult(result, { ...receipt, success }, () => success);
     void result.completion.then(
-      () => { pending.success = true; },
-      () => { pending.success = false; },
+      () => { success = true; },
+      () => { success = false; },
     );
     return pending;
   }

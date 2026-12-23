@@ -1,3 +1,5 @@
+import { defineDocCommand, type DocCommandBus } from '@searsuite/sear-assembly-commands';
+import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { DocSelectionPointType, DocSelectionUpdateMode, docTextPoint, isDocTextSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
 import { type DocRenderLayoutState } from '@searsuite/sear-assembly-core';
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
@@ -19,6 +21,20 @@ import {
 } from '../../DocViewContracts';
 
 import { DocSelectionViewKey } from '../../DocViewKeys';
+
+enum SelectionPointerPhase {
+  Start = 'start',
+  Move = 'move',
+  End = 'end',
+  Cancel = 'cancel',
+  Flush = 'flush',
+  DismissContextMenu = 'dismiss-context-menu',
+}
+type SelectionPointer = Omit<DocPointerInput, 'preventDefault' | 'stopImmediatePropagation'>;
+const handleSelectionPointer = defineDocCommand<
+  | { readonly phase: SelectionPointerPhase.Start | SelectionPointerPhase.Move; readonly pointer: SelectionPointer }
+  | { readonly phase: SelectionPointerPhase.End | SelectionPointerPhase.Cancel | SelectionPointerPhase.Flush | SelectionPointerPhase.DismissContextMenu }
+>('doc.selection.pointer');
 
 /** Owns document selection commands, select-all shortcut, and pointer drag selection. */
 @Injectable()
@@ -64,12 +80,29 @@ export class DocSelectionView extends DocView {
     this.#interaction = context.runtime.extensions.get(DocViewRuntimeCapability.Interaction) ?? null;
   }
 
+  public registerCommands(commands: DocCommandBus): void {
+    commands.register(handleSelectionPointer, (input) => ({
+      id: handleSelectionPointer.id,
+      execute: () => {
+        switch (input.phase) {
+          case SelectionPointerPhase.Start: this.#handlePointerStart(createDeferredPointerInput(input.pointer)); break;
+          case SelectionPointerPhase.Move: this.#handlePointerMove(createDeferredPointerInput(input.pointer)); break;
+          case SelectionPointerPhase.End: this.#handlePointerEnd(); break;
+          case SelectionPointerPhase.Cancel: this.#cancelPointer(); break;
+          case SelectionPointerPhase.Flush: this.#runScheduledPointerMove(); break;
+          case SelectionPointerPhase.DismissContextMenu: this.#contextMenuPending = false; break;
+        }
+        return { pipeline: new Pipeline(handleSelectionPointer.id) };
+      },
+    }));
+  }
+
   public registerKeyboardHandlers({ bindings, commands }: DocKeyboardHandlerRegistrationContext): void {
     bindings.registerKeyboardHandlers({
       onSelectAll: () => void commands.run(SelectAllDocCommand, void 0),
       onEscape: () => {
         if (this.#contextMenuPending) {
-          this.#contextMenuPending = false;
+          commands.run(handleSelectionPointer, { phase: SelectionPointerPhase.DismissContextMenu });
           return true;
         }
         const state = this.#runtime?.queries.run(ReadDocSelectionQuery, undefined);
@@ -85,9 +118,16 @@ export class DocSelectionView extends DocView {
     if (!this.#interaction) return;
     this.#disposers.push(
       this.#interaction.subscribePointerDrag({
-        onStart: this.#handlePointerStart.bind(this),
-        onMove: this.#handlePointerMove.bind(this),
-        onEnd: this.#handlePointerEnd.bind(this),
+        onStart: (pointer) => {
+          if (pointer.button === undefined || pointer.button === 0 || pointer.button === 2) pointer.preventDefault();
+          this.#dispatchPointer(SelectionPointerPhase.Start, pointer);
+        },
+        onMove: (pointer) => {
+          if (!this.#pointerSelecting) return;
+          pointer.preventDefault();
+          this.#dispatchPointer(SelectionPointerPhase.Move, pointer);
+        },
+        onEnd: () => this.#dispatchEnd(),
       }),
     );
   }
@@ -103,6 +143,18 @@ export class DocSelectionView extends DocView {
     this.#runtime = null;
     this.#inputBindings = undefined;
     this.#interaction = null;
+  }
+
+  #dispatchPointer(phase: SelectionPointerPhase.Start | SelectionPointerPhase.Move, pointer: DocPointerInput): void {
+    const { viewX, viewY, button = 0, shiftKey = false, altKey = false, ctrlKey = false, metaKey = false, clickCount = 1 } = pointer;
+    const point = { viewX, viewY, button, shiftKey, altKey, ctrlKey, metaKey, clickCount };
+    this.#requireRuntime().commands.run(handleSelectionPointer, {
+      phase, pointer: point,
+    });
+  }
+
+  #dispatchEnd(phase: SelectionPointerPhase.End | SelectionPointerPhase.Cancel = SelectionPointerPhase.End): void {
+    if (this.#pointerSelecting) this.#requireRuntime().commands.run(handleSelectionPointer, { phase });
   }
 
   #handlePointerStart(pointer: DocPointerInput): void {
@@ -137,7 +189,7 @@ export class DocSelectionView extends DocView {
     this.#pointerSelecting = true;
     this.#anchor = anchor;
     this.#disposePointerCapture?.();
-    this.#disposePointerCapture = runtime.input.pointer.start({ onRelease: this.#stopPointerSelecting.bind(this) });
+    this.#disposePointerCapture = runtime.input.pointer.start({ onRelease: () => this.#dispatchEnd(), onCancel: () => this.#dispatchEnd(SelectionPointerPhase.Cancel) });
     runtime.input.text.refocus();
   }
 
@@ -151,7 +203,7 @@ export class DocSelectionView extends DocView {
     }
     if (this.#pointerMoveFrame !== null) return;
     this.#pointerMoveFrame = this.#requireRuntime().platform.requestAnimationFrame(
-      this.#runScheduledPointerMove.bind(this),
+      () => this.#requireRuntime().commands.run(handleSelectionPointer, { phase: SelectionPointerPhase.Flush }),
     );
   }
 
@@ -186,14 +238,12 @@ export class DocSelectionView extends DocView {
     this.#disposePointerCapture = null;
   }
 
-  #stopPointerSelecting(): void {
-    this.#flushScheduledPointerMove();
-    if (this.#pendingAdd && this.#anchor) this.#requireRuntime().commands.run(UpdateDocSelectionGestureCommand, {
-      anchor: this.#anchor, head: this.#anchor, mode: DocSelectionUpdateMode.Toggle,
-    });
+  #cancelPointer(): void {
+    this.#cancelScheduledPointerMove();
     this.#pendingAdd = false;
     this.#pointerSelecting = false;
     this.#anchor = undefined;
+    this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
   }
 
@@ -238,7 +288,7 @@ function createVisibleWorldRect(layout: DocRenderLayoutState) {
   };
 }
 
-function createDeferredPointerInput(pointer: DocPointerInput): DocPointerInput {
+function createDeferredPointerInput(pointer: SelectionPointer): DocPointerInput {
   return {
     ...pointer,
     preventDefault: noopPreventDefault,

@@ -238,7 +238,7 @@ export {
   type SheetCommandRangeDimensions,
 } from './sheetOperationCommands/SheetRangeCommandTypes';
 
-export type { CommandExecutionResult } from './CommandExecutionResult';
+export type { CommandExecutionResult, PublicCommandResult } from './CommandExecutionResult';
 
 export { planSheetRangeCellUpdates } from './sheetOperationCommands/planSheetRangeCellUpdates';
 

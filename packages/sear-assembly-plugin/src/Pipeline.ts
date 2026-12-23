@@ -6,6 +6,14 @@ import { type SheetInteractionSignal } from './SheetInteractionStore';
 
 // ─── Pipeline lifecycle hooks ───────────────────────────────────────────
 
+/** Identity and history grouping of an owning command, passed only to committed transaction owners. */
+export interface CommandCommitContext {
+  /** Stable owning command identity. */
+  readonly commandId: string;
+  /** Optional grouping of adjacent history entries. */
+  readonly historyGroup?: { readonly id: string; readonly phase: 'begin' | 'end' };
+}
+
 /** Observer hooks emitted while a pipeline executes. */
 export interface PipelineLifecycle {
   /** Pipeline begins execution. */

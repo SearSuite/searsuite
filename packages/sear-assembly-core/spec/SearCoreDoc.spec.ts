@@ -74,7 +74,8 @@ function createCore() {
   const composition = {
     measure: jest.fn(() => ({ active: false, text: '', textWidth: 0, caretPixelOffset: 0 })),
   };
-  const kernel = new DocKernel(new PluginManager(), new PipelineStepExecutorRegistry());
+  const publicationToken = {};
+  const kernel = new DocKernel(new PluginManager(), new PipelineStepExecutorRegistry(), null, null, publicationToken);
   const core = new SearCoreDoc(
     blockManager as never,
     cursor as never,
@@ -85,6 +86,7 @@ function createCore() {
     new ViewExtensionRegistry(),
   );
 
+  core.attachPublications((listener) => kernel.registerPublicationConsumer(listener, publicationToken));
   return { blockManager, composition, core, cursor, kernel };
 }
 

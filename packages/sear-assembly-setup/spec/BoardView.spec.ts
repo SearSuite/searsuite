@@ -381,16 +381,22 @@ describe('Board placement interaction composition', () => {
   const sheet = { ...doc, id: 's', resourceId: 'sheet', x: 180, zIndex: 1 };
   function setup(views = [FixtureResourceView, BoardSelectionView], context = new HeadlessRenderContext()) {
     const render = jest.fn();
+    let container!: Container;
+    const adapters = fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]);
     const editor = createBoardEditor({
       adapters: {
-        ...fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]),
+        ...adapters,
         createRenderContext: () => context,
+        registerEnvironment(value) {
+          container = value;
+          adapters.registerEnvironment(value);
+        },
       },
       documentState: { nodes: [doc, sheet] },
       viewport: { width: 400, height: 400, rasterScale: 1 },
       viewExtensions: views,
     });
-    return { editor, render };
+    return { editor, render, container };
   }
 
   it('paints outlines only for multiple selected placements using their current projected bounds', () => {
@@ -489,6 +495,24 @@ describe('Board placement interaction composition', () => {
     expect(editor.queries.run(ReadBoardSelectionQuery, undefined)).toEqual([]);
     expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [sheet] });
     editor.destroy();
+  });
+
+  it('rejects retained lifecycle calls before clearing an active Board gesture', () => {
+    const { editor, container } = setup();
+    try {
+      const view = container.resolve<BoardSelectionView>(BoardSelectionView.symbol);
+      const start = { x: 40, y: 40 }, end = { x: 80, y: 70 };
+      editor.commands.run(BeginBoardGestureCommand, { view: start, targetId: 'd' });
+      editor.commands.run(UpdateBoardGestureCommand, { view: end });
+      expect(view.projectPlacement(doc)).toMatchObject({ x: 60, y: 60 });
+      expect(() => view.onCommit()).toThrow('Board views require a command');
+      expect(() => view.destroyView()).toThrow('Board views require a command');
+      expect(view.projectPlacement(doc)).toMatchObject({ x: 60, y: 60 });
+      editor.commands.run(EndBoardGestureCommand, { view: end });
+      expect(editor.queries.run(ReadBoardDocumentQuery, undefined).nodes[0]).toMatchObject({ x: 60, y: 60 });
+    } finally {
+      editor.destroy();
+    }
   });
 
   it('does not register selection in a composition that omits the optional view', () => {

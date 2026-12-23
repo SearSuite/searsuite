@@ -57,8 +57,8 @@ describe('SheetDuplicatePlugin commands', () => {
       focus: [0, 1],
       highlight: '#ffe8e6',
     });
-    const step = result.pipeline.steps.find((item) => 'transaction' in item);
-    expect(step && 'transaction' in step ? step.transaction.operations.map((operation) => operation.p) : []).toEqual([
+    const step = result.execution.steps.find((item) => item.operationCount);
+    expect(step?.sample?.map((operation) => operation.path)).toEqual([
       [0, 0],
       [0, 1],
     ]);
@@ -132,8 +132,7 @@ describe('SheetDuplicatePlugin commands', () => {
       focus: [1, 0],
       highlight: '#ffe8e6',
     });
-    const step = result.pipeline.steps.find((step) => 'transaction' in step);
-    expect(step && 'transaction' in step ? step.transaction.operations : []).toHaveLength(2);
+    expect(result.execution.operationCount).toBe(2);
     expect(initial.getItem(0, 0)).toBeNull();
   });
   it('compares rich-text content independently of node IDs and styles and ignores empty text', () => {

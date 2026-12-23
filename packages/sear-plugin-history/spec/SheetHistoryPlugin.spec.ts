@@ -100,12 +100,14 @@ function createHarness(options: { withAdapter?: boolean } = {}): HistoryHarness 
   const observations = new ObservationRegistry(platform);
   const executePipeline = jest.fn<void, [Pipeline]>();
   commands.bind({
-    executePipeline: (pipeline) => {
+    executePipeline: (pipeline, command) => {
       if (pipeline.steps.every((step) => step.kind === PipelineStepKind.LocalAction)) {
         pipeline.steps.forEach((step) => step.localAction?.());
         return;
       }
       executePipeline(pipeline);
+      const transactions = pipeline.steps.flatMap((step) => step.transaction ? [step.transaction] : []);
+      if (transactions.length) history.onTransactionCommitted(transactions[0]!, transactions, command);
     },
     applyEffect: () => void 0,
   });

@@ -1,6 +1,6 @@
 import { type SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { TextInputKind } from '@searsuite/sear-domain-commands';
-import { HandleDocumentInputCommand, IsCellEditingQuery, ReadSelectedCellEditTextQuery, type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
+import { HandleDocumentInputCommand, IsCellEditingQuery, CaptureSheetCellEditTextCommand, type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
 import { CancelCutRangeCommand, CopyRangeCommand, CutRangeCommand, PasteRangeCommand, SheetPasteMode, type SheetClipboardPayload } from '@searsuite/sear-plugin-clipboard';
 import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
 
@@ -12,7 +12,7 @@ export function createSheetClipboardActions(
   isActive: () => boolean = () => true,
 ) {
   function selectedText() {
-    return queries.has(ReadSelectedCellEditTextQuery) ? queries.run(ReadSelectedCellEditTextQuery, undefined) : null;
+    return commands.has(CaptureSheetCellEditTextCommand) ? commands.run(CaptureSheetCellEditTextCommand, undefined).text : null;
   }
   function isEditing() {
     return queries.has(IsCellEditingQuery) && queries.run(IsCellEditingQuery, undefined);

@@ -1,4 +1,4 @@
-import { DocPlugin, type DocPluginServiceContext } from '@searsuite/sear-assembly-doc';
+import { DocBlockInteractionRegistry, DocPlugin, registerStandardDocBlockActions, type DocPluginServiceContext, type DocPluginSetupContext } from '@searsuite/sear-assembly-doc';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocNodeRegistry, DocNodeRole } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
@@ -21,6 +21,11 @@ export class DocBoardPlugin extends DocPlugin<null> {
       role: DocNodeRole.Block,
       create: (schema) => new DocBoardNode(schema),
     });
+  }
+
+  public configure({ container }: DocPluginSetupContext): void {
+    if (container.hasBinding(DocBlockInteractionRegistry.symbol))
+      registerStandardDocBlockActions(container.resolve(DocBlockInteractionRegistry.symbol), DocBoardNode.nodeType);
   }
 
   public registerState() {
