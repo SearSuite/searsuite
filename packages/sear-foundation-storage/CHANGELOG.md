@@ -1,5 +1,13 @@
 # @searsuite/sear-foundation-storage
 
+## 0.0.3
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-foundation-di@0.0.3
+
 ## 0.0.2
 
 ### Patch Changes

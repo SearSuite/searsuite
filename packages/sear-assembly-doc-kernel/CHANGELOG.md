@@ -1,5 +1,27 @@
 # @searsuite/sear-assembly-doc-kernel
 
+## 0.0.9
+
+### Patch Changes
+
+- Integrate the new Board runtime and shared transaction architecture, support native document table row and column editing, resizing and reordering, and improve shared Sheet axis reordering and rendering.
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-doc@0.0.9
+  - @searsuite/sear-assembly-commands@0.0.9
+  - @searsuite/sear-domain-doc@0.0.9
+  - @searsuite/sear-domain-matrix@0.0.9
+  - @searsuite/sear-foundation-rect@0.0.4
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-assembly-config@0.0.9
+  - @searsuite/sear-domain-state@0.0.8
+  - @searsuite/sear-domain-transaction@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-foundation-subscription@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

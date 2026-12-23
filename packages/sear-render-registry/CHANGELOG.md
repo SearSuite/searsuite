@@ -1,5 +1,25 @@
 # @searsuite/sear-render-registry
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-render-context@0.0.9
+  - @searsuite/sear-render-node@0.0.9
+  - @searsuite/sear-foundation-rect@0.0.4
+  - @searsuite/sear-domain-cell-types@0.0.9
+  - @searsuite/sear-domain-doc-schema@0.0.8
+  - @searsuite/sear-domain-format@0.0.8
+  - @searsuite/sear-domain-formula-engine@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-foundation-utils@0.0.6
+  - @searsuite/sear-sheet-editor-contract@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

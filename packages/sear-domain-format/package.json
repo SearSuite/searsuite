@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-domain-format",
   "description": "Defines portable cell-format values and formatting contracts.",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

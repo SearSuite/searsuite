@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-domain-board",
   "description": "Persisted board nodes and spatial document state.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

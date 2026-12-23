@@ -1,5 +1,14 @@
 # @searsuite/sear-domain-workbook
 
+## 0.0.6
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-utils@0.0.6
+
 ## 0.0.5
 
 ### Patch Changes

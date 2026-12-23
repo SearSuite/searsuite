@@ -31,17 +31,17 @@ npm create vite@6 my-searsuite-app -- --template vanilla-ts
 cd my-searsuite-app
 npm install
 npm install \
-  @searsuite/sear-assembly-setup@0.0.8 \
-  @searsuite/sear-assembly-workbook@0.0.8 \
-  @searsuite/sear-assembly-workbook-kernel@0.0.8 \
-  @searsuite/sear-assembly-sheet-state@0.0.8 \
-  @searsuite/sear-assembly-sheet-kernel@0.0.8 \
-  @searsuite/sear-domain-workbook@0.0.5 \
-  @searsuite/sear-browser-adapters@0.0.8 \
-  @searsuite/sear-plugin-web-toolbar@0.0.8 \
-  @searsuite/sear-plugin-web-sheet-tabbar@0.0.8 \
-  @searsuite/sear-assembly-sheet-doc@0.0.8 \
-  @searsuite/sear-render-scroll@0.0.8
+  @searsuite/sear-assembly-setup@0.0.9 \
+  @searsuite/sear-assembly-workbook@0.0.9 \
+  @searsuite/sear-assembly-workbook-kernel@0.0.9 \
+  @searsuite/sear-assembly-sheet-state@0.0.9 \
+  @searsuite/sear-assembly-sheet-kernel@0.0.9 \
+  @searsuite/sear-domain-workbook@0.0.6 \
+  @searsuite/sear-browser-adapters@0.0.9 \
+  @searsuite/sear-plugin-web-toolbar@0.0.9 \
+  @searsuite/sear-plugin-web-sheet-tabbar@0.0.9 \
+  @searsuite/sear-assembly-sheet-doc@0.0.9 \
+  @searsuite/sear-render-scroll@0.0.9
 ```
 
 For an existing application, run only the package install command in its project directory. Keep all example dependencies pinned to the tested `0.0.8` release set. A newer source checkout does not change packages already installed from npm.
@@ -340,7 +340,7 @@ Headless can run independently of the browser application. In a new directory, i
 mkdir searsuite-headless
 cd searsuite-headless
 npm init -y
-npm install @searsuite/sear-assembly-headless@0.0.8 @searsuite/sear-assembly-sheet-state@0.0.8 @searsuite/sear-assembly-sheet-kernel@0.0.8 @searsuite/sear-plugin-formula@0.0.8
+npm install @searsuite/sear-assembly-headless@0.0.9 @searsuite/sear-assembly-sheet-state@0.0.9 @searsuite/sear-assembly-sheet-kernel@0.0.9 @searsuite/sear-plugin-formula@0.0.9
 ```
 
 Create `headless.mjs`, then run `node headless.mjs`:

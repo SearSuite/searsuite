@@ -1,5 +1,27 @@
 # @searsuite/sear-assembly-commands
 
+## 0.0.9
+
+### Patch Changes
+
+- Integrate the new Board runtime and shared transaction architecture, support native document table row and column editing, resizing and reordering, and improve shared Sheet axis reordering and rendering.
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.9
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-assembly-config@0.0.9
+  - @searsuite/sear-domain-cell@0.0.9
+  - @searsuite/sear-domain-cell-types@0.0.9
+  - @searsuite/sear-domain-formula-engine@0.0.9
+  - @searsuite/sear-domain-sheet@0.0.9
+  - @searsuite/sear-domain-transaction@0.0.9
+  - @searsuite/sear-foundation-common@0.0.8
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-foundation-subscription@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @searsuite/sear-domain-commands
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-doc@0.0.9
+  - @searsuite/sear-domain-ot@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

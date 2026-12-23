@@ -1,5 +1,15 @@
 # @searsuite/sear-assembly-config
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-domain-cell-types@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+
 ## 0.0.8
 
 ### Patch Changes

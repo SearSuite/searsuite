@@ -1,5 +1,14 @@
 # @searsuite/sear-node-adapters
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

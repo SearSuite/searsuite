@@ -1,5 +1,11 @@
 # @searsuite/sear-foundation-common
 
+## 0.0.8
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+
 ## 0.0.7
 
 ### Patch Changes

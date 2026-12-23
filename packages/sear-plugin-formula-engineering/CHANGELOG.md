@@ -1,5 +1,16 @@
 # @searsuite/sear-plugin-formula-engineering
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-domain-formula-engine@0.0.9
+  - @searsuite/sear-domain-formula-engine-ts@0.0.9
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-utils@0.0.6
+
 ## 0.0.8
 
 ### Patch Changes

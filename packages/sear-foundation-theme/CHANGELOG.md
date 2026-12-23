@@ -1,5 +1,11 @@
 # @searsuite/sear-foundation-theme
 
+## 0.0.3
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+
 ## 0.0.2
 
 ### Patch Changes

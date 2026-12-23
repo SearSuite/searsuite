@@ -1,5 +1,14 @@
 # @searsuite/sear-foundation-rect
 
+## 0.0.4
+
+### Patch Changes
+
+- Integrate the new Board runtime and shared transaction architecture, support native document table row and column editing, resizing and reordering, and improve shared Sheet axis reordering and rendering.
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-foundation-error@0.0.3
+
 ## 0.0.3
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @searsuite/sear-domain-doc-schema
 
+## 0.0.8
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-foundation-common@0.0.8
+
 ## 0.0.7
 
 ### Patch Changes

@@ -1,5 +1,40 @@
 # @searsuite/sear-assembly-core
 
+## 0.0.9
+
+### Patch Changes
+
+- Integrate the new Board runtime and shared transaction architecture, support native document table row and column editing, resizing and reordering, and improve shared Sheet axis reordering and rendering.
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-doc@0.0.9
+  - @searsuite/sear-assembly-commands@0.0.9
+  - @searsuite/sear-assembly-sheet-kernel@0.0.9
+  - @searsuite/sear-assembly-doc-kernel@0.0.9
+  - @searsuite/sear-domain-doc@0.0.9
+  - @searsuite/sear-domain-ot@0.0.9
+  - @searsuite/sear-render-context@0.0.9
+  - @searsuite/sear-render-node@0.0.9
+  - @searsuite/sear-render-event-engine@0.0.9
+  - @searsuite/sear-foundation-rect@0.0.4
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-assembly-config@0.0.9
+  - @searsuite/sear-domain-doc-schema@0.0.8
+  - @searsuite/sear-domain-editor@0.0.9
+  - @searsuite/sear-domain-sheet@0.0.9
+  - @searsuite/sear-domain-transaction@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-foundation-subscription@0.0.9
+  - @searsuite/sear-foundation-utils@0.0.6
+  - @searsuite/sear-render-engine@0.0.9
+  - @searsuite/sear-render-metrics@0.0.9
+  - @searsuite/sear-render-registry@0.0.9
+  - @searsuite/sear-render-scroll@0.0.9
+  - @searsuite/sear-domain-board@0.0.2
+
 ## 0.0.8
 
 ### Patch Changes

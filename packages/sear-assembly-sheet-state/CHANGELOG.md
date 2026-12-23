@@ -1,5 +1,31 @@
 # @searsuite/sear-assembly-sheet-state
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-matrix@0.0.9
+  - @searsuite/sear-plugin-cell-merge@0.0.9
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-domain-sheet@0.0.9
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-plugin-alignment@0.0.9
+  - @searsuite/sear-plugin-cell-border@0.0.9
+  - @searsuite/sear-plugin-cell-fill@0.0.9
+  - @searsuite/sear-plugin-cell-format@0.0.9
+  - @searsuite/sear-plugin-cell-highlight@0.0.9
+  - @searsuite/sear-plugin-data-validation@0.0.9
+  - @searsuite/sear-plugin-duplicate@0.0.9
+  - @searsuite/sear-plugin-export@0.0.6
+  - @searsuite/sear-plugin-filter@0.0.9
+  - @searsuite/sear-plugin-fixed-row@0.0.9
+  - @searsuite/sear-plugin-freeze@0.0.9
+  - @searsuite/sear-plugin-resize@0.0.9
+  - @searsuite/sear-plugin-sheet-data@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

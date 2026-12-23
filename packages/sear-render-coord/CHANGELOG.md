@@ -1,5 +1,21 @@
 # @searsuite/sear-render-coord
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-core@0.0.9
+  - @searsuite/sear-render-context@0.0.9
+  - @searsuite/sear-render-event-engine@0.0.9
+  - @searsuite/sear-foundation-rect@0.0.4
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-render-registry@0.0.9
+  - @searsuite/sear-render-scroll@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

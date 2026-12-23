@@ -1,5 +1,26 @@
 # @searsuite/sear-assembly-sheet-doc
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-core@0.0.9
+  - @searsuite/sear-assembly-doc@0.0.9
+  - @searsuite/sear-domain-doc@0.0.9
+  - @searsuite/sear-render-context@0.0.9
+  - @searsuite/sear-render-node@0.0.9
+  - @searsuite/sear-foundation-rect@0.0.4
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-domain-doc-schema@0.0.8
+  - @searsuite/sear-domain-editor@0.0.9
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-subscription@0.0.9
+  - @searsuite/sear-render-metrics@0.0.9
+  - @searsuite/sear-sheet-editor-contract@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

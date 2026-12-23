@@ -1,5 +1,16 @@
 # @searsuite/sear-render-metrics
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-doc@0.0.9
+  - @searsuite/sear-render-context@0.0.9
+  - @searsuite/sear-foundation-error@0.0.3
+
 ## 0.0.8
 
 ### Patch Changes

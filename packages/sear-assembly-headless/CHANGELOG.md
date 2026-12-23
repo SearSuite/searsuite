@@ -1,5 +1,25 @@
 # @searsuite/sear-assembly-headless
 
+## 0.0.9
+
+### Patch Changes
+
+- Integrate the new Board runtime and shared transaction architecture, support native document table row and column editing, resizing and reordering, and improve shared Sheet axis reordering and rendering.
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.9
+  - @searsuite/sear-assembly-sheet-kernel@0.0.9
+  - @searsuite/sear-assembly-doc-kernel@0.0.9
+  - @searsuite/sear-assembly-workbook-kernel@0.0.9
+  - @searsuite/sear-domain-formula-engine@0.0.9
+  - @searsuite/sear-domain-formula-engine-ts@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-node-adapters@0.0.9
+  - @searsuite/sear-plugin-collab@0.0.9
+  - @searsuite/sear-assembly-board-kernel@0.0.2
+
 ## 0.0.8
 
 ### Patch Changes

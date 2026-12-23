@@ -1,5 +1,13 @@
 # @searsuite/sear-domain-format
 
+## 0.0.8
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+  - @searsuite/sear-foundation-utils@0.0.6
+
 ## 0.0.7
 
 ### Patch Changes

@@ -1,5 +1,19 @@
 # @searsuite/sear-render-scroll
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-foundation-rect@0.0.4
+  - @searsuite/sear-assembly-config@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-foundation-utils@0.0.6
+
 ## 0.0.8
 
 ### Patch Changes

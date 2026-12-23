@@ -1,5 +1,17 @@
 # @searsuite/sear-assembly-workbook
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-setup@0.0.9
+  - @searsuite/sear-assembly-commands@0.0.9
+  - @searsuite/sear-assembly-workbook-kernel@0.0.9
+  - @searsuite/sear-domain-workbook@0.0.6
+
 ## 0.0.8
 
 ### Patch Changes

@@ -1,5 +1,20 @@
 # @searsuite/sear-plugin-format-painter
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.9
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-domain-transaction@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-foundation-subscription@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

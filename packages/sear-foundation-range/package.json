@@ -1,7 +1,7 @@
 {
   "name": "@searsuite/sear-foundation-range",
   "description": "Provides range primitives and normalization helpers for Sheet and Doc.",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "license": "GPL-3.0-or-later",
   "homepage": "https://searsuite.com/",
   "keywords": [

@@ -1,5 +1,15 @@
 # @searsuite/sear-domain-collaboration
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.9
+  - @searsuite/sear-foundation-error@0.0.3
+
 ## 0.0.8
 
 ### Patch Changes

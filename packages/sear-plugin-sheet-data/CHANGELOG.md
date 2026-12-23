@@ -1,5 +1,22 @@
 # @searsuite/sear-plugin-sheet-data
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-commands@0.0.9
+  - @searsuite/sear-domain-ot@0.0.9
+  - @searsuite/sear-domain-matrix@0.0.9
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-domain-cell-types@0.0.9
+  - @searsuite/sear-domain-sheet@0.0.9
+  - @searsuite/sear-domain-transaction@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+
 ## 0.0.8
 
 ### Patch Changes

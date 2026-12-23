@@ -1,5 +1,39 @@
 # @searsuite/sear-plugin-cell-editor
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-doc@0.0.9
+  - @searsuite/sear-assembly-commands@0.0.9
+  - @searsuite/sear-domain-doc@0.0.9
+  - @searsuite/sear-domain-ot@0.0.9
+  - @searsuite/sear-domain-matrix@0.0.9
+  - @searsuite/sear-foundation-rect@0.0.4
+  - @searsuite/sear-plugin-cell-merge@0.0.9
+  - @searsuite/sear-plugin-selection@0.0.9
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-domain-cell-types@0.0.9
+  - @searsuite/sear-domain-commands@0.0.9
+  - @searsuite/sear-domain-doc-schema@0.0.8
+  - @searsuite/sear-domain-format@0.0.8
+  - @searsuite/sear-domain-formula-engine@0.0.9
+  - @searsuite/sear-domain-sheet@0.0.9
+  - @searsuite/sear-domain-state@0.0.8
+  - @searsuite/sear-domain-transaction@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-error@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-foundation-subscription@0.0.9
+  - @searsuite/sear-foundation-utils@0.0.6
+  - @searsuite/sear-plugin-alignment@0.0.9
+  - @searsuite/sear-plugin-cell-format@0.0.9
+  - @searsuite/sear-plugin-resize@0.0.9
+  - @searsuite/sear-plugin-sheet-data@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes

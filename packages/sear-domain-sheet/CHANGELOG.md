@@ -1,5 +1,17 @@
 # @searsuite/sear-domain-sheet
 
+## 0.0.9
+
+### Patch Changes
+
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-domain-ot@0.0.9
+  - @searsuite/sear-domain-matrix@0.0.9
+  - @searsuite/sear-domain-cell-types@0.0.9
+  - @searsuite/sear-domain-state@0.0.8
+
 ## 0.0.8
 
 ### Patch Changes

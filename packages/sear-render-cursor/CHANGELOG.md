@@ -1,5 +1,20 @@
 # @searsuite/sear-render-cursor
 
+## 0.0.9
+
+### Patch Changes
+
+- Integrate the new Board runtime and shared transaction architecture, support native document table row and column editing, resizing and reordering, and improve shared Sheet axis reordering and rendering.
+- Refresh copyright notices and publish updated internal dependency versions.
+- Updated dependencies
+- Updated dependencies
+  - @searsuite/sear-assembly-core@0.0.9
+  - @searsuite/sear-render-event-engine@0.0.9
+  - @searsuite/sear-assembly-plugin@0.0.9
+  - @searsuite/sear-foundation-di@0.0.3
+  - @searsuite/sear-foundation-platform@0.0.9
+  - @searsuite/sear-render-registry@0.0.9
+
 ## 0.0.8
 
 ### Patch Changes
