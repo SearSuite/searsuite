@@ -6,6 +6,7 @@ import {
   ConvertDocTableToSheetCommand,
   convertDocTableToSheet,
   ReplaceDocTableCellContentsCommand,
+  InsertDocTableCommand, DeleteDocTableCommand,
   MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand, ReadDocTableActionsQuery,
   InsertDocTableRowsAboveCommand, InsertDocTableRowsBelowCommand, DeleteDocTableRowsCommand,
   InsertDocTableColumnsLeftCommand, InsertDocTableColumnsRightCommand, DeleteDocTableColumnsCommand,
@@ -503,6 +504,62 @@ test('merges and unmerges logical Doc table cells through shared headless comman
     expect(paraText(read().content![1].content![2].content![0])).toBe('E');
     for (let index = 0; index < 3; index++) editor.commands.run(UndoDocCommand, undefined);
     expect(JSON.parse(JSON.stringify(read()))).toEqual(original);
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('inserts and removes the selected table block with reversible document history', () => {
+  const editor = createHeadlessDocEditor({ documentState: { document: [...documentOf('before'), ...documentOf('after')] } });
+  try {
+    const read = () => editor.queries.run(ReadDocDocumentQuery, undefined).document;
+    const original = read();
+    editor.commands.run(DeleteDocTableCommand, undefined);
+    expect(read()).toEqual(original);
+    editor.commands.run(InsertDocTableCommand, { rows: Infinity, columns: 2, selectInsertedTable: true });
+    expect(read()).toEqual(original);
+    editor.commands.run(InsertDocTableCommand, { rows: 2, columns: 3, selectInsertedTable: true });
+    const inserted = read();
+    expect(inserted.map((node) => node.type)).toEqual(['paragraph', DocTableNodeType.Table, 'paragraph']);
+    expect(resolveDocTableGrid(inserted[1])).toMatchObject({ columns: 3, rows: expect.any(Array) });
+    expect(inserted[1].content).toHaveLength(2);
+    expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections[0]).toMatchObject({
+      type: DocSelectionType.Table, tablePath: [1], anchor: { row: 0, column: 0 }, head: { row: 0, column: 0 },
+    });
+    expect(editor.queries.run(ReadDocTableActionsQuery, undefined)?.actions).toContainEqual({
+      commandId: DeleteDocTableCommand.id, label: 'Delete table', enabled: true, destructive: true, wholeTable: true,
+    });
+    editor.commands.run(DeleteDocTableCommand, undefined);
+    expect(read()).toEqual(original);
+    expect(getPrimaryDocTextRange(editor.queries.run(ReadDocSelectionQuery, undefined))?.head.path).toEqual([1, 0]);
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(read()).toEqual(inserted);
+    expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections[0]).toMatchObject({ tablePath: [1] });
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(read()).toEqual(original);
+    editor.commands.run(RedoDocCommand, undefined);
+    expect(read()).toEqual(inserted);
+    editor.commands.run(RedoDocCommand, undefined);
+    expect(read()).toEqual(original);
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('deleting the only table leaves a valid editable paragraph and undo restores its contents', () => {
+  const table = DocNodeRegistry.create({
+    type: DocTableNodeType.Table,
+    content: [{ type: DocTableNodeType.Row, content: [{ type: DocTableNodeType.Cell, content: documentOf('saved') }] }],
+  });
+  const editor = createHeadlessDocEditor({ documentState: { document: [table] } });
+  try {
+    const caret = { path: [0, 0, 0, 0, 0], offset: 0 };
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: caret, head: caret }) });
+    editor.commands.run(DeleteDocTableCommand, undefined);
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined).document.map((node) => node.type)).toEqual(['paragraph']);
+    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('');
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0]).toEqual(table);
   } finally {
     editor.destroy();
   }

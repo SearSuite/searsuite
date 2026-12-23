@@ -30,7 +30,7 @@ export * from './blockPlugin/paragraph/ParagraphPlugin';
 export * from './blockPlugin/table/TablePlugin';
 export { createTableAxisDimensions } from './blockPlugin/table/createTableAxisDimensions';
 export { ResizeDocTableGridCommand, ReadDocTableGridSizeQuery, PreviewDocTableGridQuery, constrainDocTableGridSize, type ResizeDocTableGridInput, type DocTableGridSize, type DocTableGridSizeBounds } from './blockPlugin/table/DocTableGridResize';
-export { MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand,
+export { MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand, DeleteDocTableCommand,
   ReadDocTableActionsQuery, DocTableActionRegistry, type DocTableActionDefinition, type DocTableActionTarget, type DocTableAction, type DocTableActionSelection } from './blockPlugin/table/DocTableActions';
 export { InsertDocTableRowsAboveCommand, InsertDocTableRowsBelowCommand, DeleteDocTableRowsCommand, InsertDocTableColumnsLeftCommand, InsertDocTableColumnsRightCommand, DeleteDocTableColumnsCommand } from './blockPlugin/table/DocTableAxisActions';
 export * from './blockPlugin/tableSheetAdapter/DocTableSheetAdapterPlugin';

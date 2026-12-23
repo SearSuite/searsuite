@@ -30,6 +30,8 @@ export const MergeDocTableCellsCommand = defineDocCommand<void>('doc.table.merge
 export const UnmergeDocTableCellsCommand = defineDocCommand<void>('doc.table.unmergeCells');
 /** Clears contents from the current logical table selection. */
 export const ClearDocTableCellsCommand = defineDocCommand<void>('doc.table.clearCells');
+/** Deletes the selected top-level table block, including its cells and dimensions. */
+export const DeleteDocTableCommand = defineDocCommand<void>('doc.table.delete');
 
 /** Serializable contextual action descriptor consumed by a host. */
 export interface DocTableAction {
@@ -41,6 +43,8 @@ export interface DocTableAction {
   readonly enabled: boolean;
   /** Whether the host should visually emphasize destructive consequences. */
   readonly destructive?: boolean;
+  /** Whether this action operates on the entire table block. */
+  readonly wholeTable?: boolean;
 }
 
 /** The normalized logical selection and actions currently available to its host. */
@@ -84,6 +88,8 @@ export interface DocTableActionDefinition {
   readonly isVisible?: (target: DocTableActionTarget) => boolean;
   /** Whether the host should visually emphasize destructive consequences. */
   readonly destructive?: boolean;
+  /** Marks an action operating on the entire table block. */
+  readonly wholeTable?: boolean;
 }
 
 /** Editor-local action contributions; the Web host only reads their serializable descriptors. */
@@ -114,6 +120,7 @@ export class DocTableActionRegistry {
       label: action.label,
       enabled: action.isEnabled(target),
       ...(action.destructive ? { destructive: true } : {}),
+      ...(action.wholeTable ? { wholeTable: true } : {}),
     }));
   }
 }

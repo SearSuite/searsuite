@@ -9,6 +9,7 @@ import {
   getPrimaryDocSelection,
   isDocTextSelection,
   isDocTableSelection,
+  isDocBlockSelection,
   docPathsEqual,
   DocTableNodeType,
   resolveDocTableGrid,
@@ -20,6 +21,7 @@ import {
   registerTableDocNodes,
   type RichDocNode,
   type DocTableSelection,
+  type DocBlockSelection,
 } from '@searsuite/sear-domain-doc';
 import { RichDocOTActionName } from '@searsuite/sear-domain-ot';
 import { Injectable, Scope } from '@searsuite/sear-foundation-di';
@@ -35,7 +37,7 @@ import {
 import { docTableSelectionContainer, docTableSelectionDefinition } from './DocTableSelection';
 import { deleteBackwardCommand, editDocSelection } from '@searsuite/sear-domain-commands';
 import {
-  MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand,
+  MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand, DeleteDocTableCommand,
   ReadDocTableActionsQuery, DocTableActionRegistry, resolveDocTableActionTarget, mergeDocTableCells, unmergeDocTableCells,
 } from './DocTableActions';
 import {
@@ -90,6 +92,8 @@ export interface InsertDocTableInput {
   readonly rows: number;
   /** Number of columns in the inserted table. */
   readonly columns: number;
+  /** Select the first logical cell after insertion, for an interactive host. */
+  readonly selectInsertedTable?: boolean;
 }
 
 /** Inserts a table block at the current document position. */
@@ -135,6 +139,9 @@ export class TablePlugin extends DocPlugin<null> {
     this.#actions.register({ command: MergeDocTableCellsCommand, label: 'Merge cells', isEnabled: (target) => target.canMerge });
     this.#actions.register({ command: UnmergeDocTableCellsCommand, label: 'Unmerge cells', isEnabled: (target) => target.canUnmerge });
     this.#actions.register({ command: ClearDocTableCellsCommand, label: 'Clear contents', isEnabled: (target) => target.cells.length > 0 });
+    this.#actions.register({ command: DeleteDocTableCommand, label: 'Delete table', wholeTable: true, destructive: true,
+      isVisible: (target) => target.selection.tablePath.length === 1,
+      isEnabled: (target) => target.selection.tablePath.length === 1 });
   }
 
   public start(): void {
@@ -166,6 +173,7 @@ export class TablePlugin extends DocPlugin<null> {
     commands.register(MergeDocTableCellsCommand, () => this.#createCellActionCommand(MergeDocTableCellsCommand.id, mergeDocTableCells));
     commands.register(UnmergeDocTableCellsCommand, () => this.#createCellActionCommand(UnmergeDocTableCellsCommand.id, unmergeDocTableCells));
     commands.register(ClearDocTableCellsCommand, () => this.#createClearCellsCommand());
+    commands.register(DeleteDocTableCommand, () => this.#createDeleteTableCommand());
     commands.register(ResizeDocTableGridCommand, (input) => ({
       id: ResizeDocTableGridCommand.id,
       execute: () => {
@@ -266,6 +274,24 @@ export class TablePlugin extends DocPlugin<null> {
     });
   }
 
+  #createDeleteTableCommand() {
+    return createDocCommand(DeleteDocTableCommand.id, () => {
+      const target = this.#actionTarget();
+      const { input } = this.#requireRuntime().document;
+      return input.createTransaction((tr, context) => {
+        if (!target || target.selection.tablePath.length !== 1 || !context.selectionRegistry) return tr;
+        const [index] = target.selection.tablePath;
+        const block: DocBlockSelection = {
+          id: target.selection.id, groupId: target.selection.groupId, type: DocSelectionType.Block,
+          parentPath: [], from: index, to: index + 1,
+        };
+        const selection = context.selectionRegistry.withPrimary([block]);
+        const remove = deleteBackwardCommand();
+        return editDocSelection(remove, remove)(tr, { ...context, selectionState: selection });
+      });
+    });
+  }
+
   #moveTableAxis(id: string, input: MoveDocTableAxisInput, axis: 0 | 1): DocCommandResult & { readonly applied: boolean } {
     const pipeline = new Pipeline(id);
     const runtime = this.#requireRuntime();
@@ -347,15 +373,28 @@ export class TablePlugin extends DocPlugin<null> {
     const columns = Math.max(1, Math.floor(input.columns));
     const runtime = this.#requireRuntime();
     const state = runtime.document.input.session;
+    if (!Number.isSafeInteger(rows * columns) ||
+      (input.selectInsertedTable && state.docSelection.selections.some((selection) => isDocTextSelection(selection) && selection.draft)))
+      return runtime.document.input.createTransaction((tr) => tr);
     const insertIndex = Math.min(state.pendingDoc.length, this.#currentBlockIndex() + 1);
     const table = createTableNode(rows, columns, runtime.document.nodes);
-    return runtime.document.input.createTransaction((transaction, currentState) =>
-      transaction.insertNode([insertIndex], table).setTextSelection(currentState.textRange),
-    );
+    return runtime.document.input.createTransaction((transaction, currentState) => {
+      transaction.insertNode([insertIndex], table);
+      if (!input.selectInsertedTable || !currentState.selectionRegistry)
+        return transaction.setTextSelection(currentState.textRange);
+      const point = { row: 0, column: 0 };
+      const selection: DocTableSelection = { id: 'inserted-table', groupId: 'inserted-table',
+        type: DocSelectionType.Table, tablePath: [insertIndex], mode: DocTableSelectionMode.Cells, anchor: point, head: point };
+      return transaction.setSelection(currentState.selectionRegistry.withPrimary([selection]));
+    });
   }
 
   #currentBlockIndex(): number {
-    const selection = this.#requireRuntime().document.input.readTextRange();
+    const { input } = this.#requireRuntime().document;
+    const primary = getPrimaryDocSelection(input.session.docSelection);
+    if (primary && isDocTableSelection(primary)) return primary.tablePath[0];
+    if (primary && isDocBlockSelection(primary)) return primary.parentPath[0] ?? primary.to - 1;
+    const selection = input.readTextRange();
     return Math.max(0, selection.head.path[0] ?? 0);
   }
 
