@@ -9,6 +9,7 @@ import { DocEditingStatePlugin } from '../input/DocEditingStatePlugin';
 import { createDocCommand } from '../plugin/DocPluginCommandUtils';
 import { DocPlugin } from '../plugin/DocPluginContracts';
 import { type DocBlockInteractionRegistry, type DocBlockMoveInput } from './DocBlockInteractionRegistry';
+import { createMovedDocBlockSelection, DocBlockMovePlan, readDocRootBlockMoveRanges } from './DocBlockMovePlan';
 
 /** Duplicates a selected complete document block with new node identities. */
 export const DuplicateDocBlockCommand = defineDocCommand<void>('doc.block.duplicate');
@@ -24,6 +25,7 @@ export function registerStandardDocBlockActions(registry: DocBlockInteractionReg
   registry.register({
     nodeType,
     move: MoveDocBlockCommand,
+    moveMultiple: true,
     actions: [
       { command: CopyDocSelectionCommand, label: 'Copy block' },
       { command: DuplicateDocBlockCommand, label: 'Duplicate' },
@@ -58,21 +60,24 @@ export class DocBlockEditingPlugin extends DocPlugin<null> {
         const next: DocBlockSelection = { ...selected, from: index, to: index + 1 };
         return transaction.setSelection(state.selectionRegistry.withPrimary([next]));
       })));
-    commands.register(MoveDocBlockCommand, ({ boundary }) => this.#move(MoveDocBlockCommand.id, () => boundary));
+    commands.register(MoveDocBlockCommand, ({ boundary }) => this.#move(MoveDocBlockCommand.id, () => boundary, true));
     commands.register(MoveDocBlockUpCommand, () => this.#move(MoveDocBlockUpCommand.id, (selected) => selected.from - 1));
     commands.register(MoveDocBlockDownCommand, () => this.#move(MoveDocBlockDownCommand.id, (selected) => selected.to + 1));
   }
 
-  #move(id: string, readBoundary: (selected: DocBlockSelection) => number) {
+  #move(id: string, readBoundary: (selected: Pick<DocBlockSelection, 'from' | 'to'>) => number, multiple = false) {
     return createDocCommand(id, () => this.#input.createTransaction((transaction, state) => {
       const selected = readSingleRootBlock(state);
-      if (!selected || !state.selectionRegistry) return transaction;
-      const boundary = readBoundary(selected);
+      const ranges = multiple
+        ? readDocRootBlockMoveRanges(state.selectionState?.selections ?? [], state.pendingDoc.length)
+        : selected ? [selected] : [];
+      if (!ranges.length || !state.selectionRegistry) return transaction;
+      const boundary = readBoundary(ranges[0]);
       if (!Number.isSafeInteger(boundary) || boundary < 0 || boundary > state.pendingDoc.length) return transaction;
-      const destination = boundary > selected.from ? boundary - 1 : boundary;
-      if (destination === selected.from) return transaction;
-      transaction.moveNode([selected.from], destination);
-      const next: DocBlockSelection = { ...selected, from: destination, to: destination + 1 };
+      const plan = new DocBlockMovePlan(ranges, boundary);
+      if (plan.isNoop) return transaction;
+      for (const { from, to } of plan.moves()) transaction.moveNode([from], to);
+      const next = createMovedDocBlockSelection(plan, selected);
       return transaction.setSelection(state.selectionRegistry.withPrimary([next]));
     }));
   }

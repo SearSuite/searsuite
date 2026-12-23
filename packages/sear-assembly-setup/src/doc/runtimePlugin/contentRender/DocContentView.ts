@@ -47,6 +47,12 @@ export class DocContentView extends DocView {
     const document = layouts?.hasBlockRenderers()
       ? this.#runtime?.queries.run(ReadDocCommittedStateQuery, undefined).document
       : undefined;
+    const previewId = preview && layout.layoutCache.getBlockByIndex(preview.sourceIndex)?.id;
+    const viewScale = this.#runtime?.render.context.getViewScale() ?? 1;
+    if (preview?.slot) nodes.push(new FixBoxNode<NodeProperties>(preview.slot, {
+      nodeKey: `${previewId}:move-slot`, depth: 0, fill: '#edf2fc', strokeWidth: 0, strokeInside: true, skipHit: true,
+    }));
+    if (preview?.backdrop) nodes.push(new DocBlockDragBackgroundNode(`${previewId}:move-background`, preview.backdrop, viewScale));
     const visibleSources: RichDocNode[] = [];
     for (const block of layout.visibleBlocks) {
       const offset = docBlockMoveOffset(preview, block.index);
@@ -59,20 +65,10 @@ export class DocContentView extends DocView {
         height: block.rect.height,
       });
       const node = custom ?? this.#createRichTextBlockNode(layout, block, offset);
-      if (preview?.sourceIndex === block.index) {
-        if (preview.slotOffset !== undefined) {
-          nodes.push(new FixBoxNode<NodeProperties>({
-            x: layout.documentRect.x,
-            y: layout.documentRect.y + block.rect.y + preview.slotOffset,
-            width: node.width,
-            height: block.rect.height,
-          }, {
-            nodeKey: `${block.id}:move-slot`, depth: 0, fill: '#edf2fc', strokeWidth: 0, strokeInside: true, skipHit: true,
-          }));
-        }
-        nodes.push(new DocBlockDragBackgroundNode(`${block.id}:move-background`, {
+      if (preview?.lifted[block.index]) {
+        if (!preview.backdrop) nodes.push(new DocBlockDragBackgroundNode(`${block.id}:move-background`, {
           x: node.x, y: node.y, width: node.width, height: block.rect.height,
-        }, this.#runtime!.render.context.getViewScale()));
+        }, viewScale));
         node.depth = 3;
       }
       nodes.push(node);

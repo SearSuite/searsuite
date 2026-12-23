@@ -1,6 +1,18 @@
 import { defineDocCommand, defineDocQuery } from '@searsuite/sear-assembly-commands';
+import { type DocRootBlockRange } from '@searsuite/sear-assembly-doc';
 import { type DocNodeId } from '@searsuite/sear-domain-doc';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
+
+/** Selected root intervals eligible for the same node-contributed move command. */
+export interface DocBlockDragSource {
+  readonly index: number;
+  readonly id: DocNodeId;
+  readonly ranges: readonly DocRootBlockRange[];
+  readonly moveCommandId: string;
+}
+
+/** Reads the group available to the sorting gesture at this block. */
+export const ReadDocBlockDragSourceQuery = defineDocQuery<number, DocBlockDragSource | null>('doc.block.dragSource.read');
 
 /** View-relative pointer and viewport measurements supplied by a host. */
 export interface DocBlockGesturePoint {

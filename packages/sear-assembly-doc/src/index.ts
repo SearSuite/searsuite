@@ -96,4 +96,5 @@ export { resolveDocTableSelectionRange } from './blockPlugin/table/DocTableSelec
 
 export * from './blockInteraction/DocBlockInteractionRegistry';
 export * from './blockInteraction/DocBlockInteractionPlugin';
+export { DocBlockMovePlan, readDocRootBlockMoveRanges, type DocRootBlockRange } from './blockInteraction/DocBlockMovePlan';
 export * from './blockInteraction/DocBlockEditingPlugin';

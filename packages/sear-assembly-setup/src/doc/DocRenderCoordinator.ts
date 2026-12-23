@@ -43,6 +43,7 @@ import { RenderDocViewportCommand } from './DocViewportCommands';
 import { createDocFontDescriptor } from './createDocFontDescriptor';
 import { readDocBlockMoveProjection } from './runtimePlugin/blockInteraction/DocBlockMovePreview';
 import { DocSceneProjectionKey } from './DocViewKeys';
+import { type DocBlockBounds } from './DocViewQueries';
 
 /** Owns layout snapshots, text-input placement, and render pass execution. */
 @Injectable()
@@ -79,6 +80,20 @@ export class DocRenderCoordinator {
   #teardownToken: object | undefined;
   #destroyed = false;
   #bound = false;
+
+  /** Projects materialized block bounds for editor-local controls. */
+  public readBlockBounds(): readonly DocBlockBounds[] {
+    const layout = this.#searCoreDoc.getDocRenderLayoutState();
+    if (!layout) return [];
+    const scale = this.#renderContext.getViewScale();
+    return layout.visibleBlocks.map((block) => {
+      const point = this.#coordinates.worldToView({
+        x: layout.documentRect.x + block.rect.x,
+        y: layout.documentRect.y + block.rect.y,
+      });
+      return { index: block.index, id: block.id, rect: { ...point, width: block.rect.width * scale, height: block.rect.height * scale } };
+    });
+  }
 
   /** Reserves render subscription cleanup for the editor owner. */
   public enforceTeardownBoundary(ownerToken: object): void {

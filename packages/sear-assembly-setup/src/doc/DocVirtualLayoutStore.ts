@@ -448,13 +448,13 @@ export class DocVirtualLayoutStore {
   #createMaterializedIndexes(
     range: { readonly start: number; readonly end: number },
     cursorBlockIndex: number | null,
-    input: Pick<DocVirtualLayoutInput, 'previewIndexes' | 'retainedBlockIndex' | 'document'>,
+    input: Pick<DocVirtualLayoutInput, 'previewIndexes' | 'retainedBlockIndexes' | 'document'>,
   ): readonly number[] {
     const indexes = new Set((input.previewIndexes ?? []).filter((rank) => rank >= 0 && rank < input.document.length));
     for (let index = range.start; index <= range.end; index++) indexes.add(index);
     if (cursorBlockIndex !== null) indexes.add(cursorBlockIndex);
-    const retained = input.retainedBlockIndex;
-    if (retained !== undefined && retained >= 0 && retained < input.document.length) indexes.add(retained);
+    for (const retained of input.retainedBlockIndexes ?? [])
+      if (retained >= 0 && retained < input.document.length) indexes.add(retained);
     return [...indexes].sort(compareNumericIndex);
   }
 

@@ -32,8 +32,8 @@ export interface DocVirtualLayoutInput {
   readonly splice?: ReturnType<typeof collectDocBlockSplice>;
   readonly editedIndexes?: readonly number[];
   readonly previewIndexes?: readonly number[];
-  /** A block rendered by a floating presentation after its original position scrolls away. */
-  readonly retainedBlockIndex?: number | undefined;
+  /** Visible blocks in a floating presentation whose original positions may be outside the viewport. */
+  readonly retainedBlockIndexes?: readonly number[] | undefined;
   readonly contentRect: DocEditorContentRect;
   readonly viewport: DocEditorViewport;
   readonly verticalAnchor?: DocVerticalBlockAnchor;

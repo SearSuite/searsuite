@@ -36,7 +36,7 @@ import {
 } from './DocVirtualLayoutStore';
 import { DocBlockLayoutRegistry } from './DocBlockLayoutRegistry';
 import { lockDocVirtualLayoutSummary } from './lockDocVirtualLayoutSummary';
-import { readDocDraggedBlockIndex } from './runtimePlugin/blockInteraction/DocBlockMovePreview';
+import { readDocDraggedBlockIndexes } from './runtimePlugin/blockInteraction/DocBlockMovePreview';
 
 export type DocVirtualLayoutSummaryListener = (summary: DocVirtualLayoutSummary) => void;
 export type DocRenderPrepareMode = 'full' | 'viewport';
@@ -223,8 +223,8 @@ export class DocRenderLayoutService {
       cursorVisible: this.#extensions.get(DocViewRuntimeCapability.CaretState)?.isVisible() ?? true,
       reflowBlockIds,
       previewIndexes,
-      retainedBlockIndex: this.#queries.has(readDocDraggedBlockIndex)
-        ? this.#queries.run(readDocDraggedBlockIndex, undefined) ?? undefined
+      retainedBlockIndexes: this.#queries.has(readDocDraggedBlockIndexes)
+        ? this.#queries.run(readDocDraggedBlockIndexes, undefined)
         : undefined,
       splice: reflowBlockIds === null ? collectDocBlockSplice(renderOperations, doc.length) : null,
       editedIndexes:

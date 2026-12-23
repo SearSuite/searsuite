@@ -281,6 +281,7 @@ export * from './doc/DocViewKeys';
 export { FocusDocCommand } from './doc/DocViewCommands';
 export * from './doc/DocViewQueries';
 export * from './doc/runtimePlugin/blockInteraction/DocBlockGestureCommands';
+export { DocBlockSortView } from './doc/runtimePlugin/blockInteraction/DocBlockSortView';
 export * from './doc/runtimePlugin/zoom/DocZoomCommands';
 export { DocZoomView } from './doc/runtimePlugin/zoom/DocZoomView';
 

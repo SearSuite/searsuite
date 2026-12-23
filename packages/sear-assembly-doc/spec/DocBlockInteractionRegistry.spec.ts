@@ -21,3 +21,13 @@ test('composes node-owned actions and move commands without interpreting node ty
   registry.seal();
   expect(() => registry.register({ nodeType: 'late', move })).toThrow();
 });
+
+test('exposes a multi-block move only when the node opts in', () => {
+  const registry = new DocBlockInteractionRegistry();
+  registry.register({ nodeType: 'single', move });
+  registry.register({ nodeType: 'multiple', move, moveMultiple: true });
+  expect(registry.readMove('single', false)).toBe(move.id);
+  expect(registry.readMove('single', true)).toBeUndefined();
+  expect(registry.readMove('multiple', true)).toBe(move.id);
+  expect(registry.readMove('unregistered', false)).toBeUndefined();
+});

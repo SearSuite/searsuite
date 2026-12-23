@@ -1,6 +1,6 @@
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { createDocNodeId } from '@searsuite/sear-domain-doc';
-import { DocBlockMoveMotion, docBlockDragEdgeScrollDelta, docBlockTargetOffset, projectDocBlockMove } from '../src/doc/runtimePlugin/blockInteraction/DocBlockMovePreview';
+import { DocBlockDragGeometry, DocBlockMoveMotion, docBlockDragEdgeScrollDelta } from '../src/doc/runtimePlugin/blockInteraction/DocBlockMovePreview';
 
 const blocks: DocBlockLayout[] = [
   { y: 0, height: 20, flowHeight: 28 },
@@ -14,7 +14,18 @@ const blocks: DocBlockLayout[] = [
   lineEnd: 0,
   flowHeight,
 }));
-const layout = { getBlockByIndex: (index: number) => blocks[index] ?? null };
+const layout = {
+  getBlockByIndex: (index: number) => blocks[index] ?? null,
+  getBlocksInVerticalRange: (top: number, bottom: number) => blocks.filter(({ rect }) => rect.y < bottom && rect.y + rect.height > top),
+};
+
+function projectedTops(ranges: readonly { from: number; to: number }[], boundary: number): number[] {
+  const geometry = new DocBlockDragGeometry(layout, ranges);
+  return blocks.map((block) => {
+    const packed = geometry.packedTop(block);
+    return packed === undefined ? block.rect.y + geometry.displacement(block, boundary) : geometry.slotTop(boundary)! + packed;
+  });
+}
 
 describe('Doc block move preview', () => {
   it('scrolls at either vertical edge only while the captured pointer stays inside the viewport', () => {
@@ -27,18 +38,19 @@ describe('Doc block move preview', () => {
   });
 
   it('moves a taller block upward and pushes the intervening block down by its full flow height', () => {
-    const preview = projectDocBlockMove(layout, blocks[1], 0);
-    expect(blocks.map(({ index, rect }) => rect.y + docBlockTargetOffset(preview, index))).toEqual([92, 0, 120]);
+    expect(projectedTops([{ from: 1, to: 2 }], 0)).toEqual([92, 0, 120]);
   });
 
   it('moves a block below the last block and closes the space it left behind', () => {
-    const preview = projectDocBlockMove(layout, blocks[0], 3);
-    expect(blocks.map(({ index, rect }) => rect.y + docBlockTargetOffset(preview, index))).toEqual([122, 0, 92]);
+    expect(projectedTops([{ from: 0, to: 1 }], 3)).toEqual([122, 0, 92]);
   });
 
-  it('leaves neighboring no-op boundaries and missing geometry unprojected', () => {
-    for (const boundary of [1, 2, 4]) expect(projectDocBlockMove(layout, blocks[1], boundary)).toBeUndefined();
-    expect(docBlockTargetOffset(undefined, 1)).toBe(0);
+  it('packs disjoint blocks into one slot and materializes only the visible portion of the lift', () => {
+    const ranges = [{ from: 0, to: 1 }, { from: 2, to: 3 }];
+    const geometry = new DocBlockDragGeometry(layout, ranges);
+    expect(geometry.height).toBe(58);
+    expect(geometry.visibleIndexes(24, 43)).toEqual([2]);
+    expect(projectedTops(ranges, 3)).toEqual([92, 0, 120]);
   });
 
   it('eases both coordinates and reverses from the current position', () => {

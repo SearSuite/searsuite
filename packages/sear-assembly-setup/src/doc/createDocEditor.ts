@@ -62,7 +62,7 @@ import {
 } from './DocViewContracts';
 import { RenderDocViewportCommand, registerDocViewportCommands, registerDocViewportState } from './DocViewportCommands';
 import { DocViewportEnvironment } from './DocViewportEnvironment';
-import { DocVirtualLayoutObservation, ReadDocVirtualLayoutQuery } from './DocViewQueries';
+import { DocVirtualLayoutObservation, ReadDocBlockBoundsQuery, ReadDocVirtualLayoutQuery } from './DocViewQueries';
 import { registerDocBaseServices } from './registerDocBaseServices';
 import { registerDocRuntime } from './registerDocRuntime';
 
@@ -182,6 +182,7 @@ function assembleDocView(
   registerDocPluginSessionStates(views, session);
   registerDocPluginCapabilities(views, extensions);
   const layoutService = container.resolve<DocRenderLayoutService>(DocRenderLayoutService.symbol);
+  runtime.queries.register(ReadDocBlockBoundsQuery, () => renderCoordinator.readBlockBounds());
   runtime.queries.register(ReadDocVirtualLayoutQuery, () => layoutService.getLatestVirtualLayoutSummary());
   observations.register(DocVirtualLayoutObservation, {
     getSnapshot: () => layoutService.getLatestVirtualLayoutSummary(),

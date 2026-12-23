@@ -29,6 +29,8 @@ export interface DocBlockInteractionContribution {
   readonly nodeType: string;
   readonly actions?: readonly DocBlockActionDefinition[];
   readonly move?: DocCommandDefinition<DocBlockMoveInput>;
+  /** The contributed command can move a selection of multiple root blocks. */
+  readonly moveMultiple?: boolean;
 }
 
 /** Detached action information for a host menu. */
@@ -70,11 +72,16 @@ export class DocBlockInteractionRegistry {
     this.#definitions.set(contribution.nodeType, Object.freeze({
       nodeType: contribution.nodeType,
       actions: Object.freeze(actions.map((action) => Object.freeze({ ...action }))),
-      ...(move ? { move } : {}),
+      ...(move ? { move, moveMultiple: (contribution.move ? contribution : previous)?.moveMultiple ?? false } : {}),
     }));
   }
 
   public seal(): void { this.#sealed = true; }
+
+  public readMove(nodeType: string, multiple: boolean): string | undefined {
+    const contribution = this.#definitions.get(nodeType);
+    return !multiple || contribution?.moveMultiple ? contribution?.move?.id : undefined;
+  }
 
   public read(target: DocBlockActionTarget): Pick<DocBlockInteraction, 'actions' | 'moveCommandId'> | null {
     const definition = this.#definitions.get(target.node.type);

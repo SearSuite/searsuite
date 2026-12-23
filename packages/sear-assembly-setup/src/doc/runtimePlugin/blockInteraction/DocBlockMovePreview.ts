@@ -1,5 +1,7 @@
 import { defineDocQuery, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { type DocRootBlockRange } from '@searsuite/sear-assembly-doc';
 import { type DocBlockLayout, type DocLayoutCache } from '@searsuite/sear-domain-editor';
+import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
 import { axisDragEdgeScrollDelta } from '@searsuite/sear-render';
 import { type DocBlockGesturePoint } from './DocBlockGestureCommands';
@@ -15,46 +17,80 @@ export function docBlockDragEdgeScrollDelta(pointer: DocBlockGesturePoint): numb
   return isDocBlockPointerInsideViewport(pointer) ? axisDragEdgeScrollDelta(pointer.point.y, 0, pointer.height) : 0;
 }
 
-interface DocBlockMoveTarget {
-  readonly sourceIndex: number;
-  readonly boundary: number;
-  readonly sourceOffset: number;
-  readonly flowHeight: number;
+interface DragRun extends DocRootBlockRange {
+  readonly top: number;
+  readonly end: number;
+  readonly packedTop: number;
 }
 
-/** Paint offsets derived from the committed layout, retaining each block's document index. */
-export function projectDocBlockMove(
-  layout: Pick<DocLayoutCache, 'getBlockByIndex'>,
-  source: Pick<DocBlockLayout, 'index' | 'rect' | 'flowHeight'>,
-  boundary: number,
-): DocBlockMoveTarget | undefined {
-  if (boundary === source.index || boundary === source.index + 1) return;
-  const following = layout.getBlockByIndex(boundary);
-  const preceding = following ? null : layout.getBlockByIndex(boundary - 1);
-  const boundaryY = following?.rect.y ?? (preceding && preceding.rect.y + preceding.flowHeight);
-  if (boundaryY === null) return;
-  const movingDown = boundary > source.index;
-  return {
-    sourceIndex: source.index,
-    boundary,
-    sourceOffset: boundaryY - source.rect.y - (movingDown ? source.flowHeight : 0),
-    flowHeight: source.flowHeight,
-  };
-}
+/** Computes the packed group from measured document intervals without walking their individual blocks. */
+export class DocBlockDragGeometry {
+  public readonly height: number;
+  readonly #layout: Pick<DocLayoutCache, 'getBlockByIndex' | 'getBlocksInVerticalRange'>;
+  readonly #runs: readonly DragRun[];
+  readonly #flowHeight: number;
 
-/** Resolves how far a block moves in the projected order, in document units. */
-export function docBlockTargetOffset(preview: DocBlockMoveTarget | undefined, index: number): number {
-  if (!preview) return 0;
-  if (index === preview.sourceIndex) return preview.sourceOffset;
-  if (index >= preview.boundary && index < preview.sourceIndex) return preview.flowHeight;
-  if (index > preview.sourceIndex && index < preview.boundary) return -preview.flowHeight;
-  return 0;
+  public constructor(layout: Pick<DocLayoutCache, 'getBlockByIndex' | 'getBlocksInVerticalRange'>, ranges: readonly DocRootBlockRange[]) {
+    this.#layout = layout;
+    let flowHeight = 0;
+    let trailingSpace = 0;
+    this.#runs = ranges.flatMap((range) => {
+      const first = layout.getBlockByIndex(range.from);
+      const last = layout.getBlockByIndex(range.to - 1);
+      if (!first || !last) return [];
+      const end = last.rect.y + last.flowHeight;
+      const run = { ...range, top: first.rect.y, end, packedTop: flowHeight };
+      flowHeight += end - run.top;
+      trailingSpace = Math.max(0, last.flowHeight - last.rect.height);
+      return [run];
+    });
+    this.#flowHeight = flowHeight;
+    this.height = flowHeight - trailingSpace;
+  }
+
+  public packedTop(block: Pick<DocBlockLayout, 'index' | 'rect'>): number | undefined {
+    const run = this.#runs.find(({ from, to }) => block.index >= from && block.index < to);
+    return run && run.packedTop + block.rect.y - run.top;
+  }
+
+  public slotTop(boundary: number): number | undefined {
+    const following = this.#layout.getBlockByIndex(boundary);
+    const previous = following ? null : this.#layout.getBlockByIndex(boundary - 1);
+    const y = following?.rect.y ?? (previous && previous.rect.y + previous.flowHeight);
+    return y === null ? undefined : y - this.#removedHeight(boundary, y);
+  }
+
+  /** Moves the surrounding blocks around the gap reserved for a drop. */
+  public displacement(block: Pick<DocBlockLayout, 'index' | 'rect'>, boundary: number | undefined): number {
+    if (boundary === undefined) return 0;
+    return (block.index >= boundary ? this.#flowHeight : 0) - this.#removedHeight(block.index, block.rect.y);
+  }
+
+  /** Finds only the lifted blocks intersecting the viewport in packed coordinates. */
+  public visibleIndexes(top: number, bottom: number): readonly number[] {
+    return this.#runs.flatMap((run) => {
+      const start = Math.max(top, run.packedTop);
+      const end = Math.min(bottom, run.packedTop + run.end - run.top);
+      if (start >= end) return [];
+      const offset = run.top - run.packedTop;
+      return this.#layout.getBlocksInVerticalRange(start + offset, end + offset)
+        .filter(({ index }) => index >= run.from && index < run.to)
+        .map(({ index }) => index);
+    });
+  }
+
+  #removedHeight(index: number, y: number): number {
+    const run = this.#runs.find(({ to }) => index < to);
+    return run ? run.packedTop + Math.max(0, y - run.top) : this.#flowHeight;
+  }
 }
 
 /** Positions sampled from the drag and its neighboring block transitions. */
 export interface DocBlockMovePreview {
   readonly sourceIndex: number;
-  readonly slotOffset?: number;
+  readonly lifted: Readonly<Record<number, true>>;
+  readonly backdrop?: PositionRectProps;
+  readonly slot?: PositionRectProps;
   readonly animating: boolean;
   readonly offsets: Readonly<Record<number, Readonly<CoordinatePoint>>>;
 }
@@ -102,7 +138,7 @@ export function docBlockMoveOffset(preview: DocBlockMovePreview | undefined, ind
 export const readDocBlockMovePreview = defineDocQuery<void, DocBlockMovePreview | null>('doc.block.movePreview.read');
 
 /** Keeps the lifted block materialized while the original position is outside the viewport. */
-export const readDocDraggedBlockIndex = defineDocQuery<void, number | null>('doc.block.draggedIndex.read');
+export const readDocDraggedBlockIndexes = defineDocQuery<void, readonly number[]>('doc.block.draggedIndexes.read');
 
 /** Reads the local projection when the block-gesture view is installed. */
 export function readDocBlockMoveProjection(queries: DocQueryRegistry): DocBlockMovePreview | undefined {

@@ -1,27 +1,30 @@
 import { type DocQueryRegistry, type DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { ReadDocBlockInteractionQuery, type DocBlockInteraction } from '@searsuite/sear-assembly-doc';
+import { DocBlockInteractionRegistry, DocBlockMovePlan, readDocRootBlockMoveRanges, type DocRootBlockRange } from '@searsuite/sear-assembly-doc';
 import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { RenderFrameScheduler } from '@searsuite/sear-assembly-core';
-import { type RichDocNode } from '@searsuite/sear-domain-doc';
+import { resolveDocNodeId, type DocSelectionState, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { CoordinateTransformer, type CoordinatePoint } from '@searsuite/sear-render-context';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
-import { type DocBlockGesturePoint, DocBlockGesturePhase, HandleDocBlockGestureCommand, ReadDocBlockGestureQuery } from './DocBlockGestureCommands';
 import {
-  DocBlockMoveMotion, docBlockDragEdgeScrollDelta, docBlockMoveOffset, docBlockTargetOffset, isDocBlockPointerInsideViewport,
-  projectDocBlockMove, readDocBlockMovePreview, readDocDraggedBlockIndex, type BlockTransition, type DocBlockMovePreview,
+  type DocBlockDragSource, type DocBlockGesturePoint, DocBlockGesturePhase,
+  HandleDocBlockGestureCommand, ReadDocBlockDragSourceQuery, ReadDocBlockGestureQuery,
+} from './DocBlockGestureCommands';
+import {
+  DocBlockDragGeometry, DocBlockMoveMotion, docBlockDragEdgeScrollDelta, docBlockMoveOffset, isDocBlockPointerInsideViewport,
+  readDocBlockMovePreview, readDocDraggedBlockIndexes, type BlockTransition, type DocBlockMovePreview,
 } from './DocBlockMovePreview';
 import { DocSceneProjectionKey } from '../../DocViewKeys';
-import { ReadDocBlockBoundsQuery } from '../../DocViewQueries';
 import { ScrollDocViewportToCommand } from '../../DocViewportCommands';
 
 const displacementDuration = 190;
 const landingDuration = 155;
 
 interface BlockDrag {
-  readonly source: DocBlockInteraction;
+  readonly source: DocBlockDragSource;
   readonly document: readonly RichDocNode[];
+  readonly selection: DocSelectionState;
   readonly start: DocBlockGesturePoint;
   readonly grabOffset: Readonly<CoordinatePoint>;
   readonly reducedMotion: boolean;
@@ -34,24 +37,28 @@ interface BlockDrag {
 interface BlockLanding {
   readonly document: WeakRef<readonly RichDocNode[]>;
   readonly sourceIndex: number;
+  readonly ranges: readonly DocRootBlockRange[];
   readonly motion: DocBlockMoveMotion;
 }
 
-/** Owns the command-driven block gesture and its presentation-only motion. */
+/** Optional presentation plugin for drag sorting using node-contributed move commands. */
 @Injectable()
-export class DocBlockInteractionView extends DocView {
-  public static readonly symbol = Symbol.for('DocBlockInteractionView');
+export class DocBlockSortView extends DocView {
+  public static readonly symbol = Symbol.for('DocBlockSortView');
   #runtime: DocViewRuntime | undefined;
   #coordinates: CoordinateTransformer | undefined;
+  #interactions: DocBlockInteractionRegistry | undefined;
   #drag: BlockDrag | undefined;
   #landing: BlockLanding | undefined;
   #edgeFrames: RenderFrameScheduler | undefined;
 
-  public constructor() { super(new PluginKey('DocBlockInteractionView')); }
+  public constructor() { super(new PluginKey('DocBlockSortView')); }
 
   public configure({ container, runtime }: DocViewSetupContext): void {
     this.#runtime = runtime;
     this.#coordinates = container.resolve(CoordinateTransformer.symbol);
+    if (container.hasBinding(DocBlockInteractionRegistry.symbol))
+      this.#interactions = container.resolve(DocBlockInteractionRegistry.symbol);
     this.#edgeFrames = new RenderFrameScheduler(runtime.platform, () =>
       runtime.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Scroll }));
   }
@@ -67,14 +74,16 @@ export class DocBlockInteractionView extends DocView {
             repaint = !!this.#landing;
             this.#landing = undefined;
             const runtime = this.#runtime!;
-            const source = runtime.queries.run(ReadDocBlockInteractionQuery, input.index);
+            const source = runtime.queries.run(ReadDocBlockDragSourceQuery, input.index);
             const layout = runtime.layout.core.getDocRenderLayoutState();
             const block = layout?.layoutCache.getBlockByIndex(input.index);
-            if (source?.selected && source.id === input.id && layout && block) {
+            if (source?.id === input.id && layout && block) {
+              const { document, selection } = runtime.queries.run(ReadDocCommittedStateQuery, undefined);
               const world = this.#coordinates!.viewToWorld(input.pointer.point);
               this.#drag = {
                 source,
-                document: this.#document(),
+                document,
+                selection,
                 start: { ...input.pointer, point: { ...input.pointer.point } },
                 grabOffset: {
                   x: world.x - layout.documentRect.x,
@@ -108,7 +117,7 @@ export class DocBlockInteractionView extends DocView {
     if (![x, y, width, height].every(Number.isFinite)) return false;
     if (!drag.moved && Math.hypot(x - drag.start.point.x, y - drag.start.point.y) < 4) return false;
     drag.moved = true;
-    if (!drag.source.moveCommandId || this.#document() !== drag.document) return false;
+    if (this.#document() !== drag.document) return false;
     drag.pointer = { pointerId: pointer.pointerId, point: { x, y }, width, height };
 
     const layout = this.#runtime!.layout.core.getDocRenderLayoutState();
@@ -123,17 +132,19 @@ export class DocBlockInteractionView extends DocView {
     const next = visible.find(({ rect }) => top + y / scale < rect.y + rect.height / 2);
     const last = visible.at(-1);
     const boundary = next?.index ?? (last ? last.index + 1 : undefined);
-    drag.boundary = boundary === source.index || boundary === source.index + 1 ? undefined : boundary;
+    const verticalDistance = Math.abs(top + y / scale - source.rect.y - drag.grabOffset.y) * scale;
+    drag.boundary = verticalDistance >= 4 && boundary !== undefined &&
+      !new DocBlockMovePlan(drag.source.ranges, boundary).isNoop ? boundary : undefined;
     if (drag.boundary !== previous && !drag.reducedMotion) {
-      const before = previous === undefined ? undefined : projectDocBlockMove(layout.layoutCache, source, previous);
-      const after = drag.boundary === undefined ? undefined : projectDocBlockMove(layout.layoutCache, source, drag.boundary);
+      const geometry = new DocBlockDragGeometry(layout.layoutCache, drag.source.ranges);
       const now = this.#runtime!.platform.now();
       const transitions = new Map<number, BlockTransition>();
-      for (const { index } of layout.visibleBlocks) {
-        if (index === source.index) continue;
-        const offset = { x: 0, y: docBlockTargetOffset(before, index) };
+      for (const block of layout.visibleBlocks) {
+        const { index } = block;
+        if (geometry.packedTop(block) !== undefined) continue;
+        const offset = { x: 0, y: geometry.displacement(block, previous) };
         const from = drag.motion?.sample(index, now, offset) ?? offset;
-        const to = { x: 0, y: docBlockTargetOffset(after, index) };
+        const to = { x: 0, y: geometry.displacement(block, drag.boundary) };
         if (from.y !== to.y) transitions.set(index, { from, to });
       }
       drag.motion = new DocBlockMoveMotion(now, displacementDuration, transitions);
@@ -188,23 +199,21 @@ export class DocBlockInteractionView extends DocView {
     this.#drag = undefined;
     let boundary: number | undefined;
     if (pointer && drag.boundary !== undefined && this.#document() === drag.document) {
-      const target = runtime.queries.run(ReadDocBlockInteractionQuery, drag.source.index);
       const command = runtime.commands.getRegisteredCommands().find((item) => item.id === drag.source.moveCommandId);
-      if (target?.selected && target.id === drag.source.id && target.moveCommandId === drag.source.moveCommandId && command) {
+      const selection = runtime.queries.run(ReadDocCommittedStateQuery, undefined).selection;
+      if (selection === drag.selection && command) {
         runtime.commands.run(command, { boundary: drag.boundary });
         if (this.#document() !== drag.document) boundary = drag.boundary;
       }
     }
     const newLayout = runtime.layout.core.getDocRenderLayoutState();
     if (painted && oldLayout && newLayout && !drag.reducedMotion) {
-      const source = drag.source.index;
-      const destination = boundary === undefined ? source : boundary - Number(boundary > source);
+      const plan = boundary === undefined ? undefined : new DocBlockMovePlan(drag.source.ranges, boundary);
+      const destination = plan?.mapIndex(drag.source.index) ?? drag.source.index;
       const transitions = new Map<number, BlockTransition>();
       for (const block of oldLayout.visibleBlocks) {
         const index = block.index;
-        const newIndex = index === source ? destination :
-          index >= destination && index < source ? index + 1 :
-          index > source && index <= destination ? index - 1 : index;
+        const newIndex = plan?.mapIndex(index) ?? index;
         const next = newLayout.layoutCache.getBlockByIndex(newIndex);
         if (!next) continue;
         const offset = docBlockMoveOffset(painted, index);
@@ -216,6 +225,7 @@ export class DocBlockInteractionView extends DocView {
       }
       if (transitions.size) this.#landing = {
         document: new WeakRef(this.#document()), sourceIndex: destination,
+        ranges: plan ? [{ from: plan.destination, to: plan.destination + plan.count }] : drag.source.ranges,
         motion: new DocBlockMoveMotion(runtime.platform.now(), landingDuration, transitions),
       };
     }
@@ -236,21 +246,34 @@ export class DocBlockInteractionView extends DocView {
     if (drag?.pointer && this.#document() === drag.document) {
       const source = layout.layoutCache.getBlockByIndex(drag.source.index);
       if (!source || source.id !== drag.source.id) return null;
-      const target = drag.boundary === undefined ? undefined : projectDocBlockMove(layout.layoutCache, source, drag.boundary);
+      const geometry = new DocBlockDragGeometry(layout.layoutCache, drag.source.ranges);
+      const packedTop = geometry.packedTop(source);
+      if (packedTop === undefined) return null;
       const offsets: Record<number, Readonly<CoordinatePoint>> = {};
-      for (const { index } of layout.visibleBlocks) {
-        if (index === source.index) continue;
-        const offset = { x: 0, y: docBlockTargetOffset(target, index) };
-        offsets[index] = drag.motion?.sample(index, now, offset) ?? offset;
-      }
+      const lifted: Record<number, true> = {};
       const pointerWorld = this.#coordinates!.viewToWorld(this.#clampPointer(drag.pointer));
-      offsets[source.index] = {
-        x: pointerWorld.x - layout.documentRect.x - drag.grabOffset.x,
-        y: pointerWorld.y - layout.documentRect.y - source.rect.y - drag.grabOffset.y,
-      };
+      const x = pointerWorld.x - drag.grabOffset.x;
+      const y = pointerWorld.y - drag.grabOffset.y - packedTop;
+      for (const block of layout.visibleBlocks) {
+        const { index } = block;
+        const packed = geometry.packedTop(block);
+        if (packed !== undefined) {
+          lifted[index] = true;
+          offsets[index] = { x: x - layout.documentRect.x, y: y + packed - layout.documentRect.y - block.rect.y };
+        } else {
+          const offset = { x: 0, y: geometry.displacement(block, drag.boundary) };
+          offsets[index] = drag.motion?.sample(index, now, offset) ?? offset;
+        }
+      }
+      const width = drag.source.ranges.length === 1 && drag.source.ranges[0].to === drag.source.ranges[0].from + 1
+        ? source.rect.width : layout.documentRect.width;
+      const slotBoundary = drag.boundary ?? (drag.source.ranges.length === 1 ? drag.source.ranges[0].from : undefined);
+      const slot = slotBoundary === undefined ? undefined : geometry.slotTop(slotBoundary);
       return {
         sourceIndex: source.index,
-        slotOffset: target?.sourceOffset ?? 0,
+        lifted,
+        backdrop: { x, y, width, height: geometry.height },
+        ...(slot === undefined ? {} : { slot: { x: layout.documentRect.x, y: layout.documentRect.y + slot, width, height: geometry.height } }),
         animating: drag.motion?.isAnimating(now) ?? false,
         offsets,
       };
@@ -258,18 +281,46 @@ export class DocBlockInteractionView extends DocView {
     const landing = this.#landing;
     if (!landing || !landing.motion.isAnimating(now) || this.#document() !== landing.document.deref()) return null;
     const offsets: Record<number, Readonly<CoordinatePoint>> = {};
-    for (const { index } of layout.visibleBlocks) offsets[index] = landing.motion.sample(index, now);
+    const lifted: Record<number, true> = {};
+    for (const { index } of layout.visibleBlocks) {
+      offsets[index] = landing.motion.sample(index, now);
+      if (landing.ranges.some(({ from, to }) => index >= from && index < to)) lifted[index] = true;
+    }
+    const range = landing.ranges.length === 1 ? landing.ranges[0] : undefined;
+    const first = range && layout.layoutCache.getBlockByIndex(range.from);
+    const last = range && layout.layoutCache.getBlockByIndex(range.to - 1);
+    const top = first && layout.documentRect.y + first.rect.y + landing.motion.sample(first.index, now).y;
+    const bottom = last && layout.documentRect.y + last.rect.y + last.rect.height + landing.motion.sample(last.index, now).y;
     return {
       sourceIndex: landing.sourceIndex,
+      lifted,
+      ...(first && last && first.index !== last.index && typeof top === 'number' && typeof bottom === 'number' ? {
+        backdrop: {
+          x: layout.documentRect.x + landing.motion.sample(first.index, now).x,
+          y: top,
+          width: layout.documentRect.width,
+          height: bottom - top,
+        },
+      } : {}),
       animating: true,
       offsets,
     };
   }
 
   public registerQueries(queries: DocQueryRegistry): void {
-    queries.register(readDocDraggedBlockIndex, () => {
+    queries.register(ReadDocBlockDragSourceQuery, (index) => this.#readDragSource(index, queries));
+    queries.register(readDocDraggedBlockIndexes, () => {
       const drag = this.#drag;
-      return drag?.pointer && this.#document() === drag.document ? drag.source.index : null;
+      if (!drag?.pointer || this.#document() !== drag.document) return [];
+      const layout = this.#runtime!.layout.core.getDocRenderLayoutState();
+      const source = layout?.layoutCache.getBlockByIndex(drag.source.index);
+      if (!layout || !source) return [];
+      const geometry = new DocBlockDragGeometry(layout.layoutCache, drag.source.ranges);
+      const packedTop = geometry.packedTop(source);
+      if (packedTop === undefined) return [];
+      const scale = this.#runtime!.render.context.getViewScale();
+      const top = drag.grabOffset.y + packedTop - this.#clampPointer(drag.pointer).y / scale;
+      return geometry.visibleIndexes(top, top + drag.pointer.height / scale);
     });
     queries.register(readDocBlockMovePreview, () => this.#readPreview());
     queries.register(ReadDocBlockGestureQuery, () => {
@@ -284,19 +335,25 @@ export class DocBlockInteractionView extends DocView {
         y: point.y - drag.grabOffset.y * scale,
       } };
     });
-    queries.register(ReadDocBlockBoundsQuery, () => this.#readBlockBounds());
   }
 
-  #readBlockBounds() {
-    const runtime = this.#runtime;
-    const layout = runtime?.layout.core.getDocRenderLayoutState();
-    const coordinates = this.#coordinates;
-    if (!runtime || !layout || !coordinates) return [];
-    const scale = runtime.render.context.getViewScale();
-    return layout.visibleBlocks.map((block) => {
-      const point = coordinates.worldToView({ x: layout.documentRect.x + block.rect.x, y: layout.documentRect.y + block.rect.y });
-      return { index: block.index, id: block.id, rect: { ...point, width: block.rect.width * scale, height: block.rect.height * scale } };
-    });
+  #readDragSource(index: number, queries: DocQueryRegistry): DocBlockDragSource | null {
+    const interactions = this.#interactions;
+    if (!interactions || !Number.isSafeInteger(index)) return null;
+    const { document, selection } = queries.run(ReadDocCommittedStateQuery, undefined);
+    const node = document[index];
+    if (!node) return null;
+    const ranges = readDocRootBlockMoveRanges(selection.selections, document.length);
+    if (!ranges.some(({ from, to }) => index >= from && index < to)) return null;
+    const multiple = ranges.length > 1 || ranges[0].to - ranges[0].from > 1;
+    const moveCommandId = interactions.readMove(node.type, multiple);
+    if (!moveCommandId) return null;
+    if (multiple) {
+      for (const { from, to } of ranges)
+        for (let rank = from; rank < to; rank++)
+          if (interactions.readMove(document[rank].type, true) !== moveCommandId) return null;
+    }
+    return { index, id: resolveDocNodeId(node, [index]), ranges, moveCommandId };
   }
 
   public destroyView(): void {
@@ -307,5 +364,6 @@ export class DocBlockInteractionView extends DocView {
     this.#landing = undefined;
     this.#runtime = undefined;
     this.#coordinates = undefined;
+    this.#interactions = undefined;
   }
 }

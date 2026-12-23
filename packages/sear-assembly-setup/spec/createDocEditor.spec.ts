@@ -152,8 +152,9 @@ import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry
 import { ScrollManager, Scroller, type ScrollManagerState, type ScrollPublisher } from '@searsuite/sear-render-scroll';
 import { HitRenderStrategy, IncrementalRenderDecisionReason } from '@searsuite/sear-render-strategy';
 import { createDocEditor } from '../src/doc/createDocEditor';
-import { DocBlockInteractionView, DocContentView, DocDebugOverlayView } from '../src/doc/DefaultDocViews';
-import { HandleDocBlockGestureCommand, ReadDocBlockGestureQuery, DocBlockGesturePhase } from '../src/doc/runtimePlugin/blockInteraction/DocBlockGestureCommands';
+import { DocContentView, DocDebugOverlayView } from '../src/doc/DefaultDocViews';
+import { HandleDocBlockGestureCommand, ReadDocBlockDragSourceQuery, ReadDocBlockGestureQuery, DocBlockGesturePhase } from '../src/doc/runtimePlugin/blockInteraction/DocBlockGestureCommands';
+import { DocBlockSortView } from '../src/doc/runtimePlugin/blockInteraction/DocBlockSortView';
 import { DocCaretState } from '../src/doc/DocCaretState';
 import { DocInputBindingRegistry } from '../src/doc/DocInputBindingRegistry';
 import { DocInputAdapterLifecycle } from '../src/doc/DocInputAdapterLifecycle';
@@ -1870,20 +1871,39 @@ describe('createDocEditor', () => {
     editor.destroy();
   });
 
+  it('exposes block geometry and node actions without installing drag sorting', () => {
+    const { editor } = createRecordingDocEditor({
+      viewport: { width: 320, height: 180 },
+      paragraphs: ['one', 'two'],
+    });
+    try {
+      const [first, second] = editor.queries.run(ReadDocBlockBoundsQuery, undefined);
+      expect([first.index, second.index]).toEqual([0, 1]);
+      expect(editor.queries.run(ReadDocBlockInteractionQuery, first.index)).toMatchObject({ id: first.id });
+      expect(editor.commands.has(HandleDocBlockGestureCommand)).toBe(false);
+      expect(editor.queries.has(ReadDocBlockDragSourceQuery)).toBe(false);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('rejects retained view teardown before clearing a live Doc block gesture', () => {
     let editorContainer!: Container;
     const editor = createDocEditor({
       viewport: { width: 320, height: 180 },
       documentState: { document: createRichDocument('one', 'two') },
       adapters: createDefaultDocAdapters((value) => { editorContainer = value; }),
+      viewExtensions: [DocBlockSortView],
     });
     try {
-      const view = editorContainer.resolve<DocBlockInteractionView>(DocBlockInteractionView.symbol);
+      const view = editorContainer.resolve<DocBlockSortView>(DocBlockSortView.symbol);
       const selection: DocBlockSelection = {
         id: 'block', groupId: 'block', type: DocSelectionType.Block, parentPath: [], from: 0, to: 1,
       };
       editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: null } });
       const source = editor.queries.run(ReadDocBlockInteractionQuery, 0)!;
+      expect(editor.queries.run(ReadDocBlockDragSourceQuery, 0)).toMatchObject({ id: source.id, moveCommandId: source.moveCommandId });
+      expect(editor.queries.run(ReadDocBlockDragSourceQuery, 1)).toBeNull();
       editor.commands.run(HandleDocBlockGestureCommand, {
         phase: DocBlockGesturePhase.Begin, index: 0, id: source.id,
         pointer: { pointerId: 1, point: { x: 10, y: 10 }, width: 320, height: 180 },
@@ -1901,6 +1921,7 @@ describe('createDocEditor', () => {
     const { editor } = createRecordingDocEditor({
       viewport: { width: 320, height: 180 },
       paragraphs: ['Alpha', 'Bravo', 'Charlie'],
+      viewExtensions: [DocBlockSortView],
     });
     let now = 1000;
     const clock = jest.spyOn(container.resolve<Platform>(Platform.symbol), 'now').mockImplementation(() => now);
@@ -1982,10 +2003,11 @@ describe('createDocEditor', () => {
     }
   });
 
-  it('scrolls a held block past its materialized window and stops after the gesture', () => {
+  it('scrolls a held block group past its materialized window and stops after the gesture', () => {
     const { editor } = createRecordingDocEditor({
       viewport: { width: 320, height: 100 },
       paragraphs: Array.from({ length: 150 }, (_, index) => `Paragraph ${index}`),
+      viewExtensions: [DocBlockSortView],
     });
     try {
       const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
@@ -1993,17 +2015,17 @@ describe('createDocEditor', () => {
       const readScroll = () => editor.observations.getSnapshot(DocViewportObservation).y;
       const original = readDocument();
       const selection: DocBlockSelection = {
-        id: 'block', groupId: 'block', type: DocSelectionType.Block, parentPath: [], from: 0, to: 1,
+        id: 'block', groupId: 'block', type: DocSelectionType.Block, parentPath: [], from: 0, to: 2,
       };
       editor.commands.run(SetDocSelectionCommand, { selection: { selections: [selection], primary: null } });
-      const source = editor.queries.run(ReadDocBlockBoundsQuery, undefined)[0]!;
+      const [first, source] = editor.queries.run(ReadDocBlockBoundsQuery, undefined);
       const pointerAt = (y: number) => ({ pointerId: 1, point: { x: 35, y }, width: 320, height: 100 });
       const tick = () => {
         editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Scroll });
         editor.commands.run(RenderDocViewportCommand, undefined);
       };
       editor.commands.run(HandleDocBlockGestureCommand, {
-        phase: DocBlockGesturePhase.Begin, index: 0, id: source.id, pointer: pointerAt(source.rect.y + 3),
+        phase: DocBlockGesturePhase.Begin, index: 1, id: source.id, pointer: pointerAt(source.rect.y + 3),
       });
       editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Update, pointer: pointerAt(98) });
       for (let frame = 0; frame < 60; frame++) tick();
@@ -2012,6 +2034,7 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocVirtualLayoutQuery, undefined)!.rangeStart).toBeGreaterThan(0);
       const floating = scene.getPluginNodes(DocContentViewKey.key).find((node) => node.nodeKey === source.id);
       expect(floating?.y).toBeCloseTo(bottomScroll + 95);
+      expect(scene.getPluginNodes(DocContentViewKey.key).find((node) => node.nodeKey === first.id)?.depth).toBe(3);
       expect(readDocument()).toBe(original);
 
       editor.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Update, pointer: pointerAt(50) });
@@ -2024,9 +2047,54 @@ describe('createDocEditor', () => {
       const afterDrop = readScroll();
       tick();
       expect(readScroll()).toBe(afterDrop);
-      expect(readDocument()[0]).toEqual(original[1]);
+      expect(readDocument()[0]).toEqual(original[2]);
       editor.commands.run(UndoDocCommand, undefined);
       expect(readDocument()).toEqual(original);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('packs disjoint selected blocks into one drag card and restores the original gaps on undo', () => {
+    const { editor } = createRecordingDocEditor({
+      viewport: { width: 320, height: 240 },
+      paragraphs: ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'],
+      viewExtensions: [DocBlockSortView],
+    });
+    try {
+      const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
+      const readDocument = () => editor.queries.run(ReadDocCommittedStateQuery, undefined).document;
+      const original = readDocument();
+      const bounds = editor.queries.run(ReadDocBlockBoundsQuery, undefined);
+      const selections: DocBlockSelection[] = [1, 3].map((index) => ({
+        id: `block:${index}`, groupId: `group:${index}`, type: DocSelectionType.Block,
+        parentPath: [], from: index, to: index + 1,
+      }));
+      editor.commands.run(SetDocSelectionCommand, { selection: { selections, primary: null } });
+      const pointerAt = (y: number) => ({ pointerId: 1, point: { x: 25, y }, width: 320, height: 240 });
+      editor.commands.run(HandleDocBlockGestureCommand, {
+        phase: DocBlockGesturePhase.Begin, index: 3, id: bounds[3].id, pointer: pointerAt(bounds[3].rect.y + 1),
+      });
+      editor.commands.run(HandleDocBlockGestureCommand, {
+        phase: DocBlockGesturePhase.Update, pointer: pointerAt(bounds[0].rect.y + 1),
+      });
+      editor.commands.run(RenderDocViewportCommand, undefined);
+      const content = scene.getPluginNodes(DocContentViewKey.key);
+      expect(content.filter((node) => node.nodeKey.endsWith(':move-background'))).toHaveLength(1);
+      const lifted = content.filter((node) => isDocBlockNode(node) && node.depth === 3).sort(compareDocBlockNodes);
+      expect(lifted.map((node) => node.nodeKey)).toEqual([bounds[1].id, bounds[3].id]);
+      expect(lifted[1].y - lifted[0].y).toBeLessThan(bounds[3].rect.y - bounds[1].rect.y);
+      expect(readDocument()).toBe(original);
+
+      editor.commands.run(HandleDocBlockGestureCommand, {
+        phase: DocBlockGesturePhase.End, pointer: pointerAt(bounds[0].rect.y + 1),
+      });
+      expect(readDocument()).toEqual([original[1], original[3], original[0], original[2], original[4]]);
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections)
+        .toMatchObject([{ type: DocSelectionType.Block, from: 0, to: 2 }]);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(readDocument()).toEqual(original);
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections).toEqual(selections);
     } finally {
       editor.destroy();
     }
