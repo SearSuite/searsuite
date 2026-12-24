@@ -1,3 +1,4 @@
+import { readSheetCellVerticalAlignments, SheetVerticalAlignment } from '@searsuite/sear-plugin-alignment';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { readSheetGeometry } from '@searsuite/sear-domain-sheet';
 import { readCellEditorSheetFields, type CellEditorSheetFields } from '@searsuite/sear-plugin-cell-editor';
@@ -518,6 +519,8 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
       isCommandExecuting: () => this.#commands?.isExecuting() === true,
       defaultFontSize: readSheetConfig(searCore).sheetCellFontSize,
       defaultFontFamily: readSheetConfig(searCore).sheetCellFontFamily,
+      verticalAlign: readSheetCellVerticalAlignments(dataEngine)?.getItem(...anchor) as SheetVerticalAlignment | undefined
+        ?? readSheetConfig(searCore).defaultCellVerticalAlign,
       geometry: {
         get cellRect() {
           return resolveRect();

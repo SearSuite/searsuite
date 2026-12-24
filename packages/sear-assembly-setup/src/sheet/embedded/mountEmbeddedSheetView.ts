@@ -403,6 +403,19 @@ function assembleEmbeddedSheetView(
     if (!previous || contentDirty) {
       scene.addPluginNode(merges.key.key, merges.render(runtime, headerOffset), { markDirty: false });
     }
+    const renderRuntime: SheetPresentationContext = {
+      ...editorRuntime,
+      renderEngine: { ...editorRuntime.renderEngine, scrollManager },
+    };
+    for (const view of renderingViews(true)) {
+      if (!contentDirty && previous && view.renderScrolled) {
+        const nodes = scene.getPluginNodes(view.key.key);
+        scene.updateViewportNodes(view.key.key, view.renderScrolled(renderRuntime, nodes));
+      } else {
+        scene.markRemovePluginNode(view.key.key, { markDirty: false });
+        scene.addPluginNode(view.key.key, view.render?.(renderRuntime) ?? [], { markDirty: false });
+      }
+    }
     contentDirty = false;
     previous = rect;
   }
@@ -447,8 +460,9 @@ function assembleEmbeddedSheetView(
   }
   lifecycle.add(leavePointer);
   lifecycle.add(() => business.beginTeardown());
-  function renderingViews() {
-    return views.getAll().filter((view) => typeof view.render === 'function');
+  function renderingViews(retained: boolean) {
+    return views.getAll().filter((view) => typeof view.render === 'function' &&
+      (view.retainOnInteractionChange === true) === retained);
   }
   const unsubscribeViews = views.subscribeRemovals((view) => scene.markRemovePluginNode(view.key.key, { markDirty: false }));
   lifecycle.add(unsubscribeViews);
@@ -576,12 +590,12 @@ function assembleEmbeddedSheetView(
       return views.dispatchInput(name, editorRuntime, event);
     },
     leavePointer,
-    get hasViewRendering() { return renderingViews().length > 0 || scrollbar.appearance.opacity > 0; },
+    get hasViewRendering() { return renderingViews(false).length > 0 || scrollbar.appearance.opacity > 0; },
     /** Paints additional view contributions over the content scene. */
     paintViews(context: RenderContext, active: boolean): void {
       const paintScrollbar = () => paintHorizontalScrollbar(context, 0, surface.height, viewportRect().width,
         surface.width, editorViewport.getState().x, scrollbar.appearance);
-      const contributions = renderingViews();
+      const contributions = renderingViews(false);
       if (!contributions.length) {
         paintScrollbar();
         return;
@@ -628,7 +642,7 @@ function assembleEmbeddedSheetView(
       if (contentHeight > 0) {
         const content = { ...visible, height: contentHeight };
         prepareContent(content);
-        const overlayKeys = new Set(renderingViews().flatMap((view) => scene.getPluginNodes(view.key.key).map((node) => node.nodeKey)));
+        const overlayKeys = new Set(renderingViews(false).flatMap((view) => scene.getPluginNodes(view.key.key).map((node) => node.nodeKey)));
         const nodes = queryVisible(content).filter((node) => node.properties.isEdit !== true &&
           (!overlayKeys.size || !isViewNode(node, overlayKeys)));
         paintSceneNodes(context, nodes, content);

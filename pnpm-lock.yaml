@@ -333,6 +333,15 @@ importers:
       '@searsuite/sear-foundation-subscription':
         specifier: workspace:*
         version: link:../sear-foundation-subscription
+      '@searsuite/sear-plugin-alignment':
+        specifier: workspace:*
+        version: link:../sear-plugin-alignment
+      '@searsuite/sear-plugin-cell-border':
+        specifier: workspace:*
+        version: link:../sear-plugin-cell-border
+      '@searsuite/sear-plugin-cell-fill':
+        specifier: workspace:*
+        version: link:../sear-plugin-cell-fill
       '@searsuite/sear-plugin-cell-merge':
         specifier: workspace:*
         version: link:../sear-plugin-cell-merge
@@ -546,9 +555,18 @@ importers:
       '@searsuite/sear-foundation-utils':
         specifier: workspace:*
         version: link:../sear-foundation-utils
+      '@searsuite/sear-plugin-alignment':
+        specifier: workspace:*
+        version: link:../sear-plugin-alignment
+      '@searsuite/sear-plugin-cell-border':
+        specifier: workspace:*
+        version: link:../sear-plugin-cell-border
       '@searsuite/sear-plugin-cell-editor':
         specifier: workspace:*
         version: link:../sear-plugin-cell-editor
+      '@searsuite/sear-plugin-cell-fill':
+        specifier: workspace:*
+        version: link:../sear-plugin-cell-fill
       '@searsuite/sear-plugin-cell-merge':
         specifier: workspace:*
         version: link:../sear-plugin-cell-merge
@@ -2734,6 +2752,9 @@ importers:
       '@searsuite/sear-assembly-doc':
         specifier: workspace:*
         version: link:../sear-assembly-doc
+      '@searsuite/sear-domain-cell-types':
+        specifier: workspace:*
+        version: link:../sear-domain-cell-types
       '@searsuite/sear-domain-doc':
         specifier: workspace:*
         version: link:../sear-domain-doc

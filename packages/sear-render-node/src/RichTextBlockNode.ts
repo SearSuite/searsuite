@@ -11,6 +11,7 @@ import { RichTextLineRenderer } from './RichTextLinePainter';
 import { applyClip } from './RichTextRenderNodeUtils';
 import { RichTextVisualNode } from './RichTextVisualNode';
 import { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
+import { paintGridBorderStroke } from './GridBorderStroke';
 import { getSelectionGridLineGaps } from './SelectionGridLineGaps';
 
 /** Scene node that indexes and draws one top-level rich-text block. */
@@ -86,7 +87,12 @@ export class RichTextBlockNode extends RichTextVisualNode {
       context.save();
       applyClip(context, new PositionRect(origin.x, origin.y, viewport.width, viewport.contentHeight));
     }
+    let strokes: RichTextBlockBox[] | undefined;
     for (const box of this.#boxes) {
+      if (box.borderStroke) {
+        if (!viewport || (box.x + box.width >= 0 && box.x <= viewport.width)) (strokes ??= []).push(box);
+        continue;
+      }
       if (viewport && (box.x + box.width <= 0 || box.x >= viewport.width)) continue;
       if (box.backgroundColor) {
         context.setFillStyle(box.backgroundColor);
@@ -95,6 +101,10 @@ export class RichTextBlockNode extends RichTextVisualNode {
         context.fill();
       }
       paintRichTextBoxBorder(context, box, origin);
+    }
+    if (strokes) for (const box of strokes) {
+      const x1 = origin.x + box.x, y1 = origin.y + box.y;
+      paintGridBorderStroke(context, { x1, y1, x2: x1 + box.width, y2: y1 + box.height }, box.borderStroke!);
     }
     for (const line of this.#lines) {
       const box = this.#findContentBox(line.textNodePath);

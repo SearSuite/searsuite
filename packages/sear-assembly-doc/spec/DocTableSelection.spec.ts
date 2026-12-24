@@ -1,3 +1,7 @@
+import { projectDocTableCellFormats } from '../src/blockPlugin/table/DocTableStructure';
+import { SheetBorderLineStyle, SheetBorderPreset } from '@searsuite/sear-plugin-cell-border';
+import { planDocTableCellFormat, diffDocTableCellFormat } from '../src/blockPlugin/table/DocTableCellFormats';
+import { resolveDocTableActionTarget } from '../src/blockPlugin/table/DocTableActions';
 import { DocTransaction, createDocSelectionOTStep, mapDocSelectionSteps } from '@searsuite/sear-domain-commands';
 import {
   createDocTextSelectionState,
@@ -6,6 +10,7 @@ import {
   DocSelectionPointType,
   DocSelectionType,
   DocTableCellAttribute,
+  DocTableCellFormatAttribute,
   DocTableSelectionMode,
   DocSelectionUpdateMode,
   docTextPoint,
@@ -84,6 +89,28 @@ describe('table selection transaction mapping', () => {
     expect(backward.selection.selections[0]).toMatchObject({
       anchor, head: target, activeCell: { row: 0, column: 2 },
     });
+  });
+
+  it('plans sparse fill and outline formats over logical merged slots', () => {
+    const selected = { ...item, anchor: { row: 0, column: 0 }, head: { row: 0, column: 0 } };
+    const table = resolveDocTableActionTarget(fixture(), registry.withPrimary([selected]))!;
+    const fill = planDocTableCellFormat(table, { attribute: DocTableCellFormatAttribute.Fill, fill: '#ffdd00' })!;
+    expect(fill.data).toEqual({ data: ['#ffdd00', '#ffdd00'], indices: [0, 2], indptr: [0, 1] });
+    expect(planDocTableCellFormat(table, { attribute: DocTableCellFormatAttribute.Fill, fill: null })).toBeUndefined();
+    expect(projectDocTableCellFormats({ [DocTableCellFormatAttribute.Fill]: fill.data! }, [1, 3], [2, 3],
+      (row) => row + 1, (column) => column)).toMatchObject([
+      { next: { data: ['#ffdd00', '#ffdd00'], indices: [0, 0, 2], indptr: [0, 1] } },
+    ]);
+    expect(diffDocTableCellFormat(fill.data, undefined, [1, 3])).toMatchObject([
+      { p: [0, 0], uc: { value: null, prev: '#ffdd00' } },
+      { p: [0, 1], uc: { value: null, prev: '#ffdd00' } },
+    ]);
+    const stroke = { color: '#aa2244', style: SheetBorderLineStyle.Dashed };
+    const border = planDocTableCellFormat(table, { attribute: DocTableCellFormatAttribute.Border, preset: SheetBorderPreset.Outside, stroke })!;
+    expect(border.data?.data).toEqual([
+      { top: stroke, bottom: stroke, left: stroke },
+      { top: stroke, bottom: stroke, right: stroke },
+    ]);
   });
 
   it('follows the source cell after inserting a root and a cell beside a merged anchor', () => {

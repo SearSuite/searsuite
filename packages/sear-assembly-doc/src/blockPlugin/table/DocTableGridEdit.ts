@@ -13,7 +13,7 @@ import {
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
 import { projectAxisIndex, projectAxisInterval, Rect, type AxisChange } from '@searsuite/sear-foundation-rect';
-import { createEmptyDocTableCell, editDocTableAxis, reorderDocTableAxis } from './DocTableStructure';
+import { createEmptyDocTableCell, editDocTableAxis, reorderDocTableAxis, projectDocTableCellFormats } from './DocTableStructure';
 
 interface Anchor {
   readonly sourceRow: number;
@@ -75,6 +75,10 @@ export function editDocTableGrid(
     if (previous && change.delta) edits.updateAttrs([...tablePath], attribute,
       editDocTableAxis(previous, count, change), previous);
   }
+  for (const { attribute, next, previous } of projectDocTableCellFormats(attrs,
+    [grid.rows.length, grid.columns], [rows, columns],
+    (row) => projectAxisIndex(row, rowChange), (column) => projectAxisIndex(column, columnChange)))
+    edits.updateAttrs([...tablePath], attribute, next, previous);
   if (!attrs[DocTableAttribute.ColumnWidths] && columnChange.delta && defaultColumnWidth !== undefined)
     edits.updateAttrs([...tablePath], DocTableAttribute.ColumnWidths,
       { shape: [1, columns], defaultValue: defaultColumnWidth, data: [], indptr: [], indices: [0, 0] }, undefined);
@@ -108,6 +112,10 @@ export function moveDocTableGrid(
       const start = axis === 1 ? plan.projectIndex(cell.start) : cell.start;
       return { row, endRow: row + 1, start, end: start + 1 };
     });
+  const shape: [number, number] = [grid.rows.length, grid.columns];
+  for (const { attribute, next, previous } of projectDocTableCellFormats(table.attrs as TableAttrs, shape, shape,
+    (row) => axis === 0 ? plan.projectIndex(row) : row, (column) => axis === 1 ? plan.projectIndex(column) : column))
+    edits.updateAttrs([...tablePath], attribute, next, previous);
   const attribute = axis === 0 ? DocTableAttribute.RowHeights : DocTableAttribute.ColumnWidths;
   const previous = (table.attrs as TableAttrs)[attribute];
   if (previous) edits.updateAttrs([...tablePath], attribute,

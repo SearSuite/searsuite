@@ -1,12 +1,14 @@
 import {
   DocTableNodeType,
+  DocTableCellFormatAttribute,
   normalizeDocForEdit,
   type DocNodeRegistry,
   type ReadonlyDocNodeSchema,
   type RichDocNode,
   type TableAxisCSR,
+  type TableAttrs,
 } from '@searsuite/sear-domain-doc';
-import { type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
+import { CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { type AxisChange } from '@searsuite/sear-foundation-rect';
 import { createTableAxisDimensions } from './createTableAxisDimensions';
 
@@ -70,4 +72,28 @@ function resizeAxisLength(matrix: DimensionsCSRMatrix, count: number): void {
   const previous = matrix.shape[1];
   if (count > previous) matrix.addEmptyColumns(previous, count - previous);
   else if (count < previous) matrix.deleteColumns(count, previous - count);
+}
+
+/** Repositions only explicit formatting, using the same logical indexes as the grid edit. */
+export function projectDocTableCellFormats(
+  attrs: TableAttrs,
+  before: [number, number],
+  after: [number, number],
+  projectRow: (row: number) => number | undefined,
+  projectColumn: (column: number) => number | undefined,
+) {
+  return Object.values(DocTableCellFormatAttribute).flatMap((attribute) => {
+    const previous = attrs[attribute];
+    if (!previous) return [];
+    const entries: [number, number, unknown][] = [];
+    new CSRMatrix(previous, before).forEachStored((value, row, column) => {
+      const nextRow = projectRow(row);
+      const nextColumn = projectColumn(column);
+      if (nextRow !== undefined && nextColumn !== undefined)
+        entries.push([nextRow, nextColumn, value]);
+    });
+    entries.sort(([leftRow, leftColumn], [rightRow, rightColumn]) => leftRow - rightRow || leftColumn - rightColumn);
+    const next = entries.length ? CSRMatrix.fromRowEntries(after, entries).toCSRData() : undefined;
+    return [{ attribute, previous, next }];
+  });
 }

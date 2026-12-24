@@ -39,6 +39,9 @@
     "@searsuite/sear-foundation-platform": "workspace:*",
     "@searsuite/sear-foundation-rect": "workspace:*",
     "@searsuite/sear-foundation-subscription": "workspace:*",
+    "@searsuite/sear-plugin-alignment": "workspace:*",
+    "@searsuite/sear-plugin-cell-border": "workspace:*",
+    "@searsuite/sear-plugin-cell-fill": "workspace:*",
     "@searsuite/sear-plugin-cell-merge": "workspace:*"
   },
   "exports": {

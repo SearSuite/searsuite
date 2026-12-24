@@ -1,3 +1,4 @@
+import { Injectable } from '@searsuite/sear-foundation-di';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { readSheetCellBorders } from '@searsuite/sear-plugin-cell-border';
@@ -8,6 +9,7 @@ import { CellBorderLineNode } from './CellBorderLineNode';
 import { renderCellBorders } from './renderCellBorders';
 
 /** Independent scene projection of the border owner's committed field. */
+@Injectable()
 export class SheetCellBorderView extends ViewExtensionBase<SheetPresentationContext, CellProperties> {
   public static readonly symbol = Symbol.for('SheetCellBorderView');
   /** The cell scene is independent of the selected range. */

@@ -87,3 +87,5 @@ export { BVH } from './BVH';
 
 export * from './DocTextStyleRenderContributions';
 export { resolveRichTextInsertionFont } from './resolveRichTextInsertionFont';
+
+export { paintGridBorderStroke, type BorderLineSegment } from './GridBorderStroke';

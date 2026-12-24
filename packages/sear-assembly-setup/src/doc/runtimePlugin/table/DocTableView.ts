@@ -1,8 +1,9 @@
+import { ReadDocTableCellAlignmentQuery, type SheetVerticalAlignment } from '@searsuite/sear-assembly-doc';
 import { clipPositionRect, type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { ReadDocTableActionBoundsQuery, ReadDocTableSelectionBoundsQuery } from '../../DocViewQueries';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { defineDocCommand, type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { defineDocCommand, defineDocQuery, type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { DocTableAttribute, DocTableNodeType, DocTableSelectionMode, DocNodeRegistry, type DocNodeId, type TableAttrs, type RichDocNode, type DocTableSelection } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
@@ -18,7 +19,7 @@ import { DocVirtualLayoutStore } from '../../DocVirtualLayoutStore';
 import { DocCaretViewKey, DocContentViewKey, DocSelectionViewKey } from '../../DocViewKeys';
 import { CursorEngine } from '@searsuite/sear-render-cursor';
 import { TextShaper } from '@searsuite/sear-render-metrics';
-import { ConfigEngine } from '@searsuite/sear-assembly-config';
+import { ConfigEngine, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocTextLayoutMeasurer } from '../../DocTextLayoutMeasurer';
 import { NativeDocTableInteraction, nativeTableHeaderRects } from './NativeDocTableInteraction';
@@ -27,7 +28,12 @@ import { DocTableBlockRenderer } from './DocTableBlockRenderer';
 import { createDocTableViewHost } from './DocTableViewCommandAdapter';
 import { type DocTableViewSnapshot } from './DocTableViewProtocol';
 import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel';
-import { layoutDocTable, layoutDocTableCell, layoutDocTableRow, nativeDocTableDefaultRowHeight, type NativeDocTableGeometry } from './layoutDocTable';
+import { layoutDocTable, layoutDocTableCell, layoutDocTableRow, nativeDocTableDefaultRowHeight, nativeDocTableDefaultVerticalAlignment, type NativeDocTableGeometry } from './layoutDocTable';
+
+/** Resolves the current table alignment, including the active renderer's default. */
+export const ReadRenderedDocTableCellAlignmentQuery = defineDocQuery<readonly number[], SheetVerticalAlignment | undefined>(
+  'doc.view.table.cellAlignment.read',
+);
 
 const scrollNativeTable = defineDocCommand<{ readonly rank: number; readonly id: string; readonly offsetX: number }>('doc.table.scroll');
 const refreshNativeTableChrome = defineDocCommand<void>('doc.table.refreshChrome');
@@ -127,6 +133,10 @@ export class DocTableView extends DocView {
   }
 
   public registerQueries(queries: DocQueryRegistry): void {
+    queries.register(ReadRenderedDocTableCellAlignmentQuery, (tablePath) => queries.run(
+      ReadDocTableCellAlignmentQuery, this.#renderer && tablePath.length === 1
+        ? defaultSheetConfig.defaultCellVerticalAlign : nativeDocTableDefaultVerticalAlignment,
+    ));
     queries.register(ReadDocTableSelectionBoundsQuery, (selection) => this.#readSelectionBounds(selection));
     queries.register(ReadDocTableActionBoundsQuery, (selection) => this.#readSelectionBounds(selection, true));
   }

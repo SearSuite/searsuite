@@ -20,7 +20,7 @@ export class TableCellNode extends RichDocNode {
 /** Resolves a cell's logical span without writing default attributes into the document. */
 export function readTableCellSpan(
   attrs?: Readonly<Record<string, unknown>>,
-): Required<Pick<TableCellAttrs, DocTableCellAttribute>> {
+): Required<Pick<TableCellAttrs, DocTableCellAttribute.RowSpan | DocTableCellAttribute.ColumnSpan>> {
   return {
     [DocTableCellAttribute.RowSpan]: readSpan(attrs?.[DocTableCellAttribute.RowSpan], DocTableCellAttribute.RowSpan),
     [DocTableCellAttribute.ColumnSpan]: readSpan(

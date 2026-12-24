@@ -4,6 +4,7 @@ import {
   BoldTextStyleKey,
   DocEditModel,
   ItalicTextStyleKey,
+  SheetVerticalAlignment,
   StrikethroughTextStyleKey,
   UnderlineTextStyleKey,
 } from '@searsuite/sear-assembly-doc';
@@ -648,6 +649,34 @@ describe('SearCoreEditorAdapter', () => {
     expect(session.hitTest({ type: 'pointerDown', point: { x: 12, y: 22 } })?.target).toBe('text');
     session.dispose();
     editor.dispose();
+  });
+
+  it('places rich cell text at the top, center, or bottom in both render and edit sessions', () => {
+    const baselines = [SheetVerticalAlignment.Top, SheetVerticalAlignment.Center, SheetVerticalAlignment.Bottom].map((verticalAlign) => {
+      const painter = new RecordingRenderContext();
+      const painted = jest.spyOn(painter, 'fillText');
+      const context = { ...createContext(painter, document), verticalAlign };
+      const editor = createSheetEmbeddedSearCoreEditor();
+      editor.initialize(context);
+      const render = editor.createRenderSession(context);
+      const edit = editor.createEditSession(context);
+      try {
+        render.render();
+        const displayed = painted.mock.calls.find(([text]) => text === 'Sheet')![2];
+        painted.mockClear();
+        edit.render(painter);
+        const editing = painted.mock.calls.find(([text]) => text === 'Sheet')![2];
+        return { displayed, editing };
+      } finally {
+        edit.dispose();
+        render.dispose();
+        editor.dispose();
+      }
+    });
+    for (const mode of ['displayed', 'editing'] as const) {
+      expect(baselines[1][mode]).toBeGreaterThan(baselines[0][mode]);
+      expect(baselines[2][mode]).toBeGreaterThan(baselines[1][mode]);
+    }
   });
 
   it('uses the independent embedded Doc font for embedded Doc content', () => {

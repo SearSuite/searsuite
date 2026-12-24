@@ -77,6 +77,7 @@ export class EmbeddedEditorRenderNode<T extends NodeProperties = NodeProperties>
       renderContext,
       defaultFontSize: sheetConfig.sheetCellFontSize,
       defaultFontFamily: sheetConfig.sheetCellFontFamily,
+      get verticalAlign() { return thisNode.properties.verticalAlign; },
       geometry: {
         get cellRect() {
           return layoutRect();

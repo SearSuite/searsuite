@@ -38,7 +38,13 @@ export interface BlockLayoutSnapshot {
 }
 
 /** Vertical positioning strategy for a laid-out document frame. */
-export type DocVerticalAlign = 'top' | 'center';
+export type DocVerticalAlign = 'top' | 'center' | 'bottom';
+
+/** Positions measured content within the remaining vertical space. */
+export function resolveDocVerticalInset(remaining: number, align: DocVerticalAlign): number {
+  if (align === 'top' || remaining <= 0) return 0;
+  return align === 'bottom' ? remaining : remaining / 2;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -250,7 +256,7 @@ export class DocLayoutEngine {
         (height, node, index) => height + this.#blockFlowRegistry.resolve({ node, index, blockCount: doc.length }),
         0,
       );
-    return cellPadding + Math.max(0, (editorHeight - cellPadding * 2 - totalHeight) / 2);
+    return cellPadding + resolveDocVerticalInset(editorHeight - cellPadding * 2 - totalHeight, verticalAlign);
   }
 
   // -----------------------------------------------------------------------

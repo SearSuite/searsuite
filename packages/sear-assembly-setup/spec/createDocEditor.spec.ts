@@ -1,3 +1,4 @@
+import { ReadSheetCellBorderQuery, SheetBorderLineStyle, SheetBorderPreset } from '@searsuite/sear-plugin-cell-border';
 import { getPrimaryDocSelection, isDocTableSelection, DocTableSelectionMode } from '@searsuite/sear-domain-doc';
 import { resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
 import { createDocTextSelectionState, getPrimaryDocTextRange } from '@searsuite/sear-domain-doc';
@@ -14,6 +15,7 @@ import {
   DocCommandBus,
   SheetCommandBus,
   SheetQueryRegistry,
+  ReadSheetCellStyleQuery,
   defineSheetQuery,
   TransactionPipelineCommand,
   LocalActionCommand,
@@ -46,6 +48,8 @@ import {
   RedoDocCommand,
   ReplaceDocTableCellContentsCommand,
   DocTableSheetAdapterPlugin,
+  FormatDocTableCellsCommand,
+  SheetVerticalAlignment,
   SelectAllDocCommand,
   SelectionPlugin,
   SetDocBoldCommand,
@@ -102,6 +106,7 @@ import {
   type DocBlockSelection,
   DocTableAttribute,
   DocTableCellAttribute,
+  DocTableCellFormatAttribute,
   DocTableNodeType,
   ParagraphNode,
   TableNode,
@@ -246,6 +251,10 @@ class RecordingDocRenderContext extends MeasuredHeadlessRenderContext {
 
   public override setFillStyle(fillStyle: string): void {
     this.calls.push({ name: 'setFillStyle', args: [fillStyle] });
+  }
+
+  public override setStrokeStyle(strokeStyle: string): void {
+    this.calls.push({ name: 'setStrokeStyle', args: [strokeStyle] });
   }
 
   public override setFont(font: string): void {
@@ -636,7 +645,7 @@ describe('createDocEditor', () => {
     ] : [
       [cell('A'), cell('B'), cell('C')],
       [cell('D'), cell('E'), cell('F')],
-      [cell('G'), cell('H'), cell('I')],
+      [cell('G'), cell('H'), cell('I', { [DocTableCellAttribute.BackgroundColor]: '#aaddff' })],
     ];
     const table = DocNodeRegistry.create({
       type: DocTableNodeType.Table,
@@ -722,6 +731,40 @@ describe('createDocEditor', () => {
       expect(wide.boxes).toEqual(first.boxes);
       const cursor = core.resolveCursorFromPoint(390, 139, readLayout().layoutCache.snapshot);
       expect(cursor).toEqual({ path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 });
+      const textCaret = container.resolve<DocCursorManager>(DocCursorManager.symbol);
+      const originalCaretY = textCaret.getCursor()!.y;
+      const originalSelection = editor.queries.run(ReadDocSelectionQuery, undefined);
+      editor.commands.run(FormatDocTableCellsCommand, {
+        attribute: DocTableCellFormatAttribute.Fill, fill: '#ffeecc',
+      });
+      editor.commands.run(FormatDocTableCellsCommand, {
+        attribute: DocTableCellFormatAttribute.Border, preset: SheetBorderPreset.Outside,
+        stroke: { color: '#bb2244', style: SheetBorderLineStyle.Dotted },
+      });
+      editor.commands.run(FormatDocTableCellsCommand, {
+        attribute: DocTableCellFormatAttribute.VerticalAlignment, alignment: SheetVerticalAlignment.Bottom,
+      });
+      const styled = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(originalSelection);
+      expect(textCaret.getCursor()!.y).toBeGreaterThan(originalCaretY);
+      expect(boxAt(2, merged ? 1 : 2)?.backgroundColor).toBe('#ffeecc');
+      expect(readBlock().boxes?.filter(({ borderStroke }) => borderStroke).map(({ borderStroke }) => borderStroke))
+        .toEqual(Array(4).fill({ color: '#bb2244', width: 1, dash: [1, 2] }));
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(textCaret.getCursor()!.y).toBe(originalCaretY);
+      editor.commands.run(RedoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(styled);
+      for (let index = 0; index < 3; index++) editor.commands.run(UndoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+
+      if (!merged) {
+        expect(boxAt(2, 2)?.backgroundColor).toBe('#aaddff');
+        editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.Fill, fill: null });
+        expect(boxAt(2, 2)?.backgroundColor).toBeUndefined();
+        editor.commands.run(UndoDocCommand, undefined);
+        expect(boxAt(2, 2)?.backgroundColor).toBe('#aaddff');
+      }
+
       // Oversized rich text can grow its row while the requested dimensions remain persisted.
       const anchor = { path: [0, 2, merged ? 1 : 2, 0, 0], offset: 1 };
       editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor, head: anchor }) });
@@ -1337,6 +1380,30 @@ describe('createDocEditor', () => {
       expect(keyboard.onTab?.(true)).toBe(true);
       expect(sheetView.selection.readActiveCell()).toEqual([1, 1]);
       expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined))).toMatchObject(rectangle);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+
+      const readStyle = () => sheetView.queries.run(ReadSheetCellStyleQuery, [1, 0]);
+      const readBorder = () => sheetView.queries.run(ReadSheetCellBorderQuery, { row: 1, column: 0 });
+      const originalStyle = readStyle();
+      editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.Fill, fill: '#fce8a3' });
+      const stroke = { color: '#bb2244', style: SheetBorderLineStyle.Dashed };
+      editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.Border,
+        preset: SheetBorderPreset.All, stroke });
+      editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.VerticalAlignment,
+        alignment: SheetVerticalAlignment.Bottom });
+      expectRetained();
+      expect(readStyle()).toMatchObject({ fill: '#fce8a3', verticalAlign: SheetVerticalAlignment.Bottom });
+      expect(readBorder()).toMatchObject({ bottom: stroke });
+      const paintedFormat = renderContext.calls.length;
+      editor.commands.run(RenderDocViewportCommand, undefined);
+      expect(renderContext.calls.slice(paintedFormat)).toContainEqual({ name: 'setFillStyle', args: ['#fce8a3'] });
+      expect(renderContext.calls.slice(paintedFormat)).toContainEqual({ name: 'setStrokeStyle', args: ['#bb2244'] });
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(readStyle()).toMatchObject({ verticalAlign: SheetVerticalAlignment.Center });
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(readBorder()).toBeNull();
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(readStyle()).toEqual(originalStyle);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
 
       // Range clipboard actions use the active Sheet while the Doc owns the history.

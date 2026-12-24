@@ -34,6 +34,8 @@ export { MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCe
   ReadDocTableActionsQuery, DocTableActionRegistry, type DocTableActionDefinition, type DocTableActionTarget, type DocTableAction, type DocTableActionSelection } from './blockPlugin/table/DocTableActions';
 export { InsertDocTableRowsAboveCommand, InsertDocTableRowsBelowCommand, DeleteDocTableRowsCommand, InsertDocTableColumnsLeftCommand, InsertDocTableColumnsRightCommand, DeleteDocTableColumnsCommand } from './blockPlugin/table/DocTableAxisActions';
 export * from './blockPlugin/tableSheetAdapter/DocTableSheetAdapterPlugin';
+export { FormatDocTableCellsCommand, ReadDocTableCellAlignmentQuery, diffDocTableCellFormat, SheetVerticalAlignment,
+  type DocTableCellFormatInput, type SheetCellFill, type SheetBorderPreset, type SheetBorderStroke } from './blockPlugin/table/DocTableCellFormats';
 export * from './commands/DocEditingCommands';
 export * from './inlinePlugin/bold/BoldTextStylePlugin';
 export * from './inlinePlugin/softBreak/SoftBreakPlugin';

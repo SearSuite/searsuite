@@ -329,3 +329,5 @@ export { BoardNestedView } from './board/runtimePlugin/board/BoardNestedView';
 export { BoardSelectionView } from './board/runtimePlugin/selection/BoardSelectionView';
 export * from './board/runtimePlugin/selection/BoardSelectionCommands';
 export { BoardResizeCorner } from './board/runtimePlugin/selection/BoardSelectionGeometry';
+
+export { ReadRenderedDocTableCellAlignmentQuery } from './doc/runtimePlugin/table/DocTableView';

@@ -1,3 +1,4 @@
+import { FormatDocTableCellsCommand, ReadDocTableCellAlignmentQuery, SheetVerticalAlignment, planDocTableCellFormat, readDocTableCellAlignment } from './DocTableCellFormats';
 import { DocBlockInteractionRegistry } from '../../blockInteraction/DocBlockInteractionRegistry';
 import { registerStandardDocBlockActions } from '../../blockInteraction/DocBlockEditingPlugin';
 import { DocCommandBus, createAxisReorderPlan, defineDocCommand, type DocCommandResult, type DocQueryRegistry, type SheetMoveAxisInput } from '@searsuite/sear-assembly-commands';
@@ -6,6 +7,8 @@ import {
   DocNodeRegistry,
   DocSelectionRegistry,
   DocTableAttribute,
+  DocTableCellAttribute,
+  DocTableCellFormatAttribute,
   DocTableSelectionMode,
   DocSelectionType,
   getPrimaryDocSelection,
@@ -166,6 +169,31 @@ export class TablePlugin extends DocPlugin<null> {
 
   public registerCommands(commands: DocCommandBus): void {
     commands.register(InsertDocTableCommand, this.#createInsertTableCommand.bind(this));
+    commands.register(FormatDocTableCellsCommand, (input) => ({
+      id: FormatDocTableCellsCommand.id,
+      execute: () => {
+        const target = this.#actionTarget();
+        const pipeline = new Pipeline(FormatDocTableCellsCommand.id);
+        const change = target && planDocTableCellFormat(target, input);
+        if (!target) return { pipeline };
+        const { input: editor } = this.#requireRuntime().document;
+        const path = [...target.selection.tablePath];
+        const transaction = editor.createTransaction((tr) => {
+          if (change) tr.updateAttrs(path, input.attribute, change.data, change.previous);
+          // A fill operation also clears the cell-local color previously read by native tables.
+          if (input.attribute === DocTableCellFormatAttribute.Fill) {
+            for (const { row, childIndex } of target.cells) {
+              const previous = target.table.content[row].content[childIndex].attrs[DocTableCellAttribute.BackgroundColor];
+              if (previous !== undefined)
+                tr.updateAttrs([...path, row, childIndex], DocTableCellAttribute.BackgroundColor, undefined, previous);
+            }
+          }
+          return tr;
+        });
+        if (transaction.operations.length) pipeline.addTransaction(FormatDocTableCellsCommand.id, transaction);
+        return { pipeline };
+      },
+    }));
     commands.register(NavigateDocTableTabCommand, ({ backward }) => ({
       id: NavigateDocTableTabCommand.id,
       execute: () => {
@@ -244,6 +272,10 @@ export class TablePlugin extends DocPlugin<null> {
   }
 
   public registerQueries(queries: DocQueryRegistry): void {
+    queries.register(ReadDocTableCellAlignmentQuery, (defaultAlignment = SheetVerticalAlignment.Center) => {
+      const target = this.#actionTarget();
+      return target && readDocTableCellAlignment(target, defaultAlignment);
+    });
     queries.register(PreviewDocTableGridQuery, (request) => {
       const runtime = this.#requireRuntime();
       const table = runtime.document.input.session.pendingDoc[request.tableIndex];

@@ -214,7 +214,7 @@ export class SearCoreEditorRuntime {
           minHeight: context.geometry.cellRect.height,
           padding: this.padding,
           fitContentWidth: false,
-          verticalAlign: 'center',
+          verticalAlign: context.verticalAlign ?? 'center',
           font,
           compositionFont,
           cursorVisible,

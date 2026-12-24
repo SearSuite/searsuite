@@ -13,6 +13,6 @@ export {
 export { CellBorderError } from './CellBorderValidation';
 export { BorderLinePaint } from './BorderLinePaint';
 export { SheetCellBorderPlugin, type SheetCellBorderPluginState } from './sheetPlugin/cellBorder/SheetCellBorderPlugin';
-export { SetRangeCellBorderCommand, type SheetSetRangeCellBorderInput } from './SheetCellBorderCommands';
+export { SetRangeCellBorderCommand, createSetRangeCellBorderOperations, type SheetSetRangeCellBorderInput } from './SheetCellBorderCommands';
 export { ReadSheetCellBorderQuery } from './SheetCellBorderQueries';
 export { SheetCellBorderFieldKey, readSheetCellBorders } from './SheetCellBorderDataField';

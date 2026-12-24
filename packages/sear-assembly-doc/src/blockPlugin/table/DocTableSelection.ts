@@ -1,4 +1,4 @@
-import { sliceDocTableAxis } from './DocTableStructure';
+import { sliceDocTableAxis, projectDocTableCellFormats } from './DocTableStructure';
 import { planDocTableSelectionPaste } from './planDocTableSelectionPaste';
 import {
   cloneRichDocument,
@@ -273,6 +273,13 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
     const columnSizes = sliceDocTableAxis(attrs[DocTableAttribute.ColumnWidths], start[1], end[1]);
     if (rowSizes) attrs[DocTableAttribute.RowHeights] = rowSizes;
     if (columnSizes) attrs[DocTableAttribute.ColumnWidths] = columnSizes;
+    for (const { attribute, next } of projectDocTableCellFormats(attrs,
+      [grid.rows.length, grid.columns], [end[0] - start[0] + 1, end[1] - start[1] + 1],
+      (row) => row >= start[0] && row <= end[0] ? row - start[0] : undefined,
+      (column) => column >= start[1] && column <= end[1] ? column - start[1] : undefined)) {
+      if (next) attrs[attribute] = next;
+      else delete attrs[attribute];
+    }
     const fragment = { ...table, attrs, content: rows } as RichDocNode;
     return { blocks: cloneRichDocument([fragment]), plainText: tablePlainText(fragment) };
   },

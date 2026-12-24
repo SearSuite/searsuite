@@ -1,6 +1,7 @@
 export {
   DocTableAttribute,
   DocTableCellAttribute,
+  DocTableCellFormatAttribute,
   DocTableNodeType,
   type NodeSchema,
   type ReadonlyDocNodeSchema,

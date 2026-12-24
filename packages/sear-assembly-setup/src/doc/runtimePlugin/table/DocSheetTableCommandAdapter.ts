@@ -1,3 +1,4 @@
+import { applyDocSheetFormatProjections } from '../../../sheet/embedded/DocEmbeddedSheetFormats';
 import { MoveRowsCommand, MoveColumnsCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { DocSelectionType, DocSelectionUpdateMode, createDocTextSelectionState, getPrimaryDocSelection, isDocTextSelection, DocTableSelectionMode, docPathsEqual, isDocTableSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
@@ -5,11 +6,11 @@ import { SheetAdditionalSelectionMode, type SheetSelectionProjection } from '@se
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand, ReadSheetAxisDimensionsQuery, SheetResizeAxis } from '@searsuite/sear-plugin-resize';
-import { createTableAxisDimensions, convertDocTableToSheet, resolveDocTableSelectionRange, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
+import { createTableAxisDimensions, convertDocTableToSheet, diffDocTableCellFormat, resolveDocTableSelectionRange, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
 import { SheetChangesObservation, type SheetChangesEvent } from '@searsuite/sear-assembly-sheet-kernel';
 import { ApplySheetCellProjectionsCommand, SheetDataPlugin, type SheetCellProjectionInput } from '@searsuite/sear-plugin-sheet-data';
 import { CellType } from '@searsuite/sear-domain-cell-types';
-import { DocTableAttribute, DocTableNodeType, readTableCellSpan, type TableAttrs, type TableAxisCSR } from '@searsuite/sear-domain-doc';
+import { DocTableAttribute, DocTableCellFormatAttribute, DocTableNodeType, readTableCellSpan, type TableAttrs, type TableAxisCSR } from '@searsuite/sear-domain-doc';
 import { RichDocOTActionName, MatrixTransactionOT, isUpdateCellOperation, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type Point } from '@searsuite/sear-foundation-rect';
@@ -47,7 +48,7 @@ export class DocSheetTableCommandAdapter {
 
   public constructor(table: DocTableViewNode, private readonly sheetHost: EmbeddedSheetHost) {
     const data = convertDocTableToSheet(table);
-    this.#editor = createDocEmbeddedSearCoreEditor(data);
+    this.#editor = createDocEmbeddedSearCoreEditor({ ...data, tableAttrs: table.attrs as TableAttrs | undefined });
     this.#shape = [data.sheetMatrix.shape[0], data.sheetMatrix.shape[1]];
     this.#sourceAddresses = data.cellAddresses;
     for (const [row, columns] of data.cellAddresses) {
@@ -326,11 +327,17 @@ export class DocSheetTableCommandAdapter {
     if (!this.#view || table.type !== DocTableNodeType.Table) return false;
     const updates = new Map<Point, readonly DocTableViewNode[] | undefined>();
     const axes = new Set<DocTableAttribute.RowHeights | DocTableAttribute.ColumnWidths>();
+    const formats = new Set<DocTableCellFormatAttribute>();
     for (const ot of operations) {
       const [, row, column, child] = ot.p;
       if (ot.p.length === 2 && RichDocOTActionName.UpdateAttrs in ot &&
         (row === DocTableAttribute.RowHeights || row === DocTableAttribute.ColumnWidths)) {
         axes.add(row);
+        continue;
+      }
+      if (ot.p.length === 2 && RichDocOTActionName.UpdateAttrs in ot &&
+        Object.values(DocTableCellFormatAttribute).includes(row as DocTableCellFormatAttribute)) {
+        formats.add(row as DocTableCellFormatAttribute);
         continue;
       }
       if (typeof row !== 'number' || typeof column !== 'number') return false;
@@ -347,6 +354,14 @@ export class DocSheetTableCommandAdapter {
     }
     for (const axis of axes) {
       if (!this.#updateSheetAxis(axis, (table.attrs as TableAttrs | undefined)?.[axis])) return false;
+    }
+    if (formats.size) {
+      const before = previous.attrs as TableAttrs | undefined;
+      const after = table.attrs as TableAttrs | undefined;
+      this.#view.commands.run(applyDocSheetFormatProjections, [...formats].map((attribute) => ({
+        attribute,
+        operations: diffDocTableCellFormat(before?.[attribute], after?.[attribute], [...this.#shape]),
+      })));
     }
     this.#updateSheetCells([...updates].map(([[row, column], content]) => ({ row, column, content })));
     return true;

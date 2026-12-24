@@ -1,8 +1,7 @@
 import { type DocEditor } from '@searsuite/sear-assembly-commands';
-import { type IncrementalRenderPolicyLimitsConfig } from '@searsuite/sear-assembly-config';
+import { type DocConfig, type IncrementalRenderPolicyLimitsConfig } from '@searsuite/sear-assembly-config';
 import { type DocPlugin, type DocPluginImplementation } from '@searsuite/sear-assembly-doc';
 import { type DocDocumentState, type DocSessionState } from '@searsuite/sear-assembly-doc-kernel';
-import { type DocVerticalAlign } from '@searsuite/sear-domain-editor';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { RenderContext } from '@searsuite/sear-render-context';
@@ -88,7 +87,7 @@ export interface DocEditorConfiguration {
   /** Guardrails used when deciding whether document block raster reuse should run for a frame. */
   incrementalRenderPolicyLimits?: IncrementalRenderPolicyLimitsConfig;
   /** Vertical positioning used by standalone document layout; defaults to top. */
-  verticalAlign?: DocVerticalAlign;
+  verticalAlign?: DocConfig['docVerticalAlign'];
   /**
    * Resolves the editable content rectangle from the current logical viewport after display zoom.
    * Hosts use this to add page margins, rulers, or chrome without changing core document layout.

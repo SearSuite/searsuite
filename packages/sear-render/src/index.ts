@@ -134,3 +134,5 @@ export * from './sheet/cellEditor/computeCellEditorOverflowLeftX';
 export * from './sheet/cellEditor/SheetCellEditorGeometry';
 export * from './sheet/cellEditor/SheetCellEditorView';
 export * from './sheet/cellEditor/SheetCellEditorViewCommands';
+
+export { projectGridBorderLines } from './sheet/border/projectGridBorderLines';

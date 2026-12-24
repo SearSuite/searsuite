@@ -1,5 +1,14 @@
 import { type RichTextInlineStyle } from './RichTextInlineStyleRegistry';
 
+/** Paint parameters for a resolved, axis-aligned border segment. */
+export interface RichTextBorderStroke {
+  readonly color: string;
+  readonly width: number;
+  readonly dash: readonly number[];
+  readonly double?: boolean;
+  readonly slanted?: boolean;
+}
+
 /** A block-local box surrounding laid-out rich text, independent of a drawing backend. */
 export interface RichTextBlockBox {
   /** Optional content container path for navigation within this layout box. */
@@ -11,6 +20,8 @@ export interface RichTextBlockBox {
   readonly backgroundColor?: string;
   readonly borderColor?: string;
   readonly borderWidth?: number;
+  /** Draws a segment from the top-left to the bottom-right of this box. */
+  readonly borderStroke?: RichTextBorderStroke;
   /** Interprets borderWidth in host-view units when enabled, independent of document zoom. */
   readonly borderWidthInViewUnits?: boolean;
   /** Omitted edges are enabled; adjacent boxes can assign a shared edge to one owner. */

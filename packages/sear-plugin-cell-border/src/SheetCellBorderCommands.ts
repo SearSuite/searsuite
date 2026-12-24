@@ -34,16 +34,21 @@ export function registerCellBorderCommands(
 ): void {
   commands.register(SetRangeCellBorderCommand, (input) => {
     const matrix = read();
-    const operations = planSheetRangeCellUpdates(
-      input.borders,
-      (row, column) => matrix.getItem(row, column),
-      (entry, getItem) => {
-        assertBorderPreset(entry.preset);
-        assertBorderStroke(entry.stroke);
-        const range = normalizeBorderRange(entry, matrix.shape);
-        return planCellBorders({ shape: matrix.shape, getItem }, range, entry.preset, entry.stroke);
-      },
-    );
+    const operations = createSetRangeCellBorderOperations(input, matrix);
     return new TransactionPipelineCommand(SetRangeCellBorderCommand.id, createSheetTransaction(target, operations));
   });
+}
+
+/** Plans the same border transaction for Sheet and other table owners. */
+export function createSetRangeCellBorderOperations(input: SheetSetRangeCellBorderInput, matrix: CellBorderMatrix) {
+  return planSheetRangeCellUpdates(
+    input.borders,
+    (row, column) => matrix.getItem(row, column),
+    (entry, getItem) => {
+      assertBorderPreset(entry.preset);
+      assertBorderStroke(entry.stroke);
+      const range = normalizeBorderRange(entry, matrix.shape);
+      return planCellBorders({ shape: matrix.shape, getItem }, range, entry.preset, entry.stroke);
+    },
+  );
 }

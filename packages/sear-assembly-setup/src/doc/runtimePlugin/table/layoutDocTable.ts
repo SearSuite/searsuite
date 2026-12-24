@@ -1,5 +1,14 @@
+import { type CSRMatrixData } from '@searsuite/sear-foundation-common';
+import { CSRMatrix } from '@searsuite/sear-domain-matrix';
+import { resolveDocVerticalInset } from '@searsuite/sear-domain-editor';
+import { BorderLinePaint, CellBorderMatrix, type SheetCellBorder } from '@searsuite/sear-plugin-cell-border';
+import { type SheetCellFill } from '@searsuite/sear-plugin-cell-fill';
+import { projectGridBorderLines } from '@searsuite/sear-render';
 import {
   DocTableAttribute,
+  DocTableCellAttribute,
+  DocTableCellFormatAttribute,
+  findDocTableGridCell,
   resolveDocTableGrid,
   type DocTableGrid,
   type DocTableColumnRange,
@@ -8,7 +17,7 @@ import {
   type RichTextBlockBox,
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
-import { createTableAxisDimensions } from '@searsuite/sear-assembly-doc';
+import { createTableAxisDimensions, SheetVerticalAlignment } from '@searsuite/sear-assembly-doc';
 import { type DocBlockContentLayout, type DocBlockLayoutInput } from '../../DocBlockLayoutRegistry';
 import { horizontalScrollbarHeight } from '@searsuite/sear-render-node';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
@@ -17,6 +26,8 @@ import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 export const nativeDocTableHeaderHeight = defaultSheetConfig.sheetOffsetY;
 /** Minimum row height when the native table has no explicit row size. */
 export const nativeDocTableDefaultRowHeight = 32;
+/** Native rich-text cells start at the top unless the document specifies an alignment. */
+export const nativeDocTableDefaultVerticalAlignment = SheetVerticalAlignment.Top;
 /** Default text inset used by native table cells. */
 export const nativeDocTableCellPadding = 8;
 /** Default border color of native table cells. */
@@ -42,6 +53,11 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
   const columns = columnData ? logicalColumns : Math.max(1, logicalColumns);
   const defaultRowHeight = nativeDocTableDefaultRowHeight;
   const rowSizes = rowData && createTableAxisDimensions(rowData, placements.length, defaultRowHeight);
+  const shape: [number, number] = [placements.length, logicalColumns];
+  const fillData = attrs[DocTableCellFormatAttribute.Fill] as CSRMatrixData<SheetCellFill> | undefined;
+  const alignmentData = attrs[DocTableCellFormatAttribute.VerticalAlignment] as CSRMatrixData<SheetVerticalAlignment> | undefined;
+  const fills = fillData && new CSRMatrix(fillData, shape);
+  const alignments = alignmentData && new CSRMatrix(alignmentData, shape);
   const availableWidth = Math.max(0, input.width);
   const columnWidth = availableWidth / Math.max(1, columns);
   const columnSizes = columnData && createTableAxisDimensions(columnData, columns, columnWidth);
@@ -98,14 +114,17 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
   measuredRows.forEach((measured, rowIndex) => {
     for (const { cell, path, layout } of measured) {
       const box = cellBox(cell, rowIndex, cell.endRow);
-      const backgroundColor = input.node.content[rowIndex].content[cell.childIndex].attrs['backgroundColor'];
+      const backgroundColor = fills?.getItem(rowIndex, cell.start)
+        ?? input.node.content[rowIndex].content[cell.childIndex].attrs[DocTableCellAttribute.BackgroundColor];
+      const alignment = alignments?.getItem(rowIndex, cell.start) ?? nativeDocTableDefaultVerticalAlignment;
+      const contentY = box.y + resolveDocVerticalInset(box.height - layout.height, alignment);
       boxes.push({
         ...box,
         contentPath: [...input.path, ...path],
         ...(typeof backgroundColor === 'string' && backgroundColor ? { backgroundColor } : {}),
       });
-      for (const line of layout.lines) lines.push({ ...line, x: box.x + line.x, y: box.y + line.y });
-      for (const child of layout.boxes ?? []) boxes.push({ ...child, x: box.x + child.x, y: box.y + child.y });
+      for (const line of layout.lines) lines.push({ ...line, x: box.x + line.x, y: contentY + line.y });
+      for (const child of layout.boxes ?? []) boxes.push({ ...child, x: box.x + child.x, y: contentY + child.y });
     }
     const { gaps, end } = placements[rowIndex];
     for (const gap of gaps) boxes.push(cellBox(gap, rowIndex, rowIndex + 1));
@@ -121,6 +140,27 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
       }
     }
   });
+
+  const borderData = attrs[DocTableCellFormatAttribute.Border] as CSRMatrixData<SheetCellBorder> | undefined;
+  if (borderData?.data.length) {
+    const borders = new CellBorderMatrix(borderData, shape);
+    const strokes = projectGridBorderLines(borders,
+      { startRow: 0, startCol: 0, endRow: shape[0] - 1, endCol: shape[1] - 1 },
+      (row, column) => ({
+        x: columnBoundary(column), y: rowTops[row],
+        width: columnBoundary(column + 1) - columnBoundary(column), height: rowTops[row + 1] - rowTops[row],
+      }),
+      (row, column) => {
+        const cell = hasSpans && findDocTableGridCell(grid, row, column);
+        return cell ? [[cell.row, cell.start], [cell.endRow - 1, cell.end - 1]] : undefined;
+      });
+    for (const { line, stroke } of strokes) {
+      boxes.push({
+        x: line.x1, y: line.y1, width: line.x2 - line.x1, height: line.y2 - line.y1,
+        borderStroke: { color: stroke.color, ...BorderLinePaint[stroke.style] },
+      });
+    }
+  }
 
   const contentHeight = placements.length ? rowTops[placements.length] : contentTop + defaultRowHeight;
   return {
@@ -156,9 +196,9 @@ export function layoutDocTableRow(input: DocBlockLayoutInput): DocBlockContentLa
       borderWidthInViewUnits: true,
       // The preceding cell/row owns each internal edge.
       borderEdges: { left: column === 0, top: input.path.at(-1) === 0 },
-      ...(input.node.content[column]?.attrs['backgroundColor'] &&
-      typeof input.node.content[column].attrs['backgroundColor'] === 'string'
-        ? { backgroundColor: input.node.content[column].attrs['backgroundColor'] }
+      ...(input.node.content[column]?.attrs[DocTableCellAttribute.BackgroundColor] &&
+      typeof input.node.content[column].attrs[DocTableCellAttribute.BackgroundColor] === 'string'
+        ? { backgroundColor: input.node.content[column].attrs[DocTableCellAttribute.BackgroundColor] }
         : {}),
     });
   }

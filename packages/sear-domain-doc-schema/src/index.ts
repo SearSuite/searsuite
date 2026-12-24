@@ -50,6 +50,13 @@ export enum DocTableAttribute {
   ColumnWidths = 'columnWidths',
 }
 
+/** Sparse format fields indexed by logical table row and column. */
+export enum DocTableCellFormatAttribute {
+  Fill = 'cellFills',
+  Border = 'cellBorders',
+  VerticalAlignment = 'cellVerticalAlignments',
+}
+
 /** JSON representation of the one-row CSR matrices used for Sheet dimensions. */
 export interface TableAxisCSR extends CSRMatrixData<number> {
   /** Matrix shape, with one matrix row and one column per logical table row or column. */
@@ -59,7 +66,7 @@ export interface TableAxisCSR extends CSRMatrixData<number> {
 }
 
 /** Persisted table dimensions, independent of the selected table renderer. */
-export interface TableAttrs extends Record<string, unknown> {
+export interface TableAttrs extends Record<string, unknown>, Partial<Record<DocTableCellFormatAttribute, CSRMatrixData<unknown>>> {
   /** Number of logical rows. */
   [DocTableAttribute.Rows]?: number;
   /** Number of logical columns. */
@@ -70,10 +77,11 @@ export interface TableAttrs extends Record<string, unknown> {
   [DocTableAttribute.ColumnWidths]?: TableAxisCSR;
 }
 
-/** Persisted attribute keys for the logical span of a table cell. */
+/** Persisted attribute keys of a table cell. */
 export enum DocTableCellAttribute {
   RowSpan = 'rowspan',
   ColumnSpan = 'colspan',
+  BackgroundColor = 'backgroundColor',
 }
 
 /** Persisted attributes of a table cell, including its logical span. */
@@ -82,6 +90,7 @@ export interface TableCellAttrs extends Record<string, unknown> {
   [DocTableCellAttribute.RowSpan]?: number;
   /** Number of logical columns occupied, including the anchor column. Defaults to 1. */
   [DocTableCellAttribute.ColumnSpan]?: number;
+  [DocTableCellAttribute.BackgroundColor]?: string;
 }
 
 /** A table cell stores content once, at the top-left anchor of its span. */

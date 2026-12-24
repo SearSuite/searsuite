@@ -53,6 +53,7 @@ export function registerSheetVerticalAlignmentCommand(
 export function createSetRangeVerticalAlignmentOperations(
   input: SheetSetRangeVerticalAlignmentInput,
   dataSource: SheetVerticalAlignmentReader,
+  implicitAlignment: SheetVerticalAlignment | null = SheetVerticalAlignment.Center,
 ): UpdateCellOTOperation<SheetVerticalAlignment>[] {
   return planSheetRangeCellUpdates(
     input.alignments,
@@ -60,7 +61,7 @@ export function createSetRangeVerticalAlignmentOperations(
     (entry, read) => {
       assertSheetVerticalAlignment(entry.verticalAlignment);
       const range = normalizeSheetCommandRange(entry, dataSource);
-      const value = entry.verticalAlignment === SheetVerticalAlignment.Center ? null : entry.verticalAlignment;
+      const value = entry.verticalAlignment === implicitAlignment ? null : entry.verticalAlignment;
       const operations: UpdateCellOTOperation<SheetVerticalAlignment>[] = [];
       forEachSheetCommandCell(range, (row, column) => {
         operations.push(createUpdateCellOTOperation([row, column], value, read(row, column)));

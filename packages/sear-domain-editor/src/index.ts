@@ -21,7 +21,7 @@ export {
 } from './DocBlockRenderDebugSnapshot';
 export { DocBlockIndex, type DocBlockMetrics } from './DocBlockIndex';
 export { DocLayoutCache, type DocBlockLayout, type DocLayoutRect } from './DocLayoutCache';
-export { DocLayoutEngine, type BlockLayoutSnapshot, type DocVerticalAlign } from './DocLayoutEngine';
+export { DocLayoutEngine, resolveDocVerticalInset, type BlockLayoutSnapshot, type DocVerticalAlign } from './DocLayoutEngine';
 export { DocPageMap, type DocPageLayout } from './DocPageMap';
 export { computeViewportRange, type DocViewportRange, type DocViewportScrollSource } from './DocViewportRange';
 export { DocViewportWindow } from './DocViewportWindow';
