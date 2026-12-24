@@ -40,6 +40,16 @@ export interface DocTableGrid {
   readonly hasSpans: boolean;
 }
 
+/** Finds the source cell covering a logical slot, including the covered portion of a merged cell. */
+export function findDocTableGridCell(grid: DocTableGrid, row: number, column: number): DocTableGridCell | undefined {
+  if (row < 0 || row >= grid.rows.length || column < 0 || column >= grid.columns) return undefined;
+  for (let sourceRow = row; sourceRow >= (grid.hasSpans ? 0 : row); sourceRow--) {
+    const cell = grid.rows[sourceRow].cells.find(({ start, end, endRow }) => start <= column && column < end && row < endRow);
+    if (cell) return cell;
+  }
+  return undefined;
+}
+
 /** Resolves logical cell coordinates without expanding merged spans to individual slots. */
 export function resolveDocTableGrid(table: ReadonlyDocNodeSchema): DocTableGrid {
   if (table.type !== DocTableNodeType.Table) throw new SearError('Expected a document table.');

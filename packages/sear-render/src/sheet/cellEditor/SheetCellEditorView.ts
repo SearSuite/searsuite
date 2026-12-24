@@ -255,7 +255,8 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
   #handleEditorEscapeKey(): void {
     this.#commands!.run(HandleFormulaBarKeyCommand, { action: 'escape' });
   }
-  #handleEditorTabKey(shiftKey: boolean): void {
+  /** Commits and navigates through the shared Sheet editing command. */
+  public navigateTab(shiftKey: boolean): void {
     this.#commands!.run(HandleFormulaBarKeyCommand, {
       action: 'tab',
       shiftKey,
@@ -405,7 +406,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
       onFillDown: () => {},
       onFillRight: () => {},
       onCopyFormulaAbove: () => {},
-      onTab: this.#handleEditorTabKey.bind(this),
+      onTab: this.navigateTab.bind(this),
       onSelectAll: this.#handleEditorSelectAllKey.bind(this),
       onSoftEnter: this.#handleEditorSoftEnterKey.bind(this),
       onToggleBold: () => this.handleDocumentInput({ kind: 'keyDown', key: 'b', ctrlKey: true }),

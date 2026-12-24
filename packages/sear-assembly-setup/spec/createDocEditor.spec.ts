@@ -700,6 +700,18 @@ describe('createDocEditor', () => {
       const firstCell = { path: [0, 0, 0, 0, 0], offset: 0 };
       editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: firstCell, head: firstCell }) });
       expect(readBlock().horizontalViewport?.offsetX).toBe(0);
+      const { onTab } = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).createKeyboardHandlers();
+      const primarySelection = () => getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined));
+      expect(onTab?.(false)).toBe(true);
+      const nextCell = { path: [0, 0, 1, 0, 0], offset: 0 };
+      expect(primarySelection()).toMatchObject({ type: DocSelectionType.Text, anchor: nextCell, head: nextCell });
+      if (merged) expect(readBlock().horizontalViewport?.offsetX).toBeGreaterThan(0);
+      expect(onTab?.(true)).toBe(true);
+      expect(primarySelection()).toMatchObject({ type: DocSelectionType.Text, anchor: firstCell, head: firstCell });
+      const paragraph = { path: [1, 0], offset: 0 };
+      editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: paragraph, head: paragraph }) });
+      expect(onTab?.(false)).toBe(false);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: lastCell, head: lastCell }) });
       expect(readBlock().horizontalViewport?.offsetX).toBeGreaterThan(0);
       expect(container.resolve<DocCursorManager>(DocCursorManager.symbol).getCursor()?.x).toBeLessThanOrEqual(150);
@@ -831,6 +843,14 @@ describe('createDocEditor', () => {
       expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
       pointer('mousemove', 30, 40);
       expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
+      expect(onTab?.(false)).toBe(true);
+      expect(primarySelection()).toMatchObject({ activeCell: { row: 0, column: 0 } });
+      expect(onTab?.(true)).toBe(true);
+      expect(primarySelection()).toMatchObject({ activeCell: { row: 1, column: 2 } });
+      expect(readSelection()).toMatchObject({ start: [0, 0], end: [1, 2] });
+      expect(readBlock().horizontalViewport?.offsetX).toBe(150);
+      expect(onTab?.(false)).toBe(true);
+      expect(readBlock().horizontalViewport?.offsetX).toBe(0);
 
       // Moving across the table boundary creates one group containing table and document text.
       pointer('mousedown', 30, 40);
@@ -1300,6 +1320,25 @@ describe('createDocEditor', () => {
         });
       };
 
+      expect(keyboard.onTab?.(false)).toBe(false); // A paragraph leaves Tab to native focus traversal.
+      select(215, 24, [51, 25, 198, 22]);
+      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(sheetView.selection.readActiveCell()).toEqual([0, 2]);
+      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(sheetView.selection.readActiveCell()).toEqual([0, 2]);
+      expect(keyboard.onTab?.(true)).toBe(true);
+      expect(sheetView.selection.readActiveCell()).toEqual([0, 0]);
+      const rectangle = { anchor: { row: 1, column: 0 }, head: { row: 1, column: 1 } };
+      sheetView.commands.run(SelectRangeCommand, { anchor: [1, 0], focus: [1, 1] });
+      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(sheetView.selection.readActiveCell()).toEqual([1, 0]);
+      expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined)))
+        .toMatchObject({ ...rectangle, activeCell: { row: 1, column: 0 } });
+      expect(keyboard.onTab?.(true)).toBe(true);
+      expect(sheetView.selection.readActiveCell()).toEqual([1, 1]);
+      expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined))).toMatchObject(rectangle);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+
       // Range clipboard actions use the active Sheet while the Doc owns the history.
       select(65, 60, [51, 49, 98, 22]);
       const clipboard = bindings.getEmbeddedInputOwner()!.clipboard!;
@@ -1390,7 +1429,8 @@ describe('createDocEditor', () => {
       }
       // Only the commit writes to the source, including the merged anchor.
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
-      keyboard.onEnter?.(false);
+      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(sheetView.selection.readActiveCell()).toEqual([0, 2]);
       expect(cursor.apply).toHaveBeenLastCalledWith(CursorToken.Cell);
       expectRetained();
       const committed = editor.queries.run(ReadDocDocumentQuery, undefined);

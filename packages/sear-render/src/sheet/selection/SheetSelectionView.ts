@@ -1,6 +1,6 @@
 import { readSheetGeometry, type SheetGeometryFields } from '@searsuite/sear-domain-sheet';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { SheetSelectionPlugin, NavigateSheetSelectionCommand } from '@searsuite/sear-plugin-selection';
+import { SheetSelectionPlugin, NavigateSheetSelectionCommand, NavigateSheetTabCommand } from '@searsuite/sear-plugin-selection';
 import { SheetCommandEffectRegistry } from '@searsuite/sear-assembly-commands';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
@@ -652,7 +652,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
         onArrowUp: this.#handleSelectionArrowUp.bind(this),
         onArrowLeft: this.#handleSelectionArrowLeft.bind(this),
         onArrowRight: this.#handleSelectionArrowRight.bind(this),
-        onTab: this.#handleSelectionTabKey.bind(this),
+        onTab: (backward) => { this.#commands!.run(NavigateSheetTabCommand, { backward }); },
         onFillDown: () => this.#fillSelectionFromEdge('down'),
         onFillRight: () => this.#fillSelectionFromEdge('right'),
         onCopyFormulaAbove: () => this.#copyFormulaFromAbove(),
@@ -914,36 +914,6 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   #handleSelectionArrowRight(shiftKey: boolean, metaKey: boolean): void {
     this.#commands!.run(NavigateSheetSelectionCommand, { direction: SelectionMoveDirection.Right, shiftKey, metaKey });
-  }
-
-  #handleSelectionTabKey(shiftKey: boolean): void {
-    const state = this.#owner.readSelectionState();
-    const start = state[1].getPoint(0);
-    const end = state[1].getPoint(1);
-    if (start[0] < 0) return;
-    const merge = this.#findMergedSelectionRange(start);
-    const singleMergedCell =
-      merge &&
-      merge.start[0] === start[0] &&
-      merge.start[1] === start[1] &&
-      merge.end[0] === end[0] &&
-      merge.end[1] === end[1];
-    if ((start[0] === end[0] && start[1] === end[1]) || singleMergedCell) {
-      this.#commands!.run(NavigateSheetSelectionCommand, { direction: shiftKey ? SelectionMoveDirection.Left : SelectionMoveDirection.Right, extendForEntry: !shiftKey });
-      return;
-    }
-    const active = state[0].getPoint(0);
-    let row = active[0];
-    let col = active[1] + (shiftKey ? -1 : 1);
-    if (col > end[1]) {
-      col = start[1];
-      row = row < end[0] ? row + 1 : start[0];
-    } else if (col < start[1]) {
-      col = end[1];
-      row = row > start[0] ? row - 1 : end[0];
-    }
-    const target: Point = [row, col];
-    this.#executeSelectionCommand([...start], [...end], SheetSelectionSource.Keyboard, false, target, target);
   }
 
   #scrollIntoView(

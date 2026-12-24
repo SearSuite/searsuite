@@ -183,7 +183,7 @@ export class DocSheetTableCommandAdapter {
         const ordered = primary ? [...selected.filter((item) => item !== primary), primary] : selected;
         const point = (cell: { row: number; column: number }): Point => [Math.min(cell.row, this.#shape[0] - 1), Math.min(cell.column, this.#shape[1] - 1)];
         return {
-          active: primary?.mode === DocTableSelectionMode.Cells ? point(primary.head) : null,
+          active: primary?.mode === DocTableSelectionMode.Cells ? point(primary.activeCell ?? primary.head) : null,
           ...(primary ? { navigation: { origin: point(primary.anchor),
             cursor: point(primary.head) } } : {}),
           ranges: ordered.flatMap((item) => {
@@ -197,9 +197,13 @@ export class DocSheetTableCommandAdapter {
         if (!host) return;
         const mode = input.additionalSelectionMode === SheetAdditionalSelectionMode.AppendCurrent
           ? DocSelectionUpdateMode.Add : DocSelectionUpdateMode.Replace;
+        const active = input.activeFocus ?? input.activeAnchor;
+        const carriesActiveCell = active && (active[0] !== input.focus[0] || active[1] !== input.focus[1]);
         host.select({ id: '', groupId: '', type: DocSelectionType.Table, tablePath: host.tablePath,
           mode: DocTableSelectionMode.Cells, anchor: { row: input.anchor[0], column: input.anchor[1] },
-          head: { row: input.focus[0], column: input.focus[1] } }, mode);
+          head: { row: input.focus[0], column: input.focus[1] },
+          ...(carriesActiveCell ? { activeCell: { row: active[0], column: active[1] } } : {}),
+        }, mode);
       },
     };
   }

@@ -21,6 +21,7 @@ import {
   TableNode,
   TableRowNode,
   registerTableDocNodes,
+  type DocCellSelectionPoint,
   type RichDocNode,
   type DocTableSelection,
   type DocBlockSelection,
@@ -37,6 +38,7 @@ import {
 } from '../../plugin/DocPluginContracts';
 
 import { docTableSelectionContainer, docTableSelectionDefinition } from './DocTableSelection';
+import { planDocTableTab } from './DocTableTabNavigation';
 import { deleteBackwardCommand, editDocSelection } from '@searsuite/sear-domain-commands';
 import {
   MergeDocTableCellsCommand, UnmergeDocTableCellsCommand, ClearDocTableCellsCommand, DeleteDocTableCommand,
@@ -101,6 +103,11 @@ export interface InsertDocTableInput {
 /** Inserts a table block at the current document position. */
 export const InsertDocTableCommand = defineDocCommand<InsertDocTableInput>('doc.insertTable');
 
+/** Moves the active caret or selection one cell within the focused Doc table. */
+export const NavigateDocTableTabCommand = defineDocCommand<
+  { readonly backward: boolean }, DocCommandResult & { readonly cell?: DocCellSelectionPoint }
+>('doc.table.tab');
+
 /** Contributes table model and insertion command without adding table knowledge to Core. */
 @Injectable()
 export class TablePlugin extends DocPlugin<null> {
@@ -159,6 +166,20 @@ export class TablePlugin extends DocPlugin<null> {
 
   public registerCommands(commands: DocCommandBus): void {
     commands.register(InsertDocTableCommand, this.#createInsertTableCommand.bind(this));
+    commands.register(NavigateDocTableTabCommand, ({ backward }) => ({
+      id: NavigateDocTableTabCommand.id,
+      execute: () => {
+        const { input, nodes } = this.#requireRuntime().document;
+        const { pendingDoc, docSelection } = input.session;
+        const target = planDocTableTab(pendingDoc, nodes, input.selectionRegistry, docSelection, backward);
+        const pipeline = new Pipeline(NavigateDocTableTabCommand.id);
+        if (!target) return { pipeline };
+        if (target.selection === docSelection) return { pipeline, cell: target.cell };
+        pipeline.addTransaction(NavigateDocTableTabCommand.id, input.createTransaction((tr) =>
+          tr.setSelection(target.selection).setMeta('selectionOnly', true)));
+        return { pipeline, cell: target.cell, effects: [{ type: 'reset-caret-blink' }] };
+      },
+    }));
     for (const [axis, command] of [[0, MoveDocTableRowsCommand], [1, MoveDocTableColumnsCommand]] as const) {
       commands.register(command, (input) => ({
         id: command.id,

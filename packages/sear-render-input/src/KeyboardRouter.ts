@@ -77,8 +77,8 @@ export interface KeyboardRouterHandlers {
   onInsertCurrentDate?: () => boolean;
   /** Cmd+; inserts the current time as a static cell value. */
   onInsertCurrentTime?: () => boolean;
-  /** Tab / Shift+Tab - move the active sheet selection horizontally. */
-  onTab?: (shiftKey: boolean) => void;
+  /** Tab / Shift+Tab navigation. Return false to leave the key to the host. */
+  onTab?: (shiftKey: boolean) => boolean | void;
   /** Alt/Option + Enter – insert a line break (soft enter) inside the cell. */
   onSoftEnter?: () => void;
   onZoomIn?: () => void;

@@ -1,6 +1,6 @@
-import { SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
+import { NavigateSheetTabCommand, SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
-import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, type SheetCommandBus, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
+import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, SheetCommandEffectRegistry, type SheetCommandBus, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
@@ -261,6 +261,7 @@ function assembleEmbeddedSheetView(
   container.registerInstance(SheetSelectionView.symbol, selectionView);
   lifecycle.add(() => selectionView.destroyView());
   selectionView.registerCommands(commands);
+  selectionView.registerEffects(container.resolve(SheetCommandEffectRegistry.symbol));
   selectionView.initializeView(editorRuntime);
   for (const { key, config } of selectionView.registerConfig()) configEngine.registerConfig(key, config);
   const cursors = new CursorRegistry(host.platform);
@@ -504,6 +505,12 @@ function assembleEmbeddedSheetView(
 
   return {
     selection,
+    navigateTab(backward: boolean): boolean {
+      if (editing.isEditing()) editingView.navigateTab(backward);
+      else if (selection.readActiveCell()) commands.run(NavigateSheetTabCommand, { backward });
+      else return false;
+      return true;
+    },
     selectionPoint,
     readGridGeometry: () => readEmbeddedSheetGridGeometry(geometry.rowSizes, geometry.columnSizes,
       headerOffset, viewportRect().width, editorViewport.getState().x),

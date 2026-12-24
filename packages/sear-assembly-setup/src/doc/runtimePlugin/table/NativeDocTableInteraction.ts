@@ -2,14 +2,16 @@ import { defineDocCommand, type DocCommandBus } from '@searsuite/sear-assembly-c
 import { Pipeline, type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocKeyboardHandlerScope, DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { docTextPoint, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
-import { createTableAxisDimensions, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, ResizeDocTableCommand, resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
+import { createTableAxisDimensions, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, NavigateDocTableTabCommand, ResizeDocTableCommand, resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
 import { ReadDocCommittedStateQuery, ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import {
   DocTableAttribute,
   DocTableNodeType,
   computeFirstBaselineY,
+  findDocTableGridCell,
   DocSelectionPointType, DocTableSelectionMode,
   isDocTableSelection, isDocTextSelection, getPrimaryDocSelection, type DocTableSelection,
+  type DocCellPosition,
   type DocNodeId,
   type RichDocNode,
   type RichTextBlockBox,
@@ -142,6 +144,21 @@ function headerRects(frame: NativeDocTableFrame, viewport: CoordinatePoint) {
     height: frame.geometry.contentHeight }, viewport.x);
 }
 
+function gridRangeRect(frame: NativeDocTableFrame, start: readonly [number, number], end: readonly [number, number]): PositionRectProps {
+  const { rowBoundaries, columnBoundaries } = frame.geometry;
+  return {
+    x: frame.x + columnBoundaries[start[1]] - frame.offsetX,
+    y: frame.y + rowBoundaries[start[0]],
+    width: columnBoundaries[end[1] + 1] - columnBoundaries[start[1]],
+    height: rowBoundaries[end[0] + 1] - rowBoundaries[start[0]],
+  };
+}
+
+function gridCellRect(frame: NativeDocTableFrame, point: DocCellPosition): PositionRectProps | undefined {
+  const cell = findDocTableGridCell(frame.geometry.grid, point.row, point.column);
+  return cell && gridRangeRect(frame, [cell.row, cell.start], [cell.endRow - 1, cell.end - 1]);
+}
+
 function clip(context: RenderContext, rect: PositionRectProps): void {
   context.beginPath();
   context.rect(rect.x, rect.y, rect.width, rect.height);
@@ -196,6 +213,7 @@ export class NativeDocTableInteraction {
       onError: (error) => runtime.platform.warn('Doc table axis move rejected.', error),
     });
     this.#releaseKeyboard = input.registerKeyboardHandlers({
+      onTab: (backward) => this.#navigateTab(backward),
       onEscape: () => {
         if (this.#drag) {
           this.#dispatch({ phase: NativeTableGesturePhase.CancelResize });
@@ -235,6 +253,27 @@ export class NativeDocTableInteraction {
 
   #dispatch(input: NativeTableGestureInput): void {
     this.runtime.commands.run(handleNativeTableGesture, input);
+  }
+
+  #navigateTab(backward: boolean): boolean {
+    const { commands, queries } = this.runtime;
+    if (this.#drag || this.#axisDrag.preview || !commands.has(NavigateDocTableTabCommand)) return false;
+    const { cell } = commands.run(NavigateDocTableTabCommand, { backward });
+    if (!cell) return false;
+
+    // Doc's caret layout already reveals text. Grid selections use the native table's viewport.
+    const selection = getPrimaryDocSelection(queries.run(ReadDocSelectionQuery, undefined));
+    if (!selection || !isDocTableSelection(selection) || cell.tablePath.length !== 1) return true;
+    const frame = this.#frames().find(({ block }) => block.index === cell.tablePath[0]);
+    const viewport = frame?.block.horizontalViewport;
+    const rect = frame && viewport && gridCellRect(frame, cell);
+    if (frame && viewport && rect) {
+      const left = rect.x - frame.x;
+      const right = left + Math.min(rect.width, viewport.width);
+      const delta = left < 0 ? left : Math.max(0, right - viewport.width);
+      if (delta) this.scrollHorizontal(frame, delta);
+    }
+    return true;
   }
 
   public destroy(): void {
@@ -277,13 +316,7 @@ export class NativeDocTableInteraction {
     const range = resolveDocTableSelectionRange(selection, frame.table, frame.geometry.grid);
     if (!range) return undefined;
     const [start, end] = range.shape;
-    const { rowBoundaries, columnBoundaries } = frame.geometry;
-    const x = frame.x + columnBoundaries[start[1]] - frame.offsetX;
-    const y = frame.y + rowBoundaries[start[0]];
-    return clipPositionRect({
-      x, y, width: columnBoundaries[end[1] + 1] - columnBoundaries[start[1]],
-      height: rowBoundaries[end[0] + 1] - rowBoundaries[start[0]],
-    }, this.#body(frame));
+    return clipPositionRect(gridRangeRect(frame, start, end), this.#body(frame));
   }
 
   #frame(id: DocNodeId): NativeDocTableFrame | undefined {
@@ -630,7 +663,8 @@ export class NativeDocTableInteraction {
     const scroll = this.runtime.scroll.manager.getState();
     const body = this.#body(frame);
     const headers = headerRects(frame, scroll);
-    const ranges = this.#selections(frame).map(({ range }) => range);
+    const selections = this.#selections(frame);
+    const ranges = selections.map(({ range }) => range);
     const { rowBoundaries, columnBoundaries } = frame.geometry;
     const [viewportWidth, viewportHeight] = this.runtime.scroll.manager.getShape();
     const firstRow = axisIndex(rowBoundaries, scroll.y - frame.y);
@@ -716,17 +750,13 @@ export class NativeDocTableInteraction {
       );
     context.restore();
     header(headers.corner, false, { right: rowHeaderRight, bottom: false });
-    for (const range of ranges) {
+    for (const { range, selection } of selections) {
       const [start, end] = range.shape;
-      const rect = {
-        x: frame.x + columnBoundaries[start[1]] - frame.offsetX,
-        y: frame.y + rowBoundaries[start[0]],
-        width: columnBoundaries[end[1] + 1] - columnBoundaries[start[1]],
-        height: rowBoundaries[end[0] + 1] - rowBoundaries[start[0]],
-      };
+      const rect = gridRangeRect(frame, start, end);
+      const active = selection.activeCell && gridCellRect(frame, selection.activeCell);
       context.save();
       clip(context, body);
-      for (const shade of getSheetSelectionShadeRects(rect, null))
+      for (const shade of getSheetSelectionShadeRects(rect, active ?? null))
         fill(context, shade, sheetSelectionColors.defaultBackgroundColor);
       const barThickness = sheetHeaderHighlightPluginConfig.headerHighlightActiveBarThickness;
       const activeBarColor = sheetHeaderHighlightPluginConfig.headerHighlightActiveBorderColor;

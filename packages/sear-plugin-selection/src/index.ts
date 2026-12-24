@@ -43,6 +43,7 @@ export {
   EnsureSelectionVisibleCommand,
   SelectRangeCommand,
   NavigateSheetSelectionCommand,
+  NavigateSheetTabCommand,
   SheetAdditionalSelectionMode,
   type SheetEnsureSelectionVisibleInput,
   type SheetSelectRangeInput,

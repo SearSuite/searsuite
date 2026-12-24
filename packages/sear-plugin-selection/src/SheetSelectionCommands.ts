@@ -76,3 +76,6 @@ export const NavigateSheetSelectionCommand = defineSheetCommand<{
   readonly entryOnly?: boolean;
   readonly historyGroup?: SheetCommandResult['historyGroup'];
 }>('sheet.selection.navigate');
+
+/** Moves the active cell horizontally or cycles it within a selected range. */
+export const NavigateSheetTabCommand = defineSheetCommand<{ readonly backward: boolean }>('sheet.selection.tab');

@@ -84,6 +84,8 @@ export interface DocTableSelection extends BaseDocSelection<DocSelectionType.Tab
   readonly mode: DocTableSelectionMode;
   readonly anchor: DocCellPosition;
   readonly head: DocCellPosition;
+  /** Active cell when keyboard traversal retains a selected range. */
+  readonly activeCell?: DocCellPosition;
 }
 
 /** Logical focus and extension anchor for the current selection group. */

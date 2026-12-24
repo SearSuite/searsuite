@@ -130,6 +130,7 @@ export class DocSheetTableView extends DocView {
         onDelete: () => { if (this.#getActiveTable()?.isEditing()) this.#sendInput({ kind: 'delete', direction: 'backward' }); else runtime.commands.run(DeleteDocBackwardCommand, undefined); },
       },
       keyboard: {
+        onTab: (backward) => this.#navigateTab(backward),
         onEdit: () => this.#runEdit({ type: 'open' }),
         onEnter: () => { if (this.#getActiveTable()?.isEditing()) return this.#finishEdit(true); this.#runEdit({ type: 'open' }); return true; },
         onEscape: () => {
@@ -347,6 +348,17 @@ export class DocSheetTableView extends DocView {
     }
     if (table.isEditing()) table.adapter.publishDraftSelection();
     else table.adapter.finishDraftSelection();
+  }
+
+  #navigateTab(backward: boolean): boolean {
+    const table = this.#getActiveTable();
+    const view = table?.adapter.readView();
+    if (!table || !view?.navigateTab(backward)) return false;
+    if (view.editing.isEditing()) table.adapter.publishDraftSelection();
+    else table.adapter.finishDraftSelection();
+    this.#runtime?.commands.run(refreshSheetTableSelection, undefined);
+    this.#refreshPointer();
+    return true;
   }
 
   #finishEdit(commit: boolean): boolean {

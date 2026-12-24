@@ -79,6 +79,7 @@ import {
   registerSelectionQueries,
   SelectRangeCommand,
   NavigateSheetSelectionCommand,
+  NavigateSheetTabCommand,
   SheetAdditionalSelectionMode,
   type SheetSelectRangeInput,
 } from '../SheetSelectionCommands';
@@ -380,6 +381,35 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     metaKey: boolean = false,
   ): void {
     this.#commands?.run(NavigateSheetSelectionCommand, { direction, shiftKey, metaKey });
+  }
+
+  #navigateTab(commands: SheetCommandBus, backward: boolean): void {
+    const [activeCell, range] = this.readSelectionState();
+    const start = range.getPoint(0);
+    const end = range.getPoint(1);
+    const [activeRow, activeCol] = activeCell.getPoint(0);
+    if (start[0] < 0 || activeRow < 0) return;
+    const merge = this.#findMergedSelectionRange(start);
+    const singleMergedCell = merge && merge.start[0] === start[0] && merge.start[1] === start[1] &&
+      merge.end[0] === end[0] && merge.end[1] === end[1];
+    if ((start[0] === end[0] && start[1] === end[1]) || singleMergedCell) {
+      commands.run(NavigateSheetSelectionCommand, {
+        direction: backward ? SelectionMoveDirection.Left : SelectionMoveDirection.Right,
+        extendForEntry: !backward,
+      });
+      return;
+    }
+    let row = activeRow;
+    let col = activeCol + (backward ? -1 : 1);
+    if (col > end[1]) {
+      col = start[1];
+      row = row < end[0] ? row + 1 : start[0];
+    } else if (col < start[1]) {
+      col = end[1];
+      row = row > start[0] ? row - 1 : end[0];
+    }
+    const target: Point = [row, col];
+    this.#executeSelectionCommand([...start], [...end], SheetSelectionSource.Keyboard, false, target, target);
   }
 
   #navigate(
@@ -702,7 +732,12 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     if (this.#options.projection) {
       const pipeline = new Pipeline(SelectRangeCommand.id);
       pipeline.addPostCommit('request-host-selection', () => this.#options.projection?.request(input));
-      return { pipeline };
+      return {
+        pipeline,
+        ...(input.ensureVisible ? {
+          effects: [{ kind: 'ensure-selection-visible', anchor: [...input.anchor], focus: [...input.focus] }],
+        } : {}),
+      };
     }
     const dataState = readSheetGeometry(this.#data);
     const hasActiveRange = input.activeAnchor !== void 0 || input.activeFocus !== void 0;
@@ -851,6 +886,8 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
         return new PipelineExecutionCommand(MoveSheetRangeCommand.id, pipeline);
       });
     }
+    commands.register(NavigateSheetTabCommand, ({ backward }) =>
+      new LocalActionCommand(NavigateSheetTabCommand.id, () => this.#navigateTab(commands, backward)));
     commands.register(NavigateSheetSelectionCommand, (input) =>
       new LocalActionCommand(NavigateSheetSelectionCommand.id, () => {
         if (input.extendForEntry) {

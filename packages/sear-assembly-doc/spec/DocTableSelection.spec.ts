@@ -1,5 +1,6 @@
 import { DocTransaction, createDocSelectionOTStep, mapDocSelectionSteps } from '@searsuite/sear-domain-commands';
 import {
+  createDocTextSelectionState,
   DocNodeRegistry,
   DocSelectionRegistry,
   DocSelectionPointType,
@@ -15,6 +16,7 @@ import {
 } from '@searsuite/sear-domain-doc';
 import { RichDocOT, RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { docTableSelectionContainer, docTableSelectionDefinition } from '../src/blockPlugin/table/DocTableSelection';
+import { planDocTableTab } from '../src/blockPlugin/table/DocTableTabNavigation';
 
 describe('table selection transaction mapping', () => {
   const nodes = new DocNodeRegistry();
@@ -53,6 +55,37 @@ describe('table selection transaction mapping', () => {
       (schema) => nodes.createShallow(schema),
     ).content as RichDocNode[];
 
+  it('moves the native caret past merged slots without changing an out-of-table selection', () => {
+    const document = fixture();
+    const plan = (state: ReturnType<typeof createDocTextSelectionState>, backward = false) =>
+      planDocTableTab(document, nodes, registry, state, backward);
+    const first = { path: [1, 0, 0, 0, 0], offset: 0 };
+    const last = { path: [1, 0, 1, 0, 0], offset: 0 };
+    const start = createDocTextSelectionState({ anchor: first, head: { ...first, offset: 3 } });
+    const next = plan(start)!;
+    expect(next.selection).toEqual(createDocTextSelectionState({ anchor: last, head: last }));
+    expect(next.cell).toEqual(target);
+    expect(plan(next.selection)?.selection).toBe(next.selection);
+    expect(plan(next.selection, true)?.selection).toEqual(createDocTextSelectionState({ anchor: first, head: first }));
+
+    const paragraph = { path: [0, 0], offset: 0 };
+    expect(plan(createDocTextSelectionState({ anchor: paragraph, head: paragraph }))).toBeUndefined();
+    expect(plan(createDocTextSelectionState({ anchor: first, head: last }))).toBeUndefined();
+  });
+
+  it('cycles the active cell inside a native range without changing its bounds', () => {
+    const document = fixture();
+    const anchor = { row: 0, column: 0 };
+    const range = { ...item, anchor };
+    const state = registry.withPrimary([range]);
+    const forward = planDocTableTab(document, nodes, registry, state, false)!;
+    expect(forward.selection.selections[0]).toMatchObject({ anchor, head: target, activeCell: anchor });
+    const backward = planDocTableTab(document, nodes, registry, forward.selection, true)!;
+    expect(backward.selection.selections[0]).toMatchObject({
+      anchor, head: target, activeCell: { row: 0, column: 2 },
+    });
+  });
+
   it('follows the source cell after inserting a root and a cell beside a merged anchor', () => {
     const before = fixture();
     const state = registry.withPrimary([item]);
@@ -68,6 +101,24 @@ describe('table selection transaction mapping', () => {
       { tablePath: [2], anchor: { row: 0, column: 3 }, head: { row: 0, column: 3 } },
     ]);
     expect(registry.capture(mapped, { document: after, nodes }).plainText).toBe('target');
+  });
+
+  it('maps the active cell inside a selected range and clears an invalid active cell', () => {
+    const before = fixture();
+    const range = { ...item, anchor: { row: 0, column: 0 }, activeCell: { row: 0, column: 2 } };
+    const state = registry.withPrimary([range]);
+    const transaction = new DocTransaction().insertNode([1, 0, 1], cell('inserted cell'));
+    const after = apply(before, transaction);
+    const mapped = registry.normalize(mapDocSelectionSteps(registry, state, transaction.steps, after, before, nodes), {
+      document: after,
+      nodes,
+    });
+    expect(mapped.selections[0]).toMatchObject({
+      anchor: { row: 0, column: 0 }, head: { row: 0, column: 3 }, activeCell: { row: 0, column: 3 },
+    });
+    const invalid = { ...range, activeCell: { row: 0, column: 4 } };
+    expect(registry.normalize(registry.withPrimary([invalid]), { document: before, nodes }).selections[0])
+      .not.toHaveProperty('activeCell');
   });
 
   it('applies the same mapping to raw operations and excludes a redundant text fragment in a selected cell', () => {

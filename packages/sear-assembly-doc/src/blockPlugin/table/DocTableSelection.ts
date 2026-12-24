@@ -9,6 +9,7 @@ import {
   DocSelectionType,
   DocTableNodeType,
   DocTableSelectionMode,
+  findDocTableGridCell,
   findSelectionTextPoint,
   docPathsEqual,
   isDocTableSelection,
@@ -114,20 +115,28 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
       return [];
     const anchor = bound(selection.anchor),
       head = bound(selection.head);
+    const { activeCell, ...selectionBounds } = selection;
+    const active = selection.mode === DocTableSelectionMode.Cells && activeCell &&
+      Number.isSafeInteger(activeCell.row) && Number.isSafeInteger(activeCell.column) &&
+      activeCell.row >= start[0] && activeCell.row <= end[0] &&
+      activeCell.column >= start[1] && activeCell.column <= end[1] ? activeCell : undefined;
     // Retain raw directed endpoints; rendering and commands resolve the merged extent.
-    return start && end ? [{ ...selection, anchor, head }] : [];
+    return [{ ...selectionBounds, anchor, head, ...(active ? { activeCell: { ...active } } : {}) }];
   },
   map(selection, changes) {
     if (!isDocTableSelection(selection)) return [];
+    const { activeCell, ...selectionBounds } = selection;
     const anchor = changes.mapCell(cellPoint(selection.tablePath, selection.anchor));
     const head = changes.mapCell(cellPoint(selection.tablePath, selection.head));
+    const active = activeCell && changes.mapCell(cellPoint(selection.tablePath, activeCell));
     return anchor && head
       ? [
           {
-            ...selection,
+            ...selectionBounds,
             tablePath: anchor.tablePath,
             anchor: { row: anchor.row, column: anchor.column },
             head: { row: head.row, column: head.column },
+            ...(active ? { activeCell: { row: active.row, column: active.column } } : {}),
           },
         ]
       : [];
@@ -202,14 +211,8 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
     const table = resolveNode(context.document, [...selection.tablePath]);
     if (!table) return undefined;
     const grid = resolveDocTableGrid(table);
-    const { row, column } = selection.head;
-    const cell = grid.rows
-      .slice(0, row + 1)
-      .flatMap((entry) => entry.cells)
-      .find(
-        (candidate) =>
-          candidate.row <= row && candidate.endRow > row && candidate.start <= column && candidate.end > column,
-      );
+    const { row, column } = selection.activeCell ?? selection.head;
+    const cell = findDocTableGridCell(grid, row, column);
     if (!cell) return undefined;
     const path = [...selection.tablePath, cell.row, cell.childIndex];
     return findSelectionTextPoint(table.content[cell.row].content[cell.childIndex], path, 'start', context);
@@ -223,29 +226,22 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
     const table = resolveNode(document, [...selection.tablePath]);
     if (!table) return undefined;
     const grid = resolveDocTableGrid(table);
-    const source = grid.rows
-      .slice(0, selection.head.row + 1)
-      .flatMap((row) => row.cells)
-      .find(
-        (cell) =>
-          cell.row <= selection.head.row &&
-          cell.endRow > selection.head.row &&
-          cell.start <= selection.head.column &&
-          cell.end > selection.head.column,
-      );
-    const row = source && delta.row ? (delta.row > 0 ? source.endRow : source.row - 1) : selection.head.row + delta.row;
+    const { activeCell, ...selectionBounds } = selection;
+    const current = extend ? selection.head : activeCell ?? selection.head;
+    const source = findDocTableGridCell(grid, current.row, current.column);
+    const row = source && delta.row ? (delta.row > 0 ? source.endRow : source.row - 1) : current.row + delta.row;
     const column =
       source && delta.column
         ? delta.column > 0
           ? source.end
           : source.start - 1
-        : selection.head.column + delta.column;
+        : current.column + delta.column;
     const head = {
       row: Math.max(0, Math.min(grid.rows.length - 1, row)),
       column: Math.max(0, Math.min(grid.columns - 1, column)),
     };
     return {
-      ...selection,
+      ...selectionBounds,
       mode: DocTableSelectionMode.Cells,
       anchor: extend ? selection.anchor : head,
       head,
@@ -301,13 +297,7 @@ export const docTableSelectionContainer: DocSelectionContainer = {
     const before = resolveDocTableGrid(table),
       after = resolveDocTableGrid(next);
     if (!after.rows.length || !after.columns) return undefined;
-    const source = before.rows
-      .slice(0, point.row + 1)
-      .flatMap((row) => row.cells)
-      .find(
-        (cell) =>
-          cell.row <= point.row && cell.endRow > point.row && cell.start <= point.column && cell.end > point.column,
-      );
+    const source = findDocTableGridCell(before, point.row, point.column);
     if (source) {
       const path = changes.mapPath([...point.tablePath, source.row, source.childIndex]);
       const cell = path && after.rows[path[tablePath.length]]?.cells[path[tablePath.length + 1]];
