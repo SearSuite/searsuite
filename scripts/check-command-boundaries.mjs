@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import ts from 'typescript';
+import { createProjectProgram, createTypeHierarchy } from './lib/type-hierarchy.mjs';
 
 const packageRoot = join(process.cwd(), 'packages');
 const violations = [];
@@ -9,7 +10,6 @@ const ignoredDirectories = new Set(['dist', 'node_modules']);
 const transactionDefinitionPath = join(packageRoot, 'sear-domain-transaction', 'src', 'index.ts');
 const domainOTSourceRoot = join(packageRoot, 'sear-domain-ot', 'src');
 const semanticOTNamespaces = new Set(['MatrixOTActionName', 'RectOTActionName', 'BoardOTActionName']);
-const stateSubclassDeclarations = [];
 const commandScopeOwners = new Set([
   'sear-assembly-commands/src/CommandBusRuntime.ts',
   'sear-assembly-sheet-doc/src/SearCoreEditSession.ts',
@@ -49,28 +49,6 @@ function createsSemanticOTDirectly(path, source) {
 
   visit(sourceFile);
   return violation;
-}
-
-function collectStateSubclassDeclarations(path, sourceFile) {
-  function visit(node) {
-    if (ts.isClassDeclaration(node) && node.name) {
-      const extension = node.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]
-        ?.expression;
-      if (extension && ts.isIdentifier(extension)) {
-        const privateFields = node.members.filter(
-          (member) => ts.isPropertyDeclaration(member) && ts.isPrivateIdentifier(member.name),
-        );
-        stateSubclassDeclarations.push({
-          name: node.name.text,
-          parent: extension.text,
-          path,
-          privateFields: privateFields.map((field) => field.name.getText(sourceFile)),
-        });
-      }
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(sourceFile);
 }
 
 function isPluginSource(path) {
@@ -138,8 +116,6 @@ async function visitProductionSource(directory) {
     }
     if (!entry.isFile() || !path.endsWith('.ts') || path.endsWith('.d.ts')) continue;
     const source = await readFile(path, 'utf8');
-    if (path.includes('/src/'))
-      collectStateSubclassDeclarations(path, ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true));
     if (
       path.includes('/src/') &&
       /\brunInsideCommandExecution\s*\(/.test(source) &&
@@ -198,26 +174,36 @@ for (const entry of await readdir(packageRoot, { withFileTypes: true })) {
 
 await visitCommandContracts(join(packageRoot, 'sear-assembly-commands', 'src'));
 
-const stateParents = new Map(stateSubclassDeclarations.map(({ name, parent }) => [name, parent]));
-function extendsStateClass(name, root, seen = new Set()) {
-  if (name === root) return true;
-  if (seen.has(name)) return false;
-  seen.add(name);
-  const parent = stateParents.get(name);
-  return parent ? extendsStateClass(parent, root, seen) : false;
-}
-for (const declaration of stateSubclassDeclarations) {
-  if (!declaration.privateFields.length) continue;
-  const stateType = extendsStateClass(declaration.parent, 'CSRMatrix')
-    ? 'CSRMatrix'
-    : extendsStateClass(declaration.parent, 'RichDocNode')
-    ? 'RichDocNode'
-    : null;
-  if (!stateType) continue;
-  violations.push(
-    `${declaration.path}: ${stateType} state subclasses cannot store opaque private fields ` +
-      `(${declaration.privateFields.join(', ')}); put derived caches outside committed state`,
-  );
+const project = resolve('tsconfig.json');
+const isPackageSource = (path) => path.startsWith(packageRoot + sep) && /\/src\//.test(path);
+const program = createProjectProgram(project, (files) => files.filter(isPackageSource));
+const { contract, derivesFrom } = createTypeHierarchy(program, project);
+const committedStateContracts = [
+  contract('@searsuite/sear-domain-matrix', 'CSRMatrix'),
+  contract('@searsuite/sear-domain-doc', 'RichDocNode'),
+].filter(Boolean).map((symbol) => ({ name: symbol.name, matches: derivesFrom([symbol]) }));
+
+for (const source of program.getSourceFiles()) {
+  if (!isPackageSource(source.fileName)) continue;
+  function visit(node) {
+    if (ts.isClassLike(node)) {
+      const privateFields = node.members.filter(
+        (member) => ts.isPropertyDeclaration(member) && ts.isPrivateIdentifier(member.name),
+      );
+      if (privateFields.length) {
+        const owner = committedStateContracts.find(({ matches }) => matches(node));
+        if (owner) {
+          const names = privateFields.map((field) => field.name.text);
+          violations.push(
+            `${source.fileName}: ${owner.name} state classes cannot store opaque private fields ` +
+              `(${names.join(', ')}); put derived caches outside committed state`,
+          );
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
 }
 
 if (violations.length || warnings.length) {

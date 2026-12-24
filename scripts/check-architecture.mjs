@@ -4,6 +4,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { collectWorkspaceImports } from './collect-workspace-imports.mjs';
+import { createProjectProgram, createTypeHierarchy } from './lib/type-hierarchy.mjs';
+import { extensionRoles } from './lib/extension-roles.mjs';
 
 const workspaceRoot = process.cwd();
 const packageRoots = ['packages'];
@@ -158,8 +160,9 @@ function findViolations() {
   inspectBusinessPluginDependencies(violations);
   inspectRuntimeCapabilityContracts(violations);
   inspectDocFeaturePluginLayout(violations);
-  inspectSetupFeaturePluginLayout(violations);
-  inspectFlatFeaturePluginFiles(violations);
+  const containsFeatureExtension = createFeatureExtensionCheck();
+  inspectSetupFeaturePluginLayout(violations, containsFeatureExtension);
+  inspectFlatFeaturePluginFiles(violations, containsFeatureExtension);
 
   return violations;
 }
@@ -311,7 +314,28 @@ function inspectDocFeaturePluginLayout(violations) {
   }
 }
 
-function inspectSetupFeaturePluginLayout(violations) {
+function createFeatureExtensionCheck() {
+  const project = join(workspaceRoot, 'tsconfig.json');
+  const scanRoot = join(workspaceRoot, 'packages') + sep;
+  const program = createProjectProgram(project, (files) => files.filter((file) => file.startsWith(scanRoot)), {
+    allowJs: true,
+  });
+  const { isBusinessPlugin, isViewExtension } = extensionRoles(createTypeHierarchy(program, project));
+  function find(node) {
+    if (
+      ts.isClassLike(node) &&
+      !(ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Abstract) &&
+      (isBusinessPlugin(node) || isViewExtension(node))
+    ) return true;
+    return ts.forEachChild(node, find);
+  }
+  return (path) => {
+    const source = program.getSourceFile(path);
+    return source ? find(source) === true : false;
+  };
+}
+
+function inspectSetupFeaturePluginLayout(violations, containsFeatureExtension) {
   const setupSource = join(workspaceRoot, 'packages/sear-assembly-setup/src');
   for (const filePath of collectSourceFiles(setupSource, sourceExtensions)) {
     const location = relative(workspaceRoot, filePath);
@@ -327,7 +351,7 @@ function inspectSetupFeaturePluginLayout(violations) {
         },
       });
     }
-    if (/packages\/sear-assembly-setup\/src\/(?:doc|sheet)\/[^/]+Plugin\.ts$/.test(location)) {
+    if (/packages\/sear-assembly-setup\/src\/(?:doc|sheet)\/[^/]+$/.test(location) && containsFeatureExtension(filePath)) {
       violations.push({
         source: '@searsuite/sear-assembly-setup',
         target: 'setup-feature-plugin-layout',
@@ -335,24 +359,19 @@ function inspectSetupFeaturePluginLayout(violations) {
         rule: {
           id: 'setup-feature-plugins-must-live-in-feature-folders',
           message:
-            'Assembly setup runtime plugin implementations must live in a dedicated runtimePlugin/<feature>/ folder, not as flat doc/sheet files.',
+            'Assembly setup feature extensions must live in a dedicated runtimePlugin/<feature>/ folder.',
         },
       });
     }
   }
 }
 
-function inspectFlatFeaturePluginFiles(violations) {
-  const allowedFlatPluginFiles = new Set([
-    'packages/sear-assembly-core/src/DocEditingStatePlugin.ts',
-    'packages/sear-assembly-plugin/src/Plugin.ts',
-  ]);
+function inspectFlatFeaturePluginFiles(violations, containsFeatureExtension) {
   for (const [source, packageInfo] of workspacePackages) {
     if (!source.includes('plugin') && source !== '@searsuite/sear-render') continue;
     const sourceDirectory = join(packageInfo.directory, 'src');
     for (const filePath of collectSourceFiles(sourceDirectory, sourceExtensions)) {
       const location = relative(workspaceRoot, filePath);
-      if (allowedFlatPluginFiles.has(location)) continue;
       if (/\/src\/features\//.test(location)) {
         violations.push({
           source,
@@ -365,7 +384,7 @@ function inspectFlatFeaturePluginFiles(violations) {
           },
         });
       }
-      if (!/\/src\/[^/]+Plugin\.tsx?$/.test(location)) continue;
+      if (dirname(filePath) !== sourceDirectory || !containsFeatureExtension(filePath)) continue;
       violations.push({
         source,
         target: 'feature-plugin-layout',
@@ -373,7 +392,7 @@ function inspectFlatFeaturePluginFiles(violations) {
         rule: {
           id: 'feature-plugin-implementations-must-live-in-feature-folders',
           message:
-            'Concrete feature plugin implementations must live in a dedicated feature folder instead of being flat package-root source files.',
+            'Concrete feature extensions must live in a dedicated feature folder.',
         },
       });
     }

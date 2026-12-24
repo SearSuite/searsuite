@@ -1,11 +1,11 @@
-import { readCellEditorSheetFields } from './readCellEditorSheetFields';
+import { readCellEditorSheetFields } from '../../readCellEditorSheetFields';
 import { excelSerialFromDateParts } from '@searsuite/sear-domain-format';
 import { DocEditModel } from '@searsuite/sear-assembly-doc';
 import { readSheetColumnSizes } from '@searsuite/sear-plugin-resize';
-import { type CellDocumentFormatting, type SheetCellEditorOptions } from './SheetCellEditorOptions';
-import { CaptureSheetCellEditTextCommand, PublishCellEditDraftCommand, SynchronizeCellEditModelCommand } from './SheetCellEditorCommands';
-import { IsCellEditingQuery } from './IsCellEditingQuery';
-import { ReadSelectedCellEditTextQuery } from './ReadSelectedCellEditTextQuery';
+import { type CellDocumentFormatting, type SheetCellEditorOptions } from '../../SheetCellEditorOptions';
+import { CaptureSheetCellEditTextCommand, PublishCellEditDraftCommand, SynchronizeCellEditModelCommand } from '../../SheetCellEditorCommands';
+import { IsCellEditingQuery } from '../../IsCellEditingQuery';
+import { ReadSelectedCellEditTextQuery } from '../../ReadSelectedCellEditTextQuery';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { columnIndexToLabel } from '@searsuite/sear-foundation-utils';
 import { CellMatrixElement } from '@searsuite/sear-domain-sheet';
@@ -61,7 +61,7 @@ import {
   type IFunctionRegistry,
 } from '@searsuite/sear-domain-formula-engine';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
-import { SheetFormulaBarObservation, type SheetFormulaBarState } from './SheetFormulaBarObservation';
+import { SheetFormulaBarObservation, type SheetFormulaBarState } from '../../SheetFormulaBarObservation';
 import {
   RichDocNode,
   DocTextRange,
@@ -73,7 +73,7 @@ import {
   cloneRichDocument,
 } from '@searsuite/sear-domain-doc';
 import { type SheetTextSelection } from '@searsuite/sear-assembly-doc';
-import { EditorState } from './EditorTypes';
+import { EditorState } from '../../EditorTypes';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import {
   CellClipboardCodecRegistry,
@@ -85,16 +85,16 @@ import {
   ICellFormatLocaleProvider,
   SheetCellInputValidationRegistry,
 } from '@searsuite/sear-domain-cell-types';
-import { getCellEditableValue } from './CellEditableValue';
-import { registerSheetRangeTextStyleCommand } from './SheetRangeTextStyleCommand';
+import { getCellEditableValue } from '../../CellEditableValue';
+import { registerSheetRangeTextStyleCommand } from '../../SheetRangeTextStyleCommand';
 import {
   SheetCellEditorExitReason,
   SheetCellEditorInteractionName,
   SheetCellEditorKind,
   SheetCellEditorPipelineName,
   SheetCellEditorPipelineStepName,
-} from './SheetCellEditorPipelineNames';
-import { registerSheetCellEditorInteractionReducers } from './SheetCellEditorInteractionReducer';
+} from '../../SheetCellEditorPipelineNames';
+import { registerSheetCellEditorInteractionReducers } from '../../SheetCellEditorInteractionReducer';
 import {
   BeginCellEditCommand,
   OpenCellEditorCommand,
@@ -123,21 +123,21 @@ import {
   type SheetDocumentSelectionCommandInput,
   type SheetInlineStyleCommandInput,
   type FormulaSuggestionMove,
-} from './SheetCellEditorCommands';
-import { analyzeFormulaInput, type FormulaInputAnalysis } from './formulaAssist/FormulaInputAnalysis';
+} from '../../SheetCellEditorCommands';
+import { analyzeFormulaInput, type FormulaInputAnalysis } from '../../formulaAssist/FormulaInputAnalysis';
 import {
   FormulaInputAssistObservation,
   type FormulaInputAssistState,
-} from './formulaAssist/FormulaInputAssistObservation';
-import { cloneFormulaInputAssistState } from './formulaAssist/cloneFormulaInputAssistState';
-import { formulaDocumentPosition } from './formulaAssist/formulaDocumentPosition';
-import { type FormulaEditDraft } from './formulaAssist/FormulaReferencePick';
-import { ReadFormulaEditDraftQuery } from './formulaAssist/ReadFormulaEditDraftQuery';
-import { canPickFormulaReference, type PickedReferenceKind } from './formulaAssist/formatPickedReference';
-import { completeFormulaForCommit } from './formulaAssist/completeFormulaForCommit';
-import { FormulaAutoCloseTracker } from './formulaAssist/FormulaAutoCloseTracker';
-import { cycleFormulaReference } from './formulaAssist/cycleFormulaReference';
-import { diagnoseFormulaInput } from './formulaAssist/diagnoseFormulaInput';
+} from '../../formulaAssist/FormulaInputAssistObservation';
+import { cloneFormulaInputAssistState } from '../../formulaAssist/cloneFormulaInputAssistState';
+import { formulaDocumentPosition } from '../../formulaAssist/formulaDocumentPosition';
+import { type FormulaEditDraft } from '../../formulaAssist/FormulaReferencePick';
+import { ReadFormulaEditDraftQuery } from '../../formulaAssist/ReadFormulaEditDraftQuery';
+import { canPickFormulaReference, type PickedReferenceKind } from '../../formulaAssist/formatPickedReference';
+import { completeFormulaForCommit } from '../../formulaAssist/completeFormulaForCommit';
+import { FormulaAutoCloseTracker } from '../../formulaAssist/FormulaAutoCloseTracker';
+import { cycleFormulaReference } from '../../formulaAssist/cycleFormulaReference';
+import { diagnoseFormulaInput } from '../../formulaAssist/diagnoseFormulaInput';
 
 const key = new PluginKey('SheetCellEditor');
 

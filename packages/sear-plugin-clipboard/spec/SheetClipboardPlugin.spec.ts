@@ -8,7 +8,7 @@ import {
   CancelCutRangeCommand,
   PasteRangeCommand,
   SheetClipboardPlugin,
-} from '../src/SheetClipboardCommands';
+} from '../src';
 import { type SheetClipboardDataSource, type SheetClipboardPayload } from '../src/SheetClipboardContracts';
 import { SheetClipboardCutSession } from '../src/SheetClipboardCutSession';
 import { SheetClipboardError, SheetClipboardErrorCode } from '../src/SheetClipboardErrors';

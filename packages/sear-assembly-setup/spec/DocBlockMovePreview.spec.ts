@@ -1,6 +1,7 @@
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { createDocNodeId } from '@searsuite/sear-domain-doc';
-import { DocBlockDragGeometry, DocBlockMoveMotion, docBlockDragEdgeScrollDelta } from '../src/doc/runtimePlugin/blockInteraction/DocBlockMovePreview';
+import { DocBlockMoveMotion, docBlockDragEdgeScrollDelta } from '../src/doc/runtimePlugin/blockInteraction/DocBlockMovePreview';
+import { DocBlockDragGeometry } from '../src/doc/runtimePlugin/blockInteraction/DocBlockDragGeometry';
 
 const blocks: DocBlockLayout[] = [
   { y: 0, height: 20, flowHeight: 28 },

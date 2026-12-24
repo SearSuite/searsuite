@@ -13,7 +13,7 @@ import {
   UndoDocCommand,
   RedoDocCommand,
 } from '@searsuite/sear-assembly-doc';
-import { DocView, type DocKeyboardHandlerRegistrationContext } from './DocViewContracts';
+import { DocView, type DocKeyboardHandlerRegistrationContext } from '../../DocViewContracts';
 @Injectable()
 export class DocTextStyleView extends DocView {
   public static readonly symbol = Symbol.for('DocTextStyleView');

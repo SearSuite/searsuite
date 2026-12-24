@@ -6,17 +6,27 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
-const script = fileURLToPath(new URL('../check-plugin-type-boundaries.mjs', import.meta.url));
-function audit(files) {
+const pluginCheck = fileURLToPath(new URL('../check-plugin-type-boundaries.mjs', import.meta.url));
+const commandCheck = fileURLToPath(new URL('../check-command-boundaries.mjs', import.meta.url));
+const diCheck = fileURLToPath(new URL('../check-di-boundaries.mjs', import.meta.url));
+function audit(files, script = pluginCheck) {
   const root = mkdtempSync(join(tmpdir(), 'searsuite-plugin-boundary-'));
   try {
     const sources = {
       'package.json': JSON.stringify({ name: 'extension-contract-fixture' }),
       'tsconfig.json': JSON.stringify({
-        compilerOptions: { target: 'ES2022', module: 'commonjs', strict: true, noEmit: true },
+        compilerOptions: {
+          target: 'ES2022', module: 'commonjs', strict: true, noEmit: true, experimentalDecorators: true,
+          paths: { '@searsuite/*': ['./contracts/*/index.ts'] },
+        },
         include: ['**/*.ts'],
       }),
-      'base.ts': 'export abstract class Plugin<T> { abstract read(): T; }',
+      'base.ts': "export {StatePlugin as Plugin} from '@searsuite/sear-domain-state';",
+      'contracts/sear-domain-state/index.ts': 'export abstract class StatePlugin<T> { abstract read(): T; }',
+      'contracts/sear-render-event-engine/index.ts': `
+        export interface ViewExtension { readonly role: 'view'; }
+        export abstract class ViewExtensionBase implements ViewExtension { readonly role = 'view' as const; }
+      `,
       ...files,
     };
     for (const [file, contents] of Object.entries(sources)) {
@@ -24,13 +34,10 @@ function audit(files) {
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, contents);
     }
-    const result = spawnSync(
-      process.execPath,
-      [script, '--project', join(root, 'tsconfig.json'), '--json', join(root, 'audit.json')],
-      { encoding: 'utf8' },
-    );
+    const checkArguments = script === pluginCheck ? ['--project', 'tsconfig.json', '--json', 'audit.json'] : [];
+    const result = spawnSync(process.execPath, [script, ...checkArguments], { encoding: 'utf8', cwd: root });
     const report =
-      result.status === 0 || result.stderr.includes('Plugin type boundary check failed')
+      script === pluginCheck && (result.status === 0 || result.stderr.includes('Plugin type boundary check failed'))
         ? JSON.parse(readFileSync(join(root, 'audit.json'), 'utf8'))
         : null;
     return { ...result, report };
@@ -122,28 +129,137 @@ for (const path of ['spec/fixture.ts', 'scripts/fixture.ts', 'spec/fixture.js', 
 test('does not mistake a neutral test fixture for its surrounding visual package', () => {
   const result = audit({
     'package.json': '{"name":"@searsuite/sear-assembly-core"}',
+    'contracts/sear-domain-state/package.json': '{"name":"@searsuite/sear-domain-state"}',
     'base.ts': '',
-    'spec/base.ts': 'export abstract class Plugin<T> { abstract read(): T; }',
-    'spec/fixture.ts': "import {Plugin} from './base'; export class Feature extends Plugin<null>{read(){return null;}}",
+    'spec/fixture.ts': "import {StatePlugin} from '@searsuite/sear-domain-state'; export class Feature extends StatePlugin<null>{read(){return null;}}",
   });
   assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.report.declarations.some((name) => name.endsWith('Feature')));
 });
 
 test('rejects state reduction hooks left on presentation extensions', () => {
   const result = audit({
-    'main.ts':
-      'class ViewExtensionBase {} export class FeatureView extends ViewExtensionBase { apply(){return null;} registerState(){return null;} }',
+    'main.ts': `
+      import type {ViewExtension as Role} from '@searsuite/sear-render-event-engine';
+      type Presentation = Role;
+      export class Feature implements Presentation {
+        readonly role = 'view' as const;
+        apply(){return null;}
+        registerState(){return null;}
+      }
+    `,
   });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /business state hook on view apply/);
   assert.match(result.stderr, /business state hook on view registerState/);
 });
 
-test('rejects presentation options silently accepted by JavaScript Headless callers', () => {
+test('classifies a view named Plugin through its aliased presentation base', () => {
   const result = audit({
-    'scripts/fixture.mjs':
-      'function createHeadlessEditor(options) {} createHeadlessEditor({viewport:{width:1,height:1}});',
+    'contracts/sear-render-event-engine/package.json': '{"name":"@searsuite/sear-render-event-engine"}',
+    'assembly/package.json': '{"name":"@searsuite/sear-assembly-setup"}',
+    'assembly/index.ts': `
+      import {ViewExtensionBase} from '@searsuite/sear-render-event-engine';
+      export abstract class EditorView extends ViewExtensionBase { registerKeyboardHandlers?(): void; }
+    `,
+    'main.ts': `
+      import * as assembly from './assembly';
+      const Base = assembly.EditorView;
+      export class HandlePlugin extends Base { destroyView() {} }
+    `,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.report.viewDeclarations.some((name) => name.endsWith('HandlePlugin')));
+  assert.ok(!result.report.declarations.some((name) => name.endsWith('HandlePlugin')));
+});
+
+test('ignores unrelated declarations with the same names as editor contracts', () => {
+  const result = audit({
+    'main.ts': `
+      class StatePlugin { render(){} }
+      class ViewExtensionBase { apply(){} }
+      class ForeignPlugin extends StatePlugin {}
+      class ForeignView extends ViewExtensionBase {}
+      type OptionsPlugin = { render(): void };
+    `,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.report.declarations.every((name) => !name.startsWith('main.ts')));
+  assert.ok(result.report.viewDeclarations.every((name) => !name.startsWith('main.ts')));
+});
+
+test('audits workbook and embedded editing contributions through their own contracts', () => {
+  const result = audit({
+    'contracts/sear-assembly-workbook-kernel/index.ts': 'export abstract class WorkbookPlugin {}',
+    'contracts/sear-assembly-doc/index.ts': 'export interface SheetEmbeddedEditorPlugin { readonly key: string; }',
+    'main.ts': `
+      import * as workbook from '@searsuite/sear-assembly-workbook-kernel';
+      import type {SheetEmbeddedEditorPlugin as Policy} from '@searsuite/sear-assembly-doc';
+      export class WorkbookFeature extends workbook.WorkbookPlugin { render(){} }
+      export class EmbeddedPolicy implements Policy { readonly key = 'edit'; destroyView(){} }
+    `,
   });
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /obsolete option viewport on createHeadlessEditor/);
+  assert.match(result.stderr, /WorkbookFeature: obsolete view hook render/);
+  assert.match(result.stderr, /EmbeddedPolicy: obsolete view hook destroyView/);
+});
+
+test('checks JavaScript assembly options against the actual editor factory signature', () => {
+  const result = audit({
+    'contracts/sear-assembly-commands/index.ts': 'export interface SheetEditor { readonly sheet: true; }',
+    'editor.ts': `
+      import type {SheetEditor} from '@searsuite/sear-assembly-commands';
+      export function mount(options: { sheetState: unknown }): SheetEditor { return { sheet: true }; }
+      export function mountView(options: { viewport: object }): SheetEditor { return { sheet: true }; }
+    `,
+    'scripts/fixture.mjs':
+      `import { mount as connect, mountView } from '../editor';
+       function createHeadlessEditor(options) {}
+       createHeadlessEditor({viewport:{width:1,height:1}});
+       mountView({viewport:{width:1,height:1}});
+       connect({sheetState:{},viewport:{width:1,height:1}});`,
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.report.violations.length, 1);
+  assert.match(result.stderr, /obsolete option viewport on connect/);
+});
+
+test('command boundary resolves the actual committed-state parent through aliases', () => {
+  const result = audit({
+    'contracts/sear-domain-matrix/index.ts': 'export class CSRMatrix {}',
+    'packages/sear-assembly-commands/src/index.ts': '',
+    'packages/feature/src/state.ts': `
+      import * as domain from '@searsuite/sear-domain-matrix';
+      class CSRMatrix {}
+      class Local extends CSRMatrix { #allowed = 0; }
+      const Base = domain.CSRMatrix;
+      class Intermediate extends Base {}
+      class Committed extends Intermediate { #opaque = 0; }
+    `,
+  }, commandCheck);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /CSRMatrix state classes cannot store opaque private fields \(#opaque\)/);
+  assert.doesNotMatch(result.stderr, /#allowed/);
+});
+
+test('DI boundary recognizes real decorators through aliases and ignores unrelated decorators', () => {
+  const result = audit({
+    'contracts/sear-foundation-di/index.ts': `
+      export function Injectable(): ClassDecorator { return () => {}; }
+      export function Inject(id: unknown): ParameterDecorator { return () => {}; }
+    `,
+    'packages/feature/src/service.ts': `
+      import { Injectable as Service, Inject as Supply } from '@searsuite/sear-foundation-di';
+      class Dependency {}
+      @Service()
+      class Feature { constructor(@Supply(Dependency) broken = new Dependency()) {} }
+      function Injectable(): ClassDecorator { return () => {}; }
+      function Inject(id: unknown): ParameterDecorator { return () => {}; }
+      @Injectable()
+      class Other { constructor(@Inject(Dependency) allowed = new Dependency()) {} }
+    `,
+  }, diCheck);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /injected dependency broken must be supplied/);
+  assert.doesNotMatch(result.stderr, /injected dependency allowed/);
 });

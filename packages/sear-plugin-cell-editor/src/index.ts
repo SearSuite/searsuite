@@ -4,7 +4,7 @@
  * @packageDocumentation
  */
 
-export { SheetCellEditorPlugin } from './SheetCellEditor';
+export { SheetCellEditorPlugin } from './sheetPlugin/cellEditor/SheetCellEditorPlugin';
 export { SetRangeCellTextStyleCommand, type SheetRangeTextStyleInput, type SheetRangeTextStyleResult } from './SheetRangeTextStyleCommand';
 export {
   BeginCellEditCommand,

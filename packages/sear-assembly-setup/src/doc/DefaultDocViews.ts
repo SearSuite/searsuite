@@ -6,7 +6,7 @@ import { DocCompositionView } from './runtimePlugin/composition/DocCompositionVi
 import { DocTextInputView } from './runtimePlugin/textInput/DocTextInputView';
 import { DocSelectionView } from './runtimePlugin/selection/DocSelectionView';
 import { DocContentView } from './runtimePlugin/contentRender/DocContentView';
-import { DocTextStyleView } from './DocTextStyleView';
+import { DocTextStyleView } from './runtimePlugin/textStyle/DocTextStyleView';
 import { DocTableSizeView } from './runtimePlugin/table/DocTableSizeView';
 import { DocTableView } from './runtimePlugin/table/DocTableView';
 export * from './runtimePlugin/caret/DocCaretView';
@@ -15,7 +15,7 @@ export * from './runtimePlugin/textInput/DocTextInputView';
 export * from './runtimePlugin/selection/DocSelectionView';
 export * from './runtimePlugin/contentRender/DocContentView';
 export * from './runtimePlugin/debugOverlay/DocDebugOverlayView';
-export { DocTextStyleView } from './DocTextStyleView';
+export { DocTextStyleView } from './runtimePlugin/textStyle/DocTextStyleView';
 /** Native input and scene contributions, independent of document state plugins. */
 export const DefaultDocViews = [
   DocCompositionView,

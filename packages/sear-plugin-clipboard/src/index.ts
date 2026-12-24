@@ -35,13 +35,13 @@ export {
   CancelCutRangeCommand,
   PasteRangeCommand,
   PasteCommand,
-  SheetClipboardPlugin,
   type SheetClipboardCommandResult,
   type SheetClipboardRangeInput,
   type SheetCopyRangeInput,
   type SheetPasteRangeInput,
   type SheetPasteRangeResult,
 } from './SheetClipboardCommands';
+export { SheetClipboardPlugin } from './sheetPlugin/clipboard/SheetClipboardPlugin';
 export { DefaultSheetClipboardCodec } from './DefaultSheetClipboardCodec';
 export { SheetPasteMode, SheetClipboardPasteModeSymbol } from './SheetPasteMode';
 export { encodeSheetClipboardFormats, decodeSheetClipboardFormats } from './SheetClipboardFormats';

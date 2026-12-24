@@ -1,22 +1,13 @@
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, relative, sep } from 'node:path';
 import ts from 'typescript';
+import { createProjectProgram, createTypeHierarchy } from './lib/type-hierarchy.mjs';
+import { extensionRoles } from './lib/extension-roles.mjs';
 
 const args = process.argv.slice(2);
 const argument = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const project = resolve(argument('--project') ?? 'tsconfig.json');
 const root = dirname(project);
-const config = ts.getParsedCommandLineOfConfigFile(
-  project,
-  { noEmit: true, allowJs: true },
-  {
-    ...ts.sys,
-    onUnRecoverableConfigFileDiagnostic(diagnostic) {
-      throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
-    },
-  },
-);
-if (!config) throw new Error(`Cannot load ${project}.`);
 const production = (file) => {
   const path = relative(root, file).split(sep).join('/');
   return (
@@ -31,11 +22,15 @@ const authoredFiles = ts.sys.readDirectory(
   ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
   ['**/node_modules/**', '**/dist/**', '**/vendor/**', '**/.generated/**', '**/coverage/**', '**/.git/**'],
 );
-const program = ts.createProgram(
-  [...new Set([...config.fileNames, ...authoredFiles])].filter(production),
-  config.options,
+const program = createProjectProgram(
+  project,
+  (files) => [...new Set([...files, ...authoredFiles])].filter(production),
+  { allowJs: true },
 );
-const checker = program.getTypeChecker();
+const hierarchy = createTypeHierarchy(program, project);
+const { checker } = hierarchy;
+const { isBusinessPlugin, isViewExtension } = extensionRoles(hierarchy);
+const options = program.getCompilerOptions();
 const packageNames = new Map();
 const packageName = (file) => {
   let path = dirname(file);
@@ -88,39 +83,13 @@ const candidate = (node) =>
   ts.isClassDeclaration(node) ||
   ts.isClassExpression(node) ||
   ts.isInterfaceDeclaration(node) ||
-  (ts.isTypeAliasDeclaration(node) && /Plugin$/.test(node.name.text));
-const inheritsPlugin = (node, visited = new Set()) => {
-  if (visited.has(node)) return false;
-  visited.add(node);
-  if (/Plugin$/.test(node.name?.text ?? '')) return true;
-  for (const clause of node.heritageClauses ?? []) {
-    for (const type of clause.types) {
-      let symbol = checker.getSymbolAtLocation(type.expression);
-      if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-      if (symbol?.declarations?.some((declaration) => candidate(declaration) && inheritsPlugin(declaration, visited)))
-        return true;
-    }
-  }
-  return false;
-};
+  ts.isTypeAliasDeclaration(node);
 const viewDeclarations = [];
-const inheritsView = (node, visited = new Set()) => {
-  if (visited.has(node)) return false;
-  visited.add(node);
-  if (['ViewExtensionBase', 'ViewExtension'].includes(node.name?.text)) return true;
-  return (node.heritageClauses ?? []).some((clause) =>
-    clause.types.some((type) => {
-      let symbol = checker.getSymbolAtLocation(type.expression);
-      if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-      return symbol?.declarations?.some((declaration) => candidate(declaration) && inheritsView(declaration, visited));
-    }),
-  );
-};
 for (const file of program.getSourceFiles()) {
   if (!production(file.fileName)) continue;
   const visit = (node) => {
-    if (candidate(node) && inheritsPlugin(node)) declarations.push(node);
-    if (candidate(node) && inheritsView(node)) viewDeclarations.push(node);
+    if (candidate(node) && isBusinessPlugin(node)) declarations.push(node);
+    if (candidate(node) && isViewExtension(node)) viewDeclarations.push(node);
     ts.forEachChild(node, visit);
   };
   visit(file);
@@ -140,7 +109,7 @@ const dependencies = (declaration) => {
           const resolved = ts.resolveModuleName(
             statement.moduleSpecifier.text,
             imported.getSourceFile().fileName,
-            config.options,
+            options,
             ts.sys,
           ).resolvedModule;
           if (resolved && forbidden(resolved.resolvedFileName)) {
@@ -202,7 +171,7 @@ for (const file of program.getSourceFiles()) {
   for (let symbol of checker.getExportsOfModule(module)) {
     const exportedName = symbol.name;
     if (symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-    if (symbol.declarations?.some((node) => candidate(node) && inheritsPlugin(node)))
+    if (symbol.declarations?.some((node) => candidate(node) && isBusinessPlugin(node)))
       violations.push(`${relative(root, file.fileName)}: composition entry point re-exports plugin ${exportedName}`);
   }
 }
@@ -241,27 +210,45 @@ for (const view of viewDeclarations) {
     )
       violations.push(`${describe(view)}: business state hook on view ${member.name}`);
 }
+
+const editorTypes = [
+  hierarchy.contract('@searsuite/sear-assembly-commands', 'SheetEditor'),
+  hierarchy.contract('@searsuite/sear-assembly-commands', 'DocEditor'),
+  hierarchy.contract('@searsuite/sear-assembly-board-kernel', 'BoardEditor'),
+  hierarchy.contract('@searsuite/sear-assembly-workbook-kernel', 'WorkbookEditor'),
+].filter(Boolean).map((symbol) => checker.getDeclaredTypeOfSymbol(symbol));
+const legacyAssemblyOptions = new Set([
+  'viewport', 'viewExtensions', 'sheetViews', 'embeddedEditor', 'presentation', 'documentState',
+]);
+
+function checkAssemblyOptions(call) {
+  const input = call.arguments[0];
+  if (!input || !ts.isObjectLiteralExpression(input)) return;
+  const keys = input.properties.flatMap((property) => {
+    const name = property.name;
+    return name && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && legacyAssemblyOptions.has(name.text)
+      ? [name.text] : [];
+  });
+  if (!keys.length) return;
+  const signature = checker.getResolvedSignature(call);
+  const parameter = signature?.getParameters()[0];
+  if (!parameter) return;
+  const result = signature.getReturnType();
+  if (result.flags & (ts.TypeFlags.Any | ts.TypeFlags.Never) ||
+      !editorTypes.some((editor) => checker.isTypeAssignableTo(result, editor))) return;
+  const inputType = checker.getTypeOfSymbolAtLocation(parameter, input);
+  if (inputType.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return;
+  const members = inputType.isUnion() ? inputType.types : [inputType];
+  for (const key of keys) {
+    if (!members.some((member) => member.getProperty(key) || member.getStringIndexType()))
+      violations.push(`${describe(call)}: obsolete option ${key} on ${call.expression.getText()}`);
+  }
+}
+
 for (const file of program.getSourceFiles()) {
   if (!production(file.fileName)) continue;
   const visit = (node) => {
-    if (ts.isCallExpression(node)) {
-      const expression = ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression;
-      let symbol = checker.getSymbolAtLocation(expression);
-      if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-      const name = symbol?.name ?? expression.getText(file);
-      if (/^create.*Headless(?:Workbook)?Editor$|^createSheetKernelEditor$|^createWorkbookRuntime$/.test(name)) {
-        const input = node.arguments[0];
-        if (input && ts.isObjectLiteralExpression(input))
-          for (const property of input.properties) {
-            const key = property.name?.getText(file).replace(/^['"]|['"]$/g, '');
-            if (
-              ['viewport', 'viewExtensions', 'sheetViews', 'embeddedEditor', 'presentation'].includes(key) ||
-              (name === 'createHeadlessEditor' && key === 'documentState')
-            )
-              violations.push(`${describe(node)}: obsolete option ${key} on ${name}`);
-          }
-      }
-    }
+    if (ts.isCallExpression(node)) checkAssemblyOptions(node);
     ts.forEachChild(node, visit);
   };
   visit(file);
@@ -276,4 +263,4 @@ if (argument('--json')) writeFileSync(resolve(argument('--json')), JSON.stringif
 if (violations.length) {
   console.error('Plugin type boundary check failed:\n' + violations.join('\n'));
   process.exitCode = 1;
-} else console.log(`Plugin type boundary check passed for ${declarations.length} declarations.`);
+} else console.log(`Plugin type boundary check passed for ${declarations.length} business and ${viewDeclarations.length} view declarations.`);

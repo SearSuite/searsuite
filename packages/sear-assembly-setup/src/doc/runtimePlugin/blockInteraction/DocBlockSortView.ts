@@ -12,9 +12,10 @@ import {
   HandleDocBlockGestureCommand, ReadDocBlockDragSourceQuery, ReadDocBlockGestureQuery,
 } from './DocBlockGestureCommands';
 import {
-  DocBlockDragGeometry, DocBlockMoveMotion, docBlockDragEdgeScrollDelta, docBlockMoveOffset, isDocBlockPointerInsideViewport,
+  DocBlockMoveMotion, docBlockDragEdgeScrollDelta, docBlockMoveOffset, isDocBlockPointerInsideViewport,
   readDocBlockMovePreview, readDocDraggedBlockIndexes, type BlockTransition, type DocBlockMovePreview,
 } from './DocBlockMovePreview';
+import { DocBlockDragGeometry } from './DocBlockDragGeometry';
 import { DocSceneProjectionKey } from '../../DocViewKeys';
 import { ScrollDocViewportToCommand } from '../../DocViewportCommands';
 
