@@ -7,7 +7,8 @@ import { XmlDocumentParser, XmlXPathError, XmlXPathErrorCode } from '@searsuite/
 export class NodeXmlDocumentParser extends XmlDocumentParser {
   public static readonly symbol: symbol = Symbol.for('NodeXmlDocumentParser');
 
-  public parse(xml: string): Document {
+  /** Pass the opaque document to the paired XPath engine. */
+  public parse(xml: string): unknown {
     let parseError: string | undefined;
     const document = new DOMParser({
       errorHandler: {

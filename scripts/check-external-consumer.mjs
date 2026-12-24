@@ -43,15 +43,21 @@ try {
   const directDependencies = [
     ...new Set([
       ...collectWorkspaceImports(join(fixtureRoot, 'consumer.ts')),
+      ...collectWorkspaceImports(join(fixtureRoot, 'headless.ts')),
       ...collectWorkspaceImports(join(fixtureRoot, 'headless.mjs')),
     ]),
   ].sort();
+  const workspaceManifest = JSON.parse(await readFile(join(repositoryRoot, 'package.json'), 'utf8'));
   const manifest = {
     name: 'searsuite-external-consumer-contract',
     version: '0.0.0',
     private: true,
     // Keep fixture installation on the repository's package-manager version.
-    packageManager: JSON.parse(await readFile(join(repositoryRoot, 'package.json'), 'utf8')).packageManager,
+    packageManager: workspaceManifest.packageManager,
+    devDependencies: {
+      '@types/node': workspaceManifest.devDependencies['@types/node'],
+      typescript: workspaceManifest.devDependencies.typescript,
+    },
     dependencies: Object.fromEntries(
       directDependencies.map((name) => [name, `file:${requireTarball(tarballs, name)}`]),
     ),
@@ -60,12 +66,14 @@ try {
     },
   };
   await writeFile(join(temporaryRoot, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  await copyFile(join(fixtureRoot, 'consumer.ts'), join(temporaryRoot, 'consumer.ts'));
-  await copyFile(join(fixtureRoot, 'tsconfig.json'), join(temporaryRoot, 'tsconfig.json'));
-  await copyFile(join(fixtureRoot, 'headless.mjs'), join(temporaryRoot, 'headless.mjs'));
+  for (const file of ['consumer.ts', 'tsconfig.json', 'headless.ts', 'tsconfig.headless.json', 'headless.mjs']) {
+    await copyFile(join(fixtureRoot, file), join(temporaryRoot, file));
+  }
 
   run('pnpm', ['install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile'], temporaryRoot);
-  run('pnpm', ['exec', 'tsc', '-p', join(temporaryRoot, 'tsconfig.json'), '--noEmit'], temporaryRoot);
+  for (const config of ['tsconfig.json', 'tsconfig.headless.json']) {
+    run('pnpm', ['exec', 'tsc', '-p', join(temporaryRoot, config), '--noEmit'], temporaryRoot);
+  }
   run(process.execPath, [join(temporaryRoot, 'headless.mjs')], temporaryRoot);
   console.log(`External consumer contract passed for ${packageEntries.length} packed packages.`);
 } finally {
