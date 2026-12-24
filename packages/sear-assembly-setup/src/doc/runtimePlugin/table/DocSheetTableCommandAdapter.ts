@@ -1,4 +1,4 @@
-import { applyDocSheetFormatProjections } from '../../../sheet/embedded/DocEmbeddedSheetFormats';
+import { applyDocSheetFormatProjections, resolveDocSheetFormatAttribute, type FormatProjection } from '../../../sheet/embedded/DocEmbeddedSheetFormats';
 import { MoveRowsCommand, MoveColumnsCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { DocSelectionType, DocSelectionUpdateMode, createDocTextSelectionState, getPrimaryDocSelection, isDocTextSelection, DocTableSelectionMode, docPathsEqual, isDocTableSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
@@ -11,7 +11,7 @@ import { SheetChangesObservation, type SheetChangesEvent } from '@searsuite/sear
 import { ApplySheetCellProjectionsCommand, SheetDataPlugin, type SheetCellProjectionInput } from '@searsuite/sear-plugin-sheet-data';
 import { CellType } from '@searsuite/sear-domain-cell-types';
 import { DocTableAttribute, DocTableCellFormatAttribute, DocTableNodeType, readTableCellSpan, type TableAttrs, type TableAxisCSR } from '@searsuite/sear-domain-doc';
-import { RichDocOTActionName, MatrixTransactionOT, isUpdateCellOperation, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
+import { RichDocOTActionName, MatrixTransactionOT, MatrixOT, type UpdateCellOTOperation, isUpdateCellOperation, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type Point } from '@searsuite/sear-foundation-rect';
 import { cloneCellMatrixElement, ReadSheetCellDataQuery } from '@searsuite/sear-domain-sheet';
@@ -225,7 +225,7 @@ export class DocSheetTableCommandAdapter {
     if (this.#view?.editing.isEditing()) this.#view.commands.run(CancelCellEditCommand, undefined);
   }
 
-  /** Reads cell addresses from the common committed owner-operation observation. */
+  /** Collects data and sparse format owners from one completed command into one Doc transaction. */
   #translateCellChanges(events: readonly SheetChangesEvent[]): void {
     const view = this.#view;
     const snapshot = this.#snapshot;
@@ -233,15 +233,26 @@ export class DocSheetTableCommandAdapter {
     if (!view || !snapshot || !host) return;
     const reader = view.queries.run(ReadSheetCellDataQuery, undefined);
     const changes = new Map<string, SheetCellProjectionInput>();
-    for (const change of events.flatMap((event) => event.changes.flatMap(({ modules, detail }) => {
-      if (!modules.includes(SheetDataPlugin.documentState.key) || !detail ||
-        detail.family !== MatrixTransactionOT.id || detail.version !== MatrixTransactionOT.version) return [];
-      return detail.batches.flatMap((batch) => MatrixTransactionOT.decode(batch).filter(isUpdateCellOperation).map((operation) => {
-        const [row, column] = operation.p;
-        return { row, column, value: reader.getItem(row, column) };
-      }));
-    }))) changes.set(`${change.row}:${change.column}`, change);
-    if (!changes.size) return;
+    const formats: Partial<Record<DocTableCellFormatAttribute, UpdateCellOTOperation<unknown>[]>> = {};
+    for (const { modules, detail } of events.flatMap((event) => event.changes)) {
+      const data = modules.includes(SheetDataPlugin.documentState.key);
+      const attribute = data ? undefined : resolveDocSheetFormatAttribute(modules);
+      if ((!data && !attribute) || detail?.family !== MatrixTransactionOT.id ||
+        detail.version !== MatrixTransactionOT.version) continue;
+      for (const batch of detail.batches) {
+        for (const operation of MatrixTransactionOT.decode(batch)) {
+          if (!isUpdateCellOperation(operation)) continue;
+          if (attribute) {
+            (formats[attribute] ??= []).push(operation);
+          } else {
+            const [row, column] = operation.p;
+            changes.set(`${row}:${column}`, { row, column, value: reader.getItem(row, column) });
+          }
+        }
+      }
+    }
+    const attributes = Object.values(DocTableCellFormatAttribute).filter((attribute) => formats[attribute]?.length);
+    if (!changes.size && !attributes.length) return;
     const cells: ReplaceDocTableCellContentsInput['cells'][number][] = [];
     let accepted = false;
     try {
@@ -251,10 +262,17 @@ export class DocSheetTableCommandAdapter {
         if (!address || (value && (value.type !== CellType.RichText || !Array.isArray(value.value)))) return;
         cells.push({ ...address, content: value ? value.value as readonly DocTableViewNode[] : [] });
       }
-      accepted = host.runCommand(snapshot.revision, ReplaceDocTableCellContentsCommand, { cells })?.applied === true;
+      const input = attributes.length ? { cells, formats } : { cells };
+      accepted = host.runCommand(snapshot.revision, ReplaceDocTableCellContentsCommand, input)?.applied === true;
     } finally {
       // A rejected Doc write restores every affected cell together from the latest source.
-      if (!accepted) this.#restoreCells([...changes.values()]);
+      if (!accepted) {
+        if (changes.size) this.#restoreCells([...changes.values()]);
+        if (attributes.length) view.commands.run(applyDocSheetFormatProjections, attributes.map((attribute): FormatProjection => ({
+          attribute,
+          operations: MatrixOT.invert(formats[attribute]!).filter(isUpdateCellOperation),
+        })));
+      }
     }
   }
 

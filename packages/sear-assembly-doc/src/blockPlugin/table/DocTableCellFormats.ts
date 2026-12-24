@@ -61,6 +61,12 @@ export function planDocTableCellFormat(target: DocTableActionTarget, input: DocT
     default:
       return undefined;
   }
+  return planDocTableFormatUpdates(previous, shape, operations);
+}
+
+/** Applies sparse owner deltas to an isolated copy for a single Doc attribute update. */
+export function planDocTableFormatUpdates(previous: CSRMatrixData<unknown> | undefined, shape: [number, number],
+  operations: readonly UpdateCellOTOperation<unknown>[]) {
   const updates = operations.filter(({ [MatrixOTActionName.UpdateCell]: { value, prev } }) => value !== prev);
   if (!updates.length) return undefined;
   const next = new CSRMatrix(previous && { data: [...previous.data], indices: previous.indices, indptr: [...previous.indptr] }, shape);

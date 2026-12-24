@@ -1,3 +1,4 @@
+import { createUpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { ReadSheetCellBorderQuery, SheetBorderLineStyle, SheetBorderPreset } from '@searsuite/sear-plugin-cell-border';
 import { getPrimaryDocSelection, isDocTableSelection, DocTableSelectionMode } from '@searsuite/sear-domain-doc';
 import { resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
@@ -1426,6 +1427,52 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       keyboard.onRedo?.();
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(pasted);
+      keyboard.onUndo?.();
+      expectRetained();
+
+      // Invalid logical coordinates reject the entire edit, even with valid physical content.
+      const pasteSource = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
+      expect(editor.commands.run(ReplaceDocTableCellContentsCommand, {
+        table: pasteSource, tableIndex: 0, cells: [{ row: 1, column: 0, content: createRichDocument('rejected') }],
+        formats: { [DocTableCellFormatAttribute.Fill]: [createUpdateCellOTOperation([1, 3], '#ff0000', null)] },
+      }).applied).toBe(false);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+
+      // A structured range transfers three independent owners in the same history item as its contents.
+      select(65, 60, [51, 49, 98, 22]);
+      editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.Fill, fill: '#fce8a3' });
+      editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.Border,
+        preset: SheetBorderPreset.All, stroke });
+      editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.VerticalAlignment,
+        alignment: SheetVerticalAlignment.Bottom });
+      sheetView.commands.run(SelectRangeCommand, { anchor: [1, 0], focus: [1, 1] });
+      const copiedFormats = clipboard.onCopy!()!.formats;
+      const styledRange = { formats: { 'text/plain': copiedFormats['text/plain']!,
+        [SHEET_CLIPBOARD_MIME_TYPE]: copiedFormats[SHEET_CLIPBOARD_MIME_TYPE]! } };
+      for (let i = 0; i < 3; i++) keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      select(165, 60, [151, 49, 98, 22]);
+      clipboard.onPaste?.(styledRange);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      expect(sheetView.queries.run(ReadSheetCellStyleQuery, [1, 1])).toEqual(originalStyle);
+      expect(sheetView.queries.run(ReadSheetCellBorderQuery, { row: 1, column: 1 })).toBeNull();
+      select(65, 60, [51, 49, 98, 22]);
+      clipboard.onPaste?.(styledRange);
+      const styled = editor.queries.run(ReadDocDocumentQuery, undefined);
+      expect(styled.document[0].attrs).toMatchObject({
+        cellFills: { data: ['#fce8a3'], indptr: [0], indices: [0, 0, 1] },
+        cellVerticalAlignments: { data: ['bottom'] },
+        cellBorders: { data: expect.arrayContaining([expect.objectContaining({ bottom: stroke })]) },
+      });
+      expectRetained();
+      keyboard.onUndo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
+      expect(readStyle()).toEqual(originalStyle);
+      expect(readBorder()).toBeNull();
+      keyboard.onRedo?.();
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(styled);
+      expect(readStyle()).toMatchObject({ fill: '#fce8a3', verticalAlign: SheetVerticalAlignment.Bottom });
+      expect(readBorder()).toMatchObject({ bottom: stroke });
       keyboard.onUndo?.();
       expectRetained();
 

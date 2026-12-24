@@ -1,5 +1,6 @@
+import { SHEET_CLIPBOARD_MIME_TYPE } from '@searsuite/sear-plugin-clipboard';
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
-import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
+import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, equalDocSelectionState, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
 import { CutDocSelectionCommand, CaptureDocClipboardSelectionCommand, SelectDocSelectionGroupCommand, UpdateDocSelectionGestureCommand, SelectAllDocCommand, PasteDocClipboardCommand, MoveDocCursorCommand, DeleteDocBackwardCommand, DeleteDocContentCommand, ClearDocSelectionCommand, ToggleDocBoldCommand, ToggleDocItalicCommand, ToggleDocUnderlineCommand, ToggleDocStrikethroughCommand } from '@searsuite/sear-assembly-doc';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
@@ -192,6 +193,16 @@ export class DocSheetTableView extends DocView {
           return {
             data: { formats: { ...sheet?.formats, ...capture.data.formats } },
             commit: () => runtime.commands.run(CutDocSelectionCommand, { selection: capture.selection, signature: capture.signature }),
+          };
+        },
+        capturePasteFormat: () => {
+          const table = this.#getActiveTable();
+          if (!table || table.isEditing()) return undefined;
+          const selection = runtime.queries.run(ReadDocSelectionQuery, undefined);
+          return {
+            type: SHEET_CLIPBOARD_MIME_TYPE,
+            isCurrent: () => this.#getActiveTable()?.adapter === table.adapter && !table.isEditing() &&
+              equalDocSelectionState(runtime.queries.run(ReadDocSelectionQuery, undefined), selection),
           };
         },
         onPaste: (data) => {

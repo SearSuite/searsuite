@@ -2,8 +2,10 @@
 export enum SheetPasteMode {
   All = 'all',
   Values = 'values',
-  /** Preserves cell contents while leaving formatting owners and merge geometry unchanged. */
+  /** Transfers cell contents while leaving formatting owners and merge geometry unchanged. */
   Content = 'content',
+  /** Applies contents and registered format owners without changing geometry or generic cell styles. */
+  ContentAndOwnerFormats = 'contentAndOwnerFormats',
   Formats = 'formats',
 }
 

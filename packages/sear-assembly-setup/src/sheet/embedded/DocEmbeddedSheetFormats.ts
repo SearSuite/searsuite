@@ -1,5 +1,5 @@
 import { createSheetTransaction, defineSheetCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
-import { Pipeline, type PluginKey } from '@searsuite/sear-assembly-plugin';
+import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { DocTableCellFormatAttribute, type TableAttrs } from '@searsuite/sear-domain-doc';
 import { type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
@@ -32,13 +32,20 @@ export function createDocEmbeddedSheetFormats(attrs: TableAttrs | undefined, sha
   ];
 }
 
-const formatOwners: Record<DocTableCellFormatAttribute, PluginKey> = {
-  [DocTableCellFormatAttribute.Fill]: SheetCellFillPlugin.pluginKey,
-  [DocTableCellFormatAttribute.Border]: SheetCellBorderPlugin.pluginKey,
-  [DocTableCellFormatAttribute.VerticalAlignment]: SheetVerticalAlignmentPlugin.pluginKey,
+const formatOwners = {
+  [DocTableCellFormatAttribute.Fill]: SheetCellFillPlugin,
+  [DocTableCellFormatAttribute.Border]: SheetCellBorderPlugin,
+  [DocTableCellFormatAttribute.VerticalAlignment]: SheetVerticalAlignmentPlugin,
 };
 
-type FormatProjection = {
+/** Maps persisted owner publications back to the same attributes used for Doc projections. */
+export function resolveDocSheetFormatAttribute(modules: readonly string[]) {
+  return Object.values(DocTableCellFormatAttribute).find((attribute) =>
+    modules.includes(formatOwners[attribute].documentState.key));
+}
+
+/** Sparse updates for one registered destination format owner. */
+export type FormatProjection = {
   readonly attribute: DocTableCellFormatAttribute;
   readonly operations: readonly UpdateCellOTOperation<unknown>[];
 };
@@ -53,7 +60,7 @@ export function registerDocSheetFormatProjections(commands: SheetCommandBus): vo
       const pipeline = new Pipeline(applyDocSheetFormatProjections.id);
       for (const { attribute, operations } of updates) {
         if (operations.length) pipeline.addTransaction(applyDocSheetFormatProjections.id,
-          createSheetTransaction(formatOwners[attribute], operations));
+          createSheetTransaction(formatOwners[attribute].pluginKey, operations));
       }
       return { pipeline };
     },

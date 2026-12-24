@@ -46,6 +46,7 @@ export class DocClipboardView extends DocView {
             }
           : null;
       },
+      capturePasteFormat: () => input.getEmbeddedInputOwner()?.clipboard?.capturePasteFormat?.(),
       onPaste: (data) => {
         const owner = input.getEmbeddedInputOwner();
         if (owner) owner.clipboard?.onPaste?.(data);

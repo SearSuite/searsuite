@@ -11,5 +11,7 @@ export interface TextClipboardWritePlan {
 export interface TextClipboardHandlers {
   readonly onCopy?: () => TextClipboardData | null;
   readonly onCut?: () => TextClipboardWritePlan | null;
+  /** Optional custom channel missing from a text-only event, scoped to the original input target. */
+  readonly capturePasteFormat?: () => { readonly type: string; isCurrent(): boolean } | undefined;
   readonly onPaste?: (data: TextClipboardData) => void;
 }

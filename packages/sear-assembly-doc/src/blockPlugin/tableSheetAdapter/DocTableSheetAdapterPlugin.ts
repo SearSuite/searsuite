@@ -3,6 +3,9 @@ import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { findDocTextPath } from '@searsuite/sear-domain-commands';
 import {
   DocTableNodeType,
+  DocTableCellFormatAttribute,
+  resolveDocTableGrid,
+  type TableAttrs,
   normalizeDocForEdit,
   type DocCursorPos,
   type NodeSchema,
@@ -10,7 +13,8 @@ import {
   type RichDocNode,
   type TableAxisCSR,
 } from '@searsuite/sear-domain-doc';
-import { RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
+import { planDocTableFormatUpdates } from '../table/DocTableCellFormats';
+import { type UpdateCellOTOperation, RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -45,6 +49,8 @@ export const ConvertDocTableToSheetCommand = defineDocCommand<
 
 /** Replaces source cells against one immutable table snapshot. */
 export interface ReplaceDocTableCellContentsInput extends DocTableCommandSource {
+  /** Committed Sheet format deltas in logical grid coordinates, including shared edges. */
+  readonly formats?: Readonly<Partial<Record<DocTableCellFormatAttribute, readonly UpdateCellOTOperation<unknown>[]>>>;
   /** Physical source child indexes and their replacement rich-document blocks. */
   readonly cells: readonly {
     readonly row: number;
@@ -120,7 +126,7 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
       ? input.tableIndex
       : document.indexOf(input.table as RichDocNode);
     const table = document[tableIndex];
-    if (!Number.isSafeInteger(tableIndex) || tableIndex < 0 || table?.type !== DocTableNodeType.Table || !input.cells.length) {
+    if (!Number.isSafeInteger(tableIndex) || tableIndex < 0 || table?.type !== DocTableNodeType.Table) {
       return { pipeline, applied: false };
     }
     const ops: RichDocOTOperation[] = [];
@@ -142,6 +148,20 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
       cursorPaths.set(key, { path: textPath ? [...path, ...textPath] : path, offset: 0 });
       ops.push({ p: path, [RichDocOTActionName.NodeDelete]: cell, [RichDocOTActionName.NodeInsert]: { ...cell, content } });
     }
+    if (input.formats) {
+      const grid = resolveDocTableGrid(table);
+      const shape: [number, number] = [grid.rows.length, grid.columns];
+      for (const attribute of Object.values(DocTableCellFormatAttribute)) {
+        const operations = input.formats[attribute];
+        if (!operations?.length) continue;
+        if (operations.some(({ p }) => p.length !== 2 || !p.every((index, axis) =>
+          Number.isSafeInteger(index) && index >= 0 && index < shape[axis]!))) return { pipeline, applied: false };
+        const change = planDocTableFormatUpdates((table.attrs as TableAttrs | undefined)?.[attribute], shape, operations);
+        if (change) ops.push({ p: [tableIndex, attribute],
+          [RichDocOTActionName.UpdateAttrs]: { prev: change.previous, value: change.data } });
+      }
+    }
+    if (!ops.length) return { pipeline, applied: false };
     const mapCursor = (cursor: DocCursorPos): DocCursorPos => {
       // The host caret may still refer to the cell's old rich-text tree.
       return cursorPaths.get(cursor.path.slice(0, 3).join('.')) ?? cursor;

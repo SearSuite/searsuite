@@ -42,7 +42,7 @@ export const DefaultEmbeddedSheetPlugins: readonly EmbeddedSheetPluginContributi
     ...SheetClipboardContribution,
     registerServices(context) {
       context.container.register(SheetClipboardCodecSymbol, DocTableClipboardCodec, Scope.Singleton);
-      context.container.registerInstance(SheetClipboardPasteModeSymbol, SheetPasteMode.Content);
+      context.container.registerInstance(SheetClipboardPasteModeSymbol, SheetPasteMode.ContentAndOwnerFormats);
       SheetClipboardContribution.registerServices?.(context);
     },
   },

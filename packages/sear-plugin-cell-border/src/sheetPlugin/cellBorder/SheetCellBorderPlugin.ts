@@ -157,7 +157,7 @@ export class SheetCellBorderPlugin extends Plugin<SheetCellBorderPluginState> {
       transaction.operations as Operation[],
       (matrix, operation) => createCellBorderOperation(matrix, operation, transaction.pluginKey === pluginKey),
     );
-    if (operations.length === 0) return pluginState;
+    if (operations.length === 0) return null;
     MatrixOT.apply(pluginState.cellBorders, operations);
     return pluginState;
   }

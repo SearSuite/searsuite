@@ -46,6 +46,8 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
     const target = resolvePasteTarget(this.#input.target, this.#source);
     const mode = this.#input.mode ?? SheetPasteMode.All;
     const pasteFormats = mode === SheetPasteMode.All || mode === SheetPasteMode.Formats;
+    const pasteOwnerFormats = pasteFormats || mode === SheetPasteMode.ContentAndOwnerFormats;
+    const restrictMoveToData = mode === SheetPasteMode.Content || mode === SheetPasteMode.ContentAndOwnerFormats;
     const decoded = this.#expandToSelection(
       target,
       this.#codec.decode(this.#input.payload, {
@@ -81,11 +83,11 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
     const pending = this.#source.cutSession?.getPending();
     const cutId = this.#input.payload.structured?.cutId;
     const localCut = cutId && pending?.id === cutId && pending.sourceId === this.#source.cutSourceId;
-    if (mode === SheetPasteMode.Content && this.#input.payload.structured?.isCut && (!localCut || !this.#source.planRangeMove)) {
+    if (restrictMoveToData && this.#input.payload.structured?.isCut && (!localCut || !this.#source.planRangeMove)) {
       throw new SheetClipboardError(SheetClipboardErrorCode.InvalidPayload, 'This content move requires its original sheet session.');
     }
     if (
-      (mode === SheetPasteMode.All || mode === SheetPasteMode.Content) &&
+      (mode === SheetPasteMode.All || restrictMoveToData) &&
       localCut &&
       this.#source.planRangeMove
     ) {
@@ -98,7 +100,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
       };
       const pipeline = new Pipeline(this.id);
       const plans = this.#source.planRangeMove(pending.range, destination);
-      if (mode === SheetPasteMode.Content && plans.some(({ target: owner, operations }) => owner !== this.#source.target && operations.length)) {
+      if (restrictMoveToData && plans.some(({ target: owner, operations }) => owner !== this.#source.target && operations.length)) {
         throw new SheetClipboardError(SheetClipboardErrorCode.InvalidPayload, 'Content moves cannot change merge geometry or other cell metadata.');
       }
       plans.forEach(({ target: owner, operations }, index) => {
@@ -124,7 +126,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
         ),
       );
     }
-    if (pasteFormats && decoded.ownerFormats && this.#source.planOwnerFormats) {
+    if (pasteOwnerFormats && decoded.ownerFormats && this.#source.planOwnerFormats) {
       const range: { start: [number, number]; end: [number, number] } = {
         start: target,
         end: [target[0] + decoded.rows.length - 1, target[1] + Math.max(...decoded.rows.map((row) => row.length)) - 1],
@@ -135,7 +137,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
           pipeline.addTransaction(`${this.id}.ownerFormat.${index}`, createSheetTransaction(owner, [...operations]));
       });
     }
-    if (pasteFormats && decoded.ownerFormatsByRow && this.#source.planOwnerFormats) {
+    if (pasteOwnerFormats && decoded.ownerFormatsByRow && this.#source.planOwnerFormats) {
       decoded.ownerFormatsByRow.forEach((captured, rowOffset) => {
         const rowRange = {
           start: [target[0] + rowOffset, target[1]] as [number, number],

@@ -322,6 +322,11 @@ describe('SheetClipboardPlugin', () => {
     const paste = runAndInspectPlan(commands, PasteRangeCommand, { payload: copy.payload, target: [2, 2] });
     const cut = runAndInspectPlan(commands, CutRangeCommand, void 0);
 
+    const embedded = runAndInspectPlan(commands, PasteRangeCommand, {
+      payload: copy.payload, target: [2, 2], mode: SheetPasteMode.ContentAndOwnerFormats,
+    });
+    expect(embedded.pipeline.steps.map((step) => step.transaction?.pluginKey)).toEqual([source.target, fill]);
+    expect(embedded.pipeline.steps[1]?.transaction?.operations).toEqual(paste.pipeline.steps[2]?.transaction?.operations);
     expect(copy.payload.structured?.ownerFormats).toEqual([{ id: 'fill', portable: { color: '#ffdddd' } }]);
     expect(paste.pipeline.steps[2]?.transaction?.pluginKey).toBe(fill);
     expect(paste.pipeline.steps[2]?.transaction?.operations).toEqual([
