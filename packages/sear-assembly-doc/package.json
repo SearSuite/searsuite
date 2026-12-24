@@ -25,6 +25,7 @@
     "@searsuite/sear-assembly-commands": "workspace:*",
     "@searsuite/sear-assembly-config": "workspace:*",
     "@searsuite/sear-assembly-plugin": "workspace:*",
+    "@searsuite/sear-domain-cell": "workspace:*",
     "@searsuite/sear-domain-cell-types": "workspace:*",
     "@searsuite/sear-domain-commands": "workspace:*",
     "@searsuite/sear-domain-doc": "workspace:*",
@@ -42,6 +43,7 @@
     "@searsuite/sear-plugin-alignment": "workspace:*",
     "@searsuite/sear-plugin-cell-border": "workspace:*",
     "@searsuite/sear-plugin-cell-fill": "workspace:*",
+    "@searsuite/sear-plugin-clipboard": "workspace:*",
     "@searsuite/sear-plugin-cell-merge": "workspace:*"
   },
   "exports": {

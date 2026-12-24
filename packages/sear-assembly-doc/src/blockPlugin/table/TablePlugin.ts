@@ -1,4 +1,8 @@
-import { FormatDocTableCellsCommand, ReadDocTableCellAlignmentQuery, SheetVerticalAlignment, planDocTableCellFormat, readDocTableCellAlignment } from './DocTableCellFormats';
+import { clearDocTableLocalFill, FormatDocTableCellsCommand, ReadDocTableCellAlignmentQuery, SheetVerticalAlignment, planDocTableCellFormat, readDocTableCellAlignment } from './DocTableCellFormats';
+import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
+import { DocTableClipboardCodec } from './DocTableClipboardCodec';
+import { DocClipboardCodecRegistry } from '../../clipboard/DocClipboardCodecRegistry';
+import { registerDocTableRangeCodec } from './DocTableRangeClipboard';
 import { DocBlockInteractionRegistry } from '../../blockInteraction/DocBlockInteractionRegistry';
 import { registerStandardDocBlockActions } from '../../blockInteraction/DocBlockEditingPlugin';
 import { DocCommandBus, createAxisReorderPlan, defineDocCommand, type DocCommandResult, type DocQueryRegistry, type SheetMoveAxisInput } from '@searsuite/sear-assembly-commands';
@@ -7,7 +11,6 @@ import {
   DocNodeRegistry,
   DocSelectionRegistry,
   DocTableAttribute,
-  DocTableCellAttribute,
   DocTableCellFormatAttribute,
   DocTableSelectionMode,
   DocSelectionType,
@@ -130,6 +133,11 @@ export class TablePlugin extends DocPlugin<null> {
   /** Registers table node model support owned by this plugin. */
   public static registerServices(context: DocPluginServiceContext): void {
     registerTableDocNodes(context.container.resolve<DocNodeRegistry>(DocNodeRegistry.symbol));
+    if (!context.container.hasBinding(CellTypeCatalog.symbol)) {
+      CellTypeCatalog.install(context.container);
+      registerBuiltinCellDefinitions(context.container.resolve<CellTypeCatalog>(CellTypeCatalog.symbol));
+    }
+    context.container.register(DocTableClipboardCodec.symbol, DocTableClipboardCodec, Scope.Singleton);
     context.container.register(DocTableActionRegistry.symbol, DocTableActionRegistry, Scope.Singleton);
     const selections = context.container.resolve<DocSelectionRegistry>(DocSelectionRegistry.symbol);
     selections.register(docTableSelectionDefinition);
@@ -146,6 +154,9 @@ export class TablePlugin extends DocPlugin<null> {
 
   public configure(context: DocPluginSetupContext): void {
     this.#runtime = context.runtime;
+    if (context.container.hasBinding(DocClipboardCodecRegistry.symbol))
+      registerDocTableRangeCodec(context.container.resolve(DocClipboardCodecRegistry.symbol),
+        context.container.resolve(DocTableClipboardCodec.symbol));
     if (context.container.hasBinding(DocBlockInteractionRegistry.symbol))
       registerStandardDocBlockActions(context.container.resolve(DocBlockInteractionRegistry.symbol), TableNode.nodeType);
     this.#actions = context.container.resolve<DocTableActionRegistry>(DocTableActionRegistry.symbol);
@@ -180,12 +191,11 @@ export class TablePlugin extends DocPlugin<null> {
         const path = [...target.selection.tablePath];
         const transaction = editor.createTransaction((tr) => {
           if (change) tr.updateAttrs(path, input.attribute, change.data, change.previous);
-          // A fill operation also clears the cell-local color previously read by native tables.
           if (input.attribute === DocTableCellFormatAttribute.Fill) {
-            for (const { row, childIndex } of target.cells) {
-              const previous = target.table.content[row].content[childIndex].attrs[DocTableCellAttribute.BackgroundColor];
-              if (previous !== undefined)
-                tr.updateAttrs([...path, row, childIndex], DocTableCellAttribute.BackgroundColor, undefined, previous);
+            for (const cell of target.cells) {
+              const reset = clearDocTableLocalFill(target.table, path, cell);
+              if (reset) tr.updateAttrs([...reset.path], reset.attribute, reset.value,
+                target.table.content[cell.row].content[cell.childIndex].attrs[reset.attribute]);
             }
           }
           return tr;

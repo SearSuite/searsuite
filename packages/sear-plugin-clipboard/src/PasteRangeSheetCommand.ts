@@ -126,31 +126,14 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
         ),
       );
     }
-    if (pasteOwnerFormats && decoded.ownerFormats && this.#source.planOwnerFormats) {
-      const range: { start: [number, number]; end: [number, number] } = {
-        start: target,
-        end: [target[0] + decoded.rows.length - 1, target[1] + Math.max(...decoded.rows.map((row) => row.length)) - 1],
-      };
-      const ownerPlans = this.#source.planOwnerFormats(decoded.ownerFormats, range);
-      ownerPlans.forEach(({ target: owner, operations }, index) => {
-        if (operations.length && (mode === SheetPasteMode.Formats || owner !== this.#source.target))
-          pipeline.addTransaction(`${this.id}.ownerFormat.${index}`, createSheetTransaction(owner, [...operations]));
-      });
-    }
-    if (pasteOwnerFormats && decoded.ownerFormatsByRow && this.#source.planOwnerFormats) {
-      decoded.ownerFormatsByRow.forEach((captured, rowOffset) => {
-        const rowRange = {
-          start: [target[0] + rowOffset, target[1]] as [number, number],
-          end: [target[0] + rowOffset, target[1] + (decoded.rows[rowOffset]?.length ?? 0) - 1] as [number, number],
-        };
-        this.#source.planOwnerFormats!(captured, rowRange).forEach(({ target: owner, operations }, index) => {
-          if (operations.length && (mode === SheetPasteMode.Formats || owner !== this.#source.target))
-            pipeline.addTransaction(
-              `${this.id}.rowOwnerFormat.${rowOffset}.${index}`,
-              createSheetTransaction(owner, [...operations]),
-            );
+    if (pasteOwnerFormats && this.#source.planOwnerFormats) {
+      const source = this.#source;
+      for (const { captured, range, step } of sheetClipboardFormatRanges(decoded, target)) {
+        source.planOwnerFormats!(captured, range).forEach(({ target: owner, operations }, index) => {
+          if (operations.length && (mode === SheetPasteMode.Formats || owner !== source.target))
+            pipeline.addTransaction(`${this.id}.${step}.${index}`, createSheetTransaction(owner, [...operations]));
         });
-      });
+      }
     }
     if (mode === SheetPasteMode.All && decoded.ownerDataInstances && this.#source.planOwnerData) {
       const requests = decoded.ownerDataInstances.map(({ offset, size, captured }) => ({
@@ -278,4 +261,20 @@ export function planSheetClipboardPaste(
     step.kind === PipelineStepKind.Transaction && step.transaction ? [step.transaction] : [],
   );
   return { range, transactions };
+}
+
+/** Resolves portable format captures for a rectangle or a compacted visible-row copy. */
+export function sheetClipboardFormatRanges(decoded: SheetClipboardDecodedRange, target: [number, number],
+  end: [number, number] = [target[0] + decoded.rows.length - 1,
+    target[1] + decoded.rows.reduce((width, row) => Math.max(width, row.length), 0) - 1]) {
+  const ranges = [];
+  if (decoded.ownerFormats) ranges.push({ captured: decoded.ownerFormats, range: { start: target, end }, step: 'ownerFormat' });
+  decoded.ownerFormatsByRow?.forEach((captured, offset) => {
+    const row = target[0] + offset;
+    const column = Math.min(end[1], target[1] + (decoded.rows[offset]?.length ?? 0) - 1);
+    if (row > end[0] || column < target[1]) return;
+    const range = { start: [row, target[1]] as [number, number], end: [row, column] as [number, number] };
+    ranges.push({ captured, range, step: `rowOwnerFormat.${offset}` });
+  });
+  return ranges;
 }

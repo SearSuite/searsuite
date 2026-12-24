@@ -291,6 +291,9 @@ importers:
       '@searsuite/sear-assembly-plugin':
         specifier: workspace:*
         version: link:../sear-assembly-plugin
+      '@searsuite/sear-domain-cell':
+        specifier: workspace:*
+        version: link:../sear-domain-cell
       '@searsuite/sear-domain-cell-types':
         specifier: workspace:*
         version: link:../sear-domain-cell-types
@@ -342,6 +345,9 @@ importers:
       '@searsuite/sear-plugin-cell-fill':
         specifier: workspace:*
         version: link:../sear-plugin-cell-fill
+      '@searsuite/sear-plugin-clipboard':
+        specifier: workspace:*
+        version: link:../sear-plugin-clipboard
       '@searsuite/sear-plugin-cell-merge':
         specifier: workspace:*
         version: link:../sear-plugin-cell-merge

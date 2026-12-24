@@ -7,6 +7,9 @@ import { DefaultSheetClipboardCodec, type SheetClipboardDecodeContext, type Shee
 /** Doc tables store rich documents even when the source clipboard cell is a literal number or string. */
 @Injectable()
 export class DocTableClipboardCodec extends DefaultSheetClipboardCodec {
+  /** Editor-local clipboard conversion for both table renderers. */
+  public static readonly symbol = Symbol.for('DocTableClipboardCodec');
+
   public constructor(@Inject(CellClipboardCodecRegistry.symbol) private readonly cellCodecs: CellClipboardCodecRegistry) {
     super(cellCodecs);
   }

@@ -94,6 +94,8 @@ export { DocClipboardPlugin } from './clipboard/DocClipboardPlugin';
 
 export { convertDocTableToSheet, type DocTableCellAddress } from './blockPlugin/tableSheetAdapter/convertDocTableToSheet';
 
+export { DocTableClipboardCodec } from './blockPlugin/table/DocTableClipboardCodec';
+export { createDocTableFormatOwners, docTableFormatOwners, resolveDocSheetFormatAttribute } from './blockPlugin/table/DocTableFormatOwners';
 export { resolveDocTableSelectionRange } from './blockPlugin/table/DocTableSelection';
 
 export * from './blockInteraction/DocBlockInteractionRegistry';

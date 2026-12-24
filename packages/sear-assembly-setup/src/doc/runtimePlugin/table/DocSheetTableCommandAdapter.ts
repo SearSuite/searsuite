@@ -1,4 +1,4 @@
-import { applyDocSheetFormatProjections, resolveDocSheetFormatAttribute, type FormatProjection } from '../../../sheet/embedded/DocEmbeddedSheetFormats';
+import { applyDocSheetFormatProjections, type FormatProjection } from '../../../sheet/embedded/DocEmbeddedSheetFormats';
 import { MoveRowsCommand, MoveColumnsCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { DocSelectionType, DocSelectionUpdateMode, createDocTextSelectionState, getPrimaryDocSelection, isDocTextSelection, DocTableSelectionMode, docPathsEqual, isDocTableSelection, type RichDocNode } from '@searsuite/sear-domain-doc';
@@ -6,7 +6,7 @@ import { SheetAdditionalSelectionMode, type SheetSelectionProjection } from '@se
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand, ReadSheetAxisDimensionsQuery, SheetResizeAxis } from '@searsuite/sear-plugin-resize';
-import { createTableAxisDimensions, convertDocTableToSheet, diffDocTableCellFormat, resolveDocTableSelectionRange, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
+import { createTableAxisDimensions, convertDocTableToSheet, diffDocTableCellFormat, resolveDocSheetFormatAttribute, resolveDocTableSelectionRange, ReplaceDocTableCellContentsCommand, ResizeDocTableCommand, MoveDocTableRowsCommand, MoveDocTableColumnsCommand, type ReplaceDocTableCellContentsInput } from '@searsuite/sear-assembly-doc';
 import { SheetChangesObservation, type SheetChangesEvent } from '@searsuite/sear-assembly-sheet-kernel';
 import { ApplySheetCellProjectionsCommand, SheetDataPlugin, type SheetCellProjectionInput } from '@searsuite/sear-plugin-sheet-data';
 import { CellType } from '@searsuite/sear-domain-cell-types';

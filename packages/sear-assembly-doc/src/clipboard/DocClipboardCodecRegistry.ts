@@ -3,6 +3,7 @@ import {
   type DocClipboardCodecContext,
   type DocClipboardCodecDefinition,
   type DocClipboardFragment,
+  type DocSelectionState,
 } from '@searsuite/sear-domain-doc';
 import { type TextClipboardData } from '@searsuite/sear-domain-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
@@ -87,16 +88,26 @@ export class DocClipboardCodecRegistry {
     return { formats };
   }
 
+  /** Selects the destination owner's optional native channel in the same order as decoding. */
+  public preferredPasteFormat(selection: DocSelectionState): string | null {
+    return this.#orderedCodecs().find((codec) => codec.acceptsSelection?.(selection))?.mimeType ?? null;
+  }
+
+  #orderedCodecs() {
+    return [...this.#codecs.values()].sort((a, b) => b.priority - a.priority);
+  }
+
   /** Chooses the highest-priority usable format; validation precedes any document edits. */
   public decode(
     data: TextClipboardData,
     context: DocClipboardCodecContext,
     accept: (fragment: DocClipboardFragment) => boolean,
   ): DocClipboardFragment | null {
-    for (const codec of [...this.#codecs.values()].sort((a, b) => b.priority - a.priority)) {
+    for (const codec of this.#orderedCodecs()) {
       const value = data.formats[codec.mimeType];
       if (typeof value !== 'string') continue;
       try {
+        if (codec.acceptsSelection && (!context.selection || !codec.acceptsSelection(context.selection))) continue;
         const fragment = codec.decode(value, context);
         if (fragment && accept(fragment)) return fragment;
       } catch {

@@ -3,45 +3,11 @@ import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { DocTableCellFormatAttribute, type TableAttrs } from '@searsuite/sear-domain-doc';
 import { type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
-import { type CSRMatrixData } from '@searsuite/sear-foundation-common';
-import { SheetVerticalAlignmentPlugin, VerticalAlignmentMatrix } from '@searsuite/sear-plugin-alignment';
-import { CellBorderMatrix, SheetCellBorderPlugin, type SheetCellBorder } from '@searsuite/sear-plugin-cell-border';
-import { CellFillMatrix, SheetCellFillPlugin, type SheetCellFill } from '@searsuite/sear-plugin-cell-fill';
+import { createDocTableFormatOwners, docTableFormatOwners } from '@searsuite/sear-assembly-doc';
 
+/** Adapts shared Doc sparse format owners to the embedded Sheet lifecycle. */
 export function createDocEmbeddedSheetFormats(attrs: TableAttrs | undefined, shape: [number, number]): EmbeddedSheetPluginContribution[] {
-  return [
-    {
-      symbol: SheetCellFillPlugin.symbol,
-      create: () => new SheetCellFillPlugin({
-        cellFills: new CellFillMatrix(attrs?.[DocTableCellFormatAttribute.Fill] as CSRMatrixData<SheetCellFill> | undefined, shape),
-      }),
-    },
-    {
-      symbol: SheetCellBorderPlugin.symbol,
-      create: () => new SheetCellBorderPlugin({
-        cellBorders: new CellBorderMatrix(attrs?.[DocTableCellFormatAttribute.Border] as CSRMatrixData<SheetCellBorder> | undefined, shape),
-      }),
-    },
-    {
-      symbol: SheetVerticalAlignmentPlugin.symbol,
-      create: () => new SheetVerticalAlignmentPlugin({
-        cellVerticalAlignments: new VerticalAlignmentMatrix(
-          attrs?.[DocTableCellFormatAttribute.VerticalAlignment] as CSRMatrixData<string> | undefined, shape),
-      }),
-    },
-  ];
-}
-
-const formatOwners = {
-  [DocTableCellFormatAttribute.Fill]: SheetCellFillPlugin,
-  [DocTableCellFormatAttribute.Border]: SheetCellBorderPlugin,
-  [DocTableCellFormatAttribute.VerticalAlignment]: SheetVerticalAlignmentPlugin,
-};
-
-/** Maps persisted owner publications back to the same attributes used for Doc projections. */
-export function resolveDocSheetFormatAttribute(modules: readonly string[]) {
-  return Object.values(DocTableCellFormatAttribute).find((attribute) =>
-    modules.includes(formatOwners[attribute].documentState.key));
+  return [...createDocTableFormatOwners(attrs, shape)];
 }
 
 /** Sparse updates for one registered destination format owner. */
@@ -60,7 +26,7 @@ export function registerDocSheetFormatProjections(commands: SheetCommandBus): vo
       const pipeline = new Pipeline(applyDocSheetFormatProjections.id);
       for (const { attribute, operations } of updates) {
         if (operations.length) pipeline.addTransaction(applyDocSheetFormatProjections.id,
-          createSheetTransaction(formatOwners[attribute].pluginKey, operations));
+          createSheetTransaction(docTableFormatOwners[attribute].pluginKey, operations));
       }
       return { pipeline };
     },

@@ -1,6 +1,6 @@
 import { defineDocCommand, defineDocQuery, type SheetRangeInput } from '@searsuite/sear-assembly-commands';
 import { SheetVerticalAlignment } from '@searsuite/sear-domain-cell-types';
-import { DocTableCellFormatAttribute, type TableAttrs } from '@searsuite/sear-domain-doc';
+import { DocTableCellAttribute, DocTableCellFormatAttribute, type DocSelectionAttributeUpdate, type TableAttrs } from '@searsuite/sear-domain-doc';
 import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { MatrixOTActionName, createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { type CSRMatrixData } from '@searsuite/sear-foundation-common';
@@ -29,6 +29,14 @@ export function readDocTableCellAlignment(target: DocTableActionTarget, defaultA
   const value = matrix.getItem(first.row, first.start) ?? defaultAlignment;
   return target.cells.every(({ row, start }) => (matrix.getItem(row, start) ?? defaultAlignment) === value)
     ? value : undefined;
+}
+
+/** Removes the native cell-local fallback when a sparse owner takes responsibility for its fill. */
+export function clearDocTableLocalFill(table: DocTableActionTarget['table'], path: readonly number[],
+  cell: DocTableActionTarget['cells'][number]): DocSelectionAttributeUpdate | undefined {
+  const attribute = DocTableCellAttribute.BackgroundColor;
+  if (table.content[cell.row].content[cell.childIndex].attrs[attribute] === undefined) return undefined;
+  return { path: [...path, cell.row, cell.childIndex], attribute, value: undefined };
 }
 
 /** Plans one attribute replacement from the current stored values. Unset entries stay sparse. */

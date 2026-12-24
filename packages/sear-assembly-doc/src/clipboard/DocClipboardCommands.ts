@@ -3,6 +3,9 @@ import { type TextClipboardData } from '@searsuite/sear-domain-commands';
 import { type DocSelectionState } from '@searsuite/sear-domain-doc';
 import { type DocClipboardSelection } from './readDocClipboardSelection';
 
+/** Requests the optional structured format contributed for the current paste destination. */
+export const ReadDocPasteFormatQuery = defineDocQuery<void, string | null>('doc.clipboard.readPasteFormat');
+
 /** Captured document formats plus the token checked when completing a cut. */
 export interface DocClipboardCapture extends DocClipboardSelection {
   readonly data: TextClipboardData;

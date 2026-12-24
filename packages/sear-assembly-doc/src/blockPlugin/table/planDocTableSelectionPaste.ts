@@ -5,11 +5,14 @@ import {
   resolveNode,
   type DocClipboardFragment,
   type DocSelectionContext,
-  type DocSelectionContentUpdate,
+  type DocSelectionPasteUpdate,
+  type TableAttrs,
   type DocTableSelection,
   type RichDocNode,
   type Schema,
 } from '@searsuite/sear-domain-doc';
+import { clearDocTableLocalFill } from './DocTableCellFormats';
+import { DocTableRangeFragment, hasDocTableFillTransfer, planDocTableRangeFormats } from './DocTableRangeClipboard';
 import { resolveDocTableSelectionRange } from './DocTableSelection';
 
 /** Projects a portable table or text fragment onto existing Doc cell anchors. */
@@ -17,15 +20,15 @@ export function planDocTableSelectionPaste(
   selection: DocTableSelection,
   fragment: DocClipboardFragment,
   context: DocSelectionContext,
-): readonly DocSelectionContentUpdate[] | undefined {
+): readonly DocSelectionPasteUpdate[] | undefined {
   const table = resolveNode(context.document, [...selection.tablePath]);
   if (!table) return undefined;
-  const target = resolveDocTableSelectionRange(selection, table);
+  const grid = resolveDocTableGrid(table);
+  const target = resolveDocTableSelectionRange(selection, table, grid);
   if (!target) return undefined;
   const source = readSource(fragment, context);
   if (!source?.length) return undefined;
   const [from, to] = target.shape;
-  const grid = resolveDocTableGrid(table);
   const endRow =
     selection.mode === DocTableSelectionMode.Cells && from[0] === to[0]
       ? Math.min(grid.rows.length - 1, from[0] + source.length - 1)
@@ -40,13 +43,29 @@ export function planDocTableSelectionPaste(
   // Imported ragged rows contain no source cells at their gaps. Reject the entire paste.
   if (rows.some((row) => row.end <= endColumn || row.gaps.some((gap) => gap.start <= endColumn && gap.end > from[1])))
     return undefined;
-  const updates: DocSelectionContentUpdate[] = [];
-  for (const { cells } of rows) {
+  const updates: DocSelectionPasteUpdate[] = [];
+  const range = fragment instanceof DocTableRangeFragment ? fragment.range : undefined;
+  for (const [offset, { cells }] of rows.entries()) {
+    const transferFill = range && hasDocTableFillTransfer(range, offset);
     for (const cell of cells) {
       if (cell.start < from[1] || cell.start > endColumn) continue;
       const row = source[(cell.row - from[0]) % source.length];
       const content = row[(cell.start - from[1]) % width];
-      if (content) updates.push({ path: [...selection.tablePath, cell.row, cell.childIndex], content });
+      if (!content) continue;
+      updates.push({ path: [...selection.tablePath, cell.row, cell.childIndex], content });
+      if (transferFill) {
+        const reset = clearDocTableLocalFill(table, selection.tablePath, cell);
+        if (reset) updates.push(reset);
+      }
+    }
+  }
+  if (range) {
+    try {
+      updates.push(...planDocTableRangeFormats(range, selection.tablePath, table.attrs as TableAttrs,
+        [grid.rows.length, grid.columns], [...from], [endRow, endColumn]));
+    } catch {
+      // Malformed portable owner data invalidates the entire plan before the first transaction step.
+      return undefined;
     }
   }
   return updates;

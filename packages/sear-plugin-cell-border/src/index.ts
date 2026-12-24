@@ -10,7 +10,7 @@ export {
   type SheetBorderStroke,
   type SheetCellBorder,
 } from './SheetCellBorder';
-export { CellBorderError } from './CellBorderValidation';
+export { CellBorderError, cloneCellBorder } from './CellBorderValidation';
 export { BorderLinePaint } from './BorderLinePaint';
 export { SheetCellBorderPlugin, type SheetCellBorderPluginState } from './sheetPlugin/cellBorder/SheetCellBorderPlugin';
 export { SetRangeCellBorderCommand, createSetRangeCellBorderOperations, type SheetSetRangeCellBorderInput } from './SheetCellBorderCommands';

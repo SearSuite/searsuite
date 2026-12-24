@@ -67,13 +67,23 @@ export interface DocSelectionChangeMap {
   mapCell(position: DocCellSelectionPoint): DocCellSelectionPoint | undefined;
 }
 
-/** Business behavior contributed by the selection kind's owner. */
 /** Content replacement contributed by a selection that supports rectangular pasting. */
 export interface DocSelectionContentUpdate {
   readonly path: readonly number[];
   readonly content: readonly import('./RichDocSchema').Schema[];
 }
 
+/** Selection owners can plan block attributes alongside child replacements in one transaction. */
+export interface DocSelectionAttributeUpdate {
+  readonly path: readonly number[];
+  readonly attribute: string;
+  readonly value: unknown;
+}
+
+/** Atomic, selection-local changes accepted by the Doc clipboard command. */
+export type DocSelectionPasteUpdate = DocSelectionContentUpdate | DocSelectionAttributeUpdate;
+
+/** Business behavior contributed by the selection kind's owner. */
 export interface DocSelectionDefinition {
   readonly type: string;
   normalize(selection: BaseDocSelection, context: DocSelectionContext): readonly BaseDocSelection[];
@@ -93,7 +103,7 @@ export interface DocSelectionDefinition {
     selection: BaseDocSelection,
     fragment: DocClipboardFragment,
     context: DocSelectionContext,
-  ): readonly DocSelectionContentUpdate[] | undefined;
+  ): readonly DocSelectionPasteUpdate[] | undefined;
   caret?(selection: BaseDocSelection, context: DocSelectionContext): DocCursorPos | undefined;
   selectAll?(selection: BaseDocSelection, context: DocSelectionContext): BaseDocSelection | undefined;
   navigate?(
@@ -287,13 +297,16 @@ export class DocSelectionRegistry {
     state: DocSelectionState,
     fragment: DocClipboardFragment,
     context: DocSelectionContext,
-  ): readonly DocSelectionContentUpdate[] | undefined {
+  ): readonly DocSelectionPasteUpdate[] | undefined {
     if (!state.selections.length) return undefined;
-    const updates = new Map<string, DocSelectionContentUpdate>();
+    const updates = new Map<string, DocSelectionPasteUpdate>();
     for (const item of state.selections) {
       const planned = this.#definition(item).paste?.(item, fragment, context);
       if (!planned) return undefined;
-      for (const update of planned) updates.set(update.path.join('.'), update);
+      for (const update of planned) {
+        const key = update.path.join('.');
+        updates.set('attribute' in update ? `${key}:${update.attribute}` : key, update);
+      }
     }
     return [...updates.values()];
   }

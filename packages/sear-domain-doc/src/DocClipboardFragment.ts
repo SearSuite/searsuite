@@ -1,3 +1,4 @@
+import { type DocSelectionState } from './DocSelectionState';
 import { type Schema } from './RichDocSchema';
 
 /** Portable selected text blocks, before assigning identities in the destination editor. */
@@ -14,6 +15,8 @@ export const DocClipboardMime = {
 } as const;
 /** Editor-local default schema types available to host or feature codecs. */
 export interface DocClipboardCodecContext {
+  /** Semantic destination when decoding a paste, absent for capture. */
+  readonly selection?: DocSelectionState;
   readonly defaultBlockType: string;
   readonly defaultTextType: string;
   /** Optional registered inline break type; absent hosts may fall back to block breaks. */
@@ -23,6 +26,8 @@ export interface DocClipboardCodecContext {
 export interface DocClipboardCodecDefinition {
   readonly mimeType: string;
   readonly priority: number;
+  /** Opts the current selection into native custom-format recovery and decoding. */
+  readonly acceptsSelection?: (selection: DocSelectionState) => boolean;
   encode(fragment: DocClipboardFragment, context: DocClipboardCodecContext): string | null;
   decode(value: string, context: DocClipboardCodecContext): DocClipboardFragment | null;
 }

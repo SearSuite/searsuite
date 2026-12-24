@@ -151,6 +151,59 @@ describe('unified Doc selection', () => {
     }
   });
 
+  it('pastes a typed Sheet row over native table cells and restores the exact sparse attributes in one undo', () => {
+    const editor = createHeadlessDocEditor({
+      documentState: { document: [paragraph('before'), table(), paragraph('after')] },
+    });
+    try {
+      editor.commands.run(UpdateDocSelectionGestureCommand, {
+        anchor: cell(1, 1), head: cell(1, 1), mode: DocSelectionUpdateMode.Replace,
+      });
+      const before = editor.queries.run(ReadDocDocumentQuery, undefined).document;
+      const transfer = (id: string, value: string) => ({
+        id, portable: { width: 2, height: 1, values: [[0, value]] },
+      });
+      const payload = JSON.stringify({
+        kind: 'searsuite.sheet-range', version: 3, source: [0, 0],
+        rows: [[{ type: 'number', data: { value: 15 } }, { type: 'string', data: { value: 'A\tB' } }]],
+        formats: [[null, null]],
+        ownerFormats: [transfer('sheet.cellFill', '#abcdef'), transfer('sheet.verticalAlignment', 'bottom')],
+      });
+      const channel = 'application/x-searsuite-sheet-range';
+      const data = { formats: { [channel]: payload, 'text/plain': 'fallback' } };
+      editor.commands.run(PasteDocClipboardCommand, {
+        data: { formats: { [channel]: payload.replace('#abcdef', 'invalid') } },
+      });
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(before);
+      editor.commands.run(PasteDocClipboardCommand, { data });
+      const after = editor.queries.run(ReadDocDocumentQuery, undefined).document;
+      expect(after[1].content[1].content.slice(1)).toMatchObject([
+        { content: [{ content: [{ text: '15' }] }] },
+        { content: [{ content: [{ text: 'A\tB' }] }] },
+      ]);
+      expect(after[1].attrs).toMatchObject({
+        cellFills: { data: ['#abcdef'], indices: [0, 0, 1, 1], indptr: [1] },
+        cellVerticalAlignments: { data: ['bottom'], indices: [0, 0, 1, 1], indptr: [1] },
+      });
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(before);
+      editor.commands.run(RedoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(after);
+      editor.commands.run(PasteDocClipboardCommand, { data, plainText: true });
+      const plain = editor.queries.run(ReadDocDocumentQuery, undefined).document;
+      expect(plain[1].content[1].content[1]).toMatchObject({ content: [{ content: [{ text: 'fallback' }] }] });
+      expect(plain[1].attrs).toEqual(after[1].attrs);
+      editor.commands.run(PasteDocClipboardCommand, {
+        data: { formats: { [channel]: '{', 'text/plain': 'safe fallback' } },
+      });
+      const fallback = editor.queries.run(ReadDocDocumentQuery, undefined).document;
+      expect(fallback[1].content[1].content[1]).toMatchObject({ content: [{ content: [{ text: 'safe fallback' }] }] });
+      expect(fallback[1].attrs).toEqual(after[1].attrs);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('formats both table and text targets and pastes a structured table region back into the Doc model', () => {
     const editor = createHeadlessDocEditor({
       documentState: { document: [paragraph('before'), table(), paragraph('after')] },

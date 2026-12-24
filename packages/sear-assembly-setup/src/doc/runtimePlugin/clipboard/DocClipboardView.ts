@@ -3,9 +3,12 @@ import {
   CutDocSelectionCommand,
   PasteDocClipboardCommand,
   CaptureDocClipboardSelectionCommand,
+  ReadDocPasteFormatQuery,
 } from '@searsuite/sear-assembly-doc';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { type DocCommandBus } from '@searsuite/sear-assembly-commands';
+import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
+import { equalDocSelectionState } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
@@ -46,7 +49,18 @@ export class DocClipboardView extends DocView {
             }
           : null;
       },
-      capturePasteFormat: () => input.getEmbeddedInputOwner()?.clipboard?.capturePasteFormat?.(),
+      capturePasteFormat: () => {
+        const owner = input.getEmbeddedInputOwner();
+        if (owner) return owner.clipboard?.capturePasteFormat?.();
+        const type = runtime.queries.run(ReadDocPasteFormatQuery, undefined);
+        if (!type) return undefined;
+        const selection = runtime.queries.run(ReadDocSelectionQuery, undefined);
+        return {
+          type,
+          isCurrent: () => !input.getEmbeddedInputOwner() &&
+            equalDocSelectionState(runtime.queries.run(ReadDocSelectionQuery, undefined), selection),
+        };
+      },
       onPaste: (data) => {
         const owner = input.getEmbeddedInputOwner();
         if (owner) owner.clipboard?.onPaste?.(data);

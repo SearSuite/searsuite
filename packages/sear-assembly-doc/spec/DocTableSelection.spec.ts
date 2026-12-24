@@ -1,3 +1,4 @@
+import { planDocTableRangeFormats } from '../src/blockPlugin/table/DocTableRangeClipboard';
 import { projectDocTableCellFormats } from '../src/blockPlugin/table/DocTableStructure';
 import { SheetBorderLineStyle, SheetBorderPreset } from '@searsuite/sear-plugin-cell-border';
 import { planDocTableCellFormat, diffDocTableCellFormat } from '../src/blockPlugin/table/DocTableCellFormats';
@@ -111,6 +112,21 @@ describe('table selection transaction mapping', () => {
       { top: stroke, bottom: stroke, left: stroke },
       { top: stroke, bottom: stroke, right: stroke },
     ]);
+  });
+
+  it('projects a filtered Sheet copy against the destination and clears only supplied sparse channels', () => {
+    const attrs = { cellFills: { data: ['#abcdef'], indices: [0, 0, 1, 1], indptr: [1] } };
+    const before = JSON.stringify(attrs);
+    const source = { rows: [[null], [null]], ownerFormatsByRow: [[], [
+      { id: 'sheet.cellFill', portable: { width: 1, height: 1, values: [] } },
+      { id: 'sheet.verticalAlignment', portable: { width: 1, height: 1, values: [[0, 'bottom']] } },
+    ]] };
+    const updates = planDocTableRangeFormats(source, [1], attrs, [3, 3], [0, 1], [1, 2]);
+    expect(updates).toContainEqual({ path: [1], attribute: DocTableCellFormatAttribute.Fill, value: undefined });
+    expect(updates).toContainEqual({ path: [1], attribute: DocTableCellFormatAttribute.VerticalAlignment,
+      value: { data: ['bottom'], indices: [0, 0, 1, 1], indptr: [1] } });
+    expect(JSON.stringify(attrs)).toBe(before);
+    expect(planDocTableRangeFormats({ rows: [[null]] }, [1], attrs, [3, 3], [0, 0], [0, 0])).toEqual([]);
   });
 
   it('follows the source cell after inserting a root and a cell beside a merged anchor', () => {

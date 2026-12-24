@@ -7,7 +7,7 @@ import { SheetClipboardCodecSymbol, SheetClipboardPasteModeSymbol, SheetPasteMod
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
 import { SheetCursorView, SheetHeaderHighlightView, SheetResizeView, SheetHighlightView, SheetAxisReorderView } from '@searsuite/sear-render';
 import { type CellProperties } from '@searsuite/sear-render-registry';
-import { DocTableClipboardCodec } from './DocTableClipboardCodec';
+import { DocTableClipboardCodec } from '@searsuite/sear-assembly-doc';
 
 /** A Sheet view that can use the shared presentation context in any host. */
 export interface EmbeddedSheetView extends ViewExtension<SheetPresentationContext, CellProperties> {

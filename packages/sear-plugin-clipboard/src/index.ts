@@ -53,4 +53,4 @@ export {
 
 export { assertSheetCutAllowed, planSheetCutClearTransactions } from './planSheetCutClearTransactions';
 
-export { planSheetClipboardPaste } from './PasteRangeSheetCommand';
+export { planSheetClipboardPaste, sheetClipboardFormatRanges } from './PasteRangeSheetCommand';

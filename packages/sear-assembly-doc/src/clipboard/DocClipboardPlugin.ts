@@ -7,7 +7,7 @@ import {
   type TextClipboardData,
 } from '@searsuite/sear-domain-commands';
 import {
-  equalDocSelectionState, normalizeDocForEdit, resolveNode, isDocTableSelection,
+  equalDocSelectionState, captureDocSelectionState, normalizeDocForEdit, resolveNode, isDocTableSelection,
   DocClipboardMime,
   type DocClipboardFragment,
   type DocClipboardCodecContext,
@@ -25,6 +25,7 @@ import { createDocCommand } from '../plugin/DocPluginCommandUtils';
 import { DocClipboardCodecRegistry } from './DocClipboardCodecRegistry';
 import {
   ReadDocClipboardSelectionQuery,
+  ReadDocPasteFormatQuery,
   CaptureDocClipboardSelectionCommand,
   CutDocSelectionCommand,
   PasteDocClipboardCommand,
@@ -72,6 +73,8 @@ export class DocClipboardPlugin extends DocPlugin<null> {
 
   public registerQueries(queries: DocQueryRegistry): void {
     queries.register(ReadDocClipboardSelectionQuery, () => this.#captureSelection());
+    queries.register(ReadDocPasteFormatQuery, () =>
+      this.#codecs.preferredPasteFormat(this.#requireRuntime().document.input.session.docSelection));
   }
 
   #captureSelection() {
@@ -110,8 +113,9 @@ export class DocClipboardPlugin extends DocPlugin<null> {
           const data: TextClipboardData = input.plainText
             ? { formats: { [DocClipboardMime.Text]: input.data.formats[DocClipboardMime.Text] ?? '' } }
             : input.data;
-          const fragment = this.#codecs.decode(data, this.#codecContext(), (value) => this.#acceptFragment(value));
           const { input: owner, nodes } = this.#requireRuntime().document;
+          const fragment = this.#codecs.decode(data, { ...this.#codecContext(), selection: captureDocSelectionState(owner.session.docSelection) },
+            (value) => this.#acceptFragment(value));
           return owner.createTransaction((transaction, state) => {
             if (!fragment) return transaction;
             const updates = owner.selectionRegistry.paste(owner.session.docSelection, fragment,
@@ -120,6 +124,10 @@ export class DocClipboardPlugin extends DocPlugin<null> {
               for (const update of updates) {
                 const path = [...update.path], node = resolveNode(state.pendingDoc, path);
                 if (!node) return transaction;
+                if ('attribute' in update) {
+                  transaction.updateAttrs(path, update.attribute, update.value, node.attrs[update.attribute]);
+                  continue;
+                }
                 for (let index = node.content.length - 1; index >= 0; index--)
                   transaction.deleteNode([...path, index], node.content[index]);
                 normalizeDocForEdit(update.content.map((block) => nodes.create(block))).forEach((block, index) =>

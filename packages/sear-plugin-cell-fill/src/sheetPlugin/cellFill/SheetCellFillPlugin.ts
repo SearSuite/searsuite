@@ -59,7 +59,7 @@ export class SheetCellFillPlugin extends Plugin<SheetCellFillPluginState> {
 
   /** Fill transactions share the registered MatrixOT algebra. */
   public override readonly transactionOT = {
-    ownerId: 'sheet.cellFill',
+    ownerId: SheetCellFillPlugin.formatTransferId,
     definition: MatrixTransactionOT,
     relations: [MatrixTransactionOTRelation],
     collaborative: true,
@@ -69,6 +69,8 @@ export class SheetCellFillPlugin extends Plugin<SheetCellFillPluginState> {
   public static readonly symbol: symbol = Symbol.for('SheetCellFillPlugin');
   /** Stable plugin key shared by all cell-fill plugin instances. */
   public static readonly pluginKey = pluginKey;
+  /** Portable format channel shared with other registered table hosts. */
+  public static readonly formatTransferId = 'sheet.cellFill';
   /** Document-state export contribution for cell fills. */
   public static readonly documentState: PluginDocumentStateContribution<
     SheetCellFillPluginState,
@@ -136,7 +138,7 @@ export class SheetCellFillPlugin extends Plugin<SheetCellFillPluginState> {
   /** Contributes this owner's cell state to atomic range moves. */
   /** Transfers only this owner's persisted formats. */
   public registerFormatTransfers(registry: SheetFormatTransferRegistry): void {
-    registry.register(createMatrixFormatTransfer('sheet.cellFill', this.key, () => this.getState().cellFills));
+    registry.register(createMatrixFormatTransfer(SheetCellFillPlugin.formatTransferId, this.key, () => this.getState().cellFills));
   }
 
   public registerRangeMoves(registry: SheetRangeMoveRegistry): void {
