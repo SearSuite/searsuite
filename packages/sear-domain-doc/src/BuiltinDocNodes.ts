@@ -12,7 +12,7 @@ export { TableRowNode } from './TableRowNode';
 export { TextNode } from './TextNode';
 
 /** Minimal contract required to install document node definitions. */
-interface DocNodeRegistrar {
+export interface DocNodeRegistrar {
   register(definition: DocNodeDefinition): void;
 }
 
@@ -25,6 +25,7 @@ export function registerParagraphDocNode(registry: DocNodeRegistrar): void {
     },
     role: DocNodeRole.Block,
     defaultBlock: true,
+    textBlock: { attributes: [], variants: [{ id: ParagraphNode.nodeType, label: 'Normal text', shortcut: 0 }] },
   });
 }
 

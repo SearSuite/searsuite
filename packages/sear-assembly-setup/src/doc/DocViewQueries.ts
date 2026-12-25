@@ -25,6 +25,8 @@ export const ReadDocTableActionBoundsQuery = defineDocQuery<DocTableSelection, P
 
 /** View-relative geometry of a currently materialized document block. */
 export interface DocBlockBounds {
+  /** View-space center of the first direct text line, excluding paragraph spacing and nested cells. */
+  readonly firstLineCenterY?: number;
   readonly index: number;
   readonly id: DocNodeId;
   readonly rect: PositionRectProps;

@@ -91,7 +91,13 @@ export class DocRenderCoordinator {
         x: layout.documentRect.x + block.rect.x,
         y: layout.documentRect.y + block.rect.y,
       });
-      return { index: block.index, id: block.id, rect: { ...point, width: block.rect.width * scale, height: block.rect.height * scale } };
+      const rect = { ...point, width: block.rect.width * scale, height: block.rect.height * scale };
+      const first = block.lineStart < block.lineEnd ? layout.layoutCache.snapshot.lines[block.lineStart] : undefined;
+      // Direct text runs have a [block, run] path. A nested cell belongs to its own text container.
+      if (!first || first.textNodePath.length !== 2) return { index: block.index, id: block.id, rect };
+      const descent = first.fontDescent ?? Math.max(0, first.height - first.fontAscent);
+      const center = first.y + (descent - first.fontAscent) / 2;
+      return { index: block.index, id: block.id, rect, firstLineCenterY: point.y + (center - block.rect.y) * scale };
     });
   }
 

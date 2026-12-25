@@ -44,6 +44,7 @@ import {
   equalDocSelectionState,
   isDocSelectionCaret,
   RichDocNode,
+  normalizeSelection,
   resolveNode,
   type TextNode,
 } from '@searsuite/sear-domain-doc';
@@ -212,7 +213,9 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     return this.getState();
   }
 
-  /** Logical registry used by feature commands and selection queries. */
+  /** Schema capabilities used by feature commands and selection queries. */
+  public get nodeRegistry(): DocNodeRegistry { return this.#nodes; }
+  /** Selection target resolvers for the active editor. */
   public get selectionRegistry(): DocSelectionRegistry { return this.#selections; }
 
   /** Derives the current text planning range from the primary selection. */
@@ -418,7 +421,24 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     return existing;
   }
 
-  /** Builds a transaction for soft-enter paragraph splitting. */
+  /** Plans an inline break using the registered inline node and the source run marks. */
+  public createSoftBreakTransaction(): Transaction {
+    const type = this.#nodes.getInlineBreakType();
+    if (!type) throw new SearError('No inline break registered.');
+    const start = normalizeSelection(this.readTextRange()).start;
+    const source = this.readInsertionTextNode() ?? resolveNode(this.session.pendingDoc, start.path);
+    return this.createTransaction(insertDocFragmentCommand({
+      blocks: [{
+        type: this.#nodes.requireDefaultBlockType(),
+        content: [
+          { type, text: '\n', attrs: source?.attrs ?? {} },
+          { type: this.#nodes.requireDefaultTextType(), text: '', attrs: source?.attrs ?? {} },
+        ],
+      }],
+    }));
+  }
+
+  /** Splits the current block with its registered editing policy. */
   public createSplitParagraphTransaction(): Transaction {
     return this.createTransaction(editDocSelection(splitParagraphCommand(), deleteBackwardCommand(), ""));
   }

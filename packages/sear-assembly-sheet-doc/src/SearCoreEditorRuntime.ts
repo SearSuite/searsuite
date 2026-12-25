@@ -7,6 +7,7 @@ import {
   type DocPreparedEditorRenderLayout,
 } from '@searsuite/sear-assembly-core';
 import {
+  createDocEditNodeRegistry,
   createDocEditStyleRegistry,
   SheetClipboardPlugin,
   SheetEmbeddedEditorPluginRegistry,
@@ -15,9 +16,6 @@ import {
 } from '@searsuite/sear-assembly-doc';
 import {
   createDefaultRichTextLineBoxContribution,
-  DocNodeRegistry,
-  registerParagraphDocNode,
-  registerTextDocNode,
   RichTextBlockFlowRegistry,
   RichTextInlineStyleRegistry,
   RichTextLineBoxRegistry,
@@ -108,9 +106,7 @@ export class SearCoreEditorRuntime {
     this.#lineRenderer = new RichTextLineRenderer(this.inlineStyles, runRenderer);
     this.lineBoxes = new RichTextLineBoxRegistry();
     this.lineBoxes.register(createDefaultRichTextLineBoxContribution());
-    const nodes = new DocNodeRegistry();
-    registerParagraphDocNode(nodes);
-    registerTextDocNode(nodes);
+    const nodes = createDocEditNodeRegistry();
     const blockManager = new BlockManager(
       textShaper,
       this.inlineStyles,
@@ -123,7 +119,7 @@ export class SearCoreEditorRuntime {
     this.cursor = new DocCursorManager();
     this.composition = new DocCompositionManager(textShaper);
     this.composition.bindReader(() => this.#readEditComposition?.() ?? { text: '', caretOffset: 0 });
-    const layout = new DocLayoutEngine(new RichTextBlockFlowRegistry());
+    const layout = new DocLayoutEngine(new RichTextBlockFlowRegistry(0, nodes));
     this.layout = new DocEditorLayout(blockManager, this.cursor, this.composition, layout, nodes);
     this.layout.enforceTeardownBoundary(this.#teardownToken);
     if (context.isCommandExecuting) this.enforceCommandBoundary(context.isCommandExecuting);

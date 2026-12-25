@@ -1,5 +1,5 @@
 import { type ConfigEngine } from '@searsuite/sear-assembly-config';
-import { ParagraphNode } from '@searsuite/sear-domain-doc';
+import { type DocNodeRegistry } from '@searsuite/sear-domain-doc';
 import { SheetResizeAxis, type SheetDimensionResizeInput } from '@searsuite/sear-plugin-resize';
 import { type DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 import { type DocTextLayoutMeasurer } from '../../DocTextLayoutMeasurer';
@@ -15,6 +15,7 @@ export function measureNativeTableAutoFit(
   layouts: DocBlockLayoutRegistry,
   textLayouts: DocTextLayoutMeasurer,
   config: ConfigEngine,
+  nodes: DocNodeRegistry,
 ): SheetDimensionResizeInput[] {
   if (!indices.length) return [];
   const defaults = config.getDefaultConfig();
@@ -41,7 +42,7 @@ export function measureNativeTableAutoFit(
       const width = frame.geometry.columnBoundaries[cell.end] - frame.geometry.columnBoundaries[cell.start];
       // A nested table retains the width available to its enclosing cell; ordinary text is measured unwrapped for columns.
       const wrapWidth =
-        rowAxis || node.content.some((child) => child.type !== ParagraphNode.nodeType)
+        rowAxis || node.content.some((child) => !nodes.textBlock(child.type))
           ? width
           : Number.MAX_SAFE_INTEGER;
       const measured = layouts.layout({

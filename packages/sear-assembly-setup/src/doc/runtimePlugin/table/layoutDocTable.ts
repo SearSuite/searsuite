@@ -217,7 +217,8 @@ export function layoutDocTableCell(input: DocBlockLayoutInput): DocBlockContentL
     for (const box of layout.boxes ?? []) boxes.push({ ...box, x: box.x + padding, y: box.y + top });
     top += layout.height;
     if (index < input.node.content.length - 1)
-      top += parseRichTextParagraphSpacing(child.attrs['spacingAfter']) ?? input.paragraphDefaults.spacingAfter;
+      top += parseRichTextParagraphSpacing(child.attrs['spacingAfter']) ??
+        input.blockPresentation?.(child)?.after ?? input.paragraphDefaults.spacingAfter;
   });
   const height = top + padding;
   const preferredHeight = input.preferredHeight;

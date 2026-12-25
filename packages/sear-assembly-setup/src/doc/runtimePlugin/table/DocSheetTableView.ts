@@ -1,3 +1,4 @@
+import { dispatchTextBlockShortcut } from '../textStyle/dispatchTextBlockShortcut';
 import { createDocSelectionClipboard } from '../clipboard/DocClipboardView';
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
@@ -176,6 +177,10 @@ export class DocSheetTableView extends DocView {
           if (this.#getActiveTable()?.isEditing()) this.#sendKey('z', true, true);
           else if (runtime.commands.has(RedoDocCommand)) runtime.commands.run(RedoDocCommand, undefined);
         },
+        onTextBlockShortcut: (shortcut) => dispatchTextBlockShortcut(runtime, shortcut,
+          this.#getActiveTable()?.isEditing()
+            ? () => this.#sendInput({ kind: 'keyDown', key: String(shortcut), ctrlKey: true, altKey: true })
+            : undefined),
         onToggleBold: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('b', true); else runtime.commands.run(ToggleDocBoldCommand, undefined); },
         onToggleItalic: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('i', true); else runtime.commands.run(ToggleDocItalicCommand, undefined); },
         onToggleUnderline: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('u', true); else runtime.commands.run(ToggleDocUnderlineCommand, undefined); },

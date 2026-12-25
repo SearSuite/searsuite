@@ -1,3 +1,4 @@
+import { type DocNodeRegistry } from './DocNodeRegistry';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { type RichDocNode } from './RichDocNode';
@@ -27,7 +28,7 @@ export class RichTextBlockFlowRegistry {
   readonly #contributions = new Map<string, RichTextBlockFlowContribution>();
   #assertWrite: (() => void) | null = null;
 
-  public constructor(defaultSpacingAfter: number = 0) {
+  public constructor(defaultSpacingAfter: number = 0, private readonly nodes?: DocNodeRegistry) {
     this.#defaultSpacingAfter = defaultSpacingAfter;
   }
 
@@ -51,8 +52,13 @@ export class RichTextBlockFlowRegistry {
     };
   }
 
+  /** Resolves an inset above a text container on the same path for Doc and cell layout. */
+  public before(node: RichDocNode): number {
+    return this.nodes?.presentation(node)?.before ?? 0;
+  }
+
   public resolve(input: { readonly node: RichDocNode; readonly index: number; readonly blockCount: number }): number {
-    let spacingAfter = normalizeSpacing(this.#defaultSpacingAfter);
+    let spacingAfter = this.nodes?.presentation(input.node)?.after ?? normalizeSpacing(this.#defaultSpacingAfter);
     for (const contribution of this.#contributions.values()) {
       spacingAfter = normalizeSpacing(contribution.resolve({ ...input, spacingAfter }));
     }

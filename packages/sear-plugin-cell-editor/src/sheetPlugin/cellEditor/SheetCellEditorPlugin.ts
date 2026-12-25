@@ -601,6 +601,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       update = session.handleInput({
         type: 'keyDown',
         key: input.key,
+        altKey: input.altKey,
         ctrlKey: input.ctrlKey,
         metaKey: input.metaKey,
         shiftKey: input.shiftKey,

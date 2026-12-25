@@ -36,6 +36,8 @@ export interface DocBlockContentLayout {
 
 /** A request for one node; child requests retain the full document path. */
 export interface DocBlockLayoutInput {
+  /** Immediate semantic container used to inherit defaults for inline runs. */
+  readonly parent?: RichDocNode | undefined;
   readonly node: RichDocNode;
   readonly path: readonly number[];
   readonly width: number;
@@ -51,7 +53,9 @@ export interface DocBlockLayoutInput {
     columns?: number,
     preferredHeight?: number,
   ): DocBlockContentLayout;
-  measureInline(node: RichDocNode, childIndex: number): readonly RichTextChar[];
+  /** Inherited block typography and flow metrics when measuring nested content. */
+  blockPresentation?(node: RichDocNode): import('@searsuite/sear-domain-doc').DocTextBlockPresentation | undefined;
+  measureInline(node: RichDocNode, childIndex: number, parent?: RichDocNode): readonly RichTextChar[];
   measureParagraph(
     node: RichDocNode,
     width: number,
@@ -214,12 +218,14 @@ export class DocBlockLayoutRegistry {
       width: number,
       columns?: number,
       preferredHeight?: number,
+      parent?: RichDocNode,
     ): DocBlockContentLayout => {
       const strategy =
         this.#contributions.get(node.type)?.layout ?? ('text' in node ? layoutDocText : layoutDocParagraph);
       return strategy({
         ...input,
         node,
+        parent,
         path,
         width,
         preferredHeight,
@@ -231,6 +237,7 @@ export class DocBlockLayoutRegistry {
             childWidth,
             childColumns,
             childPreferredHeight,
+            node,
           ),
       });
     };

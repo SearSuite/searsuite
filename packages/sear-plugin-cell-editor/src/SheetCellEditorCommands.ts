@@ -64,6 +64,7 @@ export type SheetDocumentInputCommandInput =
   | { readonly kind: 'softEnter' }
   | {
       readonly kind: 'keyDown';
+      readonly altKey?: boolean;
       readonly key: string;
       readonly ctrlKey?: boolean;
       readonly metaKey?: boolean;

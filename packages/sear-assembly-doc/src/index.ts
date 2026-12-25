@@ -27,6 +27,7 @@
 
 export * from './blockPlugin/paragraph/ParagraphCommands';
 export * from './blockPlugin/paragraph/ParagraphPlugin';
+export * from './blockPlugin/textBlock/DocTextBlockType';
 export * from './blockPlugin/table/TablePlugin';
 export { createTableAxisDimensions } from './blockPlugin/table/createTableAxisDimensions';
 export { ResizeDocTableGridCommand, ReadDocTableGridSizeQuery, PreviewDocTableGridQuery, constrainDocTableGridSize, type ResizeDocTableGridInput, type DocTableGridSize, type DocTableGridSizeBounds } from './blockPlugin/table/DocTableGridResize';
@@ -71,6 +72,7 @@ export * from './selection/DocSelectionPlugin';
 export * from './input/DocEditInput';
 
 export * from './input/DocEditModel';
+export * from './blockPlugin/heading/HeadingPlugin';
 
 export * from './embeddedPlugin/clipboard/SheetClipboardPlugin';
 export * from './embeddedPlugin/formulaReference/SheetFormulaReferencePlugin';

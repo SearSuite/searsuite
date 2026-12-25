@@ -196,6 +196,18 @@ export class DocTransaction {
     return this;
   }
 
+  /** Replaces a node in place while preserving logical cursor paths within its unchanged children. */
+  public replaceNode(path: number[], previous: NodeSchema, next: NodeSchema): this {
+    return this.addStep({
+      ops: [{
+        p: path,
+        [RichDocOTActionName.NodeDelete]: previous,
+        [RichDocOTActionName.NodeInsert]: next,
+      }],
+      mapTextRange: (range) => range,
+    });
+  }
+
   /** Moves one node to its final sibling index using the existing reversible node-move OT. */
   public moveNode(path: number[], destination: number): this {
     return this.addStep(createDocSelectionOTStep([{ p: path, [RichDocOTActionName.NodeMove]: [destination] }]));

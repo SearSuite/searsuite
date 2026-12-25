@@ -151,6 +151,7 @@ export class DocClipboardPlugin extends DocPlugin<null> {
     const nodes = this.#requireRuntime().document.nodes;
     return {
       defaultBlockType: nodes.requireDefaultBlockType(),
+      textBlocks: nodes.textBlockChoices(),
       defaultTextType: nodes.requireDefaultTextType(),
       inlineBreakType: nodes.getInlineBreakType(),
     };

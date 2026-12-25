@@ -29,6 +29,7 @@
 export * from './ApplyInlineTextStylePropertyMutation';
 export * from './applyTextAttributeRanges';
 export * from './BuiltinDocNodes';
+export * from './HeadingNode';
 export * from './cloneRichDocument';
 export * from './DocNodeId';
 export * from './DocNodeRegistry';

@@ -42,14 +42,21 @@ export function insertDocFragmentCommand(fragment: DocClipboardFragment): DocCom
     const blocks = fragment.blocks.map((source) => ({
       ...source,
       id: state.createNodeId?.(),
-      attrs: { ...block.attrs, ...source.attrs },
+      attrs: { ...(state.nodes?.convertTextBlock(block, source.type) ?? block).attrs, ...source.attrs },
       content: (source.content?.length ? source.content : [{ type: registry.requireDefaultTextType(), text: '' }]).map(
         (node) => ({ ...node, attrs: node.attrs ?? text.attrs, id: state.createNodeId?.() } as NodeSchema),
       ),
     }));
     deletion?.steps.forEach((step) => transaction.addStep(step));
     const sourceAttrs = fragment.blocks[0].attrs;
-    if (sourceAttrs && block.content.every(node => registry.isTextType(node.type) && Reflect.get(node, 'text') === '')) {
+    const empty = block.content.every(node => registry.isTextType(node.type) && Reflect.get(node, 'text') === '');
+    const first = blocks[0];
+    // An inline insertion (including a soft break) keeps its destination's semantic type.
+    const adopt = empty && state.nodes?.textBlock(first.type) && first.type !== block.type &&
+      first.type !== registry.requireDefaultBlockType();
+    if (adopt) {
+      transaction.replaceNode(blockPath, block, { ...block, type: first.type, attrs: first.attrs, content: first.content });
+    } else if (empty && sourceAttrs && block.type === first.type) {
       for (const key of new Set([...Object.keys(block.attrs ?? {}), ...Object.keys(sourceAttrs)])) {
         if (key === 'id') continue;
         const previous = block.attrs?.[key], next = sourceAttrs[key];
@@ -59,8 +66,7 @@ export function insertDocFragmentCommand(fragment: DocClipboardFragment): DocCom
     if (suffix) transaction.deleteText(position.path, position.offset, suffix);
     for (let index = following.length - 1; index >= 0; index--)
       transaction.deleteNode([...blockPath, textIndex + 1 + index], following[index]);
-    const first = blocks[0];
-    first.content.forEach((node, index) => transaction.insertNode([...blockPath, textIndex + 1 + index], node));
+    if (!adopt) first.content.forEach((node, index) => transaction.insertNode([...blockPath, textIndex + 1 + index], node));
     const tail: NodeSchema[] = [
       ...(suffix ? [{ ...text, id: state.createNodeId?.(), text: suffix } as NodeSchema] : []),
       ...following,
@@ -70,7 +76,7 @@ export function insertDocFragmentCommand(fragment: DocClipboardFragment): DocCom
       tail.forEach((node, index) =>
         transaction.insertNode([...blockPath, textIndex + 1 + first.content.length + index], node),
       );
-      cursorPath = [...blockPath, textIndex + first.content.length];
+      cursorPath = [...blockPath, (adopt ? -1 : textIndex) + first.content.length];
       const last = first.content.at(-1)!;
       cursorOffset = 'text' in last ? last.text?.length ?? 0 : 0;
     } else {

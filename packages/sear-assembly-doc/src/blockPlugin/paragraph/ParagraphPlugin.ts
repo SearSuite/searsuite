@@ -1,6 +1,10 @@
+import {
+  createTextBlockConversion, DocTextBlockTypeObservation, ReadDocTextBlockTypeQuery,
+  readDocTextBlockType, SetDocTextBlockTypeCommand,
+} from '../textBlock/DocTextBlockType';
 import { DocBlockInteractionRegistry } from '../../blockInteraction/DocBlockInteractionRegistry';
 import { registerStandardDocBlockActions } from '../../blockInteraction/DocBlockEditingPlugin';
-import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
+import { type ObservationRegistry, type defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import {
   DocParagraphStyleObservation,
   ReadDocParagraphStyleQuery,
@@ -92,6 +96,7 @@ export class ParagraphPlugin extends DocPlugin<null> {
   }
 
   public registerCommands(commands: DocCommandBus): void {
+    commands.register(SetDocTextBlockTypeCommand, (value) => createTextBlockConversion(this.#requireRuntime(), value));
     commands.register(LoadDocumentCommand, this.#createLoadDocumentCommand.bind(this));
     commands.register(SplitDocParagraphCommand, this.#createSplitParagraphCommand.bind(this));
     commands.register(SetDocLineSpacingCommand, this.#createSetLineSpacingCommand.bind(this));
@@ -99,18 +104,27 @@ export class ParagraphPlugin extends DocPlugin<null> {
   }
 
   public registerQueries(queries: DocQueryRegistry): void {
+    queries.register(ReadDocTextBlockTypeQuery, () => readDocTextBlockType(this.#requireRuntime()));
     queries.register(ReadDocParagraphStyleQuery, () => this.#readStyle());
   }
 
   public registerObservations(observations: ObservationRegistry): void {
-    observations.register(DocParagraphStyleObservation, {
-      getSnapshot: () => this.#readStyle(),
+    this.#observe(observations, DocParagraphStyleObservation, () => this.#readStyle());
+    this.#observe(observations, DocTextBlockTypeObservation, () => readDocTextBlockType(this.#requireRuntime()),
+      (before, after) => before.choices === after.choices && before.current === after.current && before.enabled === after.enabled);
+  }
+
+  #observe<T>(observations: ObservationRegistry, definition: ReturnType<typeof defineStateObservation<T>>, read: () => T,
+    equal: (left: T, right: T) => boolean = (left, right) => JSON.stringify(left) === JSON.stringify(right),
+  ): void {
+    observations.register(definition, {
+      getSnapshot: () => read(),
       subscribe: (listener) => {
         const input = this.#requireRuntime().document.input;
-        let previous = this.#readStyle();
+        let previous = read();
         const publish = () => {
-          const next = this.#readStyle();
-          if (JSON.stringify(next) === JSON.stringify(previous)) return;
+          const next = read();
+          if (equal(previous, next)) return;
           previous = next;
           listener(next);
         };

@@ -26,15 +26,21 @@ export class DocTextLayoutMeasurer {
     @Inject(DocNodeRegistry.symbol) private readonly nodes: DocNodeRegistry,
   ) {}
 
+  /** Supplies the same inherited marks for both measurement and paint-only refresh. */
+  public blockDefaults(node: RichDocNode) {
+    return this.nodes.inlineDefaults(node);
+  }
+
   /** Reuses one shaping workspace while recursively laying out a single materialized block. */
   public createSession(
     font: string | undefined,
     defaults: RichTextParagraphLayoutDefaults,
-  ): Pick<DocBlockLayoutInput, 'measureInline' | 'measureParagraph'> {
+  ): Pick<DocBlockLayoutInput, 'measureInline' | 'measureParagraph' | 'blockPresentation'> {
     const manager = new BlockManager(this.shaper, this.styles, this.runs, this.lineBoxes, font, defaults, this.nodes);
     return {
-      measureInline: (node: RichDocNode, childIndex: number): readonly RichTextChar[] =>
-        manager.measureInline(node, childIndex),
+      blockPresentation: (node) => this.nodes.presentation(node),
+      measureInline: (node: RichDocNode, childIndex: number, parent?: RichDocNode): readonly RichTextChar[] =>
+        manager.measureInline(node, childIndex, parent),
       measureParagraph: (node, width, chars, path) => {
         manager.clear();
         manager.add(node, [...chars]);
@@ -44,7 +50,7 @@ export class DocTextLayoutMeasurer {
             ...line,
             textNodePath: [...path, ...line.textNodePath.slice(1)],
           })),
-          height: Math.max(1, measured.blocks[0]?.rect.height ?? 1),
+          height: Math.max(1, measured.blocks[0]?.flowHeight ?? measured.blocks[0]?.rect.height ?? 1),
           flowHeight: measured.blocks[0]?.flowHeight,
         };
       },

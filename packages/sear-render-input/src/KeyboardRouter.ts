@@ -11,6 +11,8 @@ import { Input } from './Input';
  * (which remain the responsibility of `TextInput`).
  */
 export interface KeyboardRouterHandlers {
+  /** Semantic block preset from a physical digit key. Only consume installed shortcuts. */
+  onTextBlockShortcut?: (digit: number) => boolean;
   /** Optional rich-text Shift+Enter intent, independent of Sheet Enter navigation. */
   onTextLineBreak?: () => void;
   /** Text navigation after host platform key mapping; installed only by text editor views. */

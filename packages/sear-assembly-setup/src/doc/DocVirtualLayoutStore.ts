@@ -494,13 +494,14 @@ export class DocVirtualLayoutStore {
   }
 
   #refreshPaint(node: RichDocNode, lines: readonly LayoutLine[]): LayoutLine[] {
+    const defaults = this.textLayouts.blockDefaults(node);
     return lines.map((line) => ({
       ...line,
       chars: line.chars.map((char) => {
         if (char.textNodeIndex === void 0) return char;
         const child = (node.content as RichDocNode[])[char.textNodeIndex];
         if (!isTextNode(child)) return char;
-        const style = this.#inlineStyleRegistry.readTextNodeStyle(child);
+        const style = this.#inlineStyleRegistry.readTextNodeStyle(child, defaults);
         if (style) return { ...char, style };
         const { style: _removedStyle, ...rest } = char;
         return rest;

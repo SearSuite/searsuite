@@ -116,11 +116,12 @@ export class DocTableView extends DocView {
     }));
     if (!renderer) {
       const textLayouts = container.resolve<DocTextLayoutMeasurer>(DocTextLayoutMeasurer.symbol);
+      const nodes = container.resolve<DocNodeRegistry>(DocNodeRegistry.symbol);
       const config = container.resolve<ConfigEngine>(ConfigEngine.symbol);
       this.#nativeInteraction = new NativeDocTableInteraction(
         runtime,
         this.#coordinates,
-        (frame, axis, indices) => measureNativeTableAutoFit(frame, axis, indices, layouts, textLayouts, config),
+        (frame, axis, indices) => measureNativeTableAutoFit(frame, axis, indices, layouts, textLayouts, config, nodes),
         () => { if (!runtime.commands.isExecuting()) runtime.commands.run(refreshNativeTableChrome, undefined); },
         container.resolve(DocInputBindingRegistry.symbol),
         container.resolve(TextShaper.symbol),

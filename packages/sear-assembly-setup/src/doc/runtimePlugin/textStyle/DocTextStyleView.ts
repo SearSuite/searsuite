@@ -13,10 +13,16 @@ import {
   UndoDocCommand,
   RedoDocCommand,
 } from '@searsuite/sear-assembly-doc';
-import { DocView, type DocKeyboardHandlerRegistrationContext } from '../../DocViewContracts';
+import { DocView, type DocKeyboardHandlerRegistrationContext, type DocViewSetupContext, type DocViewRuntime } from '../../DocViewContracts';
+import { dispatchTextBlockShortcut } from './dispatchTextBlockShortcut';
+
 @Injectable()
 export class DocTextStyleView extends DocView {
   public static readonly symbol = Symbol.for('DocTextStyleView');
+  #runtime?: DocViewRuntime;
+  public configure({ runtime }: DocViewSetupContext): void {
+    this.#runtime = runtime;
+  }
   public constructor() {
     super(new PluginKey('DocTextStyleView'));
   }
@@ -28,6 +34,7 @@ export class DocTextStyleView extends DocView {
       if (commands.has(command)) commands.run(command, undefined);
     };
     bindings.registerKeyboardHandlers({
+      onTextBlockShortcut: (shortcut) => this.#runtime ? dispatchTextBlockShortcut(this.#runtime, shortcut) : false,
       onToggleBold: run(ToggleDocBoldCommand),
       onToggleItalic: run(ToggleDocItalicCommand),
       onToggleUnderline: run(ToggleDocUnderlineCommand),

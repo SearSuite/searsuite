@@ -12,5 +12,5 @@ export function layoutDocParagraph(input: DocBlockLayoutInput): DocBlockContentL
 
 /** Inline text owns its shaping request independently of its enclosing paragraph. */
 export function layoutDocText(input: DocBlockLayoutInput): DocBlockContentLayout {
-  return { lines: [], height: 0, chars: input.measureInline(input.node, input.path[input.path.length - 1]) };
+  return { lines: [], height: 0, chars: input.measureInline(input.node, input.path[input.path.length - 1], input.parent) };
 }

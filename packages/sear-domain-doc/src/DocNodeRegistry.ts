@@ -1,5 +1,6 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
+import { HeadingNode, readDocHeadingLevel } from './HeadingNode';
 import { ParagraphNode } from './ParagraphNode';
 import { readTableCellSpan, TableCellNode } from './TableCellNode';
 import { TableHeaderNode } from './TableHeaderNode';
@@ -8,7 +9,7 @@ import { TableRowNode } from './TableRowNode';
 import { TextNode } from './TextNode';
 
 import { type RichDocNode } from './RichDocNode';
-import { type Schema } from './RichDocSchema';
+import { type NodeSchema, type Schema } from './RichDocSchema';
 
 /** Node roles used by generic rich-document editing and layout helpers. */
 export const DocNodeRole = {
@@ -20,6 +21,42 @@ export const DocNodeRole = {
 /** Type contract for DocNodeRole. */
 export type DocNodeRole = (typeof DocNodeRole)[keyof typeof DocNodeRole];
 
+/** A registered text block preset. The id is stable across localization and hosts. */
+export interface DocTextBlockVariant {
+  readonly id: string;
+  readonly label: string;
+  readonly attrs?: Readonly<Record<string, unknown>>;
+  readonly shortcut?: number;
+  /** Semantic outline rank used by portable heading codecs. */
+  readonly outlineLevel?: number;
+}
+
+/** A detached, dispatchable text block preset. */
+export interface DocTextBlockChoice extends DocTextBlockVariant {
+  readonly type: string;
+}
+
+/** Block-local editing behavior contributed with a text container. */
+export interface DocTextBlockPolicy {
+  /** Available transformations for the block selector and command handlers. */
+  readonly variants: readonly DocTextBlockVariant[];
+  /** Attributes owned by the current semantic kind and removed when converting away. */
+  readonly attributes: readonly string[];
+  /** Splitting at a boundary creates a default sibling, while an interior split keeps the left type. */
+  readonly exitOnSplit?: boolean;
+  /** Backspace at the logical start demotes the current block before joining. */
+  readonly exitOnBackspace?: boolean;
+  /** Resolve transient run defaults and vertical insets without changing persisted marks. */
+  readonly presentation?: (node: RichDocNode) => DocTextBlockPresentation;
+}
+
+/** Effective presentation defaults owned by a text block definition. */
+export interface DocTextBlockPresentation {
+  readonly inline: Readonly<Record<string, unknown>>;
+  readonly before: number;
+  readonly after: number;
+}
+
 /** Registration contract for one persisted rich-document node type. */
 export interface DocNodeDefinition {
   /** Persisted schema type owned by a document feature plugin. */
@@ -28,6 +65,8 @@ export interface DocNodeDefinition {
   readonly create: (schema: Schema) => RichDocNode;
   /** Generic role consumed by core editing/layout helpers. */
   readonly role?: DocNodeRole;
+  /** Optional semantic text container behavior. */
+  readonly textBlock?: DocTextBlockPolicy;
   /** Whether this block is the default container for plain text editing. */
   readonly defaultBlock?: boolean;
   /** Whether this text-like node is the default leaf for plain text editing. */
@@ -51,6 +90,24 @@ export class DocNodeRegistry {
     ['text', DocNodeRole.Text],
     [TableNode.nodeType, DocNodeRole.Block],
   ]);
+  readonly #textBlocks = new Map<string, DocTextBlockPolicy>();
+  #choices: readonly DocTextBlockChoice[] = [];
+
+  /** Returns the registered behavior without mutating the document. */
+  public textBlock(type: string): DocTextBlockPolicy | undefined {
+    return this.#textBlocks.get(type);
+  }
+
+  /** Resolves inherited presentation without modifying the document. */
+  public presentation(node: RichDocNode): DocTextBlockPresentation | undefined {
+    return this.#textBlocks.get(node.type)?.presentation?.(node);
+  }
+
+  /** Enumerates only contributions installed in the owning editor. */
+  public textBlockChoices(): readonly DocTextBlockChoice[] {
+    return this.#choices;
+  }
+
   #assertWrite: (() => void) | undefined;
   #defaultBlockType = 'paragraph';
   #defaultTextType = 'text';
@@ -66,6 +123,13 @@ export class DocNodeRegistry {
   public register(definition: DocNodeDefinition): void {
     this.#assertWrite?.();
     this.#creators.set(definition.type, definition.create);
+    if (definition.textBlock) this.#textBlocks.set(definition.type, definition.textBlock);
+    else this.#textBlocks.delete(definition.type);
+    if (definition.textBlock || this.#choices.some((choice) => choice.type === definition.type)) {
+      const choices = [...this.#textBlocks].flatMap(([type, policy]) => policy.variants.map((variant) =>
+        Object.freeze({ ...variant, type, ...(variant.attrs ? { attrs: Object.freeze({ ...variant.attrs }) } : {}) })));
+      this.#choices = Object.freeze(choices.sort((a, b) => (a.shortcut ?? Number.MAX_SAFE_INTEGER) - (b.shortcut ?? Number.MAX_SAFE_INTEGER)));
+    }
     if (definition.role) this.#roles.set(definition.type, definition.role);
     else this.#roles.delete(definition.type);
     if (definition.defaultBlock) this.#defaultBlockType = definition.type;
@@ -109,6 +173,7 @@ export class DocNodeRegistry {
   public static create(schema: Schema): RichDocNode {
     const types: readonly string[] = [
       ParagraphNode.nodeType,
+      HeadingNode.nodeType,
       TextNode.nodeType,
       TableNode.nodeType,
       TableRowNode.nodeType,
@@ -116,6 +181,7 @@ export class DocNodeRegistry {
       TableCellNode.nodeType,
     ];
     if (!types.includes(schema.type)) throw new SearError(`Unknown node type: ${schema.type}`);
+    if (schema.type === HeadingNode.nodeType) readDocHeadingLevel(schema.attrs);
     if (schema.type === TableCellNode.nodeType) readTableCellSpan(schema.attrs);
     const node = {
       id: schema.id,
@@ -126,6 +192,18 @@ export class DocNodeRegistry {
     };
     return node as RichDocNode;
   }
+  /** Reads inherited text attributes for measurement and paint. */
+  public inlineDefaults(node: RichDocNode | undefined): DocTextBlockPresentation['inline'] | undefined {
+    return node && this.presentation(node)?.inline;
+  }
+
+  /** Converts the block while keeping its id, child nodes and shared attributes. */
+  public convertTextBlock(node: RichDocNode, type: string, attributes: Readonly<Record<string, unknown>> = {}): NodeSchema {
+    const attrs = { ...node.attrs };
+    for (const key of this.textBlock(node.type)?.attributes ?? []) delete attrs[key];
+    return { ...node, type, attrs: { ...attrs, ...attributes } };
+  }
+
   public static isTextType(type: string): boolean {
     return type === 'text';
   }
@@ -133,7 +211,7 @@ export class DocNodeRegistry {
     return false;
   }
   public static isBlockType(type: string): boolean {
-    return type === 'paragraph' || type === TableNode.nodeType;
+    return type === ParagraphNode.nodeType || type === HeadingNode.nodeType || type === TableNode.nodeType;
   }
   public static requireDefaultBlockType(): string {
     return 'paragraph';

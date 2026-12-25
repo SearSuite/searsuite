@@ -88,9 +88,10 @@ export class RichTextInlineStyleRegistry {
   }
 
   /** Reads all registered style slices from a text node. */
-  public readTextNodeStyle(node: TextNode): RichTextInlineStyle | undefined {
+  public readTextNodeStyle(node: TextNode, defaults?: RichTextInlineStyle): RichTextInlineStyle | undefined {
     const attrs = node.attrs ?? {};
     const style: Record<string, unknown> = {};
+    if (defaults) Object.assign(style, defaults);
     for (const contribution of this.#contributions.values()) {
       const partial = contribution.read?.({ node, attrs });
       if (!partial) continue;

@@ -122,11 +122,11 @@ export class BlockManager implements RichTextBlockLayoutProvider {
   }
 
   /** Measures one inline leaf without deciding which paragraph or container owns it. */
-  public measureInline(node: RichDocNode | RichDocTextNode, childIndex: number): RichTextChar[] {
+  public measureInline(node: RichDocNode | RichDocTextNode, childIndex: number, parent?: RichDocNode): RichTextChar[] {
     if (!(this.#nodes?.isTextType(node.type) ?? isTextNode(node))) return [];
     const chars = this.#measureWords(
       (node as RichDocTextNode).text ?? '',
-      this.#inlineStyleRegistry.readTextNodeStyle(node),
+      this.#inlineStyleRegistry.readTextNodeStyle(node, this.#nodes?.inlineDefaults(parent)),
       childIndex,
     );
     return this.#nodes?.isInlineBreakType(node.type)
@@ -138,7 +138,7 @@ export class BlockManager implements RichTextBlockLayoutProvider {
     const chars =
       supplied ??
       (node.content as Array<RichDocNode | RichDocTextNode>).flatMap((child, childIndex) => {
-        return this.measureInline(child, childIndex);
+        return this.measureInline(child, childIndex, node);
       });
     const resolved = resolveRichTextBidiLevels(chars);
     if (resolved === chars) return chars;

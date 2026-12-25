@@ -74,3 +74,18 @@ describe('DocEditModel without presentation', () => {
     model.dispose();
   });
 });
+
+it('keeps a semantic heading in a cell draft through an inline break and history replay', () => {
+  const model = new DocEditModel(stringToRichDoc('Title'));
+  try {
+    model.handleInput({ type: 'keyDown', key: '2', ctrlKey: true, altKey: true });
+    expect(model.getDocument()[0]).toMatchObject({ type: 'heading', attrs: { level: 2 } });
+    model.handleInput({ type: 'keyDown', key: 'Enter', altKey: true });
+    expect(model.getDocument()).toHaveLength(1);
+    expect(model.getDocument()[0].content.map((node) => node.type)).toContain('softBreak');
+    model.handleInput({ type: 'keyDown', key: 'z', ctrlKey: true });
+    expect(model.getDocument()[0].type).toBe('heading');
+    model.handleInput({ type: 'keyDown', key: 'z', ctrlKey: true });
+    expect(model.getDocument()[0].type).toBe('paragraph');
+  } finally { model.dispose(); }
+});

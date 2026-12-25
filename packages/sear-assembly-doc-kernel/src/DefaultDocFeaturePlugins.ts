@@ -10,6 +10,7 @@ import {
   HistoryPlugin,
   ItalicTextStylePlugin,
   ParagraphPlugin,
+  HeadingPlugin,
   RichTextLineBoxPlugin,
   SelectionPlugin,
   SoftBreakPlugin,
@@ -23,6 +24,7 @@ import {
 
 /** Default document state and semantic command owners. */
 export const DefaultDocFeaturePlugins = [
+  HeadingPlugin,
   ParagraphPlugin,
   TextInputPlugin,
   DocClipboardPlugin,

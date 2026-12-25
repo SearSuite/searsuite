@@ -1,3 +1,4 @@
+import { type DocTextBlockChoice } from './DocNodeRegistry';
 import { type DocSelectionState } from './DocSelectionState';
 import { type Schema } from './RichDocSchema';
 
@@ -18,6 +19,8 @@ export interface DocClipboardCodecContext {
   /** Semantic source during capture or destination during paste, when supplied by the host. */
   readonly selection?: DocSelectionState;
   readonly defaultBlockType: string;
+  /** Semantic presets supported by the destination or source editor. */
+  readonly textBlocks?: readonly DocTextBlockChoice[];
   readonly defaultTextType: string;
   /** Optional registered inline break type; absent hosts may fall back to block breaks. */
   readonly inlineBreakType?: string | undefined;

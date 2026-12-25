@@ -1,7 +1,6 @@
 import { defineDocCommand, type DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
-import { insertDocFragmentCommand } from '@searsuite/sear-domain-commands';
-import { DocNodeRegistry, DocNodeRole, normalizeSelection, resolveNode } from '@searsuite/sear-domain-doc';
+import { DocNodeRegistry, DocNodeRole, type DocNodeRegistrar } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
@@ -15,6 +14,15 @@ import { SoftBreakNode } from './SoftBreakNode';
 
 /** Inserts a paragraph-local line break without adding paragraph flow spacing. */
 export const InsertDocSoftBreakCommand = defineDocCommand<void>('doc.insertSoftBreak');
+
+/** Shares the same inline break definition across document and embedded editing sessions. */
+export function registerSoftBreakDocNode(nodes: DocNodeRegistrar): void {
+  nodes.register({
+    type: SoftBreakNode.nodeType,
+    role: DocNodeRole.InlineBreak,
+    create: (schema) => new SoftBreakNode(schema),
+  });
+}
 
 /** Owns inline break schema and reversible semantic insertion; native keys belong to its View. */
 @Injectable()
@@ -33,11 +41,7 @@ export class SoftBreakPlugin extends DocPlugin<null> {
     return null;
   }
   public static registerServices(context: DocPluginServiceContext): void {
-    context.container.resolve<DocNodeRegistry>(DocNodeRegistry.symbol).register({
-      type: SoftBreakNode.nodeType,
-      role: DocNodeRole.InlineBreak,
-      create: (schema) => new SoftBreakNode(schema),
-    });
+    registerSoftBreakDocNode(context.container.resolve<DocNodeRegistry>(DocNodeRegistry.symbol));
   }
   public configure(context: DocPluginSetupContext): void {
     this.#runtime = context.runtime;
@@ -52,22 +56,7 @@ export class SoftBreakPlugin extends DocPlugin<null> {
         () => {
           const runtime = this.#runtime;
           if (!runtime) throw new SearError('SoftBreakPlugin is not configured.');
-          const input = runtime.document.input;
-          const start = normalizeSelection(input.readTextRange()).start;
-          const source = input.readInsertionTextNode() ?? resolveNode(input.session.pendingDoc, start.path);
-          return input.createTransaction(
-            insertDocFragmentCommand({
-              blocks: [
-                {
-                  type: runtime.document.nodes.requireDefaultBlockType(),
-                  content: [
-                    { type: SoftBreakNode.nodeType, text: '\n', attrs: source?.attrs ?? {} },
-                    { type: runtime.document.nodes.requireDefaultTextType(), text: '', attrs: source?.attrs ?? {} },
-                  ],
-                },
-              ],
-            }),
-          );
+          return runtime.document.input.createSoftBreakTransaction();
         },
         [{ type: 'reset-caret-blink' }],
       ),

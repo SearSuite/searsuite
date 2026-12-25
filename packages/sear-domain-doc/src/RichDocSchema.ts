@@ -1,4 +1,6 @@
 export {
+  DocHeadingLevel,
+  type HeadingSchema,
   DocTableAttribute,
   DocTableCellAttribute,
   DocTableCellFormatAttribute,

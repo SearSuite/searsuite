@@ -232,6 +232,12 @@ export function deleteBackwardCommand(): DocCommand {
       return tr;
     }
 
+    if (offset === 0 && state.nodes) {
+      const path = head.path.slice(0, -1);
+      const source = resolveNode(pendingDoc, path);
+      if (source && state.nodes.textBlock(source.type)?.exitOnBackspace)
+        return tr.replaceNode(path, source, state.nodes.convertTextBlock(source, state.nodes.requireDefaultBlockType()));
+    }
     if (head.offset === 0) joinDocTextBlocks(tr, pendingDoc, head, state.nodes);
 
     return tr;

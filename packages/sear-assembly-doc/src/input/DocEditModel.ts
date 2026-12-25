@@ -1,3 +1,6 @@
+import { createTextBlockTransaction } from '../blockPlugin/textBlock/DocTextBlockType';
+import { registerHeadingDocNode } from '../blockPlugin/heading/HeadingPlugin';
+import { registerSoftBreakDocNode } from '../inlinePlugin/softBreak/SoftBreakPlugin';
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import { DocCursorDirection, splitParagraphCommand } from '@searsuite/sear-domain-commands';
 import {
@@ -35,6 +38,16 @@ import { DocEditHistory } from './DocEditHistory';
 import { type SheetEditInput, type SheetInlineStyleUpdate, type SheetTextSelection } from './DocEditInput';
 import { DocEditingStatePlugin } from './DocEditingStatePlugin';
 
+/** Shares text container and leaf definitions between cell rendering and cell input. */
+export function createDocEditNodeRegistry(): DocNodeRegistry {
+  const nodes = new DocNodeRegistry();
+  registerParagraphDocNode(nodes);
+  registerTextDocNode(nodes);
+  registerHeadingDocNode(nodes);
+  registerSoftBreakDocNode(nodes);
+  return nodes;
+}
+
 /** Semantic draft change delivered without a rendering lifecycle. */
 export interface DocEditModelChange {
   readonly kind: 'content' | 'selection' | 'composition';
@@ -71,9 +84,7 @@ export class DocEditModel {
     this.#inlineStyles = inlineStyles;
     this.#assertWrite = assertWrite;
     this.#onListenerError = onListenerError;
-    const nodes = new DocNodeRegistry();
-    registerParagraphDocNode(nodes);
-    registerTextDocNode(nodes);
+    const nodes = createDocEditNodeRegistry();
     this.#input = new DocEditingStatePlugin(nodes, new DocSelectionRegistry());
     this.#originalDocument = normalizeDocForEdit(cloneRichDocument(document));
     this.#input.resetSession(this.#originalDocument, createDocTextSelectionState(createDocumentEndSelection(this.#originalDocument)));
@@ -171,6 +182,13 @@ export class DocEditModel {
     }
 
     if (input.type !== 'keyDown') return this.#update('selection');
+    if ((input.ctrlKey || input.metaKey) && input.altKey && !input.shiftKey && /^[0-9]$/.test(input.key)) {
+      const shortcut = Number(input.key);
+      if (!this.#input.nodeRegistry.textBlockChoices().some((choice) => choice.shortcut === shortcut))
+        return this.#update('selection');
+      this.#executeTransaction('sheet.embedded.setTextBlockType', () => createTextBlockTransaction(this.#input, { shortcut }));
+      return this.#update('content');
+    }
     if ((input.ctrlKey || input.metaKey) && input.key.toLowerCase() === 'z') {
       if (input.shiftKey) this.#history.redo();
       else this.#history.undo();
@@ -196,7 +214,11 @@ export class DocEditModel {
       return this.#update('selection');
     }
     if (input.key === 'Enter') {
-      this.#executeTransaction('sheet.embedded.softEnter', () => this.#input.createSplitParagraphTransaction());
+      const path = this.#input.readTextRange().head.path.slice(0, -1);
+      const block = resolveNode(this.#input.session.pendingDoc, path);
+      this.#executeTransaction('sheet.embedded.softEnter', () =>
+        block && this.#input.nodeRegistry.textBlock(block.type)?.exitOnSplit
+          ? this.#input.createSoftBreakTransaction() : this.#input.createSplitParagraphTransaction());
       return this.#update('content');
     }
     if (input.key === 'Backspace') {

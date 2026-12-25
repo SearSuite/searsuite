@@ -23,6 +23,25 @@ export function splitDocTextBlock(
   const registry = nodes ?? DocNodeRegistry;
   if (!block || !textNode || !registry.isBlockType(block.type) || typeof Reflect.get(textNode, 'text') !== 'string')
     return false;
+  const policy = nodes?.textBlock(block.type);
+  const nextBlock = policy?.exitOnSplit && nodes
+    ? nodes.convertTextBlock(block, nodes.requireDefaultBlockType()) : block;
+  if (nextBlock !== block && lines.length === 2 && !lines[0] && !lines[1]) {
+    const atStart = block.content.every((run, index) => index >= position.path.at(-1)! || !Reflect.get(run, 'text'));
+    if (atStart && position.offset === 0) {
+      if (block.content.every((run) => !Reflect.get(run, 'text'))) {
+        transaction.replaceNode(blockPath, block, nextBlock);
+        return true;
+      }
+      const caret = { path: [...blockPath, 0], offset: 0 };
+      transaction.insertNode(blockPath, {
+        ...nextBlock, id: createNodeId?.(),
+        content: [{ type: registry.requireDefaultTextType(), id: createNodeId?.(), text: '' }],
+      });
+      transaction.setTextSelection({ anchor: caret, head: caret });
+      return true;
+    }
+  }
   const textIndex = position.path.at(-1)!;
   const tail = resolveTextContent(document, position.path).slice(position.offset);
   const following = block.content.slice(textIndex + 1);
@@ -38,7 +57,7 @@ export function splitDocTextBlock(
     const text = i === last ? lines[i] + tail : lines[i];
     const run = { ...textNode, id: createNodeId?.(), text } as NodeSchema;
     const content = i === last ? [run, ...following] : [run];
-    transaction.insertNode([...parent, index + i], { ...block, id: createNodeId?.(), content });
+    transaction.insertNode([...parent, index + i], { ...nextBlock, id: createNodeId?.(), content });
   }
   const cursor = { path: [...parent, index + last, 0], offset: lines[last].length };
   transaction.setTextSelection({ anchor: cursor, head: cursor });

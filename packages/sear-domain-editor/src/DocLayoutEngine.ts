@@ -112,6 +112,7 @@ export class DocLayoutEngine {
 
     for (let paraIndex = 0; paraIndex < linesPerPara.length; paraIndex++) {
       const paraLines = linesPerPara[paraIndex];
+      currentLineTop += this.#blockFlowRegistry.before(doc[paraIndex]);
 
       for (let li = 0; li < paraLines.length; li++) {
         const line = paraLines[li];
@@ -183,7 +184,8 @@ export class DocLayoutEngine {
       const blockTop = blockTops[localBlockIndex] ?? 0;
       const blockLines = linesPerBlock[localBlockIndex] ?? [];
       const lineStart = allLines.length;
-      let currentLineTop = blockTop;
+      const inset = this.#blockFlowRegistry.before(doc[blockIndex]);
+      let currentLineTop = blockTop + inset;
 
       for (let lineIndex = 0; lineIndex < blockLines.length; lineIndex++) {
         const line = blockLines[lineIndex];
@@ -223,6 +225,7 @@ export class DocLayoutEngine {
       const lineEnd = allLines.length;
       const blockLineBounds = computeLineBounds(allLines.slice(lineStart, lineEnd), blockTop);
       const flowHeight =
+        inset +
         computeBlockFlowHeight(blockLines, blockLineBounds.height) +
         this.#blockFlowRegistry.resolve({
           node: doc[blockIndex],
@@ -253,7 +256,7 @@ export class DocLayoutEngine {
     const totalHeight =
       computeBlockFlowHeight(lines, 0) +
       doc.reduce(
-        (height, node, index) => height + this.#blockFlowRegistry.resolve({ node, index, blockCount: doc.length }),
+        (height, node, index) => height + this.#blockFlowRegistry.before(node) + this.#blockFlowRegistry.resolve({ node, index, blockCount: doc.length }),
         0,
       );
     return cellPadding + resolveDocVerticalInset(editorHeight - cellPadding * 2 - totalHeight, verticalAlign);

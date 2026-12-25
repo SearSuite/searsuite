@@ -46,7 +46,7 @@ export function registerDocKernelServices(
   container.register(RichTextLineBoxRegistry.symbol, RichTextLineBoxRegistry, Scope.Singleton);
   container.registerFactory(
     RichTextBlockFlowRegistry.symbol,
-    () => new RichTextBlockFlowRegistry(config.getDefaultConfig().docParagraphSpacingAfter),
+    () => new RichTextBlockFlowRegistry(config.getDefaultConfig().docParagraphSpacingAfter, container.resolve(DocNodeRegistry.symbol)),
     Scope.Singleton,
   );
   container.register(DocEditingStatePlugin.symbol, DocEditingStatePlugin, Scope.Singleton);

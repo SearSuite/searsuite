@@ -34,6 +34,22 @@ export type ReadonlyDocNodeSchema = Readonly<Omit<Schema, 'attrs' | 'content'>> 
   readonly content?: readonly ReadonlyDocNodeSchema[];
 };
 
+/** Supported semantic heading ranks, ordered from document title to minor section. */
+export enum DocHeadingLevel {
+  H1 = 1,
+  H2 = 2,
+  H3 = 3,
+  H4 = 4,
+  H5 = 5,
+  H6 = 6,
+}
+
+/** The serialized heading carries its rank independently of inline typography. */
+export interface HeadingSchema extends NodeSchema {
+  readonly type: 'heading';
+  readonly attrs: { readonly level: DocHeadingLevel } & Record<string, unknown>;
+}
+
 /** Persisted node types belonging to a document table. */
 export enum DocTableNodeType {
   Table = 'table',

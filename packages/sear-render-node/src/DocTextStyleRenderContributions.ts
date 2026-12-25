@@ -19,9 +19,11 @@ export function createBoldRenderContribution(): RichTextRunRenderContribution {
 }
 
 function resolveBoldFont(font: string, style: Readonly<Record<string, unknown>> | undefined): string {
-  if (style?.[BoldTextStyleKey.Bold] !== true) return font;
+  const bold = style?.[BoldTextStyleKey.Bold];
+  if (bold !== true && typeof bold !== 'number') return font;
+  const weight = typeof bold === 'number' ? String(bold) : 'bold';
   const weightPattern = /^(?:normal|bold|bolder|lighter|[1-9]00)(\s+)/i;
-  return weightPattern.test(font) ? font.replace(weightPattern, 'bold$1') : `bold ${font}`;
+  return weightPattern.test(font) ? font.replace(weightPattern, weight + '$1') : `${weight} ${font}`;
 }
 
 /** Creates the render-layer font-family contribution. */
