@@ -8,6 +8,8 @@ export const INJECTABLE_METADATA_KEY = Symbol('injectable');
 
 /** Metadata key storing constructor parameter injection tokens. */
 export const INJECT_METADATA_KEY = Symbol('inject');
+/** Positions whose services may be absent in a reduced host. */
+export const OPTIONAL_INJECTION_KEY = Symbol('optional-injection');
 
 /**
  * Marks a class as injectable by the DI container.
@@ -35,7 +37,7 @@ export function Singleton(): ClassDecorator {
  * @param identifier - Token registered in the DI container.
  * @returns Parameter decorator used on constructor arguments.
  */
-export function Inject(identifier: unknown): ParameterDecorator {
+export function Inject(identifier: unknown, options?: { readonly optional: boolean }): ParameterDecorator {
   return function recordInjectedParameter(
     target: Object,
     propertyKey: string | symbol | undefined,
@@ -43,6 +45,10 @@ export function Inject(identifier: unknown): ParameterDecorator {
   ): void {
     const metadata = Reflect.getOwnMetadata(INJECT_METADATA_KEY, target);
     const existingInjectedParams: unknown[] = Array.isArray(metadata) ? metadata : [];
+    if (options?.optional) {
+      const optional: number[] = Reflect.getOwnMetadata(OPTIONAL_INJECTION_KEY, target) ?? [];
+      Reflect.defineMetadata(OPTIONAL_INJECTION_KEY, [...optional, parameterIndex], target);
+    }
     existingInjectedParams[parameterIndex] = identifier;
     Reflect.defineMetadata(INJECT_METADATA_KEY, existingInjectedParams, target);
   };

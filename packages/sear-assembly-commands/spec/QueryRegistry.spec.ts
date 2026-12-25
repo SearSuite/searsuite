@@ -1,6 +1,17 @@
 import { defineImmutableQuery, defineQuery } from '../src/QueryDefinition';
+import { defineDocQuery } from '../src/DocQueryDefinition';
+import { DocQueryRegistry } from '../src/DocQueryRegistry';
 import { QueryRegistry } from '../src/QueryRegistry';
 import { concatImmutableQueryArrays } from '../src/assertImmutableQueryResult';
+
+it('preserves optional Doc query inputs and results across registration and reads', () => {
+  const registry = new DocQueryRegistry();
+  const query = defineDocQuery<number | undefined, string | undefined>('test.optional');
+  registry.register(query, (value) => value?.toString());
+  const result: string | undefined = registry.run(query, undefined);
+  expect(result).toBeUndefined();
+  expect(registry.run(query, 0)).toBe('0');
+});
 
 describe('immutable query projections', () => {
   it('validates chunks and preserves immutable element identities across projections', () => {

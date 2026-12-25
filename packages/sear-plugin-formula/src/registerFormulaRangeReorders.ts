@@ -1,4 +1,5 @@
 import {
+  parseStoredFormula,
   FormulaErrorCode,
   FormulaNodeKind,
   mapFormulaReferenceNodes,
@@ -46,7 +47,7 @@ export function registerFormulaRangeReorders(
         const destination = destinationOf(row);
         const delta = destination - row;
         if (!delta) return;
-        const ast = parser.parse(cell.formula);
+        const ast = parseStoredFormula(parser, cell.formula);
         const shifted = mapFormulaReferenceNodes(ast, (node) => {
           switch (node.kind) {
             case FormulaNodeKind.Cell:

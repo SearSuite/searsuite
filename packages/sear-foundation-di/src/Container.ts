@@ -1,7 +1,7 @@
 import { SearError } from '@searsuite/sear-foundation-error';
 import 'reflect-metadata';
 
-import { INJECTABLE_METADATA_KEY, INJECT_METADATA_KEY } from './Decorators';
+import { INJECTABLE_METADATA_KEY, INJECT_METADATA_KEY, OPTIONAL_INJECTION_KEY } from './Decorators';
 
 /** Enumerates Scope values. */
 export enum Scope {
@@ -134,7 +134,12 @@ export class Container {
   #createInstance<T>(clazz: Constructor<T>): T {
     const metadata = Reflect.getMetadata(INJECT_METADATA_KEY, clazz);
     const injectedParams: unknown[] = Array.isArray(metadata) ? metadata : [];
-    const dependencies = injectedParams.map((dep) => this.resolve(dep as string | symbol));
+    const optional: readonly number[] | undefined = Reflect.getMetadata(OPTIONAL_INJECTION_KEY, clazz);
+    const dependencies = injectedParams.map((dep, index) => {
+      const token = dep as string | symbol;
+      if (optional?.includes(index) && !this.hasBinding(token)) return undefined;
+      return this.resolve(token);
+    });
     return Reflect.construct(clazz, dependencies) as T;
   }
 

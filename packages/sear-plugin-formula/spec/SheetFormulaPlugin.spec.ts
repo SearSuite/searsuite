@@ -1,3 +1,4 @@
+import { SearError } from '@searsuite/sear-foundation-error';
 import { CellType } from '@searsuite/sear-domain-cell-types';
 import { MatrixOTActionName } from '@searsuite/sear-domain-ot';
 import { cellKey } from '@searsuite/sear-domain-formula-engine-ts';
@@ -41,6 +42,7 @@ function createPlugin(sourceCell: unknown = { type: CellType.Formula, formula: '
     set: jest.fn(),
   };
   const scheduler = {
+    hasCircularReference: jest.fn(() => false),
     bindAstCache: jest.fn<void, [Map<number, unknown>]>(),
     invalidateFunctionCallIndexes: jest.fn(),
     markDirty: jest.fn(),
@@ -148,29 +150,28 @@ describe('SheetFormulaPlugin', () => {
     });
   });
 
-  it('leaves invalid initial formulas out of the dependency graph', () => {
+  it('schedules invalid initial formulas as errors without dependencies', () => {
     const { plugin, parser, graph, scheduler, platform } = createPlugin();
+    parser.extractDependencies.mockReturnValue([]);
     parser.parse.mockImplementation(() => {
-      throw new Error('invalid formula');
+      throw new SearError('invalid formula');
     });
 
     plugin.onInitialDataCell({ type: CellType.Formula, formula: '=?' }, 0, 0);
     plugin.onInitialDataComplete();
 
-    expect(platform.warn).toHaveBeenCalledWith(
-      expect.stringContaining('[Formula] Failed to parse initial formula at (0,0):'),
-      expect.any(Error),
-    );
-    expect(graph.updateCell).not.toHaveBeenCalled();
-    expect(scheduler.markDirty).not.toHaveBeenCalled();
+    expect(platform.warn).toHaveBeenCalledWith(expect.stringContaining('(0,0)'), expect.any(SearError));
+    expect(graph.updateCell).toHaveBeenCalledWith(cellKey(0, 0), []);
+    expect(scheduler.markDirty).toHaveBeenCalledWith([cellKey(0, 0)]);
   });
 
-  it('removes derived formula state when a formula update cannot be parsed', () => {
+  it('replaces the previous AST with an error when a formula update cannot be parsed', () => {
     const { astCache, plugin, parser, graph, aggCache, resultStore, scheduler } = createPlugin();
     const state = plugin.getState();
     astCache.set(1, { type: 'old' } as never);
+    parser.extractDependencies.mockReturnValue([]);
     parser.parse.mockImplementation(() => {
-      throw new Error('invalid formula');
+      throw new SearError('invalid formula');
     });
     const transaction = {
       pluginKey: SheetDataPlugin.pluginKey,
@@ -188,10 +189,10 @@ describe('SheetFormulaPlugin', () => {
     expect(plugin.apply(state, transaction as never)).toBe(state);
     plugin.onTransactionCommitted(transaction as never);
     expect(aggCache.clear).toHaveBeenCalledTimes(1);
-    expect(astCache.has(1)).toBe(false);
+    expect(astCache.get(1)).toEqual({ kind: FormulaNodeKind.Error, code: FormulaErrorCode.Value });
     expect(graph.clear).toHaveBeenCalledTimes(1);
     expect(resultStore.clear).toHaveBeenCalledTimes(1);
-    expect(scheduler.markDirty).toHaveBeenCalledWith([]);
+    expect(scheduler.markDirty).toHaveBeenCalledWith([1]);
   });
 
   it('updates formula dependencies and retains the parsed AST for a valid formula edit', () => {
@@ -352,12 +353,13 @@ describe('SheetFormulaPlugin', () => {
     expect(scheduler.markDirty).toHaveBeenCalledWith([formulaKey]);
   });
 
-  it('clears inserted formula payloads that fail parsing', () => {
+  it('indexes invalid inserted formulas as errors', () => {
     const { astCache, plugin, parser, graph, scheduler } = createPlugin();
     const state = plugin.getState();
     const formulaKey = cellKey(2, 1);
+    parser.extractDependencies.mockReturnValue([]);
     parser.parse.mockImplementation(() => {
-      throw new Error('invalid formula');
+      throw new SearError('invalid formula');
     });
 
     const transaction = {
@@ -373,9 +375,9 @@ describe('SheetFormulaPlugin', () => {
     plugin.apply(state, transaction as never);
     plugin.onTransactionCommitted(transaction as never);
 
-    expect(astCache.has(formulaKey)).toBe(false);
-    expect(graph.updateCell).not.toHaveBeenCalled();
-    expect(scheduler.markDirty).toHaveBeenCalledWith([]);
+    expect(astCache.get(formulaKey)).toEqual({ kind: FormulaNodeKind.Error, code: FormulaErrorCode.Value });
+    expect(graph.updateCell).toHaveBeenCalledWith(formulaKey, []);
+    expect(scheduler.markDirty).toHaveBeenCalledWith([formulaKey]);
   });
 
   it('removes formula cache entries when structural edits delete formula cells', () => {
@@ -575,7 +577,7 @@ describe('SheetFormulaPlugin', () => {
       graph as never,
       { clear: jest.fn(), onCellChanged: jest.fn(), onStructureChanged: jest.fn() } as never,
       resultStore as never,
-      { bindAstCache: jest.fn(), markDirty: jest.fn(), discardPendingWork: jest.fn() } as never,
+      { hasCircularReference: jest.fn(() => false), bindAstCache: jest.fn(), markDirty: jest.fn(), discardPendingWork: jest.fn() } as never,
       { shiftAll: jest.fn(() => []) } as never,
       { emit: jest.fn(), subscribeFormulaCalculationTrace: jest.fn(() => jest.fn()) } as never,
     );

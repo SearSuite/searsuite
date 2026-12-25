@@ -379,8 +379,9 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     direction: (typeof SelectionMoveDirection)[keyof typeof SelectionMoveDirection],
     shiftKey: boolean = false,
     metaKey: boolean = false,
+    fromActiveCell = false,
   ): void {
-    this.#commands?.run(NavigateSheetSelectionCommand, { direction, shiftKey, metaKey });
+    this.#commands?.run(NavigateSheetSelectionCommand, { direction, shiftKey, metaKey, fromActiveCell });
   }
 
   #navigateTab(commands: SheetCommandBus, backward: boolean): void {
@@ -416,6 +417,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     direction: (typeof SelectionMoveDirection)[keyof typeof SelectionMoveDirection],
     shiftKey = false,
     metaKey = false,
+    fromActiveCell = false,
   ): void {
     const dataEngine = this.#data;
     const selectionState = this.readSelectionState();
@@ -423,7 +425,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     if (!selectionState || !dataState) return;
 
     const anchor = selectionState[1].getPoint(0);
-    const focus = selectionState[1].getPoint(1);
+    const focus = fromActiveCell ? selectionState[0].getPoint(0) : selectionState[1].getPoint(1);
     if (focus[0] === -1) return;
 
     const lastRow = dataState.rowSizes.shape[1] - 1;
@@ -747,6 +749,18 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     const activeFocus = [...(input.activeFocus ?? input.focus)] as Point;
     const navigationOrigin = [...(input.navigation?.origin ?? activeFocus)] as Point;
     const navigationCursor = [...(input.navigation?.cursor ?? activeFocus)] as Point;
+    if (dataState) {
+      const height = dataState.rowSizes.shape[1];
+      const width = dataState.columnSizes.shape[1];
+      for (const [row, column] of [anchor, focus, activeAnchor, activeFocus, navigationOrigin, navigationCursor]) {
+        // The empty selection has its own sentinel, also used by clear/undo.
+        if (row === -1 && column === -1) continue;
+        if (!Number.isSafeInteger(row) || !Number.isSafeInteger(column) ||
+          row < 0 || column < 0 || row >= height || column >= width) {
+          throw new SearError('Selection is outside the sheet.');
+        }
+      }
+    }
     const normalized = hasActiveRange
       ? { anchor, focus }
       : selectRange({
@@ -896,7 +910,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
             : input.direction === SelectionMoveDirection.Right ? this.getRightwardEntryExtensionIndex() : null;
           if (index !== null) commands.run(row ? InsertRowCommand : InsertColumnCommand, { index, historyGroup: input.historyGroup });
         }
-        if (!input.entryOnly) this.#navigate(input.direction, input.shiftKey, input.metaKey);
+        if (!input.entryOnly) this.#navigate(input.direction, input.shiftKey, input.metaKey, input.fromActiveCell);
       }));
     commands.register(SelectRangeCommand, (input) => ({
       id: SelectRangeCommand.id,

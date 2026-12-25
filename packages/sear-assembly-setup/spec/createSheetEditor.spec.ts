@@ -2990,7 +2990,13 @@ describe('createSheetEditor', () => {
       ]),
     );
     editor.commands.run(SetSheetZoomCommand, 1.2);
-    expect(editorContainer!.resolve<SheetZoomView>(SheetZoomView.symbol).getScale()).toBe(1.2);
+    const zoom = editorContainer!.resolve<SheetZoomView>(SheetZoomView.symbol);
+    expect(zoom.getScale()).toBe(1.2);
+    // 009-20/45: both NaN and a JS object must fail before touching the viewport.
+    for (const value of [NaN, Infinity, { zoom: 100 }]) {
+      expect(() => editor.commands.run(SetSheetZoomCommand, value as number)).toThrow(/finite/);
+      expect(zoom.getScale()).toBe(1.2);
+    }
     editor.commands.run(ScrollViewportToCommand, { x: 10, y: 12 });
     const scrollManager = editorContainer!.resolve<SearCoreSheet>(SearCoreSheet.symbol).renderEngine.scrollManager;
     const commandIds: string[] = [];

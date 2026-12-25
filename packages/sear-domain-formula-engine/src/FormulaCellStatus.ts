@@ -11,6 +11,8 @@ export interface FormulaCellStatus {
   readonly formula: string | undefined;
   readonly result: FormulaValue | undefined;
   readonly errorCode: ErrorCode | undefined;
+  /** Present for cycle members calculated with iteration disabled. */
+  readonly circularReference?: boolean;
   readonly dirty: boolean;
   readonly dependencies: readonly Dependency[];
   readonly dependents: readonly CellKey[];

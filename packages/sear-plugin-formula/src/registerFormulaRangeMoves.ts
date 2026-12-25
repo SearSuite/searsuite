@@ -1,4 +1,4 @@
-import { type IFormulaParser, moveFormulaReferences } from '@searsuite/sear-domain-formula-engine';
+import { type IFormulaParser, moveFormulaReferences, parseStoredFormula } from '@searsuite/sear-domain-formula-engine';
 import { FormulaFormatter } from '@searsuite/sear-domain-formula-engine-ts';
 import { SheetRangeMoveRegistry, isPointInSheetMoveRange } from '@searsuite/sear-assembly-plugin';
 import { CellType, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
@@ -26,7 +26,7 @@ export function registerFormulaRangeMoves(
       };
       const rewrite = (cell: CellMatrixElement | null): CellMatrixElement | null => {
         if (!cell || cell.type !== CellType.Formula || !cell.formula) return cell;
-        const ast = parser.parse(cell.formula);
+        const ast = parseStoredFormula(parser, cell.formula);
         const next = moveFormulaReferences(ast, move);
         return next === ast ? cell : { ...cell, formula: formatter.format(next) };
       };

@@ -74,6 +74,8 @@ export const NavigateSheetSelectionCommand = defineSheetCommand<{
   readonly metaKey?: boolean;
   readonly extendForEntry?: boolean;
   readonly entryOnly?: boolean;
+  /** Continue from the committed cell rather than the far end of a selection. */
+  readonly fromActiveCell?: boolean;
   readonly historyGroup?: SheetCommandResult['historyGroup'];
 }>('sheet.selection.navigate');
 

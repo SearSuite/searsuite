@@ -18,6 +18,9 @@ import { BuildInStateName, type CSRMatrixData } from '@searsuite/sear-foundation
  * @extends SparseMatrix<T>
  */
 export class CSRMatrix<T> extends SparseMatrix<T> {
+  /** Standalone sparse matrices may grow. Sheet-owned data must follow structural operations. */
+  protected autoGrow = true;
+
   /** The name of the matrix state. */
   public name: string = BuildInStateName.CORE_STATE;
 
@@ -143,6 +146,7 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
     const MatrixConstructor = this.constructor as new () => this;
     const clone = new MatrixConstructor();
     const copies = new WeakMap<object, unknown>();
+    clone.autoGrow = this.autoGrow;
     clone.numRows = this.numRows;
     clone.numCols = this.numCols;
     clone.data = this.data.map((value) => cloneMutableStoredValue(value, copies));
@@ -407,15 +411,14 @@ export class CSRMatrix<T> extends SparseMatrix<T> {
   public addItem(row: number, col: number, value: T) {
     this.assertMutable();
     this.isVaildPosition(row, col);
+    if (!this.autoGrow) this.isOutOfBounds(row, col);
 
     if (row >= this.numRows) {
-      for (let i = 0; i <= row - this.numRows; i++) {
+      while (row >= this.numRows) {
         this.addRow(this.numRows, Array(this.numCols).fill(null));
       }
     }
-    if (col >= this.numCols) {
-      this.addColumn(this.numCols, Array(this.numRows).fill(null));
-    }
+    if (col >= this.numCols) this.addEmptyColumns(this.numCols, col - this.numCols + 1);
 
     const end = this.indices[row + 1];
     let pos = this.indices[row];

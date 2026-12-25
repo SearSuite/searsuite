@@ -53,6 +53,7 @@
 export { type CellKey } from './CellKey';
 export { type ErrorCode } from './ErrorCode';
 export { type FormulaError } from './FormulaError';
+export { parseStoredFormula } from './parseStoredFormula';
 export { FormulaErrorCode } from './FormulaErrorCode';
 export { type FormulaText } from './FormulaText';
 export { type FormulaLanguageService } from './FormulaLanguageService';

@@ -8,9 +8,13 @@ export function createSheetSortValueReader(
   readMatrix: () => SheetMatrix,
   readCodecs: () => CellClipboardCodecRegistry,
   readFormulaResults: () => IFormulaResultProvider,
+  ensureCalculated?: () => void,
 ): (row: number, column: number) => SheetSortValue {
   return (row, column) => {
     const cell = readMatrix().getItem(row, column);
+    // Only a formula key needs a calculation barrier. Do not recalculate for
+    // unrelated numeric keys, including sorts that move formula columns.
+    if (cell?.type === CellType.Formula) ensureCalculated?.();
     const value =
       !cell || cell.type === CellType.Formula ? readFormulaResults().getFormulaResult(row, column) : cell.value;
     if (typeof value === 'number' && Number.isFinite(value)) return value;

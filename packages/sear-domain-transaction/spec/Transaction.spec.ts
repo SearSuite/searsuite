@@ -4,6 +4,14 @@ import { MatrixOTActionName } from '@searsuite/sear-domain-ot';
 import { createTransaction, TRANSACTION_ORIGIN_META_KEY, Transaction, TransactionOrigin } from '../src';
 
 describe('Transaction', () => {
+  it('009-25 preserves operation order above the variadic call limit', () => {
+    const transaction = createTransaction(new PluginKey('large'));
+    const batch = Array.from({ length: 150_000 }, (_, index) => ({ p: [index], ri: [null] }));
+    transaction.addOperation(batch);
+    expect(transaction.operations).toHaveLength(batch.length);
+    expect(transaction.operations.at(-1)).toBe(batch.at(-1));
+  });
+
   it('retains its target, appends operations and exposes typed metadata', () => {
     const key = new PluginKey('transaction');
     const transaction = createTransaction(key).setMeta('source', 'keyboard').setMeta('retry', 2);

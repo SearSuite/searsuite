@@ -1,4 +1,4 @@
-import { Container, Scope, Injectable } from '../src';
+import { Container, Scope, Injectable, Inject } from '../src';
 
 let container: Container;
 
@@ -94,4 +94,20 @@ describe('Container extra coverage', () => {
     container.getDependency();
     expect(logSpy).toHaveBeenCalled();
   });
+});
+
+it('009-03 permits an omitted host capability but still reports failures in registered providers', () => {
+  const navigation = Symbol('host navigation');
+  @Injectable()
+  class Consumer {
+    constructor(@Inject(navigation, { optional: true }) public readonly service?: object) {}
+  }
+  const services = new Container();
+  services.register('consumer', Consumer, Scope.Prototype);
+  expect(services.resolve<Consumer>('consumer').service).toBeUndefined();
+  const instance = {};
+  services.registerInstance(navigation, instance);
+  expect(services.resolve<Consumer>('consumer').service).toBe(instance);
+  services.registerFactory(navigation, () => { throw new Error('provider failed'); });
+  expect(() => services.resolve('consumer')).toThrow('provider failed');
 });

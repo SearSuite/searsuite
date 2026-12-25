@@ -4,6 +4,7 @@ import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
 import { createHeadlessEditor, createHeadlessWorkbookEditor, type HeadlessWorkbookEditor } from '../src';
 import {
   ActivateWorkbookSheetCommand,
+  RenameWorkbookSheetCommand,
   RemoveWorkbookSheetCommand,
   UndoWorkbookCommand,
   ExportWorkbookStateCommand,
@@ -571,4 +572,33 @@ describe('headless formula and workbook runtime', () => {
     expect(editor.sheets.getActiveId()).toBe('sheet-1');
     editor.destroy();
   });
+});
+
+it('009-10 uses the live sheet name for both status and persistence after rename', async () => {
+  const workbook = createHeadlessWorkbookEditor({
+    plugins: [WorkbookFormulaPlugin],
+    documentState: createWorkbookDocumentState<SheetDocumentState>({
+      id: 'renamed',
+      sheets: [{ id: 'source', name: 'Sheet1' }, { id: 'target', name: 'Sheet2' }],
+      sheetStates: {
+        source: createSheetState([[1, 0, { type: CellType.Number, value: 21 }]]),
+        target: createSheetState([[0, 0, { type: CellType.Formula, formula: '=Sheet1!A2*2' }]]),
+      },
+    }),
+  });
+  try {
+    await workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+    const editor = workbook.sheets.getActiveEditor();
+    await waitForFormulaIdle(editor.commands);
+    expect(formulaStatus(editor, 0, 0).formula).toBe('=Sheet1!A2*2');
+    await workbook.commands.run(RenameWorkbookSheetCommand, { sheetId: 'source', name: 'Data' });
+    await waitForFormulaIdle(editor.commands);
+    const persisted = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 0);
+    expect(persisted?.formula).toBe('=Data!A2*2');
+    expect(formulaStatus(editor, 0, 0)).toMatchObject({
+      formula: persisted?.formula, result: 42, dependencies: [{ sheetName: 'Data', row: 1, col: 0 }],
+    });
+  } finally {
+    workbook.destroy();
+  }
 });

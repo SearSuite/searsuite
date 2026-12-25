@@ -38,6 +38,7 @@ import {
   type FormulaRichResult,
   type FormulaValue,
   FormulaHyperlinkServiceDefinition,
+  parseStoredFormula,
   FormulaNodeKind,
   type StructureChange,
   StructureChangeAxis,
@@ -362,21 +363,18 @@ export class SheetFormulaPlugin
       throw new SearError('Sheet formula initial data scanning has completed.');
     }
     const cell = value as CellMatrixElement;
-    if (!cell || cell.type !== CellType.Formula || !cell.formula) return;
+    if (!cell || cell.type !== CellType.Formula || typeof cell.formula !== 'string') return;
 
     const key = cellKey(row, col);
-    try {
-      const ast = this.#parser.parse(cell.formula);
-      this.#astCache.set(key, ast);
-      const deps = this.#parser.extractDependencies(ast);
-      const previousDependencies = this.#graph.getDependencies(key);
-      this.#graph.updateCell(key, deps);
-      this.#emitDependencyChange(key, previousDependencies, this.#graph.getDependencies(key));
-      this.#initialDirtyKeys.push(key);
-    } catch (e) {
-      // Parse failure: skip this formula, matching apply behavior.
-      this.#platform?.warn?.(`[Formula] Failed to parse initial formula at (${row},${col}):`, e);
-    }
+    const ast = parseStoredFormula(this.#parser, cell.formula, (error) =>
+      this.#platform?.warn?.(`[Formula] Failed to parse initial formula at (${row},${col}):`, error),
+    );
+    this.#astCache.set(key, ast);
+    const deps = this.#parser.extractDependencies(ast);
+    const previousDependencies = this.#graph.getDependencies(key);
+    this.#graph.updateCell(key, deps);
+    this.#emitDependencyChange(key, previousDependencies, this.#graph.getDependencies(key));
+    this.#initialDirtyKeys.push(key);
   }
 
   /** Starts one recalculation after dependencies for all initial formulas have been registered. */
@@ -425,21 +423,8 @@ export class SheetFormulaPlugin
         const key = cellKey(row, col);
         const newCell = updateOp[MatrixOTActionName.UpdateCell].value;
 
-        // Check whether the new value is a formula cell.
-        if (newCell && newCell.type === CellType.Formula && newCell.formula) {
-          // Formula cell: parse and register.
-          try {
-            const ast = this.#parser.parse(newCell.formula);
-            astCache.set(key, ast);
-            this.#parser.extractDependencies(ast);
-          } catch (e) {
-            // Parse failure: clear formula-related state.
-            astCache.delete(key);
-          }
-        } else if (astCache.has(key)) {
-          // Formula was overwritten with a plain value: remove formula-related state.
-          astCache.delete(key);
-        }
+        astCache.delete(key);
+        this.#indexFormulaCell(newCell, row, col, astCache);
       } else {
         const change = matrixOperationToStructureChange(op);
         if (change) {
@@ -546,13 +531,9 @@ export class SheetFormulaPlugin
     col: number,
     astCache: Map<CellKey, FormulaAST>,
   ): void {
-    if (!cell || cell.type !== CellType.Formula || !cell.formula) return;
+    if (!cell || cell.type !== CellType.Formula || typeof cell.formula !== 'string') return;
 
-    try {
-      astCache.set(cellKey(row, col), this.#parser.parse(cell.formula));
-    } catch (e) {
-      astCache.delete(cellKey(row, col));
-    }
+    astCache.set(cellKey(row, col), parseStoredFormula(this.#parser, cell.formula));
   }
 
   #rebaseAstCacheKeys(astCache: Map<CellKey, FormulaAST>, change: StructureChange): void {
@@ -637,7 +618,13 @@ export class SheetFormulaPlugin
     const key = cellKey(row, col);
     const cell = this.#readSourceCell(row, col);
     const isFormulaCell = cell?.type === CellType.Formula;
-    const formula = this.getFormulaSource(row, col);
+    const stored = this.getFormulaSource(row, col);
+    const formula = isFormulaCell ? this.#sourceProviders?.getFormulaSource(row, col) ?? stored : undefined;
+    // The dependency graph owns calculation edges. Project only the display
+    // snapshot when a workbook binding changes the visible reference text.
+    const dependencies = formula !== undefined && formula !== stored
+      ? this.#parser.extractDependencies(parseStoredFormula(this.#parser, formula))
+      : isFormulaCell ? this.#graph.getDependencies(key) : [];
     const result = isFormulaCell ? this.#results?.getFormulaResult(row, col) ?? this.#resultStore.get(key) : void 0;
     return {
       row,
@@ -646,8 +633,9 @@ export class SheetFormulaPlugin
       formula,
       result,
       errorCode: getFormulaErrorCode(result),
+      ...(isFormulaCell && this.#scheduler.hasCircularReference(key) && { circularReference: true }),
       dirty: isFormulaCell && this.#graph.isDirty(key),
-      dependencies: isFormulaCell ? this.#graph.getDependencies(key) : [],
+      dependencies,
       dependents: this.#graph.getDependents(key),
     };
   }

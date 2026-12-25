@@ -1,4 +1,5 @@
 import {
+  parseStoredFormula,
   type IFormulaParser,
   matrixOperationsToStructureChanges,
   reorderFormulaReferences,
@@ -34,20 +35,15 @@ export function registerFormulaStructureMoves(
         const shiftedCol = shiftStructureCoordinate({ coordinate: col, axis: StructureChangeAxis.Col, changes });
         if (shiftedRow.deleted || shiftedCol.deleted) return;
         // Relocation updates also reset runtime ASTs when a structural edit leaves source text unchanged.
-        let formula = cell.formula;
-        try {
-          const ast = parser.parse(formula);
-          const rewritten = changes.reduce(
-            (current, change) =>
-              'fromIndex' in change
-                ? reorderFormulaReferences(current, [change as StructureMoveChange])
-                : parser.shiftReferences(current, [change]),
-            ast,
-          );
-          if (rewritten !== ast) formula = formatter.format(rewritten);
-        } catch {
-          formula = cell.formula;
-        }
+        const ast = parseStoredFormula(parser, cell.formula);
+        const rewritten = changes.reduce(
+          (current, change) =>
+            'fromIndex' in change
+              ? reorderFormulaReferences(current, [change as StructureMoveChange])
+              : parser.shiftReferences(current, [change]),
+          ast,
+        );
+        const formula = rewritten === ast ? cell.formula : formatter.format(rewritten);
         const position = [shiftedRow.value, shiftedCol.value];
         next.push(createUpdateCellOTOperation(position, { ...cell, formula }, cell, MatrixCellUpdateIntent.Relocation));
       });

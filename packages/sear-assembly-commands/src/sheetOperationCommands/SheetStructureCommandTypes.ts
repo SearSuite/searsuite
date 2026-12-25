@@ -62,6 +62,9 @@ export interface SheetStructureCommandDataSource<Cell = unknown> {
   readColumn(index: number): Array<Cell | null>;
 }
 
+/** Includes one operation per axis entry plus the dense inverse payload slots (32 MiB of pointers). */
+const MAX_INSERT_PAYLOAD_SLOTS = 4 * 1024 * 1024;
+
 /** Registers the default sheet row/column structure commands. */
 export function registerSheetStructureCommands(
   commands: SheetCommandBus,
@@ -90,6 +93,7 @@ export function registerSheetStructureCommands(
       ),
   );
   commands.register(InsertRowCommand, function createInsertRowsCommand(input) {
+    assertRangeWithinBounds(normalizeIndex(input.index, 'row insert index'), 0, dataSource.getRowCount(), 'row insert');
     return new TransactionPipelineCommand(
       InsertRowCommand.id,
       createSheetTransaction(dataSource.target, plan(createInsertRowOperations(input, dataSource))),
@@ -97,6 +101,7 @@ export function registerSheetStructureCommands(
     );
   });
   commands.register(InsertColumnCommand, function createInsertColumnsCommand(input) {
+    assertRangeWithinBounds(normalizeIndex(input.index, 'column insert index'), 0, dataSource.getColumnCount(), 'column insert');
     return new TransactionPipelineCommand(
       InsertColumnCommand.id,
       createSheetTransaction(dataSource.target, plan(createInsertColumnOperations(input, dataSource))),
@@ -123,8 +128,8 @@ export function createInsertRowOperations(
   dataSource: Pick<SheetStructureCommandDataSource, 'getColumnCount'>,
 ): InsertRowOTOperation<unknown>[] {
   const index = normalizeIndex(input.index, 'row insert index');
-  const count = normalizeCount(input.count);
   const columnCount = dataSource.getColumnCount();
+  const count = normalizeInsertionCount(input.count, columnCount);
   return Array.from({ length: count }, () => createInsertRowOTOperation([index], Array(columnCount).fill(null)));
 }
 
@@ -134,8 +139,8 @@ export function createInsertColumnOperations(
   dataSource: Pick<SheetStructureCommandDataSource, 'getRowCount'>,
 ): InsertColOTOperation<unknown>[] {
   const index = normalizeIndex(input.index, 'column insert index');
-  const count = normalizeCount(input.count);
   const rowCount = dataSource.getRowCount();
+  const count = normalizeInsertionCount(input.count, rowCount);
   return Array.from({ length: count }, () => createInsertColOTOperation([index], Array(rowCount).fill(null)));
 }
 
@@ -169,14 +174,23 @@ export function createDeleteColumnOperations(
   return operations;
 }
 
+// A single insert expands into one dense OT payload per row or column.
+// Apply the same preflight to public operation factories and registered commands.
+function normalizeInsertionCount(input: number | undefined, width: number): number {
+  const count = normalizeCount(input);
+  if (count * (width + 1) > MAX_INSERT_PAYLOAD_SLOTS)
+    throw new SearError('Insertion exceeds the atomic edit budget. Insert smaller batches.');
+  return count;
+}
+
 function normalizeIndex(index: number, label: string): number {
-  if (!Number.isInteger(index) || index < 0) throw new SearError(`${label} must be a non-negative integer.`);
+  if (!Number.isSafeInteger(index) || index < 0) throw new SearError(`${label} must be a non-negative integer.`);
   return index;
 }
 
 function normalizeCount(count: number | undefined): number {
   const value = count ?? 1;
-  if (!Number.isInteger(value) || value <= 0)
+  if (!Number.isSafeInteger(value) || value <= 0)
     throw new SearError('sheet structure command count must be a positive integer.');
   return value;
 }

@@ -379,6 +379,7 @@ export function registerDefaultSheetFeatures(
       () => sheetDataPlugin.getState().sheetData,
       () => container.resolve<CellClipboardCodecRegistry>(CellClipboardCodecRegistry.symbol),
       () => container.resolve<IFormulaResultProvider>(IFormulaResultProvider.symbol),
+      () => container.resolve<RecalcScheduler>(RecalcScheduler.symbol).flushPendingResults(),
     ),
     reorders: container.resolve<SheetRangeReorderRegistry>(SheetRangeReorderRegistry.symbol),
     platform,

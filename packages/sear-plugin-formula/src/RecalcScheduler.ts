@@ -134,6 +134,12 @@ export class RecalcScheduler {
   #currentGeneration: number = 0;
   /** Whether the scheduling loop is currently running. */
   #isRunning: boolean = false;
+  readonly #circularKeys = new Set<CellKey>();
+
+  /** Returns the diagnostic associated with the latest calculation of this key. */
+  public hasCircularReference(key: CellKey): boolean {
+    return this.#circularKeys.has(key);
+  }
   /** Per-frame time budget in ms; exceeding it yields control. */
   #budgetMs: number = 8;
   /** Formula AST cache supplied once by SheetFormulaPlugin. */
@@ -147,6 +153,7 @@ export class RecalcScheduler {
 
   /** Call after the formula owner changes the AST index. */
   public invalidateFunctionCallIndexes(): void {
+    this.#circularKeys.clear();
     this.#viewportDependentFormulaKeys = undefined;
     this.#volatileFormulaKeys = undefined;
   }
@@ -362,7 +369,7 @@ export class RecalcScheduler {
    * 4. When over budget, continue on the next frame via Platform.requestAnimationFrame.
    * 5. Stop when nothing is pending.
    */
-  #runBatch(): void {
+  #runBatch(budgetMs = this.#budgetMs): void {
     this.#assertCommandWrite();
     // Capture the current generation; new edits make gen !== currentGeneration.
     const gen = this.#currentGeneration;
@@ -381,7 +388,7 @@ export class RecalcScheduler {
       }
 
       // Time-budget check: if over budget, yield and continue on the next frame.
-      if (this.#platform.now() - startTime > this.#budgetMs) {
+      if (this.#platform.now() - startTime > budgetMs) {
         this.#platform.requestAnimationFrame(this.#runScheduledFormulaBatch.bind(this));
         return;
       }
@@ -498,12 +505,19 @@ export class RecalcScheduler {
   }
 
   #runScheduledFormulaBatch(): void {
-    if (this.#disposed) return;
+    if (this.#disposed || !this.#isRunning) return;
     if (this.#commands) {
       this.#commands.run(RunFormulaBatchCommand, void 0);
       return;
     }
     this.processScheduledBatch();
+  }
+
+  /** Synchronous commands that reorder source cells need a consistent calculated snapshot. */
+  public flushPendingResults(): void {
+    if (this.#disposed || this.#graph.pendingCount === 0) return;
+    this.#assertCommandWrite();
+    this.#runBatch(Infinity);
   }
 
   /** Runs one budgeted batch inside the formula owner's command. */
@@ -558,6 +572,8 @@ export class RecalcScheduler {
 
     for (const { key, value, richResult } of results) {
       const [row, col] = fromCellKey(key);
+      if (hasCircularReferences) this.#circularKeys.add(key);
+      else this.#circularKeys.delete(key);
       const previousResult = this.#resultStore.get(key);
       const oldVal = previousResult ?? 0;
       const previousErrorCode = getFormulaErrorCode(previousResult);

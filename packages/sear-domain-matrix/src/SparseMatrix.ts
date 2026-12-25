@@ -108,14 +108,15 @@ export abstract class SparseMatrix<T> extends SearState<T> {
    * @protected
    */
   protected isOutOfBounds(row: number, col: number) {
-    if (row < 0 || row >= this.numRows || col < 0 || col >= this.numCols) throw new SearError('Index out of bounds');
+    if (!Number.isSafeInteger(row) || !Number.isSafeInteger(col) ||
+      row < 0 || row >= this.numRows || col < 0 || col >= this.numCols) throw new SearError('Index out of bounds');
   }
 
   /**
    * Validates that the given row and column indices are valid (non-negative).
    *
    * Allows indices beyond current bounds (useful for expanding the matrix on insertion).
-   * Only checks that indices are not negative.
+   * Coordinates must be safe integers before computing sparse offsets.
    *
    * @param {number} row - The row index to validate
    * @param {number} col - The column index to validate
@@ -124,8 +125,8 @@ export abstract class SparseMatrix<T> extends SearState<T> {
    * @protected
    */
   protected isVaildPosition(row: number, col: number) {
-    if (row < 0) throw new SearError(`Invalid row index ${row}`);
-    if (col < 0) throw new SearError(`Invalid col index ${col}`);
+    if (!Number.isSafeInteger(row) || row < 0) throw new SearError(`Invalid row index ${row}`);
+    if (!Number.isSafeInteger(col) || col < 0) throw new SearError(`Invalid col index ${col}`);
   }
 
   /**

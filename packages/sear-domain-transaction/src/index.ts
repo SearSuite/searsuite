@@ -57,8 +57,10 @@ export class Transaction<OperationType extends OTOperation = Operation> {
   }
 
   /** Adds the operation. */
-  addOperation(operations: OperationType[]) {
-    this.operations.push(...operations);
+  addOperation(operations: readonly OperationType[]) {
+    // A structural command can exceed the engine's function argument limit.
+    const count = operations.length;
+    for (let index = 0; index < count; index++) this.operations.push(operations[index]!);
   }
 
   // setTransactionType(type: TransactionType) {
@@ -73,7 +75,7 @@ export function createTransaction<OperationType extends OTOperation = Operation>
   meta: Readonly<Record<string, unknown>> = {},
 ): Transaction<OperationType> {
   const transaction = new Transaction<OperationType>(pluginKey, transactionFactoryToken);
-  transaction.addOperation([...operations]);
+  transaction.addOperation(operations);
   Object.entries(meta).forEach(([key, value]) => transaction.setMeta(key, value));
   return transaction;
 }

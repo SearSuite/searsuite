@@ -44,6 +44,7 @@ import {
   SheetSelectionPlugin,
   SheetSelectionSource,
   EnsureSelectionVisibleCommand,
+  NavigateSheetSelectionCommand,
   GetActiveCell,
   GetSelections,
 } from '@searsuite/sear-plugin-selection';
@@ -391,7 +392,10 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     if (!primaryModifier && !shiftKey)
       this.#selectionPlugin.extendForDownwardEntry(historyId ? { id: historyId, phase: 'end' } : undefined);
     if (!primaryModifier)
-      this.#selectionPlugin.navigate(shiftKey ? SelectionMoveDirection.Up : SelectionMoveDirection.Down);
+      this.#commands?.run(NavigateSheetSelectionCommand, {
+        direction: shiftKey ? SelectionMoveDirection.Up : SelectionMoveDirection.Down,
+        fromActiveCell: true,
+      });
   }
 
   #handleEditorEscapeKey(): void {

@@ -4,6 +4,7 @@ import { CellType, cellFormatToExcelCode, type CellMatrixElement } from '@searsu
 import { ReadSheetCellDataQuery, type SheetCellDataReader } from '@searsuite/sear-domain-sheet';
 import { ReadSheetCellFormatQuery, type SheetCellFormatReader } from '@searsuite/sear-plugin-cell-format';
 import {
+  parseStoredFormula,
   createFormulaError,
   FormulaErrorCode,
   FormulaNodeKind,
@@ -136,7 +137,7 @@ export class WorkbookFormulaEvaluationRuntime {
     source: string,
     workbookState: WorkbookDocumentState<SheetDocumentState>,
   ): CompiledWorkbookFormula {
-    const bound = bindWorkbookFormulaObjects(this.#parser.parse(source), this.#parser, workbookState);
+    const bound = bindWorkbookFormulaObjects(parseStoredFormula(this.#parser, source), this.#parser, workbookState);
     const ast = bound.ast;
     const sheetBindings = new Map(readWorkbookFormulaBindings(workbookState, formulaCell, source));
     const indirectText = ast.kind === FormulaNodeKind.Call && ast.name.toUpperCase() === 'INDIRECT' &&

@@ -147,6 +147,7 @@ export class SheetZoomView extends ViewExtensionBase<SearCoreSheet, CellProperti
   }
 
   #applyScale(core: SearCoreSheet, nextScale: number): void {
+    if (!Number.isFinite(nextScale)) throw new SearError('Sheet zoom requires a finite numeric scale.');
     const { minScale, maxScale } = this.#getConfig();
     const scale = Math.round(Math.min(maxScale, Math.max(minScale, nextScale)) * 100) / 100;
     if (scale === this.#scale) return;
