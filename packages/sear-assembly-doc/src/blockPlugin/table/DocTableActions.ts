@@ -21,7 +21,7 @@ import {
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type DocTransaction } from '@searsuite/sear-domain-commands';
-import { isEmptyDocTableBlock, createEmptyDocTableCell } from './DocTableStructure';
+import { docTableSpanAttributes, isEmptyDocTableBlock, createEmptyDocTableCell } from './DocTableStructure';
 import { resolveDocTableSelectionRange } from './DocTableSelection';
 
 /** The shared contextual commands operate on the current logical table selection. */
@@ -214,18 +214,9 @@ export function mergeDocTableCells(
   }
   content.slice(retained).forEach((block, index) => transaction.insertNode([...path, retained + index], block));
   if (!content.length && !source.content.length) transaction.insertNode([...path, 0], normalizeDocForEdit([])[0]);
-  transaction.updateAttrs(
-    path,
-    DocTableCellAttribute.RowSpan,
-    end[0] - start[0] + 1,
-    source.attrs[DocTableCellAttribute.RowSpan],
-  );
-  transaction.updateAttrs(
-    path,
-    DocTableCellAttribute.ColumnSpan,
-    end[1] - start[1] + 1,
-    source.attrs[DocTableCellAttribute.ColumnSpan],
-  );
+  for (const [attribute, value] of docTableSpanAttributes({
+    row: start[0], start: start[1], endRow: end[0] + 1, end: end[1] + 1,
+  })) transaction.updateAttrs(path, attribute, value, source.attrs[attribute]);
   return transaction;
 }
 

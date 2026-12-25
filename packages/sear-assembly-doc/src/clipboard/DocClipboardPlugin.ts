@@ -80,7 +80,7 @@ export class DocClipboardPlugin extends DocPlugin<null> {
   #captureSelection() {
     const { input, nodes } = this.#requireRuntime().document;
     const capture = readDocClipboardSelection(input.session.pendingDoc, input.session.docSelection, nodes, input.selectionRegistry);
-    return capture ? { ...capture, data: this.#codecs.encode(capture.fragment, this.#codecContext()) } : null;
+    return capture ? { ...capture, data: this.#codecs.encode(capture.fragment, { ...this.#codecContext(), selection: capture.selection }) } : null;
   }
 
   public registerCommands(commands: DocCommandBus): void {
@@ -124,6 +124,10 @@ export class DocClipboardPlugin extends DocPlugin<null> {
               for (const update of updates) {
                 const path = [...update.path], node = resolveNode(state.pendingDoc, path);
                 if (!node) return transaction;
+                if ('remove' in update) {
+                  transaction.deleteNode(path, node);
+                  continue;
+                }
                 if ('attribute' in update) {
                   transaction.updateAttrs(path, update.attribute, update.value, node.attrs[update.attribute]);
                   continue;

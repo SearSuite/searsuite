@@ -1,7 +1,7 @@
-import { SHEET_CLIPBOARD_MIME_TYPE } from '@searsuite/sear-plugin-clipboard';
+import { createDocSelectionClipboard } from '../clipboard/DocClipboardView';
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
-import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, equalDocSelectionState, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
-import { CutDocSelectionCommand, CaptureDocClipboardSelectionCommand, SelectDocSelectionGroupCommand, UpdateDocSelectionGestureCommand, SelectAllDocCommand, PasteDocClipboardCommand, MoveDocCursorCommand, DeleteDocBackwardCommand, DeleteDocContentCommand, ClearDocSelectionCommand, ToggleDocBoldCommand, ToggleDocItalicCommand, ToggleDocUnderlineCommand, ToggleDocStrikethroughCommand } from '@searsuite/sear-assembly-doc';
+import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
+import { ReadDocPasteFormatQuery, PasteDocClipboardCommand, SelectDocSelectionGroupCommand, UpdateDocSelectionGestureCommand, SelectAllDocCommand, MoveDocCursorCommand, DeleteDocBackwardCommand, DeleteDocContentCommand, ClearDocSelectionCommand, ToggleDocBoldCommand, ToggleDocItalicCommand, ToggleDocUnderlineCommand, ToggleDocStrikethroughCommand } from '@searsuite/sear-assembly-doc';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { RenderDocCommand } from '../../DocViewCommands';
@@ -123,6 +123,12 @@ export class DocSheetTableView extends DocView {
       const point = this.#coordinates?.viewToWorld(this.#readViewPoint(runtime, pointer));
       return point && this.#findTable(point)?.selectionPoint(point);
     });
+    const selectionOwner = () => {
+      const table = this.#getActiveTable();
+      return table && !table.isEditing() ? table.adapter : undefined;
+    };
+    const selectionClipboard = createDocSelectionClipboard(runtime, selectionOwner);
+    const editorClipboard = () => this.#getActiveTable()?.adapter.readView()?.clipboard;
     this.#releaseInputOwner = input.registerEmbeddedInputOwner({
       isActive: () => this.#getActiveTable() !== undefined,
       getCaret: () => this.#getActiveTable()?.getEditCaret(),
@@ -176,39 +182,16 @@ export class DocSheetTableView extends DocView {
         onToggleStrikethrough: () => { if (this.#getActiveTable()?.isEditing()) this.#sendKey('x', true, true); else runtime.commands.run(ToggleDocStrikethroughCommand, undefined); },
       },
       clipboard: {
-        onCopy: () => {
-          const table = this.#getActiveTable();
-          const sheet = table?.adapter.readView()?.clipboard.onCopy?.();
-          if (table?.isEditing() || !runtime.commands.has(CaptureDocClipboardSelectionCommand)) return sheet ?? null;
-          const capture = runtime.commands.run(CaptureDocClipboardSelectionCommand, undefined).capture;
-          return capture ? { formats: { ...sheet?.formats, ...capture.data.formats } } : sheet ?? null;
-        },
-        onCut: () => {
-          const table = this.#getActiveTable();
-          if (table?.isEditing()) return table.adapter.readView()?.clipboard.onCut?.() ?? null;
-          if (!runtime.commands.has(CaptureDocClipboardSelectionCommand) || !runtime.commands.has(CutDocSelectionCommand)) return null;
-          const capture = runtime.commands.run(CaptureDocClipboardSelectionCommand, undefined).capture;
-          if (!capture) return null;
-          const sheet = table?.adapter.readView()?.clipboard.onCopy?.();
-          return {
-            data: { formats: { ...sheet?.formats, ...capture.data.formats } },
-            commit: () => runtime.commands.run(CutDocSelectionCommand, { selection: capture.selection, signature: capture.signature }),
-          };
-        },
-        capturePasteFormat: () => {
-          const table = this.#getActiveTable();
-          if (!table || table.isEditing()) return undefined;
-          const selection = runtime.queries.run(ReadDocSelectionQuery, undefined);
-          return {
-            type: SHEET_CLIPBOARD_MIME_TYPE,
-            isCurrent: () => this.#getActiveTable()?.adapter === table.adapter && !table.isEditing() &&
-              equalDocSelectionState(runtime.queries.run(ReadDocSelectionQuery, undefined), selection),
-          };
-        },
+        onCopy: () => selectionOwner() ? selectionClipboard.onCopy() : editorClipboard()?.onCopy?.() ?? null,
+        onCut: () => selectionOwner() ? selectionClipboard.onCut() : editorClipboard()?.onCut?.() ?? null,
+        capturePasteFormat: () => selectionOwner() ? selectionClipboard.capturePasteFormat() : undefined,
         onPaste: (data) => {
-          if (!this.#getActiveTable()?.isEditing() && data.formats[DocClipboardMime.Fragment] && runtime.commands.has(PasteDocClipboardCommand))
-            runtime.commands.run(PasteDocClipboardCommand, { data });
-          else this.#getActiveTable()?.adapter.readView()?.clipboard.onPaste?.(data);
+          // Keep the Sheet editor's literal text input. Registered rich ranges belong to the document.
+          const preferred = selectionOwner() && runtime.commands.has(PasteDocClipboardCommand) &&
+            runtime.queries.run(ReadDocPasteFormatQuery, undefined);
+          if (preferred && (data.formats[preferred] || data.formats[DocClipboardMime.Fragment]))
+            selectionClipboard.onPaste(data);
+          else editorClipboard()?.onPaste?.(data);
         },
       },
     });

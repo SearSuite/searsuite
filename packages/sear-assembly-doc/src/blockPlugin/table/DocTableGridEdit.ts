@@ -5,7 +5,6 @@ import { DocTransaction, createDocSelectionOTStep } from '@searsuite/sear-domain
 import {
   DocTableAttribute,
   type DocTableGridCell,
-  DocTableCellAttribute,
   DocTableNodeType,
   type DocNodeRegistry,
   type DocTableGrid,
@@ -13,7 +12,7 @@ import {
   type TableAttrs,
 } from '@searsuite/sear-domain-doc';
 import { projectAxisIndex, projectAxisInterval, Rect, type AxisChange } from '@searsuite/sear-foundation-rect';
-import { createEmptyDocTableCell, editDocTableAxis, reorderDocTableAxis, projectDocTableCellFormats } from './DocTableStructure';
+import { docTableSpanAttributes, createEmptyDocTableCell, editDocTableAxis, reorderDocTableAxis, projectDocTableCellFormats } from './DocTableStructure';
 
 interface Anchor {
   readonly sourceRow: number;
@@ -25,16 +24,9 @@ interface Anchor {
   readonly end: number;
 }
 
-function spanAttrs(anchor: Anchor) {
-  return [
-    [DocTableCellAttribute.RowSpan, anchor.endRow - anchor.row],
-    [DocTableCellAttribute.ColumnSpan, anchor.end - anchor.start],
-  ] as const;
-}
-
 function materializeAnchor(anchor: Anchor, nodes: DocNodeRegistry): RichDocNode {
   const attrs = { ...anchor.node.attrs };
-  for (const [attribute, size] of spanAttrs(anchor)) {
+  for (const [attribute, size] of docTableSpanAttributes(anchor)) {
     if ((attrs[attribute] ?? 1) === size) continue;
     if (size === 1) delete attrs[attribute];
     else attrs[attribute] = size;
@@ -192,7 +184,7 @@ function projectTableGrid(
         return;
       }
       moveRetainedNode(edits, path, currentChildren, anchor.sourceChild, child);
-      for (const [attribute, size] of spanAttrs(anchor)) {
+      for (const [attribute, size] of docTableSpanAttributes(anchor)) {
         const previous = anchor.node.attrs[attribute];
         if ((previous ?? 1) !== size) edits.updateAttrs(cellPath, attribute, size > 1 ? size : undefined, previous);
       }

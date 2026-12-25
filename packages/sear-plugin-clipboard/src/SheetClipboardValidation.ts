@@ -39,7 +39,7 @@ export function assertPasteBounds(target: [number, number], rows: readonly Sheet
 export function assertPasteMergeTarget(
   target: [number, number],
   rows: readonly SheetClipboardDecodedRow[],
-  source: SheetClipboardDataSource,
+  source: Pick<SheetClipboardDataSource, 'getMergedRange'>,
   merges: readonly SheetClipboardMergedRange[] = [],
 ): void {
   if (!source.getMergedRange) return;

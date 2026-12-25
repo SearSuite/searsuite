@@ -85,7 +85,8 @@ export class DocClipboardCodecRegistry {
       const value = codec.encode(fragment, context);
       if (value !== null) formats[codec.mimeType] = value;
     }
-    return { formats };
+    const portableFormat = context.selection && this.preferredPasteFormat(context.selection);
+    return portableFormat && formats[portableFormat] ? { formats, portableFormat } : { formats };
   }
 
   /** Selects the destination owner's optional native channel in the same order as decoding. */

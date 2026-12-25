@@ -81,7 +81,8 @@ export interface DocSelectionAttributeUpdate {
 }
 
 /** Atomic, selection-local changes accepted by the Doc clipboard command. */
-export type DocSelectionPasteUpdate = DocSelectionContentUpdate | DocSelectionAttributeUpdate;
+export type DocSelectionPasteUpdate = DocSelectionContentUpdate | DocSelectionAttributeUpdate
+  | { readonly path: readonly number[]; readonly remove: true };
 
 /** Business behavior contributed by the selection kind's owner. */
 export interface DocSelectionDefinition {
@@ -308,7 +309,18 @@ export class DocSelectionRegistry {
         updates.set('attribute' in update ? `${key}:${update.attribute}` : key, update);
       }
     }
-    return [...updates.values()];
+    // All plans refer to the same input tree. Remove siblings in descending order after editing
+    // anchors, including when disjoint selections in a row were supplied in reverse order.
+    const edits: DocSelectionPasteUpdate[] = [], removals: DocSelectionPasteUpdate[] = [];
+    for (const update of updates.values()) {
+      if ('remove' in update) removals.push(update);
+      else edits.push(update);
+    }
+    removals.sort((a, b) => compareCursor(
+      { path: [...b.path], offset: 0 },
+      { path: [...a.path], offset: 0 },
+    ));
+    return edits.concat(removals);
   }
 
   public capture(state: DocSelectionState, context: DocSelectionContext): DocClipboardFragment {

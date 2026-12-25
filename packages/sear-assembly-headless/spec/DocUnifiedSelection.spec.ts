@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import {
   AddDocSelectionCommand,
+  MergeDocTableCellsCommand,
   CutDocSelectionCommand,
   DeleteDocBackwardCommand,
   InsertDocTextCommand,
@@ -146,6 +147,39 @@ describe('unified Doc selection', () => {
       ]);
       editor.commands.run(UndoDocCommand, undefined);
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(before);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('transfers a merged rectangle at a new logical origin in one undoable paste', () => {
+    const editor = createHeadlessDocEditor({
+      documentState: { document: [paragraph('before'), table(), paragraph('after'), table()] },
+    });
+    try {
+      const select = (anchor: DocCellSelectionPoint, head = anchor) =>
+        editor.commands.run(UpdateDocSelectionGestureCommand, { anchor, head, mode: DocSelectionUpdateMode.Replace });
+      select(cell(0, 0), cell(0, 1));
+      editor.commands.run(MergeDocTableCellsCommand, undefined);
+      select(cell(0, 0), cell(1, 1));
+      const capture = editor.queries.run(ReadDocClipboardSelectionQuery, undefined)!;
+      const target = { ...cell(1, 1), tablePath: [3] };
+      select(target);
+      const read = () => editor.queries.run(ReadDocDocumentQuery, undefined).document[3];
+      const before = read();
+      editor.commands.run(PasteDocClipboardCommand, { data: capture.data });
+      const result = read();
+      expect(result.content[1].content).toHaveLength(2);
+      expect(result.content[1].content[1]).toMatchObject({
+        attrs: { colspan: 2 }, content: [{ content: [{ text: 'A1' }] }, { content: [{ text: 'B1' }] }],
+      });
+      expect(result.content[2].content.slice(1)).toMatchObject([
+        { content: [{ content: [{ text: 'A2' }] }] }, { content: [{ content: [{ text: 'B2' }] }] },
+      ]);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(read()).toEqual(before);
+      editor.commands.run(RedoDocCommand, undefined);
+      expect(read()).toEqual(result);
     } finally {
       editor.destroy();
     }

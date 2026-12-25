@@ -1,5 +1,7 @@
 import {
   DocTableNodeType,
+  DocTableCellAttribute,
+  type DocTableGridCell,
   DocTableCellFormatAttribute,
   normalizeDocForEdit,
   type DocNodeRegistry,
@@ -11,6 +13,14 @@ import {
 import { CSRMatrix, type DimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { type AxisChange } from '@searsuite/sear-foundation-rect';
 import { createTableAxisDimensions } from './createTableAxisDimensions';
+
+/** Converts logical half-open grid bounds to the persisted span attributes. */
+export function docTableSpanAttributes(anchor: Pick<DocTableGridCell, 'row' | 'endRow' | 'start' | 'end'>) {
+  return [
+    [DocTableCellAttribute.RowSpan, anchor.endRow - anchor.row],
+    [DocTableCellAttribute.ColumnSpan, anchor.end - anchor.start],
+  ] as const;
+}
 
 /** A default empty paragraph has no user content. Unknown blocks and formatted content are retained. */
 export function isEmptyDocTableBlock(block: ReadonlyDocNodeSchema, nodes: DocNodeRegistry): boolean {

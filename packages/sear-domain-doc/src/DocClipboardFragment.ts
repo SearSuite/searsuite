@@ -15,7 +15,7 @@ export const DocClipboardMime = {
 } as const;
 /** Editor-local default schema types available to host or feature codecs. */
 export interface DocClipboardCodecContext {
-  /** Semantic destination when decoding a paste, absent for capture. */
+  /** Semantic source during capture or destination during paste, when supplied by the host. */
   readonly selection?: DocSelectionState;
   readonly defaultBlockType: string;
   readonly defaultTextType: string;

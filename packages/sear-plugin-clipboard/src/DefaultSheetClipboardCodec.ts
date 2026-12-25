@@ -27,7 +27,9 @@ export class DefaultSheetClipboardCodec implements SheetClipboardCodec {
 
   public encode(
     range: SheetRangeBounds,
-    source: SheetClipboardDataSource,
+    source: Pick<SheetClipboardDataSource,
+      'readCell' | 'readCellFormat' | 'readCopyCell' | 'readCopyValueCell' | 'isRowVisible' |
+      'captureOwnerFormats' | 'captureOwnerData' | 'captureMergedRanges'>,
     visibleRowsOnly = false,
   ): SheetClipboardPayload {
     const sourceRows: number[] = [];

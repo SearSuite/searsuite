@@ -1,4 +1,6 @@
-import { planDocTableRangeFormats } from '../src/blockPlugin/table/DocTableRangeClipboard';
+import { CellType } from '@searsuite/sear-domain-cell-types';
+import { planDocTableSelectionPaste } from '../src/blockPlugin/table/planDocTableSelectionPaste';
+import { DocTableRangeFragment, planDocTableRangeFormats } from '../src/blockPlugin/table/DocTableRangeClipboard';
 import { projectDocTableCellFormats } from '../src/blockPlugin/table/DocTableStructure';
 import { SheetBorderLineStyle, SheetBorderPreset } from '@searsuite/sear-plugin-cell-border';
 import { planDocTableCellFormat, diffDocTableCellFormat } from '../src/blockPlugin/table/DocTableCellFormats';
@@ -54,6 +56,28 @@ describe('table selection transaction mapping', () => {
     anchor: target,
     head: target,
   };
+  it('plans vertical coverage at the physical child index and rejects partial or conflicting spans', () => {
+    const document = [paragraph('before'), nodes.create({
+      type: 'table',
+      content: [0, 1].map(() => ({ type: 'tableRow', content: [cell('merged', 2), cell('target')] })),
+    })];
+    const context = { document, nodes };
+    const value = { type: CellType.RichText, value: [paragraph('source')] };
+    const fragment = new DocTableRangeFragment({
+      rows: [[value], [null]], merges: [{ start: [0, 0], end: [1, 0] }],
+    });
+    expect(planDocTableSelectionPaste(item, fragment, context)).toEqual(expect.arrayContaining([
+      { path: [1, 0, 1], attribute: DocTableCellAttribute.RowSpan, value: 2 },
+      { path: [1, 1, 1], remove: true },
+    ]));
+    const last = { ...target, row: 1 };
+    expect(planDocTableSelectionPaste({ ...item, anchor: last, head: last }, fragment, context)).toBeUndefined();
+    const invalid = new DocTableRangeFragment({ ...fragment.range, rows: [[value], [value]] });
+    expect(planDocTableSelectionPaste(item, invalid, context)).toBeUndefined();
+    const conflict = { ...target, column: 0 };
+    expect(planDocTableSelectionPaste({ ...item, anchor: conflict, head: conflict }, fragment, context)).toBeUndefined();
+  });
+
   const apply = (document: RichDocNode[], transaction: DocTransaction) =>
     RichDocOT.applyCopyOnWrite(
       { type: 'doc', content: document },

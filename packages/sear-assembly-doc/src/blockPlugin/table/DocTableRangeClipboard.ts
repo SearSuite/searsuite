@@ -7,12 +7,14 @@ import {
   DocTableNodeType,
   isDocTableSelection,
   type DocClipboardFragment,
+  type DocSelectionState,
   type Schema,
   type TableAttrs,
   type DocSelectionAttributeUpdate,
 } from '@searsuite/sear-domain-doc';
 import { MatrixOTActionName, isUpdateCellOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
-import { decodeSheetClipboardFormats, SHEET_CLIPBOARD_MIME_TYPE, sheetClipboardFormatRanges,
+import { convertDocTableToSheet } from '../tableSheetAdapter/convertDocTableToSheet';
+import { decodeSheetClipboardFormats, encodeSheetClipboardFormats, SHEET_CLIPBOARD_MIME_TYPE, sheetClipboardFormatRanges,
   type SheetClipboardDecodedRange } from '@searsuite/sear-plugin-clipboard';
 import { type DocClipboardCodecRegistry } from '../../clipboard/DocClipboardCodecRegistry';
 import { type DocTableClipboardCodec } from './DocTableClipboardCodec';
@@ -37,13 +39,43 @@ export class DocTableRangeFragment implements DocClipboardFragment {
   }
 }
 
-/** Native Doc fragments take precedence over the optional Sheet range, followed by HTML and text. */
+/** Reuses the owner's transfer protocol in both directions without changing the live table. */
+function createFormatRegistry(attrs: TableAttrs, shape: [number, number]) {
+  const registry = new SheetFormatTransferRegistry();
+  for (const owner of createDocTableFormatOwners(attrs, shape)) owner.create().registerFormatTransfers(registry);
+  return registry;
+}
+
+/** The selected table fragment is already projected to a local origin by the selection owner. */
+function encodeTableRange(fragment: DocClipboardFragment, codec: DocTableClipboardCodec) {
+  const [table] = fragment.blocks;
+  if (fragment.blocks.length !== 1 || table?.type !== DocTableNodeType.Table) return null;
+  const { sheetMatrix, cellMergeMatrix } = convertDocTableToSheet(table);
+  const [height, width] = sheetMatrix.shape;
+  if (!height || !width) return null;
+  const registry = createFormatRegistry(table.attrs as TableAttrs, [height, width]);
+  const payload = codec.encode({ start: [0, 0], end: [height - 1, width - 1] }, {
+    readCell: (row, column) => sheetMatrix.getItem(row, column),
+    readCellFormat: () => null,
+    captureOwnerFormats: (range) => registry.capturePortable(range),
+    captureMergedRanges: () => cellMergeMatrix.getRanges().map((rect) => ({
+      start: rect.getPoint(0), end: rect.getPoint(1),
+    })),
+  });
+  return encodeSheetClipboardFormats(payload)[SHEET_CLIPBOARD_MIME_TYPE] ?? null;
+}
+
+const acceptsTableRange = (selection: DocSelectionState) =>
+  selection.selections.length === 1 && selection.selections.every(isDocTableSelection);
+
+/** A cell selection consumes the portable grid before the general block fragment. */
 export function registerDocTableRangeCodec(registry: DocClipboardCodecRegistry, codec: DocTableClipboardCodec): void {
   registry.register({
     mimeType: SHEET_CLIPBOARD_MIME_TYPE,
-    priority: 90,
-    acceptsSelection: (selection) => selection.selections.length === 1 && selection.selections.every(isDocTableSelection),
-    encode: () => null,
+    priority: 110,
+    acceptsSelection: acceptsTableRange,
+    encode: (fragment, { selection }) => selection && acceptsTableRange(selection)
+      ? encodeTableRange(fragment, codec) : null,
     decode(value, { selection }) {
       const item = selection?.selections[0];
       if (!item || !isDocTableSelection(item)) return null;
@@ -75,8 +107,7 @@ const validateFormat = {
 export function planDocTableRangeFormats(source: SheetClipboardDecodedRange, path: readonly number[], attrs: TableAttrs,
   shape: [number, number], start: [number, number], end: [number, number]): DocSelectionAttributeUpdate[] {
   if (!source.ownerFormats?.length && !source.ownerFormatsByRow?.length) return [];
-  const registry = new SheetFormatTransferRegistry();
-  for (const owner of createDocTableFormatOwners(attrs, shape)) owner.create().registerFormatTransfers(registry);
+  const registry = createFormatRegistry(attrs, shape);
   const plans = sheetClipboardFormatRanges(source, start, end)
     .flatMap(({ captured, range }) => registry.planPortable(captured, range));
   const updates: DocSelectionAttributeUpdate[] = [];

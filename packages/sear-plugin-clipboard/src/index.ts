@@ -44,6 +44,7 @@ export {
 export { SheetClipboardPlugin } from './sheetPlugin/clipboard/SheetClipboardPlugin';
 export { DefaultSheetClipboardCodec } from './DefaultSheetClipboardCodec';
 export { SheetPasteMode, SheetClipboardPasteModeSymbol } from './SheetPasteMode';
+export { assertClipboardMergedRanges, assertPasteMergeTarget } from './SheetClipboardValidation';
 export { encodeSheetClipboardFormats, decodeSheetClipboardFormats } from './SheetClipboardFormats';
 export {
   SheetClipboardError,
