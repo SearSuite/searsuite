@@ -6,6 +6,7 @@ import {
   type DocCursorPos,
 } from '@searsuite/sear-domain-doc';
 import { cloneDocNodeWithFreshIds } from './cloneDocNodeWithFreshIds';
+import { findDocTextPath } from './findDocTextPath';
 import { type DocCommandContext } from '../DocCommand';
 import { type DocTransaction } from '../DocTransaction';
 
@@ -25,6 +26,17 @@ export function insertDocStructuredFragment(
   const parent = blockPath.slice(0, -1),
     rank = blockPath.at(-1)!,
     textIndex = position.path.at(-1)!;
+  // A cleared top-level paragraph is the insertion slot for structured text, including a just-cut flow.
+  if (!parent.length && block.content.every((child) => nodes.isTextType(child.type) && !Reflect.get(child, 'text')) &&
+      fragment.blocks.some((entry) => nodes.isFlowContainer(entry.type))) {
+    const blocks = fragment.blocks.map((source) => nodes.create(cloneDocNodeWithFreshIds(source, state.createNodeId)));
+    const last = findDocTextPath(blocks, 'last', nodes);
+    if (!last) return transaction;
+    transaction.replaceNode(blockPath, block, blocks[0]);
+    blocks.slice(1).forEach((next, index) => transaction.insertNode([rank + index + 1], next));
+    const caret = { path: [rank + last[0], ...last.slice(1)], offset: resolveTextContent(blocks, last).length };
+    return transaction.setTextSelection({ anchor: caret, head: caret });
+  }
   const suffix = resolveTextContent(document, position.path).slice(position.offset);
   const trailing = block.content.slice(textIndex + 1);
   if (suffix) transaction.deleteText(position.path, position.offset, suffix);

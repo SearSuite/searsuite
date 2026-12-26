@@ -1,6 +1,7 @@
+import { projectChildDrop, type DocChildDrop } from './DocChildBlockDragGeometry';
 import { type DocQueryRegistry, type DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocBlockInteractionRegistry, DocBlockMovePlan, readDocRootBlockMoveRanges, type DocRootBlockRange } from '@searsuite/sear-assembly-doc';
+import { ReadDocBlockInteractionQuery, DocBlockInteractionRegistry, DocBlockMovePlan, readDocRootBlockMoveRanges, type DocRootBlockRange } from '@searsuite/sear-assembly-doc';
 import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { RenderFrameScheduler } from '@searsuite/sear-assembly-core';
 import { resolveDocNodeId, type DocSelectionState, type RichDocNode } from '@searsuite/sear-domain-doc';
@@ -29,9 +30,12 @@ interface BlockDrag {
   readonly start: DocBlockGesturePoint;
   readonly grabOffset: Readonly<CoordinatePoint>;
   readonly reducedMotion: boolean;
+  readonly originalX: number;
+  readonly originalLevel?: number;
   pointer?: DocBlockGesturePoint;
   moved: boolean;
   boundary?: number | undefined;
+  drop?: DocChildDrop | undefined;
   motion?: DocBlockMoveMotion;
 }
 
@@ -75,22 +79,29 @@ export class DocBlockSortView extends DocView {
             repaint = !!this.#landing;
             this.#landing = undefined;
             const runtime = this.#runtime!;
-            const source = runtime.queries.run(ReadDocBlockDragSourceQuery, input.index);
+            const child = input.path && runtime.queries.run(ReadDocBlockInteractionQuery, input.path);
+            const source: DocBlockDragSource | null = child?.selected && child.moveCommandId && child.path
+              ? { index: child.index, id: child.id, moveCommandId: child.moveCommandId, path: child.path, ranges: [] }
+              : runtime.queries.run(ReadDocBlockDragSourceQuery, input.index);
             const layout = runtime.layout.core.getDocRenderLayoutState();
             const block = layout?.layoutCache.getBlockByIndex(input.index);
             if (source?.id === input.id && layout && block) {
               const { document, selection } = runtime.queries.run(ReadDocCommittedStateQuery, undefined);
               const world = this.#coordinates!.viewToWorld(input.pointer.point);
+              const owner = source.path && block.handles?.find((item) => item.id === source.id);
+              if (source.path && !owner) break;
               this.#drag = {
                 source,
                 document,
                 selection,
                 start: { ...input.pointer, point: { ...input.pointer.point } },
                 grabOffset: {
-                  x: world.x - layout.documentRect.x,
-                  y: world.y - layout.documentRect.y - block.rect.y,
+                  x: world.x - layout.documentRect.x - (owner?.x ?? 0),
+                  y: world.y - layout.documentRect.y - block.rect.y - (owner?.y ?? 0),
                 },
                 reducedMotion: input.reducedMotion ?? false,
+                originalX: owner?.x ?? 0,
+                ...(owner?.level ? { originalLevel: owner.level } : {}),
                 moved: false,
               };
             }
@@ -124,6 +135,38 @@ export class DocBlockSortView extends DocView {
     const layout = this.#runtime!.layout.core.getDocRenderLayoutState();
     const source = layout?.layoutCache.getBlockByIndex(drag.source.index);
     if (!layout || !source) return false;
+    if (drag.source.path) {
+      const owner = source.handles?.find((child) => child.id === drag.source.id);
+      if (!owner) return false;
+      const world = this.#coordinates!.viewToWorld(pointer.point);
+      const drop = isDocBlockPointerInsideViewport(pointer) ? projectChildDrop(layout.visibleBlocks, source, owner,
+        { x: world.x - layout.documentRect.x, y: world.y - layout.documentRect.y }, drag.grabOffset) : undefined;
+      const old = drag.drop;
+      drag.drop = drop;
+      drag.boundary = drop?.boundary;
+      if (old?.gap.y !== drop?.gap.y) {
+        const now = this.#runtime!.platform.now();
+        const transitions = new Map<number, BlockTransition>();
+        const shift = (y: number, slot?: DocChildDrop) => {
+          if (!slot) return 0;
+          const height = owner.height + (owner.spacing ?? 0);
+          return (y >= slot.gap.y ? height : 0) - (y >= source.rect.y + owner.y + owner.height ? height : 0);
+        };
+        const project = (y: number) => {
+          const offset = { x: 0, y: shift(y, old) };
+          const from = drag.motion?.sample(y, now, offset) ?? offset;
+          const to = { x: 0, y: shift(y, drop) };
+          if (from.y !== to.y) transitions.set(y, { from, to });
+        };
+        for (const block of layout.visibleBlocks) {
+          if (!block.handles?.length) project(block.rect.y);
+          else for (let index = block.lineStart; index < block.lineEnd; index++)
+            project(layout.layoutCache.snapshot.lines[index].y);
+        }
+        drag.motion = new DocBlockMoveMotion(now, drag.reducedMotion ? 0 : displacementDuration, transitions);
+      }
+      return true;
+    }
     const previous = drag.boundary;
     const top = this.#coordinates!.viewToWorld({ x: 0, y: 0 }).y - layout.documentRect.y;
     const scale = this.#runtime!.render.context.getViewScale();
@@ -203,12 +246,13 @@ export class DocBlockSortView extends DocView {
       const command = runtime.commands.getRegisteredCommands().find((item) => item.id === drag.source.moveCommandId);
       const selection = runtime.queries.run(ReadDocCommittedStateQuery, undefined).selection;
       if (selection === drag.selection && command) {
-        runtime.commands.run(command, { boundary: drag.boundary });
+        runtime.commands.run(command, { boundary: drag.boundary,
+          ...(drag.drop ? { destinationPath: drag.drop.parent } : {}) });
         if (this.#document() !== drag.document) boundary = drag.boundary;
       }
     }
     const newLayout = runtime.layout.core.getDocRenderLayoutState();
-    if (painted && oldLayout && newLayout && !drag.reducedMotion) {
+    if (!drag.source.path && painted && oldLayout && newLayout && !drag.reducedMotion) {
       const plan = boundary === undefined ? undefined : new DocBlockMovePlan(drag.source.ranges, boundary);
       const destination = plan?.mapIndex(drag.source.index) ?? drag.source.index;
       const transitions = new Map<number, BlockTransition>();
@@ -241,6 +285,38 @@ export class DocBlockSortView extends DocView {
     const runtime = this.#runtime;
     const drag = this.#drag;
     if (!runtime || (!drag?.pointer && !this.#landing)) return null;
+    if (drag?.source.path && drag.pointer) {
+      const layout = runtime.layout.core.getDocRenderLayoutState();
+      const source = layout?.layoutCache.getBlockByIndex(drag.source.index);
+      const owner = source?.handles?.find((child) => child.id === drag.source.id);
+      if (!layout || !source || !owner || this.#document() !== drag.document) return null;
+      const now = runtime.platform.now();
+      const point = this.#coordinates!.viewToWorld(this.#clampPointer(drag.pointer));
+      const top = source.rect.y + owner.y;
+      const gap = drag.drop?.gap ?? { x: owner.x, y: top, width: owner.width, height: owner.height };
+      const height = owner.height + (owner.spacing ?? 0);
+      const slotY = gap.y > top ? gap.y - height : gap.y;
+      const offsets: Record<number, Readonly<CoordinatePoint>> = {};
+      const shifts = new Map<number, number>();
+      for (const block of layout.visibleBlocks) {
+        if (!block.handles?.length) {
+          offsets[block.index] = drag.motion?.sample(block.rect.y, now) ?? { x: 0, y: 0 };
+          continue;
+        }
+        for (let index = block.lineStart; index < block.lineEnd; index++) {
+          const y = layout.layoutCache.snapshot.lines[index].y;
+          shifts.set(y, drag.motion?.sample(y, now).y ?? 0);
+        }
+      }
+      const inset = drag.drop && !drag.drop.parent.length ? -(owner.indent ?? 0) : 0;
+      const x = layout.documentRect.x + gap.x;
+      return {
+        sourceIndex: source.index, lifted: {}, offsets, animating: drag.motion?.isAnimating(now) ?? false,
+        subtree: { path: drag.source.path, top, left: owner.x, inset, shifts },
+        backdrop: { x, y: point.y - drag.grabOffset.y, width: gap.width, height: owner.height },
+        slot: { ...gap, x, y: layout.documentRect.y + slotY },
+      };
+    }
     const layout = runtime.layout.core.getDocRenderLayoutState();
     if (!layout) return null;
     const now = runtime.platform.now();
@@ -313,6 +389,7 @@ export class DocBlockSortView extends DocView {
     queries.register(readDocDraggedBlockIndexes, () => {
       const drag = this.#drag;
       if (!drag?.pointer || this.#document() !== drag.document) return [];
+      if (drag.source.path) return [drag.source.index];
       const layout = this.#runtime!.layout.core.getDocRenderLayoutState();
       const source = layout?.layoutCache.getBlockByIndex(drag.source.index);
       if (!layout || !source) return [];
@@ -331,8 +408,10 @@ export class DocBlockSortView extends DocView {
       if (!drag.pointer) return snapshot;
       const scale = this.#runtime!.render.context.getViewScale();
       const point = this.#clampPointer(drag.pointer);
-      return { ...snapshot, previewOrigin: {
-        x: point.x - drag.grabOffset.x * scale,
+      return { ...snapshot, ...(drag.originalLevel ? { dropLevel: drag.drop?.level ?? drag.originalLevel } : {}), previewOrigin: {
+        x: drag.source.path
+          ? drag.start.point.x + ((drag.drop?.gap.x ?? drag.originalX) - drag.originalX) * scale - drag.grabOffset.x * scale
+          : point.x - drag.grabOffset.x * scale,
         y: point.y - drag.grabOffset.y * scale,
       } };
     });

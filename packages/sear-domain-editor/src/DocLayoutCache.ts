@@ -25,8 +25,23 @@ export interface DocLayoutRect {
   readonly height: number;
 }
 
+/** Geometry of a descendant contributing its own block actions inside a virtual root. */
+export interface DocChildBlockLayout extends DocLayoutRect {
+  /** One-based local nesting level, measured by the owning container. */
+  readonly level?: number;
+  /** Local text inset used to project another nesting level. */
+  readonly indent?: number;
+  /** Space between adjacent children in the containing flow. */
+  readonly spacing?: number;
+  readonly id: DocNodeId;
+  readonly path: readonly number[];
+  readonly centerY: number;
+}
+
 /** Cached layout metadata for one top-level document block. */
 export interface DocBlockLayout {
+  /** Semantic children measured in root-local coordinates. */
+  readonly handles?: readonly DocChildBlockLayout[];
   /** Local horizontal viewport of a block whose content exceeds its display width. */
   readonly horizontalViewport?: DocBlockHorizontalViewport;
   /** Immutable, block-local geometry contributed by the presentation owner. */

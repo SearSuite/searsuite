@@ -10,7 +10,7 @@ import {
   type RichTextParagraphLayoutDefaults,
 } from '@searsuite/sear-domain-doc';
 import { type RichDocOTOperation } from '@searsuite/sear-domain-ot';
-import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
+import { type DocBlockLayout, type DocChildBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type Node, type NodeProperties } from '@searsuite/sear-render-node';
 import { Injectable } from '@searsuite/sear-foundation-di';
@@ -19,6 +19,8 @@ import { layoutDocParagraph, layoutDocText } from './runtimePlugin/paragraph/lay
 
 /** Geometry local to the node being laid out. Inline leaves return chars for their parent paragraph. */
 export interface DocBlockContentLayout {
+  /** Local child geometry exposed to generic block manipulation views. */
+  readonly handles?: readonly DocChildBlockLayout[];
   readonly horizontalViewport?: DocBlockHorizontalViewport;
   /** Immutable geometry owned by the contributing block view. */
   readonly viewGeometry?: Readonly<Record<string, unknown>>;

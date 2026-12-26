@@ -1,5 +1,6 @@
 export {
   DocHeadingLevel,
+  DocListKind, DocListNodeType, DocListAttribute, type ListSchema, type ListItemSchema,
   type HeadingSchema,
   DocTableAttribute,
   DocTableCellAttribute,

@@ -3,13 +3,17 @@ import {
   moveDocVisualCursor,
   isCollapsed,
   normalizeSelection,
-  DocNodeRegistry,
+  createDocTextSelectionState,
+  docPathsEqual,
+  type DocNodeRegistry,
   docPointToCursor,
   findDocNavigationLine,
   readDocTextFlow,
   docTextFlowOffset,
   docTextFlowPosition,
   resolveNode,
+  getTextNodeLength,
+  resolveTextContent,
   segmentTextGraphemes,
   segmentTextWords,
   type DocCursorPos,
@@ -19,7 +23,7 @@ import {
   type LayoutSnapshot,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
-import { type NodeSchema } from '@searsuite/sear-domain-ot';
+import { replaceSelectedFlow, replaceAcrossTextNodes } from './editing/replaceAcrossTextNodes';
 import {
   DocNavigationGranularity,
   DocDeleteDirection,
@@ -66,91 +70,6 @@ export const DocCursorDirection = {
 /** Union of cursor directions accepted by rich-document navigation. */
 export type DocCursorDirection = (typeof DocCursorDirection)[keyof typeof DocCursorDirection];
 
-// ---------------------------------------------------------------------------
-// Position helpers for document transaction planning
-// ---------------------------------------------------------------------------
-
-/** Replaces a selection spanning text nodes while retaining content after its end. */
-function replaceAcrossTextNodes(
-  tr: DocTransaction,
-  doc: RichDocNode[],
-  start: DocCursorPos,
-  end: DocCursorPos,
-  replacement: string,
-  nodes?: DocNodeRegistry,
-): boolean {
-  const startBlockPath = start.path.slice(0, -1);
-  const endBlockPath = end.path.slice(0, -1);
-  const parentPath = startBlockPath.slice(0, -1);
-  if (
-    startBlockPath.length !== endBlockPath.length ||
-    !parentPath.every((value, index) => value === endBlockPath[index])
-  )
-    return false;
-  const startParagraphIndex = startBlockPath.at(-1)!;
-  const endParagraphIndex = endBlockPath.at(-1)!;
-  const startNodeIndex = start.path.at(-1)!;
-  const endNodeIndex = end.path.at(-1)!;
-  const siblings = parentPath.length ? resolveNode(doc, parentPath)?.content : doc;
-  const startParagraph = siblings?.[startParagraphIndex];
-  const endParagraph = siblings?.[endParagraphIndex];
-  const startContent = startParagraph?.content;
-  const endContent = endParagraph?.content;
-  const registry = nodes ?? DocNodeRegistry;
-  if (
-    !startContent ||
-    !endContent ||
-    !startParagraph ||
-    !endParagraph ||
-    !registry.isBlockType(startParagraph.type) ||
-    !registry.isBlockType(endParagraph.type)
-  )
-    return false;
-  const startNode = startContent[startNodeIndex];
-  const endNode = endContent[endNodeIndex];
-  if (!startNode || !endNode || !registry.isTextType(startNode.type) || !registry.isTextType(endNode.type))
-    return false;
-
-  const trailingNodes: NodeSchema[] = [];
-  const endText = resolveTextContent(doc, end.path).slice(end.offset);
-  if (endText) trailingNodes.push({ ...endNode, text: endText } as NodeSchema);
-  trailingNodes.push(...endContent.slice(endNodeIndex + 1));
-
-  const selectedStartText = resolveTextContent(doc, start.path).slice(start.offset);
-  if (selectedStartText) tr.deleteText(start.path, start.offset, selectedStartText);
-  for (let index = startContent.length - 1; index > startNodeIndex; index--) {
-    tr.deleteNode([...startBlockPath, index], startContent[index]);
-  }
-  for (let index = endParagraphIndex; index > startParagraphIndex; index--) {
-    tr.deleteNode([...parentPath, index], siblings![index]);
-  }
-  if (replacement) tr.insertText(start.path, start.offset, replacement);
-  trailingNodes.forEach((node, index) => {
-    tr.insertNode([...startBlockPath, startNodeIndex + 1 + index], node);
-  });
-  const cursor = { path: [...start.path], offset: start.offset + replacement.length };
-  tr.setTextSelection({ anchor: cursor, head: cursor });
-  return true;
-}
-
-/** Resolves the plain text content at a rich-document text-node path. */
-function resolveTextContent(doc: RichDocNode[], path: number[]): string {
-  let content: readonly RichDocNode[] | undefined = doc;
-  let node: RichDocNode | undefined;
-  for (const idx of path) {
-    node = content?.[idx];
-    if (!node) return '';
-    content = Array.isArray(node.content) ? node.content : void 0;
-  }
-  const text = node && typeof node === 'object' ? Reflect.get(node, 'text') : undefined;
-  return typeof text === 'string' ? text : '';
-}
-
-/** Returns the text length at a rich-document text-node path. */
-function getTextNodeLength(doc: RichDocNode[], path: number[]): number {
-  return resolveTextContent(doc, path).length;
-}
-
 /**
  * Creates a command that inserts text at the current cursor or replaces a same-node selection.
  * @param text - Text to insert into the rich document.
@@ -162,13 +81,13 @@ export function inputCommand(text: string): DocCommand {
     let insertionPoint = textRange.head;
     if (!isCollapsed(textRange)) {
       const { start, end } = normalizeSelection(textRange);
-      const sameNode =
-        start.path.length === end.path.length && start.path.every((value, index) => value === end.path[index]);
-      if (sameNode) {
+      if (replaceSelectedFlow(tr, state, start, end, text)) return tr;
+      if (docPathsEqual(start.path, end.path)) {
         const selectedText = resolveTextContent(pendingDoc, start.path).slice(start.offset, end.offset);
         if (selectedText) tr.deleteText(start.path, start.offset, selectedText);
         insertionPoint = start;
-      } else if (replaceAcrossTextNodes(tr, pendingDoc, start, end, text, state.nodes)) {
+      } else {
+        replaceAcrossTextNodes(tr, state, start, end, text);
         return tr;
       }
     }
@@ -193,6 +112,7 @@ export function deleteBackwardCommand(): DocCommand {
 
     if (!isCollapsed(textRange)) {
       const { start, end } = normalizeSelection(textRange);
+      if (replaceSelectedFlow(tr, state, start, end, '')) return tr;
       const sameNode =
         start.path.length === end.path.length && start.path.every((v: number, i: number) => v === end.path[i]);
 
@@ -202,7 +122,7 @@ export function deleteBackwardCommand(): DocCommand {
         if (toDelete.length > 0) {
           tr.deleteText(start.path, start.offset, toDelete);
         }
-      } else if (replaceAcrossTextNodes(tr, pendingDoc, start, end, '', state.nodes)) {
+      } else if (replaceAcrossTextNodes(tr, state, start, end, '')) {
         return tr;
       }
       tr.setTextSelection({ anchor: start, head: start });
@@ -217,7 +137,7 @@ export function deleteBackwardCommand(): DocCommand {
         const start = docTextFlowPosition(flow, range.start, 'forward');
         const end = docTextFlowPosition(flow, offset, 'backward');
         if (start && end) {
-          if (start.path.every((value, index) => value === end.path[index])) {
+          if (docPathsEqual(start.path, end.path)) {
             tr.deleteText(
               start.path,
               start.offset,
@@ -225,7 +145,7 @@ export function deleteBackwardCommand(): DocCommand {
             );
             tr.setTextSelection({ anchor: start, head: start });
           } else {
-            replaceAcrossTextNodes(tr, pendingDoc, start, end, '', state.nodes);
+            replaceAcrossTextNodes(tr, state, start, end, '');
           }
         }
       }
@@ -238,7 +158,12 @@ export function deleteBackwardCommand(): DocCommand {
       if (source && state.nodes.textBlock(source.type)?.exitOnBackspace)
         return tr.replaceNode(path, source, state.nodes.convertTextBlock(source, state.nodes.requireDefaultBlockType()));
     }
-    if (head.offset === 0) joinDocTextBlocks(tr, pendingDoc, head, state.nodes);
+    if (head.offset === 0 && !joinDocTextBlocks(tr, pendingDoc, head, state.nodes)) {
+      const previous = findAdjacentDocTextPath(pendingDoc, head.path, -1, state.nodes);
+      if (previous) replaceAcrossTextNodes(tr, state, {
+        path: previous, offset: getTextNodeLength(pendingDoc, previous),
+      }, head, '');
+    }
 
     return tr;
   };
@@ -273,18 +198,23 @@ export function deleteContentCommand(intent: DocDeleteIntent): DocCommand {
  */
 export function splitParagraphCommand(lines?: readonly string[]): DocCommand {
   if (lines && lines.length < 2) return inputCommand(lines[0] ?? '');
-  return function applySplitParagraphCommand(tr, state) {
-    let document = state.pendingDoc;
-    let position = state.textRange.head;
-    if (!isCollapsed(state.textRange)) {
-      const deletion = deleteBackwardCommand()(new DocTransaction(), state);
-      const preview = previewDocSelectionDeletion(document, state.textRange, deletion);
-      deletion.steps.forEach((step) => tr.addStep(step));
-      document = preview.document;
-      position = preview.selection.head;
-    }
-    splitDocTextBlock(tr, document, position, state.nodes, state.createNodeId, lines);
+  return editAfterSelectionDeletion((tr, state) => {
+    splitDocTextBlock(tr, state.pendingDoc, state.textRange.head, state.nodes, state.createNodeId, lines);
     return tr;
+  });
+}
+
+/** Runs a structural edit at the mapped caret after deleting the range in the same history entry. */
+export function editAfterSelectionDeletion(command: DocCommand): DocCommand {
+  return (tr, state) => {
+    if (isCollapsed(state.textRange)) return command(tr, state);
+    const deletion = deleteBackwardCommand()(new DocTransaction(), state);
+    if (!deletion.steps.some((step) => step.ops.length)) return tr;
+    const { document, selection } = previewDocSelectionDeletion(state.pendingDoc, state.textRange, deletion);
+    deletion.steps.forEach((step) => tr.addStep(step));
+    return command(tr, {
+      ...state, pendingDoc: document, textRange: selection, selectionState: createDocTextSelectionState(selection),
+    });
   };
 }
 

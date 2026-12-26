@@ -50,6 +50,35 @@ export interface HeadingSchema extends NodeSchema {
   readonly attrs: { readonly level: DocHeadingLevel } & Record<string, unknown>;
 }
 
+/** Semantic marker policy, independent of its renderer. */
+export enum DocListKind {
+  Bullet = 'bullet',
+  Ordered = 'ordered',
+}
+
+/** Stable semantic node kinds used by list containers and items. */
+export enum DocListNodeType {
+  List = 'list',
+  Item = 'listItem',
+}
+
+/** Persisted list properties, excluding derived item numbers and screen geometry. */
+export enum DocListAttribute {
+  Kind = 'kind',
+  Start = 'start',
+}
+
+/** Persisted list styling and optional initial number. */
+export interface ListSchema extends NodeSchema {
+  readonly type: DocListNodeType.List;
+  readonly attrs: { readonly kind: DocListKind; readonly start?: number };
+}
+
+/** Persisted item containing text blocks and optional descendant lists. */
+export interface ListItemSchema extends NodeSchema {
+  readonly type: DocListNodeType.Item;
+}
+
 /** Persisted node types belonging to a document table. */
 export enum DocTableNodeType {
   Table = 'table',

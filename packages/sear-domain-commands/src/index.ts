@@ -13,6 +13,7 @@ export {
   DocCursorDirection,
   inputCommand,
   deleteBackwardCommand,
+  editAfterSelectionDeletion,
   deleteContentCommand,
   splitParagraphCommand,
   selectAllCommand,

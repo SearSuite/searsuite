@@ -92,6 +92,15 @@ export class DocRenderCoordinator {
         y: layout.documentRect.y + block.rect.y,
       });
       const rect = { ...point, width: block.rect.width * scale, height: block.rect.height * scale };
+      if (block.handles?.length) {
+        const children = block.handles.map((child) => ({
+          index: block.index, id: child.id, path: child.path,
+          rect: { x: point.x + child.x * scale, y: point.y + child.y * scale,
+            width: child.width * scale, height: child.height * scale },
+          firstLineCenterY: point.y + child.centerY * scale,
+        }));
+        return { index: block.index, id: block.id, rect, children };
+      }
       const first = block.lineStart < block.lineEnd ? layout.layoutCache.snapshot.lines[block.lineStart] : undefined;
       // Direct text runs have a [block, run] path. A nested cell belongs to its own text container.
       if (!first || first.textNodePath.length !== 2) return { index: block.index, id: block.id, rect };

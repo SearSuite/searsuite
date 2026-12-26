@@ -5,6 +5,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 
 /** A top-level block and its position in the current authoritative document. */
 export interface DocBlockActionTarget {
+  readonly parent?: ReadonlyDocNodeSchema;
   readonly index: number;
   readonly count: number;
   readonly node: ReadonlyDocNodeSchema;
@@ -12,6 +13,8 @@ export interface DocBlockActionTarget {
 
 /** A drop boundary in the document's pre-move block order. */
 export interface DocBlockMoveInput {
+  /** Optional destination sibling container for a nested drag, in pre-move coordinates. */
+  readonly destinationPath?: readonly number[];
   readonly boundary: number;
 }
 
@@ -43,6 +46,9 @@ export interface DocBlockAction {
 
 /** The registered interaction contract for one visible document block. */
 export interface DocBlockInteraction {
+  /** Complete structural path when a child owns its own block actions. */
+  readonly path?: readonly number[];
+
   readonly index: number;
   readonly id: DocNodeId;
   readonly selected: boolean;
@@ -51,7 +57,7 @@ export interface DocBlockInteraction {
 }
 
 /** Reads the actions contributed for a root block without changing the active selection. */
-export const ReadDocBlockInteractionQuery = defineDocQuery<number, DocBlockInteraction | null>('doc.block.interaction.read');
+export const ReadDocBlockInteractionQuery = defineDocQuery<number | readonly number[], DocBlockInteraction | null>('doc.block.interaction.read');
 
 /** Editor-local registry of node-owned commands, sealed before interaction begins. */
 @Injectable()

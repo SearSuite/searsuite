@@ -1,3 +1,5 @@
+import { ListNode } from './ListNode';
+import { ListItemNode } from './ListItemNode';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { HeadingNode, readDocHeadingLevel } from './HeadingNode';
@@ -65,6 +67,8 @@ export interface DocNodeDefinition {
   readonly create: (schema: Schema) => RichDocNode;
   /** Generic role consumed by core editing/layout helpers. */
   readonly role?: DocNodeRole;
+  /** Lets text edits cross this wrapper while retaining its unselected branches. */
+  readonly flowContainer?: boolean;
   /** Optional semantic text container behavior. */
   readonly textBlock?: DocTextBlockPolicy;
   /** Whether this block is the default container for plain text editing. */
@@ -90,6 +94,12 @@ export class DocNodeRegistry {
     ['text', DocNodeRole.Text],
     [TableNode.nodeType, DocNodeRole.Block],
   ]);
+  readonly #flowContainers = new Set<string>();
+
+  /** Returns whether text editing may traverse this container boundary. */
+  public isFlowContainer(type: string): boolean {
+    return this.#flowContainers.has(type);
+  }
   readonly #textBlocks = new Map<string, DocTextBlockPolicy>();
   #choices: readonly DocTextBlockChoice[] = [];
 
@@ -123,6 +133,8 @@ export class DocNodeRegistry {
   public register(definition: DocNodeDefinition): void {
     this.#assertWrite?.();
     this.#creators.set(definition.type, definition.create);
+    if (definition.flowContainer) this.#flowContainers.add(definition.type);
+    else this.#flowContainers.delete(definition.type);
     if (definition.textBlock) this.#textBlocks.set(definition.type, definition.textBlock);
     else this.#textBlocks.delete(definition.type);
     if (definition.textBlock || this.#choices.some((choice) => choice.type === definition.type)) {
@@ -174,6 +186,7 @@ export class DocNodeRegistry {
     const types: readonly string[] = [
       ParagraphNode.nodeType,
       HeadingNode.nodeType,
+      ListNode.nodeType, ListItemNode.nodeType,
       TextNode.nodeType,
       TableNode.nodeType,
       TableRowNode.nodeType,
@@ -181,6 +194,8 @@ export class DocNodeRegistry {
       TableCellNode.nodeType,
     ];
     if (!types.includes(schema.type)) throw new SearError(`Unknown node type: ${schema.type}`);
+    if (schema.type === ListNode.nodeType) return new ListNode(schema);
+    if (schema.type === ListItemNode.nodeType) return new ListItemNode(schema);
     if (schema.type === HeadingNode.nodeType) readDocHeadingLevel(schema.attrs);
     if (schema.type === TableCellNode.nodeType) readTableCellSpan(schema.attrs);
     const node = {
@@ -211,7 +226,7 @@ export class DocNodeRegistry {
     return false;
   }
   public static isBlockType(type: string): boolean {
-    return type === ParagraphNode.nodeType || type === HeadingNode.nodeType || type === TableNode.nodeType;
+    return type === ParagraphNode.nodeType || type === HeadingNode.nodeType || type === ListNode.nodeType || type === TableNode.nodeType;
   }
   public static requireDefaultBlockType(): string {
     return 'paragraph';

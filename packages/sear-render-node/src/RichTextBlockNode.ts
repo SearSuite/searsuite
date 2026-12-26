@@ -26,6 +26,8 @@ export class RichTextBlockNode extends RichTextVisualNode {
   /** Creates a block-level rich-text scene node. */
   public constructor(input: {
     readonly block: { readonly id: RichTextBlockId; readonly index: number };
+    /** Scene-only copies sort above their drag backing and never participate in editing hits. */
+    readonly floating?: boolean;
     readonly lines: readonly RichTextRenderLine[];
     readonly font: string;
     readonly rect: PositionRectProps;
@@ -39,7 +41,8 @@ export class RichTextBlockNode extends RichTextVisualNode {
       nodeKey: input.block.id,
       renderRole: 'block',
       semanticRole: 'block',
-      depth: 1,
+      depth: input.floating ? 3 : 1,
+      ...(input.floating ? { skipHit: true } : {}),
       blockId: input.block.id,
       blockIndex: input.block.index,
     });
@@ -107,6 +110,13 @@ export class RichTextBlockNode extends RichTextVisualNode {
       paintGridBorderStroke(context, { x1, y1, x2: x1 + box.width, y2: y1 + box.height }, box.borderStroke!);
     }
     for (const line of this.#lines) {
+      if (line.marker) {
+        context.save();
+        context.setFont(line.marker.font);
+        context.setFillStyle('#364152');
+        context.fillText(line.marker.label, origin.x + line.x + line.marker.offset, origin.y + line.y);
+        context.restore();
+      }
       const box = this.#findContentBox(line.textNodePath);
       if (viewport && box && (box.x + box.width <= 0 || box.x >= viewport.width)) continue;
       const clip = box && (line.x < box.x ||

@@ -2,6 +2,9 @@ import { type RichTextBlockBox, type RichTextChar } from './RichTextLayout';
 
 /** One measured text fragment supplied by a presentation or host. */
 export interface LayoutLine {
+  /** Non-editable prefix outside the text hit range, relative to the first run. */
+  readonly marker?: { readonly label: string; readonly offset: number; readonly font: string };
+
   textNodePath: number[];
   charStartOffset: number;
   chars: RichTextChar[];

@@ -93,11 +93,38 @@ export interface DocEditingState {
   typingAttrs?: Record<string, unknown>;
 }
 
+export type DocEditIntent =
+  | { readonly kind: 'insert'; readonly text: string }
+  | { readonly kind: 'split' }
+  | { readonly kind: 'delete'; readonly direction: DocDeleteIntent['direction'] };
+
+/** A semantic extension plans a transaction or delegates to ordinary text editing. */
+export type DocEditRule = (intent: DocEditIntent, state: Parameters<DocCommand>[1]) => DocCommand | undefined;
+
 /** Owns document editing state and applies transactions from semantic feature plugins. */
 @Injectable()
 export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   public readonly repaint = true;
   public readonly reflow = true;
+  readonly #rules = new Set<DocEditRule>();
+
+  /** Installs an editor-local semantic editing rule during feature configuration. */
+  public registerEditRule(rule: DocEditRule): () => void {
+    this.#rules.add(rule);
+    return () => this.#rules.delete(rule);
+  }
+
+  #edit(intent: DocEditIntent, fallback: DocCommand): Transaction {
+    if (!this.#rules.size) return this.createTransaction(fallback);
+    return this.createTransaction((transaction, state) => {
+      for (const rule of this.#rules) {
+        const plan = rule(intent, state);
+        if (plan) return plan(transaction, state);
+      }
+      return fallback(transaction, state);
+    });
+  }
+
   readonly #nodes: DocNodeRegistry;
   readonly #selections: DocSelectionRegistry;
   readonly #platform: Platform | undefined;
@@ -393,7 +420,8 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   /** Builds a transaction for committed text input. */
   public createInputTransaction(text: string): Transaction {
     const attrs = this.session.typingAttrs;
-    if (!attrs || !isDocSelectionCaret(this.session.docSelection)) return this.createTransaction(editDocSelection(inputCommand(text), deleteBackwardCommand(), text));
+    if (!attrs || !isDocSelectionCaret(this.session.docSelection))
+      return this.#edit({ kind: 'insert', text }, editDocSelection(inputCommand(text), deleteBackwardCommand(), text));
     const node = this.readInsertionTextNode();
     const actual = resolveNode(this.session.pendingDoc, this.readTextRange().head.path);
     const command =
@@ -440,17 +468,17 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
 
   /** Splits the current block with its registered editing policy. */
   public createSplitParagraphTransaction(): Transaction {
-    return this.createTransaction(editDocSelection(splitParagraphCommand(), deleteBackwardCommand(), ""));
+    return this.#edit({ kind: 'split' }, editDocSelection(splitParagraphCommand(), deleteBackwardCommand(), ""));
   }
 
   /** Builds a transaction for Backspace deletion. */
   public createDeleteTransaction(): Transaction {
-    return this.createTransaction(editDocSelection(deleteBackwardCommand(), deleteBackwardCommand()));
+    return this.#edit({ kind: 'delete', direction: 'backward' }, editDocSelection(deleteBackwardCommand(), deleteBackwardCommand()));
   }
 
   /** Deletes every selected semantic target in one transaction. */
   public createDeleteContentTransaction(intent: DocDeleteIntent): Transaction {
-    return this.createTransaction(editDocSelection(deleteContentCommand(intent), deleteBackwardCommand()));
+    return this.#edit({ kind: 'delete', direction: intent.direction }, editDocSelection(deleteContentCommand(intent), deleteBackwardCommand()));
   }
 
   /** Builds a transaction that selects all content in the current document session. */

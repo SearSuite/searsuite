@@ -487,6 +487,7 @@ export class DocVirtualLayoutStore {
           : { lines: measured.lines }),
         ...(measured.boxes ? { boxes: measured.boxes } : {}),
         ...(measured.horizontalViewport ? { horizontalViewport: measured.horizontalViewport } : {}),
+        ...(measured.handles ? { handles: measured.handles } : {}),
         ...(measured.viewGeometry ? { viewGeometry: measured.viewGeometry } : {}),
         ...(measured.canRefreshPaint === undefined ? {} : { canRefreshPaint: measured.canRefreshPaint }),
       },

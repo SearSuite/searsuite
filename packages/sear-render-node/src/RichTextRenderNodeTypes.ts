@@ -1,5 +1,5 @@
 import { type NodeProperties } from './types';
-import { type RichTextInlineStyle } from '@searsuite/sear-domain-doc';
+import { type LayoutLine, type RichTextInlineStyle } from '@searsuite/sear-domain-doc';
 
 export type { RichTextInlineStyle } from '@searsuite/sear-domain-doc';
 
@@ -30,6 +30,9 @@ export interface RichTextRenderChar {
 
 /** Minimal layout-line shape consumed by rich-text render nodes. */
 export interface RichTextRenderLine {
+  /** Non-editable prefix supplied by the text container layout owner. */
+  readonly marker?: LayoutLine['marker'];
+
   readonly textNodePath: readonly number[];
   readonly charStartOffset: number;
   readonly chars: readonly RichTextRenderChar[];

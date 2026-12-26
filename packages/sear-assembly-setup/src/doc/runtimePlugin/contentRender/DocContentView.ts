@@ -12,7 +12,7 @@ import { FixBoxNode, RichTextBlockNode, RichTextLineRenderer, type Node, type No
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
 import { DocContentViewKey } from '../../DocViewKeys';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
-import { docBlockMoveOffset, readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
+import { type DocBlockMovePreview, docBlockMoveOffset, readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
 import { DocBlockDragBackgroundNode } from './DocBlockDragBackgroundNode';
 
 /** Default content renderer for text nodes laid out by the document layout engine. */
@@ -64,7 +64,7 @@ export class DocContentView extends DocView {
         width: block.rect.width,
         height: block.rect.height,
       });
-      const node = custom ?? this.#createRichTextBlockNode(layout, block, offset);
+      const node = custom ?? this.#createRichTextBlockNode(layout, block, offset, nodes, preview);
       if (preview?.lifted[block.index]) {
         if (!preview.backdrop) nodes.push(new DocBlockDragBackgroundNode(`${block.id}:move-background`, {
           x: node.x, y: node.y, width: node.width, height: block.rect.height,
@@ -90,10 +90,35 @@ export class DocContentView extends DocView {
     this.#blockLayouts = undefined;
   }
 
-  #createRichTextBlockNode(layout: DocRenderLayoutState, block: DocBlockLayout, offset: Readonly<CoordinatePoint>): RichTextBlockNode {
+  #createRichTextBlockNode(layout: DocRenderLayoutState, block: DocBlockLayout, offset: Readonly<CoordinatePoint>,
+    nodes: Node<NodeProperties>[], preview?: DocBlockMovePreview,
+  ): RichTextBlockNode {
     const lineRenderer = this.#lineRenderer;
     if (!lineRenderer) throw new SearError('DocContentView is not configured.');
-    const lines = layout.layoutCache.snapshot.lines.slice(block.lineStart, block.lineEnd);
+    let lines = layout.layoutCache.snapshot.lines.slice(block.lineStart, block.lineEnd);
+    const subtree = preview?.subtree;
+    if (subtree && preview.backdrop && block.handles?.length) {
+      const lifted: typeof lines = [];
+      const body = preview.backdrop;
+      const source = preview.sourceIndex === block.index;
+      const remaining: typeof lines = [];
+      for (const line of lines) {
+        if (source && subtree.path.every((rank, depth) => line.textNodePath[depth] === rank)) {
+          const copy = { ...line, x: line.x - subtree.left + subtree.inset };
+          if (subtree.inset && line.textNodePath.length === subtree.path.length + 2) delete copy.marker;
+          lifted.push(copy);
+          continue;
+        }
+        const delta = subtree.shifts.get(line.y) ?? 0;
+        remaining.push(delta ? { ...line, y: line.y + delta } : line);
+      }
+      if (lifted.length) nodes.push(new RichTextBlockNode({
+        block: { id: block.id + ':lifted', index: block.index }, floating: true,
+        lines: lifted, font: layout.font, rect: body,
+        origin: { x: body.x, y: body.y - subtree.top }, lineRenderer,
+      }));
+      lines = remaining;
+    }
     const origin = { x: layout.documentRect.x + offset.x, y: layout.documentRect.y + offset.y };
     return new RichTextBlockNode({
       block,

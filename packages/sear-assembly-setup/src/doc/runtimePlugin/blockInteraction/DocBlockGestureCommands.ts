@@ -5,6 +5,8 @@ import { type CoordinatePoint } from '@searsuite/sear-render-context';
 
 /** Selected root intervals eligible for the same node-contributed move command. */
 export interface DocBlockDragSource {
+  /** Nested owner of a pre-move sibling range. */
+  readonly path?: readonly number[];
   readonly index: number;
   readonly id: DocNodeId;
   readonly ranges: readonly DocRootBlockRange[];
@@ -40,7 +42,7 @@ export enum DocBlockGesturePhase {
 }
 /** Typed input for every phase of the block move gesture. */
 export type DocBlockGestureInput =
-  | { readonly phase: DocBlockGesturePhase.Begin; readonly index: number; readonly id: DocNodeId; readonly pointer: DocBlockGesturePoint; readonly reducedMotion?: boolean }
+  | { readonly phase: DocBlockGesturePhase.Begin; readonly path?: readonly number[]; readonly index: number; readonly id: DocNodeId; readonly pointer: DocBlockGesturePoint; readonly reducedMotion?: boolean }
   | { readonly phase: DocBlockGesturePhase.Update | DocBlockGesturePhase.End; readonly pointer: DocBlockGesturePoint }
   | { readonly phase: DocBlockGesturePhase.Scroll | DocBlockGesturePhase.Cancel };
 /** Owns the transient block drag and commits the node-contributed move command on release. */
@@ -51,6 +53,8 @@ export interface DocBlockGestureSnapshot {
   readonly pointerId: number;
   /** Whether movement has exceeded the drag threshold. */
   readonly moved: boolean;
+  /** Lane snapped by the gesture. Zero means the document body. */
+  readonly dropLevel?: number;
   /** View-relative position of the block following the pointer. */
   readonly previewOrigin?: Readonly<CoordinatePoint>;
 }

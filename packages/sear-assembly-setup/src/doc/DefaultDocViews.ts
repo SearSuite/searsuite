@@ -1,3 +1,5 @@
+import { DocListView } from './runtimePlugin/list/DocListView';
+export { DocListView } from './runtimePlugin/list/DocListView';
 import { DocClipboardView } from './runtimePlugin/clipboard/DocClipboardView';
 import { DocSoftBreakView } from './runtimePlugin/softBreak/DocSoftBreakView';
 import { DocTextDragView } from './runtimePlugin/textDrag/DocTextDragView';
@@ -27,6 +29,7 @@ export const DefaultDocViews = [
   DocSelectionView,
   DocCaretView,
   DocTextStyleView,
+  DocListView,
   DocTableView,
   DocContentView,
 ] as const;
@@ -38,4 +41,4 @@ export { DocTableSizeView } from './runtimePlugin/table/DocTableSizeView';
 export { DocTableView } from './runtimePlugin/table/DocTableView';
 
 /** Drawing contributions shared by standalone and embedded document presentations. */
-export const DefaultDocRenderViews = [DocSoftBreakView, DocTextStyleView, DocTableView, DocContentView] as const;
+export const DefaultDocRenderViews = [DocSoftBreakView, DocTextStyleView, DocListView, DocTableView, DocContentView] as const;

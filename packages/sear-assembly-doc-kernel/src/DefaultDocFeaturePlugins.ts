@@ -11,6 +11,7 @@ import {
   ItalicTextStylePlugin,
   ParagraphPlugin,
   HeadingPlugin,
+  ListPlugin,
   RichTextLineBoxPlugin,
   SelectionPlugin,
   SoftBreakPlugin,
@@ -25,6 +26,7 @@ import {
 /** Default document state and semantic command owners. */
 export const DefaultDocFeaturePlugins = [
   HeadingPlugin,
+  ListPlugin,
   ParagraphPlugin,
   TextInputPlugin,
   DocClipboardPlugin,

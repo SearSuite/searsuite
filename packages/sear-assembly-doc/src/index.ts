@@ -104,3 +104,5 @@ export * from './blockInteraction/DocBlockInteractionRegistry';
 export * from './blockInteraction/DocBlockInteractionPlugin';
 export { DocBlockMovePlan, readDocRootBlockMoveRanges, type DocRootBlockRange } from './blockInteraction/DocBlockMovePlan';
 export * from './blockInteraction/DocBlockEditingPlugin';
+export * from './blockPlugin/list/ListPlugin';
+export { ListAction } from './blockPlugin/list/ListEditing';

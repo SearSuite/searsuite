@@ -27,3 +27,4 @@ export { computeViewportRange, type DocViewportRange, type DocViewportScrollSour
 export { DocViewportWindow } from './DocViewportWindow';
 export { IndexedSnapshot } from './IndexedSnapshot';
 export { SearEditor } from './SearEditor';
+export { type DocChildBlockLayout } from './DocLayoutCache';

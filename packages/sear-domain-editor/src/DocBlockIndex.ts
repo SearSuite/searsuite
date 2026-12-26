@@ -7,7 +7,7 @@ import {
   type DocBlockHorizontalViewport,
 } from '@searsuite/sear-domain-doc';
 import { PersistentBPlusTree } from '@searsuite/sear-foundation-common';
-import { type DocBlockLayout } from './DocLayoutCache';
+import { type DocBlockLayout, type DocChildBlockLayout } from './DocLayoutCache';
 
 /** A measured block carries local lines. Unmeasured blocks contribute only estimated geometry. */
 export interface DocBlockMetrics {
@@ -21,6 +21,8 @@ export interface DocBlockMetrics {
     readonly lines: readonly LayoutLine[];
     readonly boxes?: readonly RichTextBlockBox[];
     readonly horizontalViewport?: DocBlockHorizontalViewport;
+    /** Local geometry for independently actionable child blocks. */
+    readonly handles?: readonly DocChildBlockLayout[];
     readonly viewGeometry?: Readonly<Record<string, unknown>>;
     readonly canRefreshPaint?: boolean;
     /** Line paths omit the document rank and are projected when building the navigation window. */
@@ -167,6 +169,7 @@ export class DocBlockIndex {
       flowHeight: value.flowHeight,
       ...(boxes ? { boxes: Object.freeze(boxes) } : {}),
       ...(viewport ? { horizontalViewport: viewport } : {}),
+      ...(measured?.handles ? { handles: measured.handles } : {}),
       ...(measured?.viewGeometry ? { viewGeometry: measured.viewGeometry } : {}),
     });
     this.#projected.set(index, block);

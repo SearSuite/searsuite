@@ -1,7 +1,8 @@
-import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
+import { type DocBlockLayout, type DocChildBlockLayout } from '@searsuite/sear-domain-editor';
 import { createDocNodeId } from '@searsuite/sear-domain-doc';
 import { DocBlockMoveMotion, docBlockDragEdgeScrollDelta } from '../src/doc/runtimePlugin/blockInteraction/DocBlockMovePreview';
 import { DocBlockDragGeometry } from '../src/doc/runtimePlugin/blockInteraction/DocBlockDragGeometry';
+import { projectChildDrop } from '../src/doc/runtimePlugin/blockInteraction/DocChildBlockDragGeometry';
 
 const blocks: DocBlockLayout[] = [
   { y: 0, height: 20, flowHeight: 28 },
@@ -67,5 +68,32 @@ describe('Doc block move preview', () => {
     expect(inward.sample(1, 300)).toEqual(from);
     expect(inward.isAnimating(300)).toBe(false);
     expect(inward.sample(2, 200, { x: 0, y: 7 })).toEqual({ x: 0, y: 7 });
+  });
+});
+
+
+describe('child drop projection in measured document coordinates', () => {
+  const row = (path: number[], y: number, height = 20): DocChildBlockLayout => ({
+    path, id: createDocNodeId(path.join('.')), x: path.length === 2 ? 0 : 30, y, centerY: y + 10,
+    width: 120, height, spacing: 8, indent: 30, level: path.length / 2,
+  });
+  const parent = row([1, 0], 0, 48);
+  const nested = row([1, 0, 1, 0], 28);
+  const last = row([1, 1], 56);
+  const group = { ...blocks[1], handles: [parent, nested, last] };
+  const scene = [blocks[0], group, blocks[2]];
+  const drop = (owner: DocChildBlockLayout, x: number, y: number) =>
+    projectChildDrop(scene, group, owner, { x, y }, { x: -18, y: 10 });
+
+  it('projects an entire subtree and excludes its descendants from the hit test', () => {
+    expect(drop(parent, 12, 66)).toBeUndefined();
+    expect(drop(parent, -18, 103)).toMatchObject({ parent: [1], boundary: 2, gap: { height: 48 } });
+  });
+  it('resolves depth from horizontal motion without changing the source tree', () => {
+    expect(drop(last, -18, 94)).toBeUndefined();
+    expect(drop(last, 12, 94)).toMatchObject({ parent: [1, 0, 1], level: 2, boundary: 1, gap: { x: 30 } });
+    expect(drop(nested, -18, 66)).toMatchObject({ parent: [1], level: 1, boundary: 1, gap: { x: 0 } });
+    expect(drop(last, -46, 94)).toMatchObject({ parent: [], level: 0, boundary: 2 });
+    expect(drop(last, 25, 129)).toMatchObject({ parent: [], level: 0, boundary: 2, gap: { y: 120 } });
   });
 });

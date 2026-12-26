@@ -17,6 +17,14 @@ export function docBlockDragEdgeScrollDelta(pointer: DocBlockGesturePoint): numb
 
 /** Positions sampled from the drag and its neighboring block transitions. */
 export interface DocBlockMovePreview {
+  /** Lifted child and the sampled vertical displacement at each measured line baseline. */
+  readonly subtree?: {
+    readonly path: readonly number[];
+    readonly top: number;
+    readonly left: number;
+    readonly inset: number;
+    readonly shifts: ReadonlyMap<number, number>;
+  };
   readonly sourceIndex: number;
   readonly lifted: Readonly<Record<number, true>>;
   readonly backdrop?: PositionRectProps;
