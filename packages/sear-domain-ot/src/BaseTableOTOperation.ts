@@ -1,3 +1,5 @@
+import { baseOrder } from './baseOrder';
+import { sameBaseData } from './sameBaseData';
 import {
   baseLinkId,
   isBaseId,
@@ -10,8 +12,11 @@ import {
 import { SearError } from '@searsuite/sear-foundation-error';
 import { OTClone } from './BaseOT';
 
+import { isSchemaOperation, validSchemaOperation, type BaseSchemaOperation } from './BaseSchemaOperation';
+
 type CellPath = ['tables', string, 'records', string, 'values', string];
 export type BaseTableOTOperation =
+  | BaseSchemaOperation
   | { action: 'setValue'; p: CellPath; prev: BaseValue | null; value: BaseValue | null }
   | { action: 'setOption'; p: [...CellPath, string]; prev: boolean; value: boolean }
   | { action: 'setLink'; p: ['links', string]; link: BaseLink; prev: boolean; value: boolean }
@@ -75,12 +80,7 @@ export function createBaseRecordOTOperations(
     throw new SearError('Invalid Base record identity.');
   }
   const prev = table.recordOrder;
-  const value = prev.filter((id) => id !== recordId);
-  if (change.action !== 'delete') {
-    const index = change.before === undefined ? value.length : value.indexOf(change.before);
-    if (index < 0) throw new SearError('Unknown Base order anchor.');
-    value.splice(index, 0, recordId);
-  }
+  const value = baseOrder(prev, recordId, change);
   const order: BaseTableOTOperation = {
     action: 'order',
     p: ['tables', tableId, 'recordOrder'],
@@ -111,6 +111,7 @@ export function isBaseTableOTOperation(input: unknown): input is BaseTableOTOper
   const op = input as BaseTableOTOperation;
   const { p, prev, value } = op;
   if (!Array.isArray(p) || !p.every(isBaseId)) return false;
+  if (isSchemaOperation(op)) return validSchemaOperation(op);
   const toggle = typeof prev === 'boolean' && value === !prev;
   if (op.action === 'setLink')
     return toggle && p.length === 2 && p[0] === 'links' && validLink(op.link) && p[1] === baseLinkId(op.link);
@@ -147,14 +148,4 @@ export function isBaseTableOTOperation(input: unknown): input is BaseTableOTOper
   if (p[4] !== 'values') return false;
   if (op.action === 'setOption') return p.length === 7 && toggle;
   return op.action === 'setValue' && p.length === 6 && [prev, value].every((v) => v === null || isBaseValue(v));
-}
-
-export function sameBaseData(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
-  const right = b as Record<string, unknown>;
-  return (
-    Object.keys(a).length === Object.keys(b).length &&
-    Object.entries(a).every(([key, v]) => Object.hasOwn(b, key) && sameBaseData(v, right[key]))
-  );
 }

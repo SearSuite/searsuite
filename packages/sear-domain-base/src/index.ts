@@ -112,6 +112,7 @@ export function validateBaseSnapshot(snapshot: BaseSnapshot): void {
   requireValid(snapshot.schemaVersion === 1);
   checkOrder(snapshot.tableOrder, snapshot.tables);
   for (const table of Object.values(snapshot.tables)) {
+    requireValid(typeof table.name === 'string');
     checkOrder(table.fieldOrder, table.fields);
     checkOrder(table.recordOrder, table.records);
     checkOrder(table.viewOrder, table.views);
@@ -124,12 +125,23 @@ export function validateBaseSnapshot(snapshot: BaseSnapshot): void {
           ),
       );
       if (field.type === 'relation') requireValid(snapshot.tableOrder.includes(field.targetTableId));
-      if (field.type === 'singleSelect' || field.type === 'multiSelect') checkOrder(field.optionOrder, field.options);
+      if (field.type === 'singleSelect' || field.type === 'multiSelect') {
+        checkOrder(field.optionOrder, field.options);
+        requireValid(Object.values(field.options).every((option) => typeof option?.name === 'string'));
+      }
     }
     for (const view of Object.values(table.views)) {
       requireValid(
-        view.visibleFieldIds.every((id) => table.fieldOrder.includes(id)) &&
-          view.sort.every((rule) => table.fieldOrder.includes(rule.fieldId)) &&
+        typeof view.name === 'string' &&
+          ['grid', 'calendar', 'kanban'].includes(view.type) &&
+          Array.isArray(view.visibleFieldIds) &&
+          Array.isArray(view.sort) &&
+          new Set(view.visibleFieldIds).size === view.visibleFieldIds.length &&
+          new Set(view.sort.map((rule) => rule.fieldId)).size === view.sort.length &&
+          view.visibleFieldIds.every((id) => table.fieldOrder.includes(id)) &&
+          view.sort.every(
+            (rule) => table.fieldOrder.includes(rule.fieldId) && ['asc', 'desc'].includes(rule.direction),
+          ) &&
           (view.groupFieldId === undefined || table.fieldOrder.includes(view.groupFieldId)),
       );
     }

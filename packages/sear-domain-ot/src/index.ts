@@ -1,3 +1,10 @@
+export {
+  createBaseFieldOTOperations,
+  createBaseTableOTOperations,
+  createBasePrimaryFieldOTOperation,
+  createBaseViewOTOperations,
+} from './createBaseSchemaOperations';
+export type { BaseSchemaOperation } from './BaseSchemaOperation';
 import type { BaseTableOTOperation } from './BaseTableOTOperation';
 export { BaseTableOT } from './BaseTableOT';
 export {
