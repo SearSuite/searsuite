@@ -1,3 +1,4 @@
+import type { BaseFormulaResult } from './BaseFormulaService';
 import { type SessionStateSnapshot } from '@searsuite/sear-assembly-plugin';
 import { defineCommand } from '@searsuite/sear-foundation-common';
 import { defineQuery } from '@searsuite/sear-assembly-commands';
@@ -51,6 +52,13 @@ export const SetBaseOptionCommand = defineCommand<
   void
 >('base.option.set');
 export const SetBaseLinkCommand = defineCommand<'base', { link: BaseLink; linked: boolean }, void>('base.link.set');
+export type BaseCellResult = BaseValue | BaseFormulaResult;
+export type BaseRecordAddress = Pick<BaseCellAddress, 'tableId' | 'recordId'>;
+/** Reads a stored or computed value. Formula errors are typed values and blank cells return null. */
+export const ReadBaseCellQuery = defineQuery<BaseCellAddress, BaseCellResult>('base.readCell');
+/** Returns a detached projection keyed by stable field IDs, including formula values. */
+export const ReadBaseRecordQuery = defineQuery<BaseRecordAddress, Record<string, BaseCellResult>>('base.readRecord');
+/** Returns the storage snapshot, excluding local calculation results. */
 export const ReadBaseDocumentQuery = defineQuery<void, BaseSnapshot>('base.readDocument');
 export const BaseDocumentObservation = defineStateObservation<BaseSnapshot>('base.document');
 
@@ -65,3 +73,13 @@ export const BaseChangesObservation = defineEventObservation<BaseChangesEvent>('
 
 /** Captures local plugin sessions independently of persisted Base data. */
 export const CaptureBaseSessionStateCommand = defineCommand<'base', void, SessionStateSnapshot>('base.session.capture');
+
+/** Dispose an editor-owned function registration through the command boundary. */
+export const UnregisterBaseFormulaFunctionCommand = defineCommand<'base', number, boolean>(
+  'base.formula.function.unregister',
+);
+
+/** Remove a single editor-local projection override. */
+export const UnregisterBaseFormulaProviderCommand = defineCommand<'base', number, void>(
+  'base.formula.provider.unregister',
+);

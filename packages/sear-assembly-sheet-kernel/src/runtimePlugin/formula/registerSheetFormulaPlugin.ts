@@ -1,10 +1,8 @@
+import { registerFormulaEngineDefaults } from '@searsuite/sear-domain-formula-engine-ts';
 import { type PluginManager } from '@searsuite/sear-assembly-plugin';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
 import {
-  IAggregationCache,
-  IDependencyGraph,
   IFormulaCalculationTraceProvider,
-  IFormulaEvaluator,
   IFormulaResultProvider,
   IFormulaRichResultProvider,
   IFormulaStatusProvider,
@@ -17,10 +15,6 @@ import {
   FormulaAddInServiceDefinition,
 } from '@searsuite/sear-domain-formula-engine';
 import {
-  AggregationCache,
-  DependencyGraph,
-  FormulaEvaluator,
-  FunctionRegistry,
   FormulaTextServiceRegistry,
   FormulaExternalServiceRegistry,
   UnavailableFormulaAddInService,
@@ -51,9 +45,7 @@ import { SheetFormulaSchedulerDataSource } from '../../SheetFormulaSchedulerData
 
 /** Registers formula services and exposes the formula plugin as a render display provider. */
 export function registerSheetFormulaPlugin(container: Container, manager: PluginManager): void {
-  if (!container.hasBinding(IFunctionRegistry.symbol)) {
-    container.register(IFunctionRegistry.symbol, FunctionRegistry, Scope.Singleton);
-  }
+  registerFormulaEngineDefaults(container);
   const functionRegistry = container.resolve<IFunctionRegistry>(IFunctionRegistry.symbol);
   functionRegistry.register(RAND);
   functionRegistry.register(RANDBETWEEN);
@@ -83,9 +75,6 @@ export function registerSheetFormulaPlugin(container: Container, manager: Plugin
   if (!externalServices.get(FormulaAddInServiceDefinition)) {
     externalServices.register(FormulaAddInServiceDefinition, new UnavailableFormulaAddInService());
   }
-  container.register(IAggregationCache.symbol, AggregationCache, Scope.Singleton);
-  container.register(IFormulaEvaluator.symbol, FormulaEvaluator, Scope.Singleton);
-  container.register(IDependencyGraph.symbol, DependencyGraph, Scope.Singleton);
   container.register(CellFormulaValueConverterRegistry.symbol, CellFormulaValueConverterRegistry, Scope.Singleton);
   container.register(FormulaResultProviderRegistry.symbol, FormulaResultProviderRegistry, Scope.Singleton);
   container.register(FormulaRichResultProviderRegistry.symbol, FormulaRichResultProviderRegistry, Scope.Singleton);

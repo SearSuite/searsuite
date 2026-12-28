@@ -1,0 +1,49 @@
+import type { QueryRegistry } from '@searsuite/sear-assembly-commands';
+import { isBaseId } from '@searsuite/sear-domain-base';
+import { OTClone } from '@searsuite/sear-domain-ot';
+import { SearError } from '@searsuite/sear-foundation-error';
+import {
+  ReadBaseDocumentQuery,
+  ReadBaseCellQuery,
+  ReadBaseRecordQuery,
+  type BaseRecordAddress,
+  type BaseCellResult,
+} from './BaseCommands';
+import type { BaseDocumentPlugin } from './BaseDocumentPlugin';
+import type { BaseFormulaService } from './BaseFormulaService';
+
+/** Keep projections separate from the durable document and its OT preconditions. */
+export function registerBaseDocumentQueries(
+  owner: BaseDocumentPlugin,
+  queries: QueryRegistry,
+  formulas: BaseFormulaService,
+): void {
+  function lookup({ tableId, recordId }: BaseRecordAddress) {
+    const snapshot = owner.getState();
+    const table = isBaseId(tableId) && isBaseId(recordId) ? snapshot.tables[tableId] : undefined;
+    const record = table?.records[recordId];
+    if (!table || !record) throw new SearError('Unknown Base record.');
+    return { snapshot, table, record, tableId, recordId };
+  }
+  function read({ snapshot, table, record, tableId, recordId }: ReturnType<typeof lookup>, id: string): BaseCellResult {
+    const field = table.fields[id];
+    if (field.type === 'relation')
+      return Object.values(snapshot.links)
+        .filter((link) => link.tableId === tableId && link.recordId === recordId && link.fieldId === id)
+        .map((link) => link.targetRecordId)
+        .sort();
+    if (field.type === 'formula') return formulas.read(tableId, recordId, id);
+    return record.values[id] ?? null;
+  }
+  queries.register(ReadBaseDocumentQuery, () => OTClone(owner.getState()));
+  queries.register(ReadBaseCellQuery, (address) => {
+    const row = lookup(address);
+    if (!isBaseId(address.fieldId) || !Object.hasOwn(row.table.fields, address.fieldId))
+      throw new SearError('Unknown Base field.');
+    return OTClone(read(row, address.fieldId));
+  });
+  queries.register(ReadBaseRecordQuery, (address) => {
+    const row = lookup(address);
+    return OTClone(Object.fromEntries(row.table.fieldOrder.map((id) => [id, read(row, id)])));
+  });
+}

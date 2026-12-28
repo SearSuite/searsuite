@@ -16,8 +16,9 @@ export class FormulaProviderEntries<T> {
   public register(provider: T, priority: number = 0): () => void {
     this.#assertCommandWrite();
     const entry = Object.freeze({ id: this.#nextId++, provider, priority });
-    this.#entries = Object.freeze([...this.#entries, entry]
-      .sort((left, right) => right.priority - left.priority || left.id - right.id));
+    this.#entries = Object.freeze(
+      [...this.#entries, entry].sort((left, right) => right.priority - left.priority || left.id - right.id),
+    );
     let disposed = false;
     return () => {
       if (disposed) return;
@@ -34,6 +35,15 @@ export class FormulaProviderEntries<T> {
     if (this.#entries.some((entry) => entry.id === id)) {
       this.#entries = Object.freeze(this.#entries.filter((entry) => entry.id !== id));
     }
+  }
+
+  /** Resolve in priority order. Blank, false and zero are valid provider answers. */
+  public firstDefined<Value>(read: (provider: T) => Value | undefined): Value | undefined {
+    for (const { provider } of this.#entries) {
+      const value = read(provider);
+      if (value !== undefined) return value;
+    }
+    return undefined;
   }
 
   public getEntries(): readonly FormulaProviderEntry<T>[] {

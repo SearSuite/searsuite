@@ -1,3 +1,4 @@
+import { registerFormulaEngineDefaults } from '@searsuite/sear-domain-formula-engine-ts';
 import { containsFormulaCall } from '@searsuite/sear-domain-formula-engine';
 import { createDefaultSheetFormulaValueConverters } from '@searsuite/sear-assembly-sheet-kernel';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
@@ -17,7 +18,6 @@ import { type SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { type SheetPlugin, type SheetPluginImplementation } from '@searsuite/sear-assembly-commands';
 import { CellType, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
 import {
-  IAggregationCache,
   IFormulaEvaluator,
   IFormulaLocaleProvider,
   IFormulaParser,
@@ -54,10 +54,6 @@ import {
 import { TRANSACTION_ORIGIN_META_KEY, TransactionOrigin, type Transaction } from '@searsuite/sear-domain-transaction';
 import { Injectable, Scope } from '@searsuite/sear-foundation-di';
 import {
-  AggregationCache,
-  FormulaEvaluator,
-  FormulaParser,
-  FunctionRegistry,
   FormulaTextServiceRegistry,
   createDefaultFormulaLocaleProvider,
 } from '@searsuite/sear-domain-formula-engine-ts';
@@ -131,21 +127,13 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
   /** Registers one workbook-owned formula runtime shared by mounted Sheet editors. */
   public static registerServices({ container }: WorkbookPluginServiceContext): void {
     if (!container.hasBinding(CellFormulaValueConverterRegistry.symbol))
-      container.registerFactory(CellFormulaValueConverterRegistry.symbol, () =>
-        createDefaultSheetFormulaValueConverters(container.resolve(Platform.symbol)), Scope.Singleton);
+      container.registerFactory(
+        CellFormulaValueConverterRegistry.symbol,
+        () => createDefaultSheetFormulaValueConverters(container.resolve(Platform.symbol)),
+        Scope.Singleton,
+      );
 
-    if (!container.hasBinding(IFunctionRegistry.symbol)) {
-      container.register(IFunctionRegistry.symbol, FunctionRegistry, Scope.Singleton);
-    }
-    if (!container.hasBinding(IAggregationCache.symbol)) {
-      container.register(IAggregationCache.symbol, AggregationCache, Scope.Singleton);
-    }
-    if (!container.hasBinding(IFormulaParser.symbol)) {
-      container.register(IFormulaParser.symbol, FormulaParser, Scope.Singleton);
-    }
-    if (!container.hasBinding(IFormulaEvaluator.symbol)) {
-      container.register(IFormulaEvaluator.symbol, FormulaEvaluator, Scope.Singleton);
-    }
+    registerFormulaEngineDefaults(container, { graph: false });
     if (!container.hasBinding(IFormulaLocaleProvider.symbol)) {
       container.registerInstance(IFormulaLocaleProvider.symbol, createDefaultFormulaLocaleProvider());
     }
@@ -161,7 +149,9 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
       { token: IFunctionRegistry.symbol, value: this.#functions },
       {
         token: CellFormulaValueConverterRegistry.inheritedSymbol,
-        value: context.container.resolve<CellFormulaValueConverterRegistry>(CellFormulaValueConverterRegistry.symbol).getAll(),
+        value: context.container
+          .resolve<CellFormulaValueConverterRegistry>(CellFormulaValueConverterRegistry.symbol)
+          .getAll(),
       },
       {
         token: IFormulaWorkbookMetadataProvider.symbol,
@@ -246,7 +236,9 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     );
     this.#formulaRuntime = new WorkbookFormulaEvaluationRuntime({
       parser: context.container.resolve<IFormulaParser>(IFormulaParser.symbol),
-      valueConverters: context.container.resolve<CellFormulaValueConverterRegistry>(CellFormulaValueConverterRegistry.symbol),
+      valueConverters: context.container.resolve<CellFormulaValueConverterRegistry>(
+        CellFormulaValueConverterRegistry.symbol,
+      ),
       evaluator: context.container.resolve<IFormulaEvaluator>(IFormulaEvaluator.symbol),
       contextServices: () => {
         const dateTimeLocale = localeProvider.getDateTimeLocale();
@@ -269,10 +261,8 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
       }),
     ];
     const invalidateLanguage = () =>
-      context.runtime.commands.run(
-        InvalidateWorkbookFormulaExternalServiceCommand,
-        FormulaLanguageServiceDefinition.id,
-      ).result;
+      context.runtime.commands.run(InvalidateWorkbookFormulaExternalServiceCommand, FormulaLanguageServiceDefinition.id)
+        .result;
     const disposeLanguage =
       textServiceProvider.subscribeInvalidation?.(invalidateLanguage) ??
       textServiceProvider.getLanguageService?.()?.subscribeInvalidation?.(invalidateLanguage);
@@ -357,7 +347,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
         keys.add(createWorkbookCellKey(dependent));
       }
     }
-    return this.#sheetResultKeys = keys;
+    return (this.#sheetResultKeys = keys);
   }
 
   /** Returns the workbook-owned result for direct and transitive workbook references. */

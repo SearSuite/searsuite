@@ -58,3 +58,5 @@ export { CjkFormulaTextLocale, SingleByteFormulaTextLocale, createFormulaTextLoc
 export { cellKey } from './cellKey';
 export { fromCellKey } from './fromCellKey';
 export { numericDateText } from './functions/shared/formulaNumericDateText';
+
+export { registerFormulaEngineDefaults } from './registerFormulaEngineDefaults';

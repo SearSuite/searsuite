@@ -208,3 +208,32 @@ test('a concurrent new view cannot restore a deleted column reference', () => {
   );
   expect(result.tables['t'].views['new']).toEqual({ ...result.tables['t'].views['grid'] });
 });
+
+test('formula field schema round trips through codec, edit, inversion and concurrent cell writes', () => {
+  const state = fixture();
+  const add = field(state, 't', 'price', {
+    action: 'insert',
+    value: { name: 'Price', type: 'formula', formula: '=Field[count]*2' },
+  });
+  const withPrice = roundTrip(state, add);
+  const update = field(withPrice, 't', 'price', {
+    action: 'update',
+    value: { name: 'Price', type: 'formula', formula: '=Field[count]*3' },
+  });
+  const result = converge(withPrice, update, [write('t', 'a', 'count', 0, 4)]);
+  expect(result.tables['t'].fields['price']).toEqual({ type: 'formula', name: 'Price', formula: '=Field[count]*3' });
+  expect(result.tables['t'].records['a'].values).toEqual({ title: 'A', count: 4 });
+  expect(
+    roundTrip(result, field(result, 't', 'price', { action: 'delete' })).tables['t'].fields['price'],
+  ).toBeUndefined();
+  expect(() => OT.apply(result, [write('t', 'a', 'price', null, 12)])).toThrow();
+});
+
+test('malformed formula envelopes are rejected by schema decode and snapshot validation', () => {
+  const state = fixture();
+  for (const formula of ['', 'qty * 10', '=   ']) {
+    const ops = field(state, 't', 'bad', { action: 'insert', value: { name: 'Bad', type: 'formula', formula } });
+    expect(() => codec.decode(ops)).toThrow();
+    expect(() => OT.apply(state, ops)).toThrow();
+  }
+});

@@ -78,6 +78,12 @@ importers:
       '@searsuite/sear-domain-base':
         specifier: workspace:*
         version: link:../sear-domain-base
+      '@searsuite/sear-domain-format':
+        specifier: workspace:*
+        version: link:../sear-domain-format
+      '@searsuite/sear-domain-formula-engine':
+        specifier: workspace:*
+        version: link:../sear-domain-formula-engine
       '@searsuite/sear-domain-ot':
         specifier: workspace:*
         version: link:../sear-domain-ot
@@ -87,6 +93,9 @@ importers:
       '@searsuite/sear-foundation-common':
         specifier: workspace:*
         version: link:../sear-foundation-common
+      '@searsuite/sear-foundation-di':
+        specifier: workspace:*
+        version: link:../sear-foundation-di
       '@searsuite/sear-foundation-error':
         specifier: workspace:*
         version: link:../sear-foundation-error
@@ -114,6 +123,12 @@ importers:
       '@searsuite/sear-domain-base':
         specifier: workspace:*
         version: link:../sear-domain-base
+      '@searsuite/sear-domain-formula-engine':
+        specifier: workspace:*
+        version: link:../sear-domain-formula-engine
+      '@searsuite/sear-domain-formula-engine-ts':
+        specifier: workspace:*
+        version: link:../sear-domain-formula-engine-ts
       '@searsuite/sear-domain-ot':
         specifier: workspace:*
         version: link:../sear-domain-ot

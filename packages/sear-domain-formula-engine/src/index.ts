@@ -231,3 +231,6 @@ export { mapFormulaReferenceNodes } from './mapFormulaReferenceNodes';
 export { type FormulaRangeMove } from './FormulaRangeMove';
 
 export { containsFormulaCall } from './containsFormulaCall';
+
+export { FormulaProviderEntries } from './FormulaProviderEntries';
+export { scheduleFormulaChanges, processReadyFormulas } from './formulaRecalculation';

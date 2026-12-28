@@ -64,7 +64,7 @@ function applyOne(snapshot: BaseSnapshot, op: Op): void {
   }
   if (!record) throw new SearError('Unknown Base record.');
   const field = table.fields[op.p[5]];
-  if (!field || (field.type === 'multiSelect') !== (op.action === 'setOption'))
+  if (!field || field.type === 'formula' || (field.type === 'multiSelect') !== (op.action === 'setOption'))
     throw new SearError('Invalid Base field operation.');
   if (op.action === 'setOption' && field.type === 'multiSelect' && !Object.hasOwn(field.options, op.p[6]))
     throw new SearError('Unknown Base option.');

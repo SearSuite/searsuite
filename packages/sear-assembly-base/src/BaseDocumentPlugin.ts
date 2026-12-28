@@ -10,6 +10,9 @@ import {
 } from '@searsuite/sear-domain-ot';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { SearError } from '@searsuite/sear-foundation-error';
+import { type QueryRegistry } from '@searsuite/sear-assembly-commands';
+import { BaseFormulaService } from './BaseFormulaService';
+import { registerBaseDocumentQueries } from './registerBaseDocumentQueries';
 import { BasePlugin, type BasePluginRuntimeContext } from './BasePlugin';
 import { registerBaseDocumentContributions } from './registerBaseDocumentContributions';
 
@@ -35,13 +38,33 @@ export class BaseDocumentPlugin extends BasePlugin<BaseSnapshot> {
       },
     },
   };
+  #runtime!: BasePluginRuntimeContext['runtime'];
+  #formulas!: BaseFormulaService;
   public constructor(state: BaseSnapshot) {
     validateBaseSnapshot(state);
     super({ key: new PluginKey('BaseDocument'), state: OTClone(state) });
   }
 
-  public configure({ runtime }: BasePluginRuntimeContext): void {
+  public configure({ runtime, container }: BasePluginRuntimeContext): void {
+    this.#runtime = runtime;
+    this.#formulas = container.resolve<BaseFormulaService>(BaseFormulaService.symbol);
+    this.#formulas.mount(this.getState(), runtime);
     registerBaseDocumentContributions(this, runtime);
+  }
+
+  public sealRuntimeWrites(): void {
+    this.#formulas.seal(this.#runtime);
+  }
+  public onEditorDestroy(): void {
+    this.#formulas?.destroy();
+  }
+  public override onTransactionCommitted(transaction: Transaction<OTOperation>): void {
+    if (transaction.pluginKey.key === this.key.key)
+      this.#formulas.publish(this.getState(), transaction.operations.filter(isBaseTableOTOperation));
+  }
+
+  public registerQueries(queries: QueryRegistry): void {
+    registerBaseDocumentQueries(this, queries, this.#formulas);
   }
 
   /** Reduces an owner-targeted transaction against detached prospective state. */

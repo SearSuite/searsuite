@@ -1,9 +1,6 @@
-import {
-  type FormulaValue,
-  type IFormulaResultProvider,
-} from '@searsuite/sear-domain-formula-engine';
+import { type FormulaValue, type IFormulaResultProvider } from '@searsuite/sear-domain-formula-engine';
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { FormulaProviderEntries } from './FormulaProviderEntries';
+import { FormulaProviderEntries } from '@searsuite/sear-domain-formula-engine';
 
 /** Ordered formula result provider registered for one SheetEditor instance. */
 export interface FormulaResultProviderRegistration {
@@ -24,15 +21,18 @@ export class FormulaResultProviderRegistry implements IFormulaResultProvider {
   /** Registers one formula result provider and returns an idempotent disposer. */
   public register(registration: FormulaResultProviderRegistration): () => void {
     const provider = registration.provider;
-    return this.#providers.register(Object.freeze({
-      getFormulaResult: provider.getFormulaResult.bind(provider),
-      ...(provider.getFormulaResultFormat
-        ? { getFormulaResultFormat: provider.getFormulaResultFormat.bind(provider) }
-        : {}),
-      ...(provider.forEachFormulaResultInRange
-        ? { forEachFormulaResultInRange: provider.forEachFormulaResultInRange.bind(provider) }
-        : {}),
-    }), registration.priority);
+    return this.#providers.register(
+      Object.freeze({
+        getFormulaResult: provider.getFormulaResult.bind(provider),
+        ...(provider.getFormulaResultFormat
+          ? { getFormulaResultFormat: provider.getFormulaResultFormat.bind(provider) }
+          : {}),
+        ...(provider.forEachFormulaResultInRange
+          ? { forEachFormulaResultInRange: provider.forEachFormulaResultInRange.bind(provider) }
+          : {}),
+      }),
+      registration.priority,
+    );
   }
 
   /** Binds post-assembly registration and disposal to the owning command bus. */
@@ -48,11 +48,7 @@ export class FormulaResultProviderRegistry implements IFormulaResultProvider {
 
   /** Reads the first defined result supplied by registered providers. */
   public getFormulaResult(row: number, col: number): FormulaValue | undefined {
-    for (const { provider } of this.#providers.getEntries()) {
-      const result = provider.getFormulaResult(row, col);
-      if (result !== void 0) return result;
-    }
-    return void 0;
+    return this.#providers.firstDefined((provider) => provider.getFormulaResult(row, col));
   }
 
   public getFormulaResultFormat(row: number, col: number) {
@@ -64,7 +60,10 @@ export class FormulaResultProviderRegistry implements IFormulaResultProvider {
 
   /** Visits derived result coordinates published by registered providers, once per position. */
   public forEachFormulaResultInRange(
-    startRow: number, startColumn: number, endRow: number, endColumn: number,
+    startRow: number,
+    startColumn: number,
+    endRow: number,
+    endColumn: number,
     visit: (row: number, column: number) => void,
   ): void {
     const visited = new Set<string>();

@@ -1,6 +1,6 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { type FormulaRichResult, type IFormulaRichResultProvider } from '@searsuite/sear-domain-formula-engine';
-import { FormulaProviderEntries } from './FormulaProviderEntries';
+import { FormulaProviderEntries } from '@searsuite/sear-domain-formula-engine';
 
 /** Ordered rich-result provider registered for one SheetEditor instance. */
 export interface FormulaRichResultProviderRegistration {
@@ -17,9 +17,12 @@ export class FormulaRichResultProviderRegistry implements IFormulaRichResultProv
 
   public register(registration: FormulaRichResultProviderRegistration): () => void {
     const provider = registration.provider;
-    return this.#providers.register(Object.freeze({
-      getFormulaRichResult: provider.getFormulaRichResult.bind(provider),
-    }), registration.priority);
+    return this.#providers.register(
+      Object.freeze({
+        getFormulaRichResult: provider.getFormulaRichResult.bind(provider),
+      }),
+      registration.priority,
+    );
   }
 
   public enforceCommandBoundary(isExecuting: () => boolean, remove: (id: number) => void): void {
@@ -32,10 +35,6 @@ export class FormulaRichResultProviderRegistry implements IFormulaRichResultProv
   }
 
   public getFormulaRichResult(row: number, col: number): FormulaRichResult | undefined {
-    for (const { provider } of this.#providers.getEntries()) {
-      const result = provider.getFormulaRichResult(row, col);
-      if (result !== void 0) return result;
-    }
-    return void 0;
+    return this.#providers.firstDefined((provider) => provider.getFormulaRichResult(row, col));
   }
 }

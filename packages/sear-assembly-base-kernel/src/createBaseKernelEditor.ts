@@ -1,3 +1,4 @@
+import { registerBaseFormulaServices } from './registerBaseFormulaServices';
 import {
   type BusinessOptions,
   type BusinessEditor,
@@ -30,7 +31,16 @@ export function prepareBaseKernel(
   return prepareBusinessKernel<'base', BaseCommandBus, BasePluginRuntime, BasePlugin<unknown>, BaseKernel>(
     container,
     lifecycle,
-    options,
+    {
+      ...options,
+      adapters: {
+        ...options.adapters,
+        registerEnvironment(environment) {
+          options.adapters.registerEnvironment?.(environment);
+          registerBaseFormulaServices(environment);
+        },
+      },
+    },
     {
       family: 'Base',
       Commands: BaseCommandBus,

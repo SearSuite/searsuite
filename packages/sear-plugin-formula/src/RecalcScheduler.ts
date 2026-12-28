@@ -1,4 +1,8 @@
-import { containsFormulaCall } from '@searsuite/sear-domain-formula-engine';
+import {
+  scheduleFormulaChanges,
+  processReadyFormulas,
+  containsFormulaCall,
+} from '@searsuite/sear-domain-formula-engine';
 /**
  * Lazy recalculation scheduler with viewport priority and generation safety.
  *
@@ -239,12 +243,7 @@ export class RecalcScheduler {
 
     const volatileKeys = this.#getVolatileFormulaKeys();
 
-    // Phase 1: mark dirty by BFS.
-    this.#graph.markDirty([...new Set([...changedKeys, ...volatileKeys])]);
-
-    // Resolve circular nodes with the editor's calculation policy.
-    const cycleKeys = this.#graph.getLastCycleKeys();
-    if (cycleKeys.length > 0) {
+    scheduleFormulaChanges(this.#graph, [...new Set([...changedKeys, ...volatileKeys])], (cycleKeys) => {
       const context = this.#createEvalContext();
       const settings = this.#iterationSettings?.getSettings();
       const iterate = settings?.enabled && settings.maxIterations > 0 && settings.maxChange >= 0;
@@ -255,8 +254,7 @@ export class RecalcScheduler {
         context,
         !iterate,
       );
-      for (const key of cycleKeys) this.#graph.markClean(key);
-    }
+    });
 
     // Start the scheduling loop when it is not already running and formulas are pending.
     if (!this.#isRunning && this.#graph.pendingCount > 0) {
@@ -397,31 +395,21 @@ export class RecalcScheduler {
 
       // Take one batch of ready formulas: dirty with all dependencies clean.
       // Prioritize the viewport, capped by batchMaxCount.
-      const readyKeys = this.#graph.getNextReadyBatch(viewport, this.#batchMaxCount);
+      const progressed = processReadyFormulas(this.#graph, viewport, this.#batchMaxCount, (readyKeys) => {
+        // Build batch evaluation input.
+        const batch: Array<{ key: CellKey; ast: FormulaAST }> = [];
+        for (const key of readyKeys) {
+          const ast = this.#readAstCache().get(key);
+          if (ast) batch.push({ key, ast });
+        }
 
-      if (readyKeys.length === 0) {
-        // No ready formulas: either everything finished or all remaining formulas are cycle-blocked.
-        break;
-      }
-
-      // Build batch evaluation input.
-      const batch: Array<{ key: CellKey; ast: FormulaAST }> = [];
-      for (const key of readyKeys) {
-        const ast = this.#readAstCache().get(key);
-        if (ast) batch.push({ key, ast });
-      }
-
-      // Batch evaluation.
-      if (batch.length > 0) {
-        const results = this.#evaluator.evaluateBatch(batch, context);
-        this.#flushResults(results, context);
-      }
-
-      // Mark clean -> unlock downstream dependencies.
-      // Downstream formula dirtyDepCount -= 1; when it reaches 0, the formula becomes ready.
-      for (const key of readyKeys) {
-        this.#graph.markClean(key);
-      }
+        // Batch evaluation.
+        if (batch.length > 0) {
+          const results = this.#evaluator.evaluateBatch(batch, context);
+          this.#flushResults(results, context);
+        }
+      });
+      if (!progressed) break;
       if (this.#pendingSpillKeys.size > 0) {
         this.#graph.markDirty([...this.#pendingSpillKeys]);
         this.#pendingSpillKeys.clear();

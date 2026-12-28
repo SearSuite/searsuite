@@ -22,16 +22,15 @@ import {
   SetBaseLinkCommand,
   SetBaseOptionCommand,
   SetBaseValueCommand,
-  ReadBaseDocumentQuery,
   BaseDocumentObservation,
   BaseChangesObservation,
 } from './BaseCommands';
 import type { BaseDocumentPlugin } from './BaseDocumentPlugin';
 import type { BasePluginRuntime } from './BasePlugin';
 
-/** Routes semantic edits and detached reads through the document owner. */
+/** Registers document commands and post-commit observations on the Base owner. */
 export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, host: BasePluginRuntime): void {
-  const { commands, queries, observations } = host;
+  const { commands, observations } = host;
   const commit = (ops: BaseTableOTOperation[]) => {
     if (ops.length) host.commit(createTransaction(owner.key, ops));
   };
@@ -52,7 +51,10 @@ export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, hos
   );
   function read(tableId: string, recordId: string, fieldId: string) {
     if (![tableId, recordId, fieldId].every(isBaseId)) throw new SearError('Invalid Base cell address.');
-    const row = owner.getState().tables[tableId]?.records[recordId];
+    const table = owner.getState().tables[tableId];
+    const field = table?.fields[fieldId];
+    if (!field || field.type === 'formula') throw new SearError('Unknown or read-only Base field.');
+    const row = table.records[recordId];
     if (!row) throw new SearError('Unknown Base record.');
     return row.values[fieldId] ?? null;
   }
@@ -70,7 +72,6 @@ export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, hos
     if (Object.hasOwn(owner.getState().links, baseLinkId(link)) !== linked)
       commit([createBaseLinkOTOperation(link, linked)]);
   });
-  queries.register(ReadBaseDocumentQuery, () => OTClone(owner.getState()));
   observations.register(BaseDocumentObservation, {
     getSnapshot: () => OTClone(owner.getState()),
     subscribe: (listener) => host.subscribeOwner(owner.key, () => listener(OTClone(owner.getState()))),
