@@ -1,3 +1,4 @@
+import type { BaseFieldRegistry } from './BaseFieldRegistry';
 import { type BaseTable } from '@searsuite/sear-domain-base';
 import {
   type FormulaAST,
@@ -21,7 +22,7 @@ export type BaseFormulaGraphFactory = () => IDependencyGraph;
 interface Expression {
   readonly source: string;
   readonly ast: FormulaAST;
-  readonly calls: ReadonlySet<string>;
+  readonly unbound: FormulaAST;
 }
 
 /** A stable field index, independent of physical table, record and view order. */
@@ -38,8 +39,9 @@ export class BaseFormulaPlan {
     parser: IFormulaParser,
     functions: IFunctionRegistry,
     makeGraph: BaseFormulaGraphFactory,
+    fields: BaseFieldRegistry,
     previous?: BaseFormulaPlan,
-    changedNames?: ReadonlySet<string>,
+    changedNames?: (ast: FormulaAST) => boolean,
   ) {
     // Reuse virtual addresses on reorders. Rebind when the ID inventory changes.
     const reuse =
@@ -51,12 +53,11 @@ export class BaseFormulaPlan {
     const graph = makeGraph();
     for (const [id, col] of this.columns) {
       const field = table.fields[id];
-      if (field.type !== 'formula') continue;
+      const source = fields.get(field.type).expression?.(field);
+      if (source === undefined) continue;
       const old = reuse ? previous.expressions.get(col) : undefined;
       const expression =
-        old && old.source === field.formula && (!changedNames || ![...old.calls].some((name) => changedNames.has(name)))
-          ? old
-          : this.#compile(field.formula, parser, functions);
+        old && old.source === source && !changedNames?.(old.unbound) ? old : this.#compile(source, parser, functions);
       this.expressions.set(col, expression);
       // The first virtual row uses the zero-based field slot as its cell key.
       const dependencies = parser.extractDependencies(expression.ast);
@@ -80,11 +81,12 @@ export class BaseFormulaPlan {
   }
 
   #compile(source: string, parser: IFormulaParser, functions: IFunctionRegistry): Expression {
-    const calls = new Set<string>();
     try {
-      return { source, ast: bindBaseFormula(parser.parse(source), this.columns, functions, calls), calls };
+      const unbound = parser.parse(source);
+      return { source, unbound, ast: bindBaseFormula(unbound, this.columns, functions) };
     } catch {
-      return { source, ast: { kind: FormulaNodeKind.Error, code: FormulaErrorCode.Value }, calls };
+      const error = { kind: FormulaNodeKind.Error, code: FormulaErrorCode.Value } as const;
+      return { source, ast: error, unbound: error };
     }
   }
 
@@ -107,9 +109,7 @@ export class BaseFormulaPlan {
     return affected;
   }
 
-  public callsAny(names: ReadonlySet<string>): number[] {
-    return [...this.expressions]
-      .filter(([, expression]) => [...expression.calls].some((name) => names.has(name)))
-      .map(([key]) => key);
+  public callsAny(matches: (ast: FormulaAST) => boolean): number[] {
+    return [...this.expressions].filter(([, expression]) => matches(expression.unbound)).map(([key]) => key);
   }
 }

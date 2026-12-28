@@ -1,5 +1,5 @@
 import { registerFormulaEngineDefaults } from '@searsuite/sear-domain-formula-engine-ts';
-import { containsFormulaCall } from '@searsuite/sear-domain-formula-engine';
+import { createFormulaCallMatcher } from '@searsuite/sear-domain-formula-engine';
 import { createDefaultSheetFormulaValueConverters } from '@searsuite/sear-assembly-sheet-kernel';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -733,18 +733,14 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
   }
 
   #invalidateFunctions(functionNames: readonly string[]) {
-    const names = new Set(functionNames.map((name) => name.toUpperCase()));
+    const matches = createFormulaCallMatcher(functionNames);
     const affected = [...this.#formulas.entries()]
-      .filter(([, compiled]) => this.#containsFunctionCall(compiled.ast, names))
+      .filter(([, compiled]) => matches(compiled.ast))
       .map(([key]) => parseWorkbookCellKey(key));
     if (affected.length === 0) return { affectedCells: affected };
     this.#graph.markFormulaCellsDirty(affected);
     this.recalculateDirtyFormulas();
     return { affectedCells: affected };
-  }
-
-  #containsFunctionCall(ast: FormulaAST, names: ReadonlySet<string>): boolean {
-    return containsFormulaCall(ast, (name) => names.has(name.toUpperCase()));
   }
 
   #containsExternalServiceCall(ast: FormulaAST, service: string): boolean {

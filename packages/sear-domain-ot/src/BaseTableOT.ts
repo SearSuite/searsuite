@@ -1,6 +1,13 @@
 import { withoutField, applySchema, isSchemaOperation } from './BaseSchemaOperation';
 import { sameBaseData } from './sameBaseData';
-import { baseLinkId, validateBaseSnapshot, type BaseSnapshot, type BaseRecord } from '@searsuite/sear-domain-base';
+import {
+  type BaseFieldLookup,
+  defaultBaseFields,
+  baseLinkId,
+  validateBaseSnapshot,
+  type BaseSnapshot,
+  type BaseRecord,
+} from '@searsuite/sear-domain-base';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { BaseOT, OTClone, OTTransformPriority, type OTOperation } from './BaseOT';
 import {
@@ -33,7 +40,7 @@ function edit(record: BaseRecord, op: Edit): void {
   else delete record.values[field];
 }
 
-function applyOne(snapshot: BaseSnapshot, op: Op): void {
+function applyOne(snapshot: BaseSnapshot, op: Op, fields?: BaseFieldLookup): void {
   if (isSchemaOperation(op)) return applySchema(snapshot, op);
   if (op.action === 'setLink') {
     check(Object.hasOwn(snapshot.links, op.p[1]), op.prev);
@@ -64,10 +71,13 @@ function applyOne(snapshot: BaseSnapshot, op: Op): void {
   }
   if (!record) throw new SearError('Unknown Base record.');
   const field = table.fields[op.p[5]];
-  if (!field || field.type === 'formula' || (field.type === 'multiSelect') !== (op.action === 'setOption'))
-    throw new SearError('Invalid Base field operation.');
-  if (op.action === 'setOption' && field.type === 'multiSelect' && !Object.hasOwn(field.options, op.p[6]))
-    throw new SearError('Unknown Base option.');
+  // Transforming a deleted table replays structurally valid operations without an editor.
+  if (fields) {
+    const rules = field && fields(field.type);
+    if (!rules?.accepts || !!rules.multiOption !== (op.action === 'setOption'))
+      throw new SearError('Invalid Base field operation.');
+    if (op.action === 'setOption' && !rules.hasOption?.(field, op.p[6])) throw new SearError('Unknown Base option.');
+  }
   edit(record, op);
 }
 
@@ -226,14 +236,18 @@ function rebase(own: Op, other: Op, left: boolean): Op[] {
 
 // Links live outside the table tree. A concurrent addition needs an explicit
 // inverse on the deleting side so undo can restore the remote link as well.
-function dropsLink(operations: Op[], link: Extract<Op, { action: 'setLink' }>['link']): boolean {
+function dropsLink(
+  operations: Op[],
+  link: Extract<Op, { action: 'setLink' }>['link'],
+  fields: BaseFieldLookup,
+): boolean {
   return operations.some((op) => {
     if (op.action === 'table' && !op.value) return op.p[1] === link.tableId || op.p[1] === link.targetTableId;
     return (
       op.action === 'field' &&
       op.p[1] === link.tableId &&
       op.p[3] === link.fieldId &&
-      (op.value?.type !== 'relation' || op.value.targetTableId !== link.targetTableId)
+      (!op.value || fields(op.value.type)?.target?.(op.value) !== link.targetTableId)
     );
   });
 }
@@ -279,11 +293,15 @@ export class BaseTableOT extends BaseOT {
   }
 
   /** Publish only after the entire batch passes referential integrity checks. */
-  public static apply(snapshot: BaseSnapshot, operations: Op[]): BaseSnapshot {
+  public static apply(
+    snapshot: BaseSnapshot,
+    operations: Op[],
+    fields: BaseFieldLookup = defaultBaseFields,
+  ): BaseSnapshot {
     BaseTableOT.checkValidOp(operations);
     const draft = OTClone(snapshot);
-    for (const op of OTClone(operations)) applyOne(draft, op);
-    validateBaseSnapshot(draft);
+    for (const op of OTClone(operations)) applyOne(draft, op, fields);
+    validateBaseSnapshot(draft, fields);
     return draft;
   }
 
@@ -306,14 +324,19 @@ export class BaseTableOT extends BaseOT {
       .map((op) => ({ ...op, prev: op.value, value: op.prev } as Op));
   }
 
-  public static transform(operations: Op[], other: Op[], priority: OTTransformPriority): Op[] {
+  public static transform(
+    operations: Op[],
+    other: Op[],
+    priority: OTTransformPriority,
+    fields: BaseFieldLookup = defaultBaseFields,
+  ): Op[] {
     BaseTableOT.checkValidOp(operations);
     BaseTableOT.checkValidOp(other);
     const left = priority === OTTransformPriority.LEFT;
     const cleanup: Op[] = [];
     let concurrent = OTClone(other);
     for (const op of concurrent) {
-      if (op.action === 'setLink' && dropsLink(operations, op.link)) {
+      if (op.action === 'setLink' && dropsLink(operations, op.link, fields)) {
         if (op.value) cleanup.push(createBaseLinkOTOperation(op.link, false));
         else {
           const index = cleanup.findIndex((item) => item.p[1] === op.p[1]);
@@ -323,7 +346,7 @@ export class BaseTableOT extends BaseOT {
     }
     const result: Op[] = [];
     for (const operation of OTClone(operations)) {
-      if (operation.action === 'setLink' && operation.value && dropsLink(other, operation.link)) continue;
+      if (operation.action === 'setLink' && operation.value && dropsLink(other, operation.link, fields)) continue;
       let current: Op[] = [operation];
       const next: Op[] = [];
       for (const remote of concurrent) {

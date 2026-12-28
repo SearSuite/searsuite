@@ -1,4 +1,4 @@
-import { registerFormulaEngineDefaults } from '@searsuite/sear-domain-formula-engine-ts';
+import { registerFormulaEngineDefaults, registerFormulaFunctions } from '@searsuite/sear-domain-formula-engine-ts';
 import { type PluginManager } from '@searsuite/sear-assembly-plugin';
 import { CellTypeCatalog, registerBuiltinCellDefinitions } from '@searsuite/sear-domain-cell';
 import {
@@ -6,7 +6,6 @@ import {
   IFormulaResultProvider,
   IFormulaRichResultProvider,
   IFormulaStatusProvider,
-  IFunctionRegistry,
   IFormulaLocaleProvider,
   IFormulaTextServiceProvider,
   IFormulaExternalServiceProvider,
@@ -46,10 +45,7 @@ import { SheetFormulaSchedulerDataSource } from '../../SheetFormulaSchedulerData
 /** Registers formula services and exposes the formula plugin as a render display provider. */
 export function registerSheetFormulaPlugin(container: Container, manager: PluginManager): void {
   registerFormulaEngineDefaults(container);
-  const functionRegistry = container.resolve<IFunctionRegistry>(IFunctionRegistry.symbol);
-  functionRegistry.register(RAND);
-  functionRegistry.register(RANDBETWEEN);
-  functionRegistry.register(RANDARRAY);
+  registerFormulaFunctions(container, [RAND, RANDBETWEEN, RANDARRAY]);
   if (!container.hasBinding(IFormulaLocaleProvider.symbol)) {
     container.registerInstance(IFormulaLocaleProvider.symbol, createDefaultFormulaLocaleProvider());
   }

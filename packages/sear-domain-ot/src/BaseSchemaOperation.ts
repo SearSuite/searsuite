@@ -1,6 +1,6 @@
 import { OTClone } from './BaseOT';
 import {
-  isBaseFormula,
+  defaultBaseFields,
   isBaseId,
   isBaseValue,
   type BaseTable,
@@ -82,7 +82,11 @@ export function validSchemaOperation(op: BaseSchemaOperation): boolean {
   return (
     p[2] === 'fields' &&
     'type' in item &&
-    [op.prev, op.value].every((field) => field?.type !== 'formula' || isBaseFormula(field.formula)) &&
+    [op.prev, op.value].every((field) => {
+      if (!field) return true;
+      const rules = defaultBaseFields(field.type);
+      return isBaseId(field.type) && (!rules?.validate || rules.validate(field));
+    }) &&
     !!op.cells &&
     typeof op.cells === 'object' &&
     !Array.isArray(op.cells) &&

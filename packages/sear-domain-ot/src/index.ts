@@ -104,6 +104,7 @@ export {
   RichDocTransactionOTRelation,
   BaseTableTransactionOT,
   BaseTableTransactionOTRelation,
+  createBaseTableTransactionOTRelation,
   BoardTransactionOT,
   BoardTransactionOTRelation,
   createBuiltinTransactionOTRegistry,

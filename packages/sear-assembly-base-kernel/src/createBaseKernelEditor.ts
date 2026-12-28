@@ -1,4 +1,5 @@
-import { registerBaseFormulaServices } from './registerBaseFormulaServices';
+import { BaseFormulaPlugin } from './BaseFormulaPlugin';
+import { Scope } from '@searsuite/sear-foundation-di';
 import {
   type BusinessOptions,
   type BusinessEditor,
@@ -7,6 +8,8 @@ import {
 } from '@searsuite/sear-assembly-editor-kernel';
 import {
   BaseDocumentPlugin,
+  BaseFieldRegistry,
+  baseFieldPlugins,
   CaptureBaseSessionStateCommand,
   type BasePlugin,
   type BasePluginRuntime,
@@ -33,11 +36,12 @@ export function prepareBaseKernel(
     lifecycle,
     {
       ...options,
+      plugins: [...baseFieldPlugins, BaseFormulaPlugin, ...(options.plugins ?? [])],
       adapters: {
         ...options.adapters,
         registerEnvironment(environment) {
           options.adapters.registerEnvironment?.(environment);
-          registerBaseFormulaServices(environment);
+          environment.register(BaseFieldRegistry.symbol, BaseFieldRegistry, Scope.Singleton);
         },
       },
     },
@@ -46,7 +50,8 @@ export function prepareBaseKernel(
       Commands: BaseCommandBus,
       KernelType: BaseKernel,
       documentKey: BaseDocumentPlugin.symbol,
-      createDocument: () => new BaseDocumentPlugin(options.documentState),
+      createDocument: () =>
+        new BaseDocumentPlugin(options.documentState, container.resolve<BaseFieldRegistry>(BaseFieldRegistry.symbol)),
       capture: CaptureBaseSessionStateCommand,
       extend: (runtime) => runtime,
     },

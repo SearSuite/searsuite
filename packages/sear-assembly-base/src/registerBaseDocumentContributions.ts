@@ -35,10 +35,10 @@ export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, hos
     if (ops.length) host.commit(createTransaction(owner.key, ops));
   };
   commands.register(ChangeBaseTableCommand, ({ tableId, change }) =>
-    commit(createBaseTableOTOperations(owner.getState(), tableId, change)),
+    commit(createBaseTableOTOperations(owner.getState(), tableId, change, owner.fieldLookup)),
   );
   commands.register(ChangeBaseFieldCommand, ({ tableId, fieldId, change }) =>
-    commit(createBaseFieldOTOperations(owner.getState(), tableId, fieldId, change)),
+    commit(createBaseFieldOTOperations(owner.getState(), tableId, fieldId, change, owner.fieldLookup)),
   );
   commands.register(ChangeBaseViewCommand, ({ tableId, viewId, change }) =>
     commit(createBaseViewOTOperations(owner.getState(), tableId, viewId, change)),
@@ -49,11 +49,17 @@ export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, hos
   commands.register(SetBasePrimaryFieldCommand, ({ tableId, fieldId }) =>
     commit([createBasePrimaryFieldOTOperation(owner.getState(), tableId, fieldId)]),
   );
-  function read(tableId: string, recordId: string, fieldId: string) {
+  function read(tableId: string, recordId: string, fieldId: string, option?: string) {
     if (![tableId, recordId, fieldId].every(isBaseId)) throw new SearError('Invalid Base cell address.');
     const table = owner.getState().tables[tableId];
     const field = table?.fields[fieldId];
-    if (!field || field.type === 'formula') throw new SearError('Unknown or read-only Base field.');
+    const definition = field && owner.fieldLookup(field.type);
+    if (
+      !definition?.accepts ||
+      !!definition.multiOption !== (option !== undefined) ||
+      (option !== undefined && !definition.hasOption?.(field, option))
+    )
+      throw new SearError('Unknown or read-only Base field.');
     const row = table.records[recordId];
     if (!row) throw new SearError('Unknown Base record.');
     return row.values[fieldId] ?? null;
@@ -64,7 +70,7 @@ export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, hos
     commit([createBaseValueOTOperation(tableId, recordId, fieldId, prev, value)]);
   });
   commands.register(SetBaseOptionCommand, ({ tableId, recordId, fieldId, optionId, selected }) => {
-    const prev = read(tableId, recordId, fieldId);
+    const prev = read(tableId, recordId, fieldId, optionId);
     if ((Array.isArray(prev) && prev.includes(optionId)) !== selected)
       commit([createBaseOptionOTOperation(tableId, recordId, fieldId, optionId, selected)]);
   });

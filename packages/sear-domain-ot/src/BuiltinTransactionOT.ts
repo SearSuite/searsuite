@@ -1,3 +1,4 @@
+import { type BaseFieldLookup, defaultBaseFields } from '@searsuite/sear-domain-base';
 import { BaseTableOT } from './BaseTableOT';
 import { isBaseTableOTOperation, type BaseTableOTOperation } from './BaseTableOTOperation';
 import { BoardOT } from './BoardOT';
@@ -84,8 +85,10 @@ export const BaseTableTransactionOT: TransactionOTDefinition<BaseTableOTOperatio
 });
 
 /** Base table pair transformation. */
-export const BaseTableTransactionOTRelation: OTTransformRelation<BaseTableOTOperation, BaseTableOTOperation> =
-  Object.freeze({
+export function createBaseTableTransactionOTRelation(
+  fields: BaseFieldLookup,
+): OTTransformRelation<BaseTableOTOperation, BaseTableOTOperation> {
+  return Object.freeze({
     left: BaseTableTransactionOT,
     right: BaseTableTransactionOT,
     transformPair(
@@ -93,9 +96,14 @@ export const BaseTableTransactionOTRelation: OTTransformRelation<BaseTableOTOper
       right: readonly BaseTableOTOperation[],
       priority: OTTransformPriority,
     ) {
-      return transformBoth(left, right, priority, BaseTableOT.transform);
+      return transformBoth(left, right, priority, (local, remote, side) =>
+        BaseTableOT.transform(local, remote, side, fields),
+      );
     },
   });
+}
+
+export const BaseTableTransactionOTRelation = createBaseTableTransactionOTRelation(defaultBaseFields);
 
 /** Versioned Board placement operation family. */
 export const BoardTransactionOT: TransactionOTDefinition<BoardOTOperation> = Object.freeze({

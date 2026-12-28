@@ -2,6 +2,8 @@ import { baseOrder } from './baseOrder';
 import { withoutField, applySchema, isSchemaOperation, type BaseSchemaOperation } from './BaseSchemaOperation';
 import { sameBaseData } from './sameBaseData';
 import {
+  type BaseFieldLookup,
+  defaultBaseFields,
   isBaseId,
   type BaseTable,
   type BaseField,
@@ -74,6 +76,7 @@ export function createBaseFieldOTOperations(
   tableId: string,
   id: string,
   change: Change<BaseField> & { replacementPrimaryFieldId?: string },
+  fields: BaseFieldLookup = defaultBaseFields,
 ): Op[] {
   const table = lookup(snapshot, tableId);
   const result = order(['tables', tableId, 'fieldOrder'], table.fieldOrder, id, change);
@@ -81,22 +84,19 @@ export function createBaseFieldOTOperations(
   const prev = table.fields[id] ?? null;
   const value = change.action === 'delete' ? null : change.value;
   const cells: Record<string, BaseValue> = {};
-  // Retire option IDs without discarding other selections in the same cell.
-  if (
-    prev &&
-    value &&
-    (prev.type === 'multiSelect' || prev.type === 'singleSelect') &&
-    (value.type === 'multiSelect' || value.type === 'singleSelect') &&
-    prev.type === value.type
-  ) {
-    for (const [rowId, row] of Object.entries(table.records)) {
-      const selected = row.values[id];
-      if (Array.isArray(selected)) {
-        for (const option of selected)
-          if (!Object.hasOwn(value.options, option))
-            result.push(createBaseOptionOTOperation(tableId, rowId, id, option, false));
-      } else if (typeof selected === 'string' && !Object.hasOwn(value.options, selected)) {
-        result.push(createBaseValueOTOperation(tableId, rowId, id, selected, null));
+  // Let the field own option identity while OT retains per-option concurrency.
+  if (prev && value && prev.type === value.type) {
+    const rules = fields(value.type);
+    if (rules?.hasOption) {
+      for (const [rowId, row] of Object.entries(table.records)) {
+        const selected = row.values[id];
+        if (Array.isArray(selected) && rules.multiOption) {
+          for (const option of selected)
+            if (!rules.hasOption(value, option))
+              result.push(createBaseOptionOTOperation(tableId, rowId, id, option, false));
+        } else if (typeof selected === 'string' && !rules.hasOption(value, selected)) {
+          result.push(createBaseValueOTOperation(tableId, rowId, id, selected, null));
+        }
       }
     }
   }
@@ -115,7 +115,8 @@ export function createBaseFieldOTOperations(
         result.push(...createBaseViewOTOperations(snapshot, tableId, viewId, { action: 'update', value: cleaned }));
     }
   }
-  if (prev?.type === 'relation' && (value?.type !== 'relation' || prev.targetTableId !== value.targetTableId)) {
+  const target = prev && fields(prev.type)?.target?.(prev);
+  if (target && (!value || fields(value.type)?.target?.(value) !== target)) {
     for (const link of Object.values(snapshot.links)) {
       if (link.tableId === tableId && link.fieldId === id) result.push(createBaseLinkOTOperation(link, false));
     }
@@ -128,6 +129,7 @@ export function createBaseTableOTOperations(
   snapshot: BaseSnapshot,
   id: string,
   change: Exclude<Change<BaseTable>, { action: 'update' }> | { action: 'update'; name: string },
+  fields: BaseFieldLookup = defaultBaseFields,
 ): Op[] {
   const result = order(['tableOrder'], snapshot.tableOrder, id, change);
   if (change.action === 'move') return result;
@@ -139,16 +141,22 @@ export function createBaseTableOTOperations(
       if (source === id) continue;
       let current = snapshot;
       for (const [fieldId, field] of Object.entries(table.fields)) {
-        if (field.type !== 'relation' || field.targetTableId !== id) continue;
+        if (fields(field.type)?.target?.(field) !== id) continue;
         const replacement = table.fieldOrder.find((key) => {
           const candidate = table.fields[key];
-          return candidate.type !== 'relation' || candidate.targetTableId !== id;
+          return fields(candidate.type)?.target?.(candidate) !== id;
         });
         if (!replacement) throw new SearError('Cannot remove the last field of a referencing table.');
-        const cleanup = createBaseFieldOTOperations(current, source, fieldId, {
-          action: 'delete',
-          replacementPrimaryFieldId: replacement,
-        });
+        const cleanup = createBaseFieldOTOperations(
+          current,
+          source,
+          fieldId,
+          {
+            action: 'delete',
+            replacementPrimaryFieldId: replacement,
+          },
+          fields,
+        );
         result.push(...cleanup);
         if (current === snapshot) current = OTClone(snapshot);
         for (const op of cleanup) applySchemaCleanup(current, op);

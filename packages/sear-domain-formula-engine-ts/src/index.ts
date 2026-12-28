@@ -60,3 +60,4 @@ export { fromCellKey } from './fromCellKey';
 export { numericDateText } from './functions/shared/formulaNumericDateText';
 
 export { registerFormulaEngineDefaults } from './registerFormulaEngineDefaults';
+export { registerFormulaFunctions } from './registerFormulaFunctions';

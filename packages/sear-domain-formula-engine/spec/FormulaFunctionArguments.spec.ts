@@ -2,6 +2,7 @@ import {
   FormulaFunctionArguments,
   FormulaErrorCode,
   FormulaNodeKind,
+  createFormulaCallMatcher,
   isFormulaArgumentKind,
   type EvalContext,
   type FormulaArg,
@@ -39,4 +40,17 @@ describe('FormulaFunctionArguments', () => {
     const reader = new FormulaFunctionArguments([{ kind: 'value', value: 'nope' }], context);
     expect(reader.number(0)).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
   });
+});
+
+test('function invalidation matches case-independent nested calls and ignores literal names', () => {
+  const matches = createFormulaCallMatcher(['bOnUs']);
+  expect(
+    matches({
+      kind: FormulaNodeKind.Call,
+      name: 'ROUND',
+      args: [{ kind: FormulaNodeKind.Call, name: 'bonus', args: [] }],
+    }),
+  ).toBe(true);
+  expect(matches({ kind: FormulaNodeKind.String, value: 'BONUS()' })).toBe(false);
+  expect(matches({ kind: FormulaNodeKind.Call, name: 'BONUS2', args: [] })).toBe(false);
 });

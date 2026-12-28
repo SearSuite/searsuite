@@ -10,13 +10,13 @@ import {
   type BaseCellResult,
 } from './BaseCommands';
 import type { BaseDocumentPlugin } from './BaseDocumentPlugin';
-import type { BaseFormulaService } from './BaseFormulaService';
+import type { BaseFieldRegistry } from './BaseFieldRegistry';
 
 /** Keep projections separate from the durable document and its OT preconditions. */
 export function registerBaseDocumentQueries(
   owner: BaseDocumentPlugin,
   queries: QueryRegistry,
-  formulas: BaseFormulaService,
+  fields?: BaseFieldRegistry,
 ): void {
   function lookup({ tableId, recordId }: BaseRecordAddress) {
     const snapshot = owner.getState();
@@ -27,13 +27,20 @@ export function registerBaseDocumentQueries(
   }
   function read({ snapshot, table, record, tableId, recordId }: ReturnType<typeof lookup>, id: string): BaseCellResult {
     const field = table.fields[id];
-    if (field.type === 'relation')
-      return Object.values(snapshot.links)
-        .filter((link) => link.tableId === tableId && link.recordId === recordId && link.fieldId === id)
-        .map((link) => link.targetRecordId)
-        .sort();
-    if (field.type === 'formula') return formulas.read(tableId, recordId, id);
-    return record.values[id] ?? null;
+    const definition = fields?.get(field.type);
+    const value = record.values[id] ?? null;
+    if (!definition?.read) return value;
+    return definition.read(OTClone(field), {
+      tableId,
+      recordId,
+      fieldId: id,
+      value: OTClone(value),
+      targets: () =>
+        Object.values(snapshot.links)
+          .filter((link) => link.tableId === tableId && link.recordId === recordId && link.fieldId === id)
+          .map((link) => link.targetRecordId)
+          .sort(),
+    });
   }
   queries.register(ReadBaseDocumentQuery, () => OTClone(owner.getState()));
   queries.register(ReadBaseCellQuery, (address) => {

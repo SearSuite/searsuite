@@ -1,6 +1,9 @@
-import { type BaseTable, type BaseSnapshot, type BaseValue, type BaseField } from '@searsuite/sear-domain-base';
-import { unixMillisToExcelSerial } from '@searsuite/sear-domain-format';
+import { BaseFieldRegistry } from './BaseFieldRegistry';
+import { type BaseTable, type BaseSnapshot } from '@searsuite/sear-domain-base';
+
 import {
+  createFormulaCallMatcher,
+  type FormulaAST,
   IFormulaEvaluator,
   IFormulaParser,
   IFunctionRegistry,
@@ -26,21 +29,6 @@ interface TableProjection {
 
 export type BaseFormulaResult = string | number | boolean | null | FormulaError;
 
-/** Convert only evaluation inputs. Stored dates and option IDs keep their Base encoding. */
-function input(field: BaseField, value: BaseValue | undefined): FormulaValue {
-  if (field.type === 'relation') return createFormulaError(FormulaErrorCode.Value);
-  if (value === undefined) return null;
-  if (field.type === 'date' || field.type === 'dateTime')
-    return unixMillisToExcelSerial(typeof value === 'string' ? Date.parse(value) : Number(value));
-  if (field.type === 'singleSelect') return field.options[String(value)].name;
-  if (field.type === 'multiSelect' && Array.isArray(value))
-    return field.optionOrder
-      .filter((id) => value.includes(id))
-      .map((id) => field.options[id].name)
-      .join(', ');
-  return value;
-}
-
 function scalar(value: FormulaValue): BaseFormulaResult {
   if (value === null || typeof value === 'boolean' || typeof value === 'string' || isFormulaError(value)) return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : createFormulaError(FormulaErrorCode.Number);
@@ -52,6 +40,7 @@ function scalar(value: FormulaValue): BaseFormulaResult {
 @Injectable()
 export class BaseFormulaService {
   public static readonly symbol = Symbol.for('BaseFormulaService');
+  readonly #fields: BaseFieldRegistry;
   readonly #providers: BaseFormulaProviders;
   readonly #parser: IFormulaParser;
   readonly #evaluator: IFormulaEvaluator;
@@ -61,12 +50,14 @@ export class BaseFormulaService {
   #unsubscribe: (() => void) | undefined;
 
   public constructor(
+    @Inject(BaseFieldRegistry.symbol) fields: BaseFieldRegistry,
     @Inject(BaseFormulaProviders.symbol) providers: BaseFormulaProviders,
     @Inject(IFormulaParser.symbol) parser: IFormulaParser,
     @Inject(IFormulaEvaluator.symbol) evaluator: IFormulaEvaluator,
     @Inject(IFunctionRegistry.symbol) functions: IFunctionRegistry,
     @Inject(BaseFormulaGraphFactory.symbol) createGraph: BaseFormulaGraphFactory,
   ) {
+    this.#fields = fields;
     this.#providers = providers;
     this.#parser = parser;
     this.#evaluator = evaluator;
@@ -79,7 +70,7 @@ export class BaseFormulaService {
     runtime.commands.register(UnregisterBaseFormulaProviderCommand, (id) => this.#providers.unregister(id));
     runtime.commands.register(UnregisterBaseFormulaFunctionCommand, (id) => this.#functions.unregisterRegistration(id));
     this.#unsubscribe = this.#functions.subscribe((names) => {
-      const changed = new Set(names.map((name) => name.toUpperCase()));
+      const changed = createFormulaCallMatcher(names);
       for (const [id, projection] of this.#tables) {
         const columns = projection.plan.callsAny(changed);
         if (columns.length) this.#rebuild(id, projection.table, changed, columns);
@@ -103,13 +94,14 @@ export class BaseFormulaService {
     this.#tables.clear();
   }
 
-  #rebuild(id: string, table: BaseTable, changedNames?: ReadonlySet<string>, changedColumns?: number[]): void {
+  #rebuild(id: string, table: BaseTable, changedNames?: (ast: FormulaAST) => boolean, changedColumns?: number[]): void {
     const previous = this.#tables.get(id);
     const plan = new BaseFormulaPlan(
       table,
       this.#parser,
       this.#functions,
       this.#createGraph,
+      this.#fields,
       previous?.plan,
       changedNames,
     );
@@ -167,9 +159,12 @@ export class BaseFormulaService {
       getCellValue: (_, col) => {
         const id = plan.ids[col];
         const field = table.fields[id];
-        if (field.type === 'formula')
+        if (plan.expressions.has(col))
           return results.has(col) ? results.get(col)! : createFormulaError(FormulaErrorCode.Calculation);
-        return input(field, record.values[id]);
+        const definition = this.#fields.get(field.type);
+        const value = record.values[id];
+        if (value === undefined) return definition.missingFormulaValue?.() ?? null;
+        return definition.toFormulaValue ? definition.toFormulaValue(field, value) : value;
       },
       iterateRange: () => [],
     };

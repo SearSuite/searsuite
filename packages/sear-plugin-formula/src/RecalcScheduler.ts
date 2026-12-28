@@ -2,6 +2,7 @@ import {
   scheduleFormulaChanges,
   processReadyFormulas,
   containsFormulaCall,
+  createFormulaCallMatcher,
 } from '@searsuite/sear-domain-formula-engine';
 /**
  * Lazy recalculation scheduler with viewport priority and generation safety.
@@ -43,7 +44,6 @@ import {
   type FormulaFlushedCellResult,
   type FormulaValue,
   FormulaErrorCode,
-  FormulaNodeKind,
   FormulaBatchFlushedEventType,
   FormulaErrorChangedEventType,
   FormulaRecalculationCompletedEventType,
@@ -300,38 +300,13 @@ export class RecalcScheduler {
   /** Recalculates formulas that contain any of the supplied function names. */
   public markFunctionsDirty(functionNames: readonly string[]): void {
     if (this.#disposed) return;
-    const names = new Set(functionNames.map((name) => name.toUpperCase()));
-    const keys = [...this.#readAstCache().entries()]
-      .filter(([, ast]) => this.#containsFunctionCall(ast, names))
-      .map(([key]) => key);
+    const matches = createFormulaCallMatcher(functionNames);
+    const keys = [...this.#readAstCache().entries()].filter(([, ast]) => matches(ast)).map(([key]) => key);
     if (keys.length > 0) this.markDirty(keys);
   }
 
   #containsVolatileCall(ast: FormulaAST): boolean {
-    switch (ast.kind) {
-      case FormulaNodeKind.Call:
-        return (
-          Boolean(this.#functionRegistry?.get(ast.name)?.volatile) ||
-          ast.args.some((arg) => this.#containsVolatileCall(arg))
-        );
-      case FormulaNodeKind.Invoke:
-        return this.#containsVolatileCall(ast.callee) || ast.args.some((arg) => this.#containsVolatileCall(arg));
-      case FormulaNodeKind.Array:
-        return ast.rows.some((row) => row.some((item) => this.#containsVolatileCall(item)));
-      case FormulaNodeKind.Tuple:
-        return ast.items.some((item) => this.#containsVolatileCall(item));
-      case FormulaNodeKind.Binary:
-      case FormulaNodeKind.Intersection:
-        return this.#containsVolatileCall(ast.left) || this.#containsVolatileCall(ast.right);
-      case FormulaNodeKind.Unary:
-        return this.#containsVolatileCall(ast.operand);
-      default:
-        return false;
-    }
-  }
-
-  #containsFunctionCall(ast: FormulaAST, names: ReadonlySet<string>): boolean {
-    return containsFormulaCall(ast, (name) => names.has(name.toUpperCase()));
+    return containsFormulaCall(ast, (name) => !!this.#functionRegistry?.get(name)?.volatile);
   }
 
   /** Discards pending formula batches when committed formula inputs are replaced. */
@@ -467,8 +442,9 @@ export class RecalcScheduler {
     );
     const keys = new Set<CellKey>();
     if (this.#astCache && names.size > 0) {
+      const matches = createFormulaCallMatcher([...names]);
       for (const [key, ast] of this.#astCache) {
-        if (this.#containsFunctionCall(ast, names)) keys.add(key);
+        if (matches(ast)) keys.add(key);
       }
     }
     this.#viewportDependentFormulaKeys = keys;

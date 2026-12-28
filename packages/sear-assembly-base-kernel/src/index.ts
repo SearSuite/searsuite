@@ -12,3 +12,8 @@ export {
   type BaseKernelConfiguration,
 } from './createBaseKernelEditor';
 export type { EditorCollaborationChannel } from '@searsuite/sear-assembly-editor-kernel';
+
+export { BaseFormulaPlugin } from './BaseFormulaPlugin';
+export { createBaseFormulaFunctionPlugin } from './createBaseFormulaFunctionPlugin';
+
+export { createBaseFieldPlugin, type BaseFieldDefinition } from '@searsuite/sear-assembly-base';
