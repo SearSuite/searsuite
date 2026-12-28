@@ -1,3 +1,13 @@
+import type { BaseTableOTOperation } from './BaseTableOTOperation';
+export { BaseTableOT } from './BaseTableOT';
+export {
+  createBaseValueOTOperation,
+  createBaseOptionOTOperation,
+  createBaseLinkOTOperation,
+  createBaseRecordOTOperations,
+  isBaseTableOTOperation,
+  type BaseTableOTOperation,
+} from './BaseTableOTOperation';
 /**
  * Operational-transformation primitives for matrices, rectangles, rich documents, and Board placements.
  *
@@ -73,13 +83,20 @@ export {
 } from './BoardOTOperation';
 
 /** Built-in operation union. Third-party callers use OTOperation as their open base contract. */
-export type Operation = MatrixOTOperation<unknown> | UpdateRectOTOperation | RichDocOTOperation | BoardOTOperation;
+export type Operation =
+  | MatrixOTOperation<unknown>
+  | UpdateRectOTOperation
+  | RichDocOTOperation
+  | BoardOTOperation
+  | BaseTableOTOperation;
 
 export {
   MatrixTransactionOT,
   MatrixTransactionOTRelation,
   RichDocTransactionOT,
   RichDocTransactionOTRelation,
+  BaseTableTransactionOT,
+  BaseTableTransactionOTRelation,
   BoardTransactionOT,
   BoardTransactionOTRelation,
   createBuiltinTransactionOTRegistry,

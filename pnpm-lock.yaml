@@ -994,6 +994,12 @@ importers:
         specifier: workspace:*
         version: link:../sear-plugin-sheet-data
 
+  packages/sear-domain-base:
+    dependencies:
+      '@searsuite/sear-foundation-error':
+        specifier: workspace:*
+        version: link:../sear-foundation-error
+
   packages/sear-domain-board:
     dependencies:
       '@searsuite/sear-domain-state':
@@ -1167,6 +1173,9 @@ importers:
 
   packages/sear-domain-ot:
     dependencies:
+      '@searsuite/sear-domain-base':
+        specifier: workspace:*
+        version: link:../sear-domain-base
       '@searsuite/sear-domain-board':
         specifier: workspace:*
         version: link:../sear-domain-board

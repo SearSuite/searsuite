@@ -1,3 +1,5 @@
+import { BaseTableOT } from './BaseTableOT';
+import { isBaseTableOTOperation, type BaseTableOTOperation } from './BaseTableOTOperation';
 import { BoardOT } from './BoardOT';
 import { isBoardOTOperation, type BoardOTOperation } from './BoardOTOperation';
 import { OTClone, OTTransformPriority, type OTOperation } from './BaseOT';
@@ -67,6 +69,34 @@ export const RichDocTransactionOTRelation: OTTransformRelation<RichDocOTOperatio
   },
 });
 
+/** Versioned Base table operation family. */
+export const BaseTableTransactionOT: TransactionOTDefinition<BaseTableOTOperation> = Object.freeze({
+  id: 'sear.base-table',
+  version: 1,
+  isOperation: isBaseTableOTOperation,
+  encode: encodeOperations,
+  decode(payload: unknown): BaseTableOTOperation[] {
+    return decodeOperations(payload, isBaseTableOTOperation, 'sear.base-table@1');
+  },
+  invert(operations: readonly BaseTableOTOperation[]): BaseTableOTOperation[] {
+    return BaseTableOT.invert([...operations]);
+  },
+});
+
+/** Base table pair transformation. */
+export const BaseTableTransactionOTRelation: OTTransformRelation<BaseTableOTOperation, BaseTableOTOperation> =
+  Object.freeze({
+    left: BaseTableTransactionOT,
+    right: BaseTableTransactionOT,
+    transformPair(
+      left: readonly BaseTableOTOperation[],
+      right: readonly BaseTableOTOperation[],
+      priority: OTTransformPriority,
+    ) {
+      return transformBoth(left, right, priority, BaseTableOT.transform);
+    },
+  });
+
 /** Versioned Board placement operation family. */
 export const BoardTransactionOT: TransactionOTDefinition<BoardOTOperation> = Object.freeze({
   id: 'sear.board',
@@ -95,6 +125,7 @@ export function createBuiltinTransactionOTRegistry(): TransactionOTRegistry {
   const registry = new TransactionOTRegistry();
   registry.registerRelation(MatrixTransactionOTRelation);
   registry.registerRelation(RichDocTransactionOTRelation);
+  registry.registerRelation(BaseTableTransactionOTRelation);
   registry.registerRelation(BoardTransactionOTRelation);
   return registry;
 }

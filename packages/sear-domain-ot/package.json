@@ -23,6 +23,7 @@
     "test": "jest --coverage"
   },
   "dependencies": {
+    "@searsuite/sear-domain-base": "workspace:*",
     "@searsuite/sear-domain-board": "workspace:*",
     "@searsuite/sear-domain-doc-schema": "workspace:*",
     "@searsuite/sear-foundation-error": "workspace:*",
