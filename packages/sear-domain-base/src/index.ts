@@ -1,3 +1,7 @@
+/**
+ * Versioned Base document schema, identity helpers and referential integrity checks.
+ * @packageDocumentation
+ */
 import { SearError } from '@searsuite/sear-foundation-error';
 
 export type BaseValue = string | number | boolean | string[];

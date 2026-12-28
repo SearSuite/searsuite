@@ -1,0 +1,53 @@
+{
+  "name": "@searsuite/sear-assembly-base-kernel",
+  "description": "Platform-neutral Base editor kernel assembly.",
+  "version": "0.0.1",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://searsuite.com/",
+  "keywords": [
+    "searsuite",
+    "base",
+    "editor"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "pnpm run clean && pnpm run compile",
+    "clean": "rimraf ./dist",
+    "compile": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "pnpm run build"
+  },
+  "dependencies": {
+    "@searsuite/sear-assembly-base": "workspace:*",
+    "@searsuite/sear-assembly-commands": "workspace:*",
+    "@searsuite/sear-assembly-config": "workspace:*",
+    "@searsuite/sear-assembly-editor-kernel": "workspace:*",
+    "@searsuite/sear-assembly-plugin": "workspace:*",
+    "@searsuite/sear-domain-base": "workspace:*",
+    "@searsuite/sear-domain-ot": "workspace:*",
+    "@searsuite/sear-foundation-di": "workspace:*",
+    "@searsuite/sear-foundation-platform": "workspace:*",
+    "@searsuite/sear-foundation-subscription": "workspace:*"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SearSuite/searsuite.git",
+    "directory": "packages/sear-assembly-base-kernel"
+  },
+  "bugs": {
+    "url": "https://github.com/SearSuite/searsuite/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

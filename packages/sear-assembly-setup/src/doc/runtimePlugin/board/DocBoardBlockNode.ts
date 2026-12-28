@@ -5,7 +5,9 @@ import { RichTextVisualNode, applyClip, type ClipRegion } from '@searsuite/sear-
 
 /** Paints an embedded Board through the same presentation slot used by Board nodes. */
 export class DocBoardBlockNode extends RichTextVisualNode {
-  public constructor(block: DocBlockLayout, rect: PositionRectProps, private readonly slot: EmbeddedEditorViewSlot) {
+  readonly #slot: EmbeddedEditorViewSlot;
+
+  public constructor(block: DocBlockLayout, rect: PositionRectProps, slot: EmbeddedEditorViewSlot) {
     super({
       rect,
       nodeKey: block.id,
@@ -15,13 +17,14 @@ export class DocBoardBlockNode extends RichTextVisualNode {
       semanticRole: 'board',
       depth: 1,
     });
+    this.#slot = slot;
   }
 
   public drawScene(context: RenderContext, clip?: ClipRegion): void {
     context.save();
     try {
       applyClip(context, clip);
-      this.slot.render(context, this.positionRect);
+      this.#slot.render(context, this.positionRect);
     } finally {
       context.restore();
     }

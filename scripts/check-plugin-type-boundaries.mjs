@@ -214,6 +214,7 @@ for (const view of viewDeclarations) {
 const editorTypes = [
   hierarchy.contract('@searsuite/sear-assembly-commands', 'SheetEditor'),
   hierarchy.contract('@searsuite/sear-assembly-commands', 'DocEditor'),
+  hierarchy.contract('@searsuite/sear-assembly-base-kernel', 'BaseEditor'),
   hierarchy.contract('@searsuite/sear-assembly-board-kernel', 'BoardEditor'),
   hierarchy.contract('@searsuite/sear-assembly-workbook-kernel', 'WorkbookEditor'),
 ].filter(Boolean).map((symbol) => checker.getDeclaredTypeOfSymbol(symbol));

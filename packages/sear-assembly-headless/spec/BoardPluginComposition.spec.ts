@@ -53,10 +53,12 @@ class CounterPlugin extends BoardPlugin<{ count: number }> {
     lifecycles.push('destroy');
   }
   public registerCommands(commands: BoardCommandBus): void {
-    commands.register(Increment, () => this.#runtime.commit(createTransaction(this.key, [{ p: [], increment: 1 }])));
+    commands.register(Increment, () =>
+      this.#runtime.commit(createTransaction(this.key, [{ p: [], action: 'custom', increment: 1 }])),
+    );
     commands.register(Fail, () =>
       this.#runtime.commit([
-        createTransaction(this.key, [{ p: [], increment: 1 }]),
+        createTransaction(this.key, [{ p: [], action: 'custom', increment: 1 }]),
         createTransaction(this.nodes.key, [createAddBoardNodeOTOperation(node)]),
       ]),
     );
@@ -87,7 +89,7 @@ class CounterPlugin extends BoardPlugin<{ count: number }> {
     return state;
   }
   public mutateOutsideCommand(): void {
-    this.#runtime.commit(createTransaction(this.key, [{ p: [], increment: 1 }]));
+    this.#runtime.commit(createTransaction(this.key, [{ p: [], action: 'custom', increment: 1 }]));
   }
 }
 
@@ -134,4 +136,53 @@ describe('Board business plugin composition', () => {
     expect(editor.commands.has(Increment)).toBe(false);
     editor.destroy();
   });
+});
+
+it('keeps Board key-based subscriptions when a custom operation also carries an action string', () => {
+  const reduced = jest.fn();
+  @Injectable()
+  class LegacyObserver extends BoardPlugin<number> {
+    public static readonly symbol = Symbol.for('test.board.legacy-observer');
+    public override readonly interestedIn = ['increment'];
+    public constructor() {
+      super({ key: new PluginKey('LegacyObserver'), state: 0 });
+    }
+    public apply(state: number) {
+      reduced();
+      return state + 1;
+    }
+  }
+  const editor = createHeadlessBoardEditor({ documentState: { nodes: [] }, plugins: [CounterPlugin, LegacyObserver] });
+  editor.commands.run(Increment, undefined);
+  expect(reduced).toHaveBeenCalledTimes(1);
+  editor.destroy();
+});
+
+it('isolates a failing Board commit hook even if the platform diagnostic handler also fails', () => {
+  const warning = jest.spyOn(console, 'warn').mockImplementation(() => {
+    throw new Error('diagnostics failed');
+  });
+  @Injectable()
+  class BrokenListener extends BoardPlugin<number> {
+    public static readonly symbol = Symbol.for('test.board.failed-listener');
+    public override readonly interestedIn = ['increment'];
+    public constructor() {
+      super({ key: new PluginKey('BrokenListener'), state: 0 });
+    }
+    public apply(state: number) {
+      return state + 1;
+    }
+    public override onTransactionCommitted(): void {
+      throw new Error('listener failed');
+    }
+  }
+  const editor = createHeadlessBoardEditor({ documentState: { nodes: [] }, plugins: [CounterPlugin, BrokenListener] });
+  try {
+    editor.commands.run(Increment, undefined);
+    expect(editor.queries.run(Read, undefined)).toEqual({ count: 1 });
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('Board commit'), expect.any(Error));
+  } finally {
+    warning.mockRestore();
+    editor.destroy();
+  }
 });

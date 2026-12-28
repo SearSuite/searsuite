@@ -14,11 +14,14 @@ export class BoardNestedView extends BoardView {
   /** Host-owned nested Board resolution and assembly configuration. */
   public static readonly optionsSymbol = Symbol.for('BoardNestedView.Options');
 
-  public constructor(@Inject(BoardNestedView.optionsSymbol) private readonly options: EmbeddedBoardViewOptions) {
+  readonly #options: EmbeddedBoardViewOptions;
+
+  public constructor(@Inject(BoardNestedView.optionsSymbol) options: EmbeddedBoardViewOptions) {
     super(new PluginKey('BoardNestedView'));
+    this.#options = options;
   }
 
   public registerEmbeddedViews(): readonly EmbeddedEditorViewFactory[] {
-    return [createEmbeddedBoardViewFactory(this.options)];
+    return [createEmbeddedBoardViewFactory(this.#options)];
   }
 }

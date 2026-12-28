@@ -11,3 +11,4 @@ export {
   type BoardEditor,
   type BoardKernelConfiguration,
 } from './createBoardKernelEditor';
+export type { EditorCollaborationChannel } from '@searsuite/sear-assembly-editor-kernel';

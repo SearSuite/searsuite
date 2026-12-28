@@ -1,6 +1,7 @@
-import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { type PluginDocumentStateContribution, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { BoardNodeCollection, type BoardDocumentState } from '@searsuite/sear-domain-board';
 import {
+  OTClone,
   BoardOT,
   BoardTransactionOT,
   BoardTransactionOTRelation,
@@ -17,10 +18,26 @@ export class BoardNodesPlugin extends BoardPlugin<BoardNodeCollection> {
   public static readonly symbol = Symbol.for('BoardNodesPlugin');
   public override readonly transactionOT = {
     ownerId: 'board.nodes',
+    collaborative: true,
     definition: BoardTransactionOT,
     relations: [BoardTransactionOTRelation],
   };
 
+  public override readonly documentState: PluginDocumentStateContribution<
+    BoardNodeCollection,
+    { board: BoardDocumentState }
+  > = {
+    key: 'board.nodes',
+    capture: (state) => ({ board: state.snapshot() }),
+    codec: {
+      key: 'board.nodes',
+      serialize: (state) => (state.board === undefined ? undefined : OTClone(state.board)),
+      deserialize: (payload) => {
+        const nodes = new BoardNodeCollection(payload as BoardDocumentState);
+        return { board: nodes.snapshot() };
+      },
+    },
+  };
   public constructor(state: BoardDocumentState) {
     const nodes = new BoardNodeCollection(state);
     nodes.lockMutations();

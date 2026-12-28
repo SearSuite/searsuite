@@ -11,11 +11,14 @@ export class BoardDocView extends BoardView {
   /** Host-owned resource resolution and editor adapter configuration. */
   public static readonly optionsSymbol = Symbol.for('BoardDocView.Options');
 
-  public constructor(@Inject(BoardDocView.optionsSymbol) private readonly options: EmbeddedDocViewOptions) {
+  readonly #options: EmbeddedDocViewOptions;
+
+  public constructor(@Inject(BoardDocView.optionsSymbol) options: EmbeddedDocViewOptions) {
     super(new PluginKey('BoardDocView'));
+    this.#options = options;
   }
 
   public registerEmbeddedViews(): readonly EmbeddedEditorViewFactory[] {
-    return [createEmbeddedDocViewFactory(this.options)];
+    return [createEmbeddedDocViewFactory(this.#options)];
   }
 }

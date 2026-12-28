@@ -14,11 +14,14 @@ export class BoardSheetView extends BoardView {
   /** Host-owned resource resolution and editor adapter configuration. */
   public static readonly optionsSymbol = Symbol.for('BoardSheetView.Options');
 
-  public constructor(@Inject(BoardSheetView.optionsSymbol) private readonly options: EmbeddedSheetViewOptions) {
+  readonly #options: EmbeddedSheetViewOptions;
+
+  public constructor(@Inject(BoardSheetView.optionsSymbol) options: EmbeddedSheetViewOptions) {
     super(new PluginKey('BoardSheetView'));
+    this.#options = options;
   }
 
   public registerEmbeddedViews(): readonly EmbeddedEditorViewFactory[] {
-    return [createEmbeddedSheetViewFactory(this.options)];
+    return [createEmbeddedSheetViewFactory(this.#options)];
   }
 }

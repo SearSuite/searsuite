@@ -1,8 +1,9 @@
+import { defineCommand } from '@searsuite/sear-foundation-common';
+import { createTestChannel } from './createTestChannel';
 import { ReadDocBlockInteractionQuery } from '@searsuite/sear-assembly-doc';
 import { createHeadlessBoardEditor, createHeadlessDocEditor } from '../src';
 import {
   AddBoardNodeCommand,
-  ApplyBoardOperationsCommand,
   BoardChangesObservation,
   type BoardChangesEvent,
   BoardDocumentObservation,
@@ -79,8 +80,10 @@ describe('Headless Board composition', () => {
       height: 200,
       zIndex: 0,
     };
-    const left = createHeadlessBoardEditor({ documentState: { nodes: [node] } });
-    const right = createHeadlessBoardEditor({ documentState: { nodes: [node] } });
+    const leftChannel = createTestChannel('board.nodes');
+    const left = createHeadlessBoardEditor({ collaboration: leftChannel, documentState: { nodes: [node] } });
+    const rightChannel = createTestChannel('board.nodes');
+    const right = createHeadlessBoardEditor({ collaboration: rightChannel, documentState: { nodes: [node] } });
     const leftEvents: BoardChangesEvent[] = [];
     const rightEvents: BoardChangesEvent[] = [];
     left.observations.subscribe(BoardChangesObservation, (event) => leftEvents.push(event));
@@ -97,8 +100,8 @@ describe('Headless Board composition', () => {
       OTTransformPriority.LEFT,
     );
     const encoded = registry.encode(BoardTransactionOT, pair.right);
-    left.commands.run(ApplyBoardOperationsCommand, BoardTransactionOT.decode(encoded));
-    right.commands.run(ApplyBoardOperationsCommand, pair.left);
+    leftChannel.receive(BoardTransactionOT.decode(encoded));
+    rightChannel.receive(pair.left);
     const expected = { nodes: [{ ...node, x: -50, width: 500 }] };
     expect(left.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(expected);
     expect(right.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(expected);
@@ -106,14 +109,28 @@ describe('Headless Board composition', () => {
     const current = expected.nodes[0]!;
     const valid = createUpdateBoardNodeOTOperation(current, { y: 200 });
     const stale = createUpdateBoardNodeOTOperation(current, { x: 900 });
-    expect(() => left.commands.run(ApplyBoardOperationsCommand, [valid, stale])).toThrow(/previous node/);
+    expect(() => leftChannel.receive([valid, stale])).toThrow(/previous node/);
     expect(leftEvents).toHaveLength(2);
     expect(left.queries.run(ReadBoardDocumentQuery, undefined)).toEqual(expected);
-    left.commands.run(ApplyBoardOperationsCommand, []);
+    leftChannel.receive([]);
     expect(leftEvents).toHaveLength(2);
-    left.commands.run(ApplyBoardOperationsCommand, BoardOT.invert(pair.right));
+    leftChannel.receive(BoardOT.invert(pair.right));
     expect(left.queries.run(ReadBoardNodeQuery, node.id)).toEqual({ ...node, x: -50 });
+    for (const channel of [leftChannel, rightChannel]) {
+      expect(channel.registerContributor).toHaveBeenCalledWith(
+        expect.objectContaining({ ownerId: 'board.nodes', definition: BoardTransactionOT }),
+      );
+      expect(channel.submitLocal).toHaveBeenCalledTimes(1);
+      expect(channel.submitLocal).toHaveBeenCalledWith('board.nodes', expect.any(Array));
+    }
+    expect(left.commands.has('board.operations.apply')).toBe(false);
+    expect(() => leftChannel.receive([{ p: [] }])).toThrow();
+    expect(() => left.commands.run(defineCommand<'board', number, void>('board.collaboration.receive'), 1)).toThrow(
+      /pending/,
+    );
+    expect(() => leftChannel.receive([], 'unknown')).toThrow(/owner/);
     left.destroy();
+    expect(() => leftChannel.receive([])).toThrow(/detached/);
     right.destroy();
   });
 
@@ -129,7 +146,11 @@ describe('Headless Board composition', () => {
       zIndex: 0,
     };
     const second = { ...first, id: 'b', x: 100 };
-    const editor = createHeadlessBoardEditor({ documentState: { nodes: [first, second] } });
+    const editorChannel = createTestChannel('board.nodes');
+    const editor = createHeadlessBoardEditor({
+      collaboration: editorChannel,
+      documentState: { nodes: [first, second] },
+    });
     const changes = jest.fn();
     editor.observations.subscribe(BoardChangesObservation, changes);
     expect(() =>
@@ -153,7 +174,7 @@ describe('Headless Board composition', () => {
     expect(changes).toHaveBeenCalledTimes(1);
     const operations = changes.mock.calls[0]![0].operations;
     expect(operations).toHaveLength(2);
-    editor.commands.run(ApplyBoardOperationsCommand, BoardOT.invert(operations));
+    editorChannel.receive(BoardOT.invert(operations));
     expect(editor.queries.run(ReadBoardDocumentQuery, undefined)).toEqual({ nodes: [first, second] });
     editor.destroy();
   });
@@ -169,7 +190,9 @@ describe('Headless Board composition', () => {
       type: 'board',
       attrs: { resourceId: 'board-1' },
     });
-    expect(editor.queries.run(ReadDocBlockInteractionQuery, 0)?.actions.map((action) => action.label)).toContain('Duplicate');
+    expect(editor.queries.run(ReadDocBlockInteractionQuery, 0)?.actions.map((action) => action.label)).toContain(
+      'Duplicate',
+    );
     editor.destroy();
   });
 });

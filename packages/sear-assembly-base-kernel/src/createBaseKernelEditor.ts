@@ -1,0 +1,52 @@
+import {
+  type BusinessOptions,
+  type BusinessEditor,
+  createBusinessEditor,
+  prepareBusinessKernel,
+} from '@searsuite/sear-assembly-editor-kernel';
+import {
+  BaseDocumentPlugin,
+  CaptureBaseSessionStateCommand,
+  type BasePlugin,
+  type BasePluginRuntime,
+} from '@searsuite/sear-assembly-base';
+import { type BaseSnapshot } from '@searsuite/sear-domain-base';
+import { BaseCommandBus } from '@searsuite/sear-assembly-commands';
+import type { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { type Container } from '@searsuite/sear-foundation-di';
+import { BaseKernel } from './BaseKernel';
+
+export type BaseEditor = BusinessEditor<BaseCommandBus>;
+export interface BaseKernelConfiguration extends BusinessOptions<BaseCommandBus, BasePlugin<unknown>> {
+  readonly documentState: BaseSnapshot;
+}
+
+/** Shared business composition, with lifecycle phases also used by visual assemblies. */
+export function prepareBaseKernel(
+  container: Container,
+  lifecycle: EditorLifecycleStack,
+  options: BaseKernelConfiguration,
+) {
+  return prepareBusinessKernel<'base', BaseCommandBus, BasePluginRuntime, BasePlugin<unknown>, BaseKernel>(
+    container,
+    lifecycle,
+    options,
+    {
+      family: 'Base',
+      Commands: BaseCommandBus,
+      KernelType: BaseKernel,
+      documentKey: BaseDocumentPlugin.symbol,
+      createDocument: () => new BaseDocumentPlugin(options.documentState),
+      capture: CaptureBaseSessionStateCommand,
+      extend: (runtime) => runtime,
+    },
+  );
+}
+
+/** Creates Base business state independently of all rendering and native input. */
+export function createBaseKernelEditor(options: BaseKernelConfiguration): BaseEditor {
+  return createBusinessEditor(
+    (container, lifecycle) => prepareBaseKernel(container, lifecycle, options),
+    options.onCreated,
+  );
+}

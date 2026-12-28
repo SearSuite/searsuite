@@ -1,5 +1,4 @@
 import {
-  BoardTransactionOT,
   type BoardOTOperation,
   createAddBoardNodeOTOperation,
   createRemoveBoardNodeOTOperation,
@@ -9,7 +8,6 @@ import { createTransaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin } fro
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
   AddBoardNodeCommand,
-  ApplyBoardOperationsCommand,
   BoardChangesObservation,
   BoardDocumentObservation,
   ReadBoardDocumentQuery,
@@ -54,13 +52,6 @@ export function registerBoardNodeContributions(nodes: BoardNodesPlugin, host: Bo
   }
   commands.register(UpdateBoardNodeCommand, (update) => updatePlacements([update]));
   commands.register(UpdateBoardNodesCommand, updatePlacements);
-  commands.register(ApplyBoardOperationsCommand, (operations) => {
-    host.commit(
-      createTransaction(nodes.key, BoardTransactionOT.decode(operations), {
-        [TRANSACTION_ORIGIN_META_KEY]: TransactionOrigin.Remote,
-      }),
-    );
-  });
   queries.register(ReadBoardDocumentQuery, () => nodes.getState().snapshot());
   queries.register(ReadBoardNodeQuery, (id) => nodes.getState().get(id));
   queries.register(ReadBoardResourceQuery, (id) => {

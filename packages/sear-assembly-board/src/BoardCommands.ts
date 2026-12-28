@@ -18,10 +18,6 @@ export const UpdateBoardNodeCommand = defineCommand<'board', UpdateBoardNodeInpu
 export const UpdateBoardNodesCommand = defineCommand<'board', readonly UpdateBoardNodeInput[], void>(
   'board.nodes.update',
 );
-/** Applies an already rebased remote operation batch atomically. */
-export const ApplyBoardOperationsCommand = defineCommand<'board', readonly BoardOTOperation[], void>(
-  'board.operations.apply',
-);
 export const ReadBoardDocumentQuery = defineQuery<void, BoardDocumentState>('board.readDocument');
 /** Reads the source resource of one placement using the injected storage reader. */
 export const ReadBoardResourceQuery = defineQuery<string, unknown>('board.resource.read');

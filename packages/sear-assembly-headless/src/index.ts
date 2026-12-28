@@ -24,4 +24,10 @@ export {
   type HeadlessDocEditorOptions,
 } from './createHeadlessDocEditor';
 
+export {
+  createHeadlessBaseEditor,
+  type HeadlessBaseEditor,
+  type HeadlessBaseEditorOptions,
+} from './createHeadlessBaseEditor';
 export { createHeadlessBoardEditor, type HeadlessBoardEditor, type HeadlessBoardEditorOptions } from './createHeadlessBoardEditor';
+export type {EditorCollaborationChannel} from '@searsuite/sear-assembly-base-kernel';

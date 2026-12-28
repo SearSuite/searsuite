@@ -21,7 +21,6 @@ import {
 import {
   AddBoardNodeCommand,
   BoardChangesObservation,
-  ApplyBoardOperationsCommand,
   ReadBoardDocumentQuery,
   RemoveBoardNodeCommand,
   UpdateBoardNodeCommand,
@@ -152,16 +151,29 @@ describe('Board visual composition', () => {
       height: 60,
       zIndex: 0,
     };
+    const attachRemoteApplier = jest.fn(
+      (
+          _apply: (batch: {
+            ownerId: string;
+            operations: readonly ReturnType<typeof createBoardNodeOTOperation>[];
+            serverRevision: number;
+          }) => void,
+        ) =>
+        () => {},
+    );
     const editor = createBoardEditor({
+      collaboration: { registerContributor: jest.fn(), submitLocal: jest.fn(), attachRemoteApplier },
       adapters: fixtureAdapters([{ type: BoardNodeType.Doc, mount }]),
       documentState: { nodes: [node] },
       viewport: { width: 100, height: 100, rasterScale: 1 },
       viewExtensions: [FixtureResourceView],
     });
     expect(mount).toHaveBeenCalledTimes(1);
-    editor.commands.run(ApplyBoardOperationsCommand, [
-      createBoardNodeOTOperation(node.id, { ...node, resourceId: 'replacement' }, node),
-    ]);
+    attachRemoteApplier.mock.calls[0]![0]({
+      ownerId: 'board.nodes',
+      serverRevision: 1,
+      operations: [createBoardNodeOTOperation(node.id, { ...node, resourceId: 'replacement' }, node)],
+    });
     expect(destroyOriginal).toHaveBeenCalledTimes(1);
     expect(mount).toHaveBeenCalledTimes(2);
     editor.destroy();
@@ -501,7 +513,8 @@ describe('Board placement interaction composition', () => {
     const { editor, container } = setup();
     try {
       const view = container.resolve<BoardSelectionView>(BoardSelectionView.symbol);
-      const start = { x: 40, y: 40 }, end = { x: 80, y: 70 };
+      const start = { x: 40, y: 40 },
+        end = { x: 80, y: 70 };
       editor.commands.run(BeginBoardGestureCommand, { view: start, targetId: 'd' });
       editor.commands.run(UpdateBoardGestureCommand, { view: end });
       expect(view.projectPlacement(doc)).toMatchObject({ x: 60, y: 60 });

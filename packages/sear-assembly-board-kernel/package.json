@@ -24,6 +24,7 @@
     "@searsuite/sear-assembly-board": "workspace:*",
     "@searsuite/sear-assembly-commands": "workspace:*",
     "@searsuite/sear-assembly-config": "workspace:*",
+    "@searsuite/sear-assembly-editor-kernel": "workspace:*",
     "@searsuite/sear-assembly-plugin": "workspace:*",
     "@searsuite/sear-domain-board": "workspace:*",
     "@searsuite/sear-domain-ot": "workspace:*",
