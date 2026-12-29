@@ -1,3 +1,4 @@
+import { applyClip } from './applyClip';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { RenderContext } from '@searsuite/sear-render-context';
 
@@ -103,23 +104,7 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
 
     context.save();
 
-    if (clipRegion) {
-      if (Array.isArray(clipRegion)) {
-        if (clipRegion.length >= 3) {
-          context.beginPath();
-          context.moveTo(clipRegion[0][0], clipRegion[0][1]);
-          for (let i = 1; i < clipRegion.length; i++) {
-            context.lineTo(clipRegion[i][0], clipRegion[i][1]);
-          }
-          context.closePath();
-          context.clip();
-        }
-      } else {
-        context.beginPath();
-        context.rect(clipRegion.x, clipRegion.y, clipRegion.width, clipRegion.height);
-        context.clip();
-      }
-    }
+    applyClip(context, clipRegion);
     if (this.properties.textOverflowWidth !== undefined) {
       context.beginPath();
       context.rect(x, y, this.properties.textOverflowWidth, height);

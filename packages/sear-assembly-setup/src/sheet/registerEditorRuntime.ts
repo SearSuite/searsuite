@@ -23,7 +23,7 @@ import {
 } from '@searsuite/sear-render-registry';
 
 import { PluginManager, SearFormulaBar, SearToolbar } from '@searsuite/sear-assembly-plugin';
-import { RenderContextTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
+import { PortableTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
 import { ScrollManager, Scroller, type ScrollPublisher } from '@searsuite/sear-render-scroll';
 import {
   DirtyRenderStrategy,
@@ -86,7 +86,7 @@ export function registerEditorRuntime(
   container.registerInstance(RenderContext.symbol, renderContext);
   container.registerInstance(RenderContext.offScreenSymbol, offScreenRenderContext);
   container.registerInstance(RenderContext.hitSymbol, hitRenderContext);
-  const textShaper = adapters.createTextShaper?.(renderContext) ?? new RenderContextTextShaper(renderContext);
+  const textShaper = adapters.createTextShaper?.(renderContext) ?? new PortableTextShaper(renderContext);
   container.registerInstance(TextShaper.symbol, textShaper);
   container.registerInstance(NodeFactory.symbol, new SheetNodeFactory());
   const rendererRegistry = new SheetRendererRegistry<CellProperties>();

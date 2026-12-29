@@ -2,7 +2,7 @@ import { EmbeddedEditorViewRegistry, HeadlessRenderContext } from '../src';
 
 describe('EmbeddedEditorViewRegistry', () => {
   it('registers and disposes resource factories independently and rejects duplicate ownership', () => {
-    const mount = jest.fn(() => ({ render: jest.fn(), destroy: jest.fn() }));
+    const mount = jest.fn(() => ({ prepare: jest.fn(), destroy: jest.fn() }));
     const factory = { type: 'doc', mount };
     const registry = new EmbeddedEditorViewRegistry();
     const removed = jest.fn();

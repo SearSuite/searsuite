@@ -6,11 +6,11 @@
 export { BaseCommandBus } from '@searsuite/sear-assembly-commands';
 export { BaseKernel } from './BaseKernel';
 export {
-  createBaseKernelEditor,
+  createBaseBook,
   prepareBaseKernel,
-  type BaseEditor,
+  type BaseBook,
   type BaseKernelConfiguration,
-} from './createBaseKernelEditor';
+} from './createBaseBook';
 export type { EditorCollaborationChannel } from '@searsuite/sear-assembly-editor-kernel';
 
 export { BaseFormulaPlugin } from './BaseFormulaPlugin';

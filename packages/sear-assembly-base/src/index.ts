@@ -14,3 +14,5 @@ export { BaseFieldRegistry, type BaseFieldDefinition, type BaseFieldReadContext 
 export { baseFieldPlugins } from './baseFieldPlugins';
 export { createBaseFieldPlugin } from './createBaseFieldPlugin';
 export { createBaseContributionPlugin } from './createBaseContributionPlugin';
+export * from './BaseNavigation';
+export { BaseBookNavigationPlugin } from './BaseBookNavigationPlugin';

@@ -10,12 +10,12 @@ export { Input } from './Input';
 export { TextInput } from './TextInput';
 export { type TextInputHandlers } from './TextInputEvent';
 
-export { HeadlessTextInput } from './HeadlessTextInput';
+export { HeadlessTextInput } from './headless/HeadlessTextInput';
 
 export { KeyboardRouter, type KeyboardRouterHandlers } from './KeyboardRouter';
-export { HeadlessKeyboardRouter } from './HeadlessKeyboardRouter';
+export { HeadlessKeyboardRouter } from './headless/HeadlessKeyboardRouter';
 
 export { PointerCapture, type PointerCaptureHandlers, type PointerCapturePoint } from './PointerCapture';
-export { HeadlessPointerCapture } from './HeadlessPointerCapture';
+export { HeadlessPointerCapture } from './headless/HeadlessPointerCapture';
 
 export { type TextClipboardHandlers, type TextClipboardWritePlan } from './TextClipboardHandlers';

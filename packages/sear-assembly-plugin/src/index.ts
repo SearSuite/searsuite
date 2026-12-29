@@ -159,7 +159,7 @@
 export { cloneSessionStateValue } from './cloneSessionStateValue';
 export { EditorLifecycleError, EditorLifecycleErrorCode } from './EditorLifecycleError';
 export { EditorLifecycleStack } from './EditorLifecycleStack';
-export { HeadlessToolbar } from './HeadlessToolbar';
+export { HeadlessToolbar } from './headless/HeadlessToolbar';
 export {
   Plugin,
   type PluginConfigRegistration,

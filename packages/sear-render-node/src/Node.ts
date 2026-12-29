@@ -30,7 +30,7 @@ export abstract class Node<T extends NodeProperties> extends EventListener<strin
   public sticky: boolean = false;
 
   /** Unique random color key used for hit detection. */
-  public readonly randomColorKey: HitColorKey | null = getRandomColor();
+  public readonly randomColorKey: HitColorKey | null;
 
   /** Stable key used by SceneGraph, DataStorage and spatial indexes. */
   public readonly nodeKey: RenderNodeKey;
@@ -64,6 +64,8 @@ export abstract class Node<T extends NodeProperties> extends EventListener<strin
    */
   constructor(positionRect: PositionRectProps = emptyPositionRect, props: Partial<T> = {}, runtime?: Container) {
     super();
+    // Passive contributions never enter the hit registry, including unmounted children of a layer.
+    this.randomColorKey = props.skipHit ? null : getRandomColor();
     this.nodeKey = props.nodeKey ?? this.randomColorKey ?? `node:${Math.random().toString(36).slice(2)}`;
     this.positionRect = new PositionRect<RenderNodeKey>(
       positionRect.x,

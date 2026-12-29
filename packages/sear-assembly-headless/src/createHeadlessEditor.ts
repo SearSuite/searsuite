@@ -1,25 +1,13 @@
+import { createNodeRuntimeAdapters } from './node/createNodeRuntimeAdapters';
 import { type SheetEditor } from '@searsuite/sear-assembly-commands';
-import {
-  createSheetKernelEditor,
-  type SheetKernelConfiguration,
-  type SheetRuntimeAdapters,
-} from '@searsuite/sear-assembly-sheet-kernel';
+import { createSheetKernelEditor, type SheetKernelConfiguration } from '@searsuite/sear-assembly-sheet-kernel';
 import {
   createWorkbookRuntime,
   type WorkbookEditor,
   type WorkbookRuntimeConfiguration,
 } from '@searsuite/sear-assembly-workbook-kernel';
-import {
-  IFormulaDateSystemProvider,
-  IFormulaIterationSettingsProvider,
-  type FormulaDateSystem,
-  type FormulaIterationSettings,
-} from '@searsuite/sear-domain-formula-engine';
-import { NodePlatform, NodeWebServiceClient } from '@searsuite/sear-node-adapters';
+import { type FormulaDateSystem, type FormulaIterationSettings } from '@searsuite/sear-domain-formula-engine';
 import { type CollabTransport } from '@searsuite/sear-plugin-collab';
-import { createHeadlessFunctionRegistry } from './HeadlessFunctionRegistry';
-import { NodeXmlDocumentParser } from './NodeXmlDocumentParser';
-import { NodeXmlXPathEngine } from './NodeXmlXPathEngine';
 
 /** Node-owned clock and calculation settings shared by Sheet and Workbook hosts. */
 export interface HeadlessCalculationOptions {
@@ -68,26 +56,4 @@ export function createHeadlessWorkbookEditor(options: HeadlessWorkbookEditorOpti
       ...(collabTransport ? { collabTransport } : {}),
     }),
   });
-}
-
-function createNodeRuntimeAdapters(options: HeadlessHostOptions): SheetRuntimeAdapters {
-  class ClockedNodePlatform extends NodePlatform {
-    public override currentDateTime(): number {
-      return options.currentDateTime?.() ?? super.currentDateTime();
-    }
-  }
-  return {
-    platform: options.currentDateTime ? ClockedNodePlatform : NodePlatform,
-    ...(options.collabTransport ? { collabTransport: options.collabTransport } : {}),
-    createFunctionRegistry: createHeadlessFunctionRegistry,
-    xmlDocumentParser: NodeXmlDocumentParser,
-    xmlXPathEngine: NodeXmlXPathEngine,
-    webServiceClient: NodeWebServiceClient,
-    registerEnvironment(container) {
-      if (options.dateSystem !== undefined)
-        container.registerInstance(IFormulaDateSystemProvider.symbol, { getDateSystem: () => options.dateSystem });
-      if (options.iteration !== undefined)
-        container.registerInstance(IFormulaIterationSettingsProvider.symbol, { getSettings: () => options.iteration });
-    },
-  };
 }

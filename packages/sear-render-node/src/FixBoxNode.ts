@@ -1,6 +1,7 @@
+import { applyClip } from './applyClip';
 import { type ClipRegion } from './Node';
 import { RenderNode } from './RenderNode';
-import { RenderContext } from '@searsuite/sear-render-context';
+import { appendRoundedRectPath, RenderContext } from '@searsuite/sear-render-context';
 
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { NodeProperties } from './types';
@@ -15,22 +16,15 @@ export class FixBoxNode<T extends NodeProperties> extends RenderNode<T> {
    */
   public drawScene(context: RenderContext, clipRegion?: ClipRegion): void {
     context.save();
-    if (clipRegion) {
-      if (Array.isArray(clipRegion)) {
-        if (clipRegion.length >= 3) {
-          context.beginPath();
-          context.moveTo(clipRegion[0][0], clipRegion[0][1]);
-          for (let i = 1; i < clipRegion.length; i++) {
-            context.lineTo(clipRegion[i][0], clipRegion[i][1]);
-          }
-          context.closePath();
-          context.clip();
-        }
-      } else {
-        context.beginPath();
-        context.rect(clipRegion.x, clipRegion.y, clipRegion.width, clipRegion.height);
-        context.clip();
-      }
+    applyClip(context, clipRegion);
+
+    if (this.properties.cornerRadius && this.fill && !this.strokeWidth) {
+      context.beginPath();
+      appendRoundedRectPath(context, this.positionRect, this.properties.cornerRadius[0]);
+      context.setFillStyle(this.fill);
+      context.fill();
+      context.restore();
+      return;
     }
 
     if (this.properties.borderEdges) {
@@ -61,7 +55,7 @@ export class FixBoxNode<T extends NodeProperties> extends RenderNode<T> {
       context.fill();
     }
     // Pixel-align odd-width strokes (1,3,...) on half-pixels; keep even widths on integer pixels.
-    const offset = strokeInside ? paintWidth / 2 : lineWidth > 0 && lineWidth % 2 === 1 ? 0.5 : 0;
+    const offset = strokeInside ? paintWidth / 2 : !this.properties.exactStroke && lineWidth > 0 && lineWidth % 2 === 1 ? 0.5 : 0;
     context.beginPath();
     context.rect(this.x + offset, this.y + offset, this.width - 2 * offset, this.height - 2 * offset);
 

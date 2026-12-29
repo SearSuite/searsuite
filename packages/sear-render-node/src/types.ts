@@ -84,6 +84,8 @@ export type NodeProperties = {
   borderWidthInViewUnits?: boolean | undefined;
   /** Keeps a rectangular stroke fully inside the node's bounds. */
   strokeInside?: boolean | undefined;
+  /** Preserve exact world-space bounds instead of snapping odd line widths. */
+  exactStroke?: boolean | undefined;
   lineDash?: number[] | undefined;
   cornerRadius?: [number, number, number, number] | undefined;
   horizontalAlign?: SheetHorizontalAlignment | undefined;
@@ -96,7 +98,7 @@ export type NodeProperties = {
   semanticRole?: string | undefined;
 
   /**
-   * Optional world-coordinate clip applied by OverlayRenderStrategy.
+   * Optional clip in the logical coordinates of the current viewport or overlay pass.
    * Overlay nodes normally render above sticky UI; this lets a visual stay
    * within a host-defined content region instead (for example, a sheet
    * selection must not draw over row/column headers).

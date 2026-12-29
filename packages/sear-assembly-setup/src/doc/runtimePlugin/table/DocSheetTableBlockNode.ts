@@ -5,7 +5,7 @@ import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type CoordinatePoint, type EventWithOffset, type RenderContext } from '@searsuite/sear-render-context';
-import { applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
+import { drawRenderLayers, type RenderLayer, applyClip, RichTextVisualNode, type ClipRegion } from '@searsuite/sear-render-node';
 import { type DocSheetTableCommandAdapter } from './DocSheetTableCommandAdapter';
 
 /** Places the complete Sheet scene in the document at the measured block origin. */
@@ -45,7 +45,7 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
       context.beginPath();
       context.rect(0, 0, this.width, this.height);
       context.clip();
-      this.adapter.getView().paint(context, { x, y, width, height });
+      drawRenderLayers(context, this.adapter.getView().renderContent({ x, y, width, height }));
     } finally {
       context.restore();
     }
@@ -151,18 +151,16 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
     return this.#view?.editing.readSelectedText() ?? null;
   }
 
-  /** Paints transient Sheet interaction in the table's own coordinate space. */
-  public paintInteraction(context: RenderContext, active: boolean): void {
-    this.#view?.paintViews(context, active);
-    context.save();
-    try {
-      context.beginPath();
-      context.rect(0, 0, this.width, this.height);
-      context.clip();
-      if (active && this.isEditing()) this.#view?.editing.paint(context);
-      else if (this.#view?.selection.hasSelection()) this.#view.selection.paint(context);
-    } finally {
-      context.restore();
+  /** Projects interaction in local coordinates, clipping selection and editing to the table. */
+  public interactionLayers(active: boolean): RenderLayer[] {
+    const view = this.#view;
+    if (!view) return [];
+    const layers = view.renderViews(active);
+    if (active && this.isEditing()) layers.push(...view.editing.render());
+    else if (view.selection.hasSelection()) {
+      const clip = { x: 0, y: 0, width: this.width, height: this.height };
+      for (const layer of view.selection.render()) layers.push({ ...layer, clip });
     }
+    return layers;
   }
 }

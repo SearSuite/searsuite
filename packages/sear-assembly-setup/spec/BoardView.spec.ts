@@ -34,7 +34,7 @@ import { ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { defineQuery, type BoardCommandBus, type QueryRegistry } from '@searsuite/sear-assembly-commands';
 import { createBoardNodeOTOperation } from '@searsuite/sear-domain-ot';
 import { BoardNodeType } from '@searsuite/sear-domain-board';
-import { type NodeProperties } from '@searsuite/sear-render-node';
+import { CircleNode, DotGridNode, FixBoxNode, RectOutlineNode, RenderNode, type NodeProperties } from '@searsuite/sear-render-node';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
 import * as embeddedFactories from '../src/embedded/createEmbeddedEditorViews';
 import { EmbeddedEditorViewRegistry, HeadlessRenderContext } from '@searsuite/sear-render-context';
@@ -69,7 +69,7 @@ describe('Board visual composition', () => {
   it('culls, retains and disposes child views with shared committed state', () => {
     const render = jest.fn(),
       destroy = jest.fn();
-    const mount = jest.fn(() => ({ render, destroy }));
+    const mount = jest.fn(() => ({ prepare: render, destroy }));
     const editor = createBoardEditor({
       adapters: fixtureAdapters([{ type: BoardNodeType.Doc, mount }]),
       documentState: { nodes: [] },
@@ -116,7 +116,7 @@ describe('Board visual composition', () => {
     };
     const editor = createBoardEditor({
       adapters: {
-        ...fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]),
+        ...fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ prepare: render, destroy: jest.fn() }) }]),
         createRenderContext: () => context,
       },
       documentState: { nodes: [node] },
@@ -138,7 +138,7 @@ describe('Board visual composition', () => {
     const destroyOriginal = jest.fn();
     const destroyReplacement = jest.fn();
     const mount = jest.fn(({ reference }: { reference: { resourceId: string } }) => ({
-      render: jest.fn(),
+      prepare: jest.fn(),
       destroy: reference.resourceId === 'original' ? destroyOriginal : destroyReplacement,
     }));
     const node = {
@@ -181,7 +181,7 @@ describe('Board visual composition', () => {
   });
 
   it('rejects cycles before invoking a resource factory', () => {
-    const mount = jest.fn(() => ({ render: jest.fn(), destroy: jest.fn() }));
+    const mount = jest.fn(() => ({ prepare: jest.fn(), destroy: jest.fn() }));
     const registry = new EmbeddedEditorViewRegistry([{ type: 'board', mount }]);
     const reference = { type: 'board', resourceId: 'b' };
     expect(() =>
@@ -235,6 +235,20 @@ class SampleBoardView extends BoardView {
 }
 
 describe('Board presentation extensions', () => {
+  it('projects a retained background and dot lattice without acquiring a drawing surface', () => {
+    const view = new BoardGridView();
+    const camera = { x: -10, y: 5, zoom: 2 };
+    const frame = { camera, viewport: { width: 320, height: 200, rasterScale: 1 } };
+    const nodes = view.renderBackground(frame);
+    expect(nodes[0]).toBeInstanceOf(FixBoxNode);
+    expect(nodes[1]).toBeInstanceOf(DotGridNode);
+    expect(nodes[1].positionRect).toMatchObject({ width: 160, height: 100 });
+    expect(view.renderBackground(frame)).toBe(nodes);
+    const next = view.renderBackground({ ...frame, camera: { ...camera, x: 2 } });
+    expect(next[1]).not.toBe(nodes[1]);
+    expect(next[1].nodeKey).toBe(nodes[1].nodeKey);
+  });
+
   it('selects the grid and third-party view independently, paints every frame and disposes input', () => {
     lifecycleCalls.length = 0;
     const context = new HeadlessRenderContext();
@@ -316,8 +330,8 @@ class RemoveResourceView extends BoardView {
 
 describe('Board resource plugins', () => {
   it('independently selects Doc and Sheet resources, retains unsupported placements and releases removed views', () => {
-    const docMount = jest.fn(() => ({ render: jest.fn(), destroy: docDestroy }));
-    const sheetMount = jest.fn(() => ({ render: jest.fn(), destroy: sheetDestroy }));
+    const docMount = jest.fn(() => ({ prepare: jest.fn(), destroy: docDestroy }));
+    const sheetMount = jest.fn(() => ({ prepare: jest.fn(), destroy: sheetDestroy }));
     const docDestroy = jest.fn(),
       sheetDestroy = jest.fn();
     const mockDocOptions = { resolve: jest.fn(), adapters: jest.fn() };
@@ -394,7 +408,7 @@ describe('Board placement interaction composition', () => {
   function setup(views = [FixtureResourceView, BoardSelectionView], context = new HeadlessRenderContext()) {
     const render = jest.fn();
     let container!: Container;
-    const adapters = fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ render, destroy: jest.fn() }) }]);
+    const adapters = fixtureAdapters([{ type: BoardNodeType.Doc, mount: () => ({ prepare: render, destroy: jest.fn() }) }]);
     const editor = createBoardEditor({
       adapters: {
         ...adapters,
@@ -410,6 +424,25 @@ describe('Board placement interaction composition', () => {
     });
     return { editor, render, container };
   }
+
+  it('keeps marquee, selection and controls out of the spatial hit tree', () => {
+    const spy = jest.spyOn(BoardSelectionView.prototype, 'renderOverlay');
+    const { editor } = setup();
+    try {
+      editor.commands.run(SetBoardSelectionCommand, ['d', 's']);
+      const nodes = spy.mock.results.at(-1)!.value;
+      expect(nodes[0]).toBeInstanceOf(RectOutlineNode);
+      expect(nodes.slice(1).every((node: RenderNode<NodeProperties>) => node instanceof CircleNode)).toBe(true);
+      expect(nodes).toHaveLength(5);
+      expect(nodes.every((node: RenderNode<NodeProperties>) => node.properties.skipHit && !node.parentKey)).toBe(true);
+      editor.commands.run(BeginBoardGestureCommand, { view: { x: 350, y: 310 } });
+      editor.commands.run(UpdateBoardGestureCommand, { view: { x: 365, y: 330 } });
+      expect(spy.mock.results.at(-1)!.value).toEqual([expect.any(FixBoxNode)]);
+    } finally {
+      editor.destroy();
+      spy.mockRestore();
+    }
+  });
 
   it('paints outlines only for multiple selected placements using their current projected bounds', () => {
     const context = new HeadlessRenderContext();

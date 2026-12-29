@@ -4,7 +4,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
 import { HexColor } from '@searsuite/sear-foundation-utils';
-import { Node, NodeProperties, RichTextVisualNode, type RichTextSelectionRect, RichTextSelectionNode } from '@searsuite/sear-render-node';
+import { resolveOverlayClip, Node, NodeProperties, RichTextVisualNode, type RichTextSelectionRect, RichTextSelectionNode } from '@searsuite/sear-render-node';
 
 import { RenderStrategy } from './RenderStrategy';
 
@@ -47,13 +47,12 @@ export class OverlayRenderStrategy<
     try {
       this.renderContext.setTransform(1, 0, 0, 1, -x, -y);
       for (const overlayNode of overlayNodes) {
-        const clip = overlayNode.properties.overlayClipRect;
         this.renderContext.beginNodeSemantics({
           owner: overlayNode.properties.semanticOwner,
           role: overlayNode.properties.semanticRole,
         });
         try {
-          const overlayClip = clip ? new PositionRect<HexColor>(clip.x, clip.y, clip.width, clip.height) : visibleRect;
+          const overlayClip = resolveOverlayClip(overlayNode.properties) ?? visibleRect;
           if (isRichTextSelection(overlayNode)) {
             const rects = overlayNode.getSelectionRects();
             let gaps: readonly PositionRectProps[] | undefined;

@@ -1,3 +1,9 @@
+/**
+ * Operational-transformation primitives for matrices, rectangles, rich documents, Board placements and Base tables.
+ *
+ * @packageDocumentation
+ */
+
 export {
   createBaseFieldOTOperations,
   createBaseTableOTOperations,
@@ -15,12 +21,6 @@ export {
   isBaseTableOTOperation,
   type BaseTableOTOperation,
 } from './BaseTableOTOperation';
-/**
- * Operational-transformation primitives for matrices, rectangles, rich documents, and Board placements.
- *
- * @packageDocumentation
- */
-
 import { MatrixOTActionName } from './MatrixOTActionName';
 import { type MatrixOTOperation } from './MatrixOTOperation';
 import { UpdateRectOTOperation, RectOTActionName } from './RectOT';

@@ -15,7 +15,7 @@ import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters'
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import { HeadlessEventRegistrar } from '@searsuite/sear-render-event-engine';
 import { HeadlessKeyboardRouter, HeadlessPointerCapture, HeadlessTextInput } from '@searsuite/sear-render-input';
-import { Tree } from '@searsuite/sear-render-node';
+import { Tree, RectOutlineNode, ViewportOverlayNode } from '@searsuite/sear-render-node';
 import { createDocEditor } from '../src/doc/createDocEditor';
 import { DocDebugOverlayView } from '../src/doc/runtimePlugin/debugOverlay/DocDebugOverlayView';
 
@@ -191,6 +191,11 @@ describe('DocDebugOverlayView', () => {
     });
 
     const [node] = plugin.render() ?? [];
+    expect(node).toBeInstanceOf(ViewportOverlayNode);
+    const outlines = (node as ViewportOverlayNode).layers[0].nodes;
+    expect(outlines).toHaveLength(7);
+    expect(outlines.every((item) => item instanceof RectOutlineNode)).toBe(true);
+    expect(new Set(outlines.map((item) => item.nodeKey)).size).toBe(7);
     const context = new RecordingDebugRenderContext();
     node.drawScene(context);
 

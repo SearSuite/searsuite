@@ -8,7 +8,7 @@ import {
   type RichTextRenderLine,
 } from './RichTextRenderNodeTypes';
 import { RichTextLineRenderer } from './RichTextLinePainter';
-import { applyClip } from './RichTextRenderNodeUtils';
+import { applyClip } from './applyClip';
 import { RichTextVisualNode } from './RichTextVisualNode';
 import { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
 import { paintGridBorderStroke } from './GridBorderStroke';

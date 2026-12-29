@@ -13,7 +13,7 @@ export {
   type SheetApplyRemoteOperationsInput,
 } from './SheetCollabCommands';
 export { CollabTransport, type CollaborationTransportConnectOptions } from './CollabTransport';
-export { HeadlessCollabTransport } from './HeadlessCollabTransport';
+export { HeadlessCollabTransport } from './headless/HeadlessCollabTransport';
 export {
   CollaborationChannel,
   CollaborationChannelBinding,

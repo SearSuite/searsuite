@@ -1,6 +1,6 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { CursorEngine } from './CursorEngine';
-import { CursorToken } from './CursorToken';
+import { CursorEngine } from '../CursorEngine';
+import { CursorToken } from '../CursorToken';
 
 /** Cursor adapter for environments that have no visible pointer. */
 @Injectable()

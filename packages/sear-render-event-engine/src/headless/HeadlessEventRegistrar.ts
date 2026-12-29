@@ -1,5 +1,5 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { EventRegistrar } from './EventRegistrar';
+import { EventRegistrar } from '../EventRegistrar';
 
 /** Event registrar for hosts without a native event source. */
 @Injectable()

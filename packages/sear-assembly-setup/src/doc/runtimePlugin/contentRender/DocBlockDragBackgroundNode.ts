@@ -1,6 +1,6 @@
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { appendRoundedRectPath, paintRoundedRectShadow, type RenderContext, type RoundedRectShadow } from '@searsuite/sear-render-context';
-import { applyClip, Node, type ClipRegion, type NodeProperties } from '@searsuite/sear-render-node';
+import { applyClip, RenderNode, type ClipRegion, type NodeProperties } from '@searsuite/sear-render-node';
 
 const cornerRadius = 8;
 const cardPadding = 4;
@@ -8,7 +8,7 @@ const blurRadius = 9;
 const shadowOffsetY = 2;
 
 /** Paints the floating block's white backing and shadow below its content. */
-export class DocBlockDragBackgroundNode extends Node<NodeProperties> {
+export class DocBlockDragBackgroundNode extends RenderNode<NodeProperties> {
   readonly #outset: number;
   readonly #shadow: RoundedRectShadow;
 

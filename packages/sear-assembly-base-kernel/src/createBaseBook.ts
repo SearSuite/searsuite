@@ -7,6 +7,7 @@ import {
   prepareBusinessKernel,
 } from '@searsuite/sear-assembly-editor-kernel';
 import {
+  BaseBookNavigationPlugin,
   BaseDocumentPlugin,
   BaseFieldRegistry,
   baseFieldPlugins,
@@ -20,8 +21,11 @@ import type { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { BaseKernel } from './BaseKernel';
 
-export type BaseEditor = BusinessEditor<BaseCommandBus>;
+/** A single platform-independent business runtime for every table and view in a Base document. */
+export type BaseBook = BusinessEditor<BaseCommandBus>;
+/** Initial document and host services for an independent BaseBook. */
 export interface BaseKernelConfiguration extends BusinessOptions<BaseCommandBus, BasePlugin<unknown>> {
+  /** Versioned tables, records, views and links used to initialize the book. */
   readonly documentState: BaseSnapshot;
 }
 
@@ -36,7 +40,7 @@ export function prepareBaseKernel(
     lifecycle,
     {
       ...options,
-      plugins: [...baseFieldPlugins, BaseFormulaPlugin, ...(options.plugins ?? [])],
+      plugins: [...baseFieldPlugins, BaseFormulaPlugin, BaseBookNavigationPlugin, ...(options.plugins ?? [])],
       adapters: {
         ...options.adapters,
         registerEnvironment(environment) {
@@ -59,7 +63,7 @@ export function prepareBaseKernel(
 }
 
 /** Creates Base business state independently of all rendering and native input. */
-export function createBaseKernelEditor(options: BaseKernelConfiguration): BaseEditor {
+export function createBaseBook(options: BaseKernelConfiguration): BaseBook {
   return createBusinessEditor(
     (container, lifecycle) => prepareBaseKernel(container, lifecycle, options),
     options.onCreated,

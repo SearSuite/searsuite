@@ -1,6 +1,10 @@
 # @searsuite/sear-render-node
 
-`RichTextBlockNode` paints optional block-local boxes before its rich-text lines. Box `borderEdges` flags select which sides are painted, allowing adjacent boxes to share one border. Owned edges use full-length interior filled strips so row and column joins stay connected without doubled strokes; boxes without edge flags retain the complete inset rectangle stroke. Native table headers reuse `paintRichTextBoxBorder` with the body grid’s edge ownership. Sheet and native table headers share `defaultSheetHeaderStyle`, `createSheetCellFont`, centered baseline measurement, and the `paintSheetCornerMarker` triangular glyph. `borderWidthInViewUnits` is converted using the current view scale to keep these lines visually uniform when zooming. Box backgrounds and borders use the abstract `RenderContext`, so compound document blocks share the same retained scene and rendering backends as paragraphs.
+Editor views return ordered `RenderNode` instances. A `ViewportOverlayNode` holds layers of nodes and an optional offset. The renderer clips each layer in parent coordinates before applying its translation. Layers borrow nodes from their source scene, so an embedded Sheet can reuse its cells and keep sticky headers stationary without reparenting them. Passive children use `skipHit` and do not allocate hit colors.
+
+`RichTextBlockNode` and `FixBoxNode` share interior border strips through `borderEdges`. Adjacent cells each own specific edges to avoid doubled strokes. Sheet and native document tables share the `SheetCornerNode` marker, header style, font metrics and `HorizontalScrollbarNode`. The `borderWidthInViewUnits` option keeps borders visually uniform under zoom.
+
+`CircleNode` provides round resize handles for document tables and Board selections. `RectOutlineNode` batches exact outlines, while `DotGridNode` draws a bounded lattice one row at a time.
 
 `BlockManager.measureInline()` shapes one inline leaf, and `add(node, chars)` accepts a paragraph's already dispatched inline chars. The paragraph still performs shared bidirectional resolution, wrapping and line-box measurement across all leaves.
 

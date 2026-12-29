@@ -61,3 +61,28 @@ Visual Doc editors expose view-relative geometry for materialized root blocks th
 
 
 Block, native-table and table-grid-size pointer gestures enter the owning Doc view command. The embedded Sheet viewport owns a logical-width resize command; unchanged geometry is skipped before dispatch. Board camera dragging enters `HandleBoardPanGestureCommand`, which delegates movement to `PanBoardCameraCommand`. The host keeps native event capture and paints detached guide geometry.
+
+## BaseBook presentation
+
+Create a BaseBook with `createBaseBook({ documentState, adapters: { platform } })` from `@searsuite/sear-assembly-base-kernel`. The book owns every table and view, the current selection, field and formula plugins, and the collaboration connection. Attach one or more presentations to the same book.
+
+```ts
+import { createBaseBookEditor } from '@searsuite/sear-assembly-setup';
+import { WebBaseBookNavigationView } from '@searsuite/sear-browser-adapters';
+
+const editor = createBaseBookEditor({
+  commands: book.commands,
+  queries: book.queries,
+  observations: book.observations,
+  adapters: { platform, createRenderContext },
+  viewport: { width: 800, height: 600, rasterScale: 1 },
+  views: { navigation: WebBaseBookNavigationView },
+});
+
+editor.destroy();
+book.destroy();
+```
+
+Each presentation has an isolated container. Its `BaseBookConnection` exposes only `commands.run`, `queries.run` and `observations.subscribe`. Use `ReadBaseNavigationQuery`, `BaseNavigationObservation`, `SelectBaseTableCommand`, `SelectBaseViewCommand` and `ToggleBaseTableCommand` from `@searsuite/sear-assembly-base` on the book. Run viewport and scroll commands on the presentation.
+
+Supply an injectable subclass of `BaseBookNavigationView` through `views.navigation`. `render(frame)` returns an ordered list of visible `RenderNode` instances. Reuse stable keys and unchanged node instances across frames. The editor-local `ViewportRenderEngine` updates the `SceneGraph`, clips the pane and paints to the borrowed surface. Views and controllers never issue drawing commands. Each mount owns its viewport, scroll position, input listeners and subscriptions. Destroy all mounts before destroying the book. Remounting reads the latest selection and schema.

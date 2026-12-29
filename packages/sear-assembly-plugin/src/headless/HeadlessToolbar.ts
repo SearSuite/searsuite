@@ -1,5 +1,5 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { SearToolbar } from './SearToolbar';
+import { SearToolbar } from '../SearToolbar';
 
 /** Toolbar implementation for hosts without a UI surface. */
 @Injectable()

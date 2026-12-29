@@ -2,7 +2,7 @@ import { AffixNode } from './AffixNode';
 import { type NodeProperties } from './types';
 import { type RenderContext } from '@searsuite/sear-render-context';
 import { type ClipRegion } from './Node';
-import { applyClip } from './RichTextRenderNodeUtils';
+import { applyClip } from './applyClip';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { defaultSheetHeaderStyle } from './SheetHeaderStyle';
 
@@ -19,7 +19,7 @@ export class SheetCornerNode<T extends NodeProperties> extends AffixNode<T> {
 }
 
 /** Paints the shared bottom-right triangular select-all marker. */
-export function paintSheetCornerMarker(
+function paintSheetCornerMarker(
   context: RenderContext,
   rect: PositionRectProps,
   color: string = defaultSheetHeaderStyle.cornerMarkerColor,

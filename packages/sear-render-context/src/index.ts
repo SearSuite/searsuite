@@ -41,9 +41,9 @@ export {
   type RenderTextDirection,
 } from './RenderContext';
 
-export { HeadlessRenderContext } from './HeadlessRenderContext';
-export { HeadlessOffScreenRenderContext } from './HeadlessOffScreenRenderContext';
-export { HeadlessHitRenderContext } from './HeadlessHitRenderContext';
+export { HeadlessRenderContext } from './headless/HeadlessRenderContext';
+export { HeadlessOffScreenRenderContext } from './headless/HeadlessOffScreenRenderContext';
+export { HeadlessHitRenderContext } from './headless/HeadlessHitRenderContext';
 export { CoordinateTransformer, type CoordinatePoint } from './CoordinateTransformer';
 export {
   EmbeddedEditorAncestrySymbol,

@@ -19,15 +19,12 @@ import {
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { PlatformEventName } from '@searsuite/sear-foundation-platform';
 import {
-  appendCirclePath,
-  appendRoundedRectPath,
   CoordinateTransformer,
   type CoordinatePoint,
-  type RenderContext,
 } from '@searsuite/sear-render-context';
 import { CursorEngine, CursorToken, ScopedCursorEngine } from '@searsuite/sear-render-cursor';
 import { type PointerCapturePoint } from '@searsuite/sear-render-input';
-import { ViewportOverlayNode } from '@searsuite/sear-render-node';
+import { CircleNode, FixBoxNode, IconNode, LabelNode, type NodeProperties, type RenderNode, ViewportOverlayNode } from '@searsuite/sear-render-node';
 import { DocKeyboardHandlerScope, DocViewRuntimeCapability, type DocPointerInput } from '../../DocViewCapabilities';
 import {
   DocView,
@@ -549,57 +546,31 @@ export class DocTableSizeView extends DocView {
       handles = [...handles.filter(({ type }) => type !== drag.handle), { type: drag.handle, center }];
     }
     if (!handles.length && !this.#drag) return [];
-    return [
-      new ViewportOverlayNode({
-        nodeKey: `${this.key.key}:handles`,
-        rect: this.#coordinates!.getVisibleWorldRect(),
-        depth: 10_030,
-        drawOverlay: (context) => this.#paint(context, handles),
-      }),
-    ];
-  }
-
-  #paint(context: RenderContext, handles: readonly Handle[]): void {
-    const runtime = this.#runtime!;
     const scroll = runtime.scroll.manager.getState();
-    const unit = 1 / context.getViewScale();
-    context.translate(-scroll.x, -scroll.y);
-    if (this.#drag && this.#isCurrent(this.#drag)) this.#paintPreview(context, this.#drag, unit);
-    for (const {
-      type,
-      center: { x, y },
-    } of handles) {
-      context.beginPath();
-      appendCirclePath(context, x, y, handleRadius * unit);
-      context.setFillStyle('#ffffff');
-      context.fill();
-      context.setStrokeStyle(type === this.#hover ? handleColor : '#bfc5ce');
-      context.setLineWidth(unit);
-      context.stroke();
-      const d = 4 * unit;
-      context.beginPath();
-      if (type === GridHandle.Rows) {
-        for (const offset of [-2 * unit, 2 * unit]) {
-          context.moveTo(x - d, y + offset);
-          context.lineTo(x + d, y + offset);
-        }
-      } else if (type === GridHandle.Columns) {
-        for (const offset of [-2 * unit, 2 * unit]) {
-          context.moveTo(x + offset, y - d);
-          context.lineTo(x + offset, y + d);
-        }
-      } else {
-        context.moveTo(x - d, y + d);
-        context.lineTo(x + d, y + d);
-        context.lineTo(x + d, y - d);
-      }
-      context.setStrokeStyle(handleColor);
-      context.setLineWidth(1.4 * unit);
-      context.stroke();
+    const unit = 1 / runtime.render.context.getViewScale();
+    const nodes: RenderNode<NodeProperties>[] = drag ? this.#previewNodes(drag, unit) : [];
+    for (const { type, center: { x, y } } of handles) {
+      const key = `${this.key.key}:handle:${type}`;
+      nodes.push(new CircleNode(x, y, handleRadius * unit, {
+        nodeKey: key, fill: '#ffffff', stroke: type === this.#hover ? handleColor : '#bfc5ce', strokeWidth: unit,
+      }));
+      nodes.push(new IconNode({ x: x - 4 * unit, y: y - 4 * unit, width: 8 * unit, height: 8 * unit }, {
+        nodeKey: key + ':icon', stroke: handleColor, strokeWidth: 1.4 * unit, scale: unit,
+        paths: type === GridHandle.Rows ? [[[0, 2], [8, 2]], [[0, 6], [8, 6]]]
+          : type === GridHandle.Columns ? [[[2, 0], [2, 8]], [[6, 0], [6, 8]]]
+          : [[[0, 8], [8, 8], [8, 0]]],
+      }));
     }
+    return [new ViewportOverlayNode({
+      nodeKey: `${this.key.key}:handles`,
+      rect: this.#coordinates!.getVisibleWorldRect(),
+      depth: 10_030,
+      offset: { x: -scroll.x, y: -scroll.y },
+      layers: [{ nodes }],
+    })];
   }
 
-  #paintPreview(context: RenderContext, drag: Drag, unit: number): void {
+  #previewNodes(drag: Drag, unit: number): RenderNode<NodeProperties>[] {
     const { size } = drag;
     const point = this.#coordinates!.viewToWorld(drag.lastEvent.view);
     const label = `${size.rows} rows × ${size.columns} cols`;
@@ -614,13 +585,15 @@ export class DocTableSizeView extends DocView {
       width,
       height,
     };
-    context.beginPath();
-    appendRoundedRectPath(context, bubble, 5 * unit);
-    context.setFillStyle('#253041');
-    context.fill();
-    context.setFont(font);
-    context.setFillStyle('#ffffff');
-    context.fillText(label, bubble.x + 8 * unit, bubble.y + 16 * unit);
+    const radius = 5 * unit;
+    return [
+      new FixBoxNode<NodeProperties>(bubble, {
+        nodeKey: this.key.key + ':bubble', fill: '#253041', skipHit: true, cornerRadius: [radius, radius, radius, radius],
+      }),
+      new LabelNode({ ...bubble, x: bubble.x + 8 * unit, width: width - 8 * unit }, {
+        nodeKey: this.key.key + ':size', text: label, measuredWidth: metrics.width, font, textColor: '#ffffff', baseline: 16 * unit,
+      }),
+    ];
   }
 
   public destroyView(): void {

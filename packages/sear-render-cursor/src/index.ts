@@ -7,7 +7,7 @@
 export { CursorToken } from './CursorToken';
 export { CursorEngine } from './CursorEngine';
 export { ScopedCursorEngine } from './ScopedCursorEngine';
-export { HeadlessCursorEngine } from './HeadlessCursorEngine';
+export { HeadlessCursorEngine } from './headless/HeadlessCursorEngine';
 export {
   CursorRuleKind,
   CursorRulePriority,

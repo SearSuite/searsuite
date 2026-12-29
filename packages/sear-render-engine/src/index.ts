@@ -33,3 +33,5 @@ export { RenderContextFactory } from './RenderContextFactory';
 export { RenderEngine } from './RenderEngine';
 export { DocRenderEngine, type DocRenderViewport } from './DocRenderEngine';
 export { SheetRenderEngine } from './SheetRenderEngine';
+export { ViewportRenderEngine } from './ViewportRenderEngine';
+export { renderSpatialFrame } from './renderSpatialFrame';

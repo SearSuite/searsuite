@@ -2,5 +2,5 @@
  * @packageDocumentation
  */
 
-export { NodePlatform } from './NodePlatform';
-export { NodeWebServiceClient } from './NodeWebServiceClient';
+export { NodePlatform } from './node/NodePlatform';
+export { NodeWebServiceClient } from './node/NodeWebServiceClient';

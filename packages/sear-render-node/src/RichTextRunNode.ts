@@ -4,7 +4,7 @@ import { RenderContext } from '@searsuite/sear-render-context';
 
 import { type ClipRegion } from './Node';
 import { type RichTextRenderNodeProperties } from './RichTextRenderNodeTypes';
-import { applyClip } from './RichTextRenderNodeUtils';
+import { applyClip } from './applyClip';
 import { RichTextVisualNode } from './RichTextVisualNode';
 import { RichTextRunRenderer } from './RichTextRunRenderer';
 

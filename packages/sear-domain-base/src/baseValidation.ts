@@ -1,4 +1,5 @@
 import { SearError } from '@searsuite/sear-foundation-error';
+/** Accepts nonempty keys that do not shadow properties of Object.prototype. */
 export function isBaseId(id: unknown): id is string {
   return typeof id === 'string' && id.length > 0 && !Object.hasOwn(Object.prototype, id);
 }

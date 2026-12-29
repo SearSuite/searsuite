@@ -1,3 +1,4 @@
+import { appendIconPath, type IconPath } from './IconNode';
 import { CellVisualIconShape } from '@searsuite/sear-domain-cell-types';
 import { TextShaper, createFontDescriptor } from '@searsuite/sear-render-metrics';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
@@ -86,14 +87,9 @@ function drawIcon(
   size: number,
   icon: NonNullable<CellVisualLayer['icon']>,
 ): void {
-  const point = (px: number, py: number): [number, number] => [x + px * size, y + py * size];
-  const polygon = (coordinates: readonly (readonly [number, number])[]) => {
+  const polygon = (coordinates: IconPath) => {
     context.beginPath();
-    coordinates.forEach(([px, py], index) => {
-      const [cx, cy] = point(px, py);
-      if (index === 0) context.moveTo(cx, cy);
-      else context.lineTo(cx, cy);
-    });
+    appendIconPath(context, coordinates, x, y, size);
     context.closePath();
     context.fill();
   };

@@ -29,6 +29,9 @@ const program = createProjectProgram(
 );
 const hierarchy = createTypeHierarchy(program, project);
 const { checker } = hierarchy;
+const isNavigationView = hierarchy.derivesFrom([
+  hierarchy.contract('@searsuite/sear-assembly-setup', 'BaseBookNavigationView'),
+]);
 const { isBusinessPlugin, isViewExtension } = extensionRoles(hierarchy);
 const options = program.getCompilerOptions();
 const packageNames = new Map();
@@ -164,6 +167,50 @@ const describe = (node) => {
   }`;
 };
 const violations = [];
+
+const platformDirectories = new Map([
+  ['web', 'Web'],
+  ['node', 'Node'],
+  ['headless', 'Headless'],
+]);
+
+function platformPrefix(owner, folders, name) {
+  if (/^@searsuite\/sear-(?:browser-adapters|plugin-web-.+)$/.test(owner)) return 'Web';
+  if (owner === '@searsuite/sear-node-adapters') return 'Node';
+  for (const folder of folders) {
+    if (platformDirectories.has(folder)) return platformDirectories.get(folder);
+  }
+  // The shared Web service protocol is available on every platform.
+  if (owner === '@searsuite/sear-foundation-platform' && name === 'WebServiceError') return;
+  if (/^(?:Browser|DOM|SearWeb)[A-Z]/.test(name)) return 'Web';
+  return /^(Web|Headless|Node)(?=[A-Z])/.exec(name)?.[1];
+}
+
+/** Check concrete adapter declarations independently of their exported aliases. */
+function checkPlatformImplementation(node) {
+  if (!ts.isClassLike(node) || !node.name || ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Abstract) return;
+  const file = node.getSourceFile().fileName;
+  const path = relative(root, file).split(sep).join('/');
+  if (/(^|\/)(?:spec|fixtures|__tests__|scripts)\/|\.(?:test|spec)\./.test(path)) return;
+  const parts = path.split('/');
+  const sourceIndex = parts.lastIndexOf('src');
+  if (sourceIndex === -1) return;
+  const folders = parts.slice(sourceIndex + 1, -1);
+  const name = node.name.text;
+  const prefix = platformPrefix(packageName(file), folders, name);
+  if (prefix) {
+    const directory = prefix.toLowerCase();
+    if (!name.startsWith(prefix) || !folders.includes(directory)) {
+      violations.push(`${describe(node)}: platform implementation requires ${prefix} prefix and ${directory}/ directory`);
+    }
+  } else if (isNavigationView(node)) {
+    const host = /^[A-Z][a-z]+(?=[A-Z])/.exec(name)?.[0].toLowerCase();
+    if (!host || folders.at(-1) !== host) {
+      violations.push(`${describe(node)}: navigation implementation requires a matching platform prefix and directory`);
+    }
+  }
+}
+
 for (const file of program.getSourceFiles()) {
   if (!production(file.fileName) || !forbidden(file.fileName) || !file.fileName.endsWith('/index.ts')) continue;
   const module = checker.getSymbolAtLocation(file);
@@ -199,7 +246,57 @@ for (const plugin of declarations) {
     for (const dependency of dependencies(node)) if (!visited.has(dependency)) queue.push([...chain, dependency]);
   }
 }
+// Inspect resolved signatures, including aliases, nested callbacks and inferred drawing surfaces.
+const drawingMethods = new Set([
+  'beginFrame', 'beginPath', 'closePath', 'fill', 'stroke', 'rect', 'clearRect', 'strokeRect', 'fillRect',
+  'setLineWidth', 'setLineDash', 'setStrokeStyle', 'setFillStyle', 'clip', 'moveTo', 'lineTo', 'setFont',
+  'fillText', 'strokeText', 'putImageData', 'drawImage', 'translate', 'resetTransform', 'setTransform', 'save', 'restore',
+  'setViewScale', 'drawArrays', 'drawElements', 'arc', 'arcTo', 'rotate', 'scale', 'transform',
+]);
+const nativeSurfaces = new Set([
+  'CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D', 'WebGLRenderingContext', 'WebGL2RenderingContext',
+]);
+const renderNodes = hierarchy.derivesFrom([hierarchy.contract('@searsuite/sear-render-node', 'Node')]);
+const drawingContexts = hierarchy.derivesFrom([
+  hierarchy.contract('@searsuite/sear-render-context', 'RenderContext'),
+]);
+function checkViewProjection(view) {
+  const navigation = isNavigationView(view);
+  const inspect = (node) => {
+    if (navigation && ts.isIdentifier(node)) {
+      let symbol = checker.getSymbolAtLocation(node);
+      if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+      if (symbol?.declarations?.some(drawingContexts) || nativeSurfaces.has(symbol?.name)) {
+        violations.push(`${describe(view)}: navigation views must return render nodes without a drawing context`);
+        return;
+      }
+    }
+    if (ts.isCallExpression(node)) {
+      const method = checker.getResolvedSignature(node)?.declaration;
+      const name = method?.name?.getText();
+      const owner = method?.parent;
+      const native = owner && /^(?:Canvas|OffscreenCanvas|WebGL)/.test(owner.name?.getText() ?? '') &&
+        owner.getSourceFile().isDeclarationFile;
+      const helper = name && /^(?:draw|paint|append[A-Z].*Path|applyClip)/.test(name) &&
+        method.parameters?.some((parameter) => {
+          const type = checker.getTypeAtLocation(parameter);
+          return type.symbol?.declarations?.some(drawingContexts);
+        });
+      if (owner && (helper ||
+        (drawingContexts(owner) && (navigation || drawingMethods.has(name))) ||
+        (native && drawingMethods.has(name)) ||
+        (['drawScene', 'drawHit', 'draw', 'clear'].includes(name) && renderNodes(owner))
+      )) {
+        violations.push(`${describe(node)}: ${navigation ? 'navigation ' : ''}views cannot call drawing APIs (${name})`);
+      }
+    }
+    ts.forEachChild(node, inspect);
+  };
+  inspect(view);
+}
+
 for (const view of viewDeclarations) {
+  checkViewProjection(view);
   const type = checker.getTypeAtLocation(view);
   const instance = type.getConstructSignatures()[0]?.getReturnType() ?? type;
   for (const member of instance.getProperties())
@@ -214,7 +311,7 @@ for (const view of viewDeclarations) {
 const editorTypes = [
   hierarchy.contract('@searsuite/sear-assembly-commands', 'SheetEditor'),
   hierarchy.contract('@searsuite/sear-assembly-commands', 'DocEditor'),
-  hierarchy.contract('@searsuite/sear-assembly-base-kernel', 'BaseEditor'),
+  hierarchy.contract('@searsuite/sear-assembly-base-kernel', 'BaseBook'),
   hierarchy.contract('@searsuite/sear-assembly-board-kernel', 'BoardEditor'),
   hierarchy.contract('@searsuite/sear-assembly-workbook-kernel', 'WorkbookEditor'),
 ].filter(Boolean).map((symbol) => checker.getDeclaredTypeOfSymbol(symbol));
@@ -250,6 +347,7 @@ for (const file of program.getSourceFiles()) {
   if (!production(file.fileName)) continue;
   const visit = (node) => {
     if (ts.isCallExpression(node)) checkAssemblyOptions(node);
+    checkPlatformImplementation(node);
     ts.forEachChild(node, visit);
   };
   visit(file);

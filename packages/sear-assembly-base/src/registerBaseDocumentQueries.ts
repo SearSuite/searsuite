@@ -1,3 +1,4 @@
+import { ReadBaseNavigationSchemaQuery } from './BaseNavigation';
 import type { QueryRegistry } from '@searsuite/sear-assembly-commands';
 import { isBaseId } from '@searsuite/sear-domain-base';
 import { OTClone } from '@searsuite/sear-domain-ot';
@@ -42,6 +43,20 @@ export function registerBaseDocumentQueries(
           .sort(),
     });
   }
+  queries.register(ReadBaseNavigationSchemaQuery, () => {
+    const { tables, tableOrder } = owner.getState();
+    return tableOrder.map((id) => {
+      const table = tables[id];
+      return {
+        id,
+        name: table.name,
+        views: table.viewOrder.map((key) => {
+          const { name, type } = table.views[key];
+          return { id: key, name, type };
+        }),
+      };
+    });
+  });
   queries.register(ReadBaseDocumentQuery, () => OTClone(owner.getState()));
   queries.register(ReadBaseCellQuery, (address) => {
     const row = lookup(address);

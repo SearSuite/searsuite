@@ -5,7 +5,7 @@
  */
 
 export { TextShaper } from './TextShaper';
-export { RenderContextTextShaper } from './RenderContextTextShaper';
+export { PortableTextShaper } from './portable/PortableTextShaper';
 export { TextMeasurementManager } from './TextMeasurementManager';
 export { createMeasuredTextShapeResult } from './MeasuredTextShapeResult';
 export { type NormalizedTextShapeInput } from './TextShaperInput';

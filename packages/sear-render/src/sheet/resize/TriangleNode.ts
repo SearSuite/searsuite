@@ -1,9 +1,9 @@
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
-import { Node, type ClipRegion, type NodeProperties } from '@searsuite/sear-render-node';
+import { RenderNode, type ClipRegion, type NodeProperties } from '@searsuite/sear-render-node';
 
 /** Lightweight retained triangle used for row and column resize handles. */
-export class TriangleNode<T extends NodeProperties> extends Node<T> {
+export class TriangleNode<T extends NodeProperties> extends RenderNode<T> {
   /** @inheritdoc */
   public override sticky = true;
   readonly #points: [number, number][];

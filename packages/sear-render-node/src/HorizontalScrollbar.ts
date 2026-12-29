@@ -1,4 +1,3 @@
-import { type RenderContext } from '@searsuite/sear-render-context';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 
 /** Height reserved below content for a horizontal scrollbar. */
@@ -125,40 +124,4 @@ export function beginHorizontalScrollbarDrag(width: number, contentWidth: number
   const withinThumb = pointerX >= geometry.thumbX && pointerX <= geometry.thumbX + geometry.thumbWidth;
   const grab = withinThumb ? pointerX - geometry.thumbX : geometry.thumbWidth / 2;
   return { offsetX: withinThumb ? offsetX : geometry.toOffset(pointerX - grab), toOffset: (x: number) => geometry.toOffset(x - grab) };
-}
-
-/** Paints a horizontal scrollbar using the same geometry as its pointer input. */
-export function paintHorizontalScrollbar(context: RenderContext, x: number, y: number, width: number, contentWidth: number, offsetX: number, appearance: HorizontalScrollbarAppearance): void {
-  if (contentWidth <= width || width <= 0 || appearance.opacity <= 0) return;
-  const { thumbX, thumbWidth } = horizontalScrollbarGeometry(width, contentWidth, offsetX);
-  context.save();
-  if (appearance.expanded) {
-    context.setFillStyle(`rgba(0, 0, 0, ${0.07 * appearance.opacity})`);
-    paintCapsule(context, x, y, width, horizontalScrollbarHeight);
-  }
-  const thumbHeight = appearance.expanded ? 10 : 6;
-  const alpha = appearance.dragging ? 0.65 : appearance.expanded ? 0.5 : 0.38;
-  context.setFillStyle(`rgba(0, 0, 0, ${alpha * appearance.opacity})`);
-  paintCapsule(context, x + thumbX, y + (horizontalScrollbarHeight - thumbHeight) / 2, thumbWidth, thumbHeight);
-  context.restore();
-}
-
-/** Draws rounded caps using the path primitives supported by every render backend. */
-function paintCapsule(context: RenderContext, x: number, y: number, width: number, height: number): void {
-  if (width <= 0 || height <= 0) return;
-  const radius = Math.min(width, height) / 2;
-  const centerY = y + height / 2;
-  context.beginPath();
-  context.moveTo(x + width - radius, centerY - radius);
-  const segments = 10;
-  for (let i = 1; i <= segments; i++) {
-    const angle = -Math.PI / 2 + i * Math.PI / segments;
-    context.lineTo(x + width - radius + radius * Math.cos(angle), centerY + radius * Math.sin(angle));
-  }
-  for (let i = 0; i <= segments; i++) {
-    const angle = Math.PI / 2 + i * Math.PI / segments;
-    context.lineTo(x + radius + radius * Math.cos(angle), centerY + radius * Math.sin(angle));
-  }
-  context.closePath();
-  context.fill();
 }

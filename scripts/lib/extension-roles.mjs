@@ -7,6 +7,7 @@ export function extensionRoles({ contract, derivesFrom }) {
   ]);
   const isViewExtension = derivesFrom([
     contract('@searsuite/sear-render-event-engine', 'ViewExtension'),
+    contract('@searsuite/sear-assembly-setup', 'BaseBookNavigationView'),
   ]);
   return { isBusinessPlugin, isViewExtension };
 }

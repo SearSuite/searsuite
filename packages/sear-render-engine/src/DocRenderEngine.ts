@@ -22,6 +22,8 @@ export interface DocRenderViewport {
   readonly width: number;
   /** Visible viewport height in host-view units. */
   readonly height: number;
+  /** Default typography for measuring and projecting the current document frame. */
+  readonly font?: string;
   /** Editable content rectangle inside the viewport. */
   readonly contentRect: PositionRectProps;
 }
@@ -90,9 +92,19 @@ export class DocRenderEngine extends RenderEngine<NodeProperties> {
   /** Initializes DocRenderEngine. */
   public initialize(): void {}
 
+  /** Prepares a document surface with the same scale, typography and bounds as the other passes. */
+  public static initializeSurface(
+    context: RenderContext, viewport: Pick<DocRenderViewport, 'width' | 'height'>, scale: number, font: string,
+  ): void {
+    context.initialize(scale);
+    context.setFont(font);
+    context.resize(viewport.width, viewport.height, scale);
+  }
+
   /** Updates the viewport model used by subsequent render frames. */
   public setViewport(viewport: DocRenderViewport): void {
     this.#viewport = viewport;
+    if (viewport.font) this.renderContext.setFont(viewport.font);
   }
 
   /** Supplies one layout-shift raster-copy plan for the next screen render pass. */

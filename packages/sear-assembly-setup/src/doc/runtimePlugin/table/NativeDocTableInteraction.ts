@@ -37,14 +37,18 @@ import { SheetDragAxis, type SheetAxisDragDestination } from '@searsuite/sear-pl
 import { type SheetMoveRange } from '@searsuite/sear-assembly-plugin';
 import { type PointerCapturePoint } from '@searsuite/sear-render-input';
 import { ScrollDocViewportToCommand } from '../../DocViewportCommands';
-import { type CoordinatePoint, type CoordinateTransformer, type RenderContext } from '@searsuite/sear-render-context';
+import { type CoordinatePoint, type CoordinateTransformer } from '@searsuite/sear-render-context';
 import { ScopedCursorEngine, CursorToken, type CursorEngine } from '@searsuite/sear-render-cursor';
 import {
   createDragGuideNode,
   createSheetCellFont,
   defaultSheetHeaderStyle,
-  paintRichTextBoxBorder,
-  paintSheetCornerMarker,
+  FixBoxNode,
+  SheetCornerNode,
+  LabelNode,
+  type RenderLayer,
+  type RenderNode,
+  type NodeProperties,
   ViewportOverlayNode,
 } from '@searsuite/sear-render-node';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
@@ -117,14 +121,6 @@ function contains(rect: PositionRectProps, point: CoordinatePoint): boolean {
   return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
 }
 
-function fill(context: RenderContext, rect: PositionRectProps, color: string): void {
-  if (rect.width <= 0 || rect.height <= 0) return;
-  context.beginPath();
-  context.setFillStyle(color);
-  context.rect(rect.x, rect.y, rect.width, rect.height);
-  context.fill();
-}
-
 /** Native header chrome is measured against the visible document margin. */
 export function nativeTableHeaderRects(body: PositionRectProps, viewportX: number) {
   const margin = Math.max(0, body.x - viewportX);
@@ -157,12 +153,6 @@ function gridRangeRect(frame: NativeDocTableFrame, start: readonly [number, numb
 function gridCellRect(frame: NativeDocTableFrame, point: DocCellPosition): PositionRectProps | undefined {
   const cell = findDocTableGridCell(frame.geometry.grid, point.row, point.column);
   return cell && gridRangeRect(frame, [cell.row, cell.start], [cell.endRow - 1, cell.end - 1]);
-}
-
-function clip(context: RenderContext, rect: PositionRectProps): void {
-  context.beginPath();
-  context.rect(rect.x, rect.y, rect.width, rect.height);
-  context.clip();
 }
 
 /** Owns hover chrome, selection hit testing, resizing and shared axis-reorder projection for the native Doc table. */
@@ -650,16 +640,18 @@ export class NativeDocTableInteraction {
       .map((frame) => {
         const offset = moveOffset(frame.block.index);
         const projected = { ...frame, x: frame.x + offset.x, y: frame.y + offset.y };
+        const scroll = this.runtime.scroll.manager.getState();
         return new ViewportOverlayNode({
           nodeKey: `native-table-chrome:${frame.block.id}`,
           rect: this.#body(projected),
           depth: 10_009,
-          drawOverlay: (context) => this.#paint(context, projected),
+          offset: { x: -scroll.x, y: -scroll.y },
+          layers: this.#layers(projected),
         });
       });
   }
 
-  #paint(context: RenderContext, frame: NativeDocTableFrame): void {
+  #layers(frame: NativeDocTableFrame): RenderLayer[] {
     const scroll = this.runtime.scroll.manager.getState();
     const body = this.#body(frame);
     const headers = headerRects(frame, scroll);
@@ -674,55 +666,46 @@ export class NativeDocTableInteraction {
       columnBoundaries,
       Math.min(frame.block.rect.width, scroll.x + viewportWidth - frame.x) + frame.offsetX,
     );
-    context.save();
-    context.translate(-scroll.x, -scroll.y);
+    const layers: RenderLayer[] = [];
+    const rows: RenderNode<NodeProperties>[] = [];
+    const columns: RenderNode<NodeProperties>[] = [];
+    const corner: RenderNode<NodeProperties>[] = [];
+    layers.push({ clip: headers.rows, nodes: rows }, { clip: headers.columns, nodes: columns }, { nodes: corner });
+    const key = `table:${frame.block.id}`;
     // The table body owns its top/left outer edges. A clipped or overlaid row header needs its own right edge.
     const rowHeaderRight = frame.offsetX > 0 || headers.rows.x + headers.rows.width > frame.x;
     const headerFont = createSheetCellFont(defaultSheetConfig);
     const header = (
+      target: RenderNode<NodeProperties>[],
+      nodeKey: string,
       rect: PositionRectProps,
       active: boolean,
       borderEdges: NonNullable<RichTextBlockBox['borderEdges']>,
       label?: string,
     ) => {
       if (rect.width <= 0 || rect.height <= 0) return;
-      fill(
-        context,
-        rect,
-        active ? sheetHeaderHighlightPluginConfig.headerHighlightBackgroundColor : defaultSheetHeaderStyle.backgroundColor,
-      );
-      paintRichTextBoxBorder(context, {
-        ...rect,
-        borderColor: active
-          ? sheetHeaderHighlightPluginConfig.headerHighlightBorderColor
-          : defaultSheetHeaderStyle.borderColor,
-        borderWidthInViewUnits: true,
-        borderEdges,
-      });
+      const props = {
+        nodeKey, skipHit: true, borderEdges, borderWidthInViewUnits: true,
+        fill: active ? sheetHeaderHighlightPluginConfig.headerHighlightBackgroundColor : defaultSheetHeaderStyle.backgroundColor,
+        stroke: active ? sheetHeaderHighlightPluginConfig.headerHighlightBorderColor : defaultSheetHeaderStyle.borderColor,
+      };
       if (label === undefined) {
-        paintSheetCornerMarker(context, rect);
+        target.push(new SheetCornerNode<NodeProperties>(rect, props));
         return;
       }
+      target.push(new FixBoxNode<NodeProperties>(rect, props));
       const metrics = this.textShaper.shape({ text: label, font: headerFont });
       if (rect.width < metrics.width + 2) return;
-      context.setFont(headerFont);
-      context.setFillStyle(defaultSheetHeaderStyle.textColor);
-      context.fillText(
-        label,
-        rect.x + (rect.width - metrics.width) / 2,
-        computeFirstBaselineY(
-          rect.height,
-          defaultSheetConfig.cellPadding,
-          metrics.fontAscent ?? metrics.height,
-          metrics.height,
-          rect.y,
+      const inset = (rect.width - metrics.width) / 2;
+      target.push(new LabelNode({ ...rect, x: rect.x + inset, width: rect.width - inset }, {
+        nodeKey: nodeKey + ':label', text: label, measuredWidth: metrics.width, font: headerFont, textColor: defaultSheetHeaderStyle.textColor,
+        baseline: computeFirstBaselineY(
+          rect.height, defaultSheetConfig.cellPadding, metrics.fontAscent ?? metrics.height, metrics.height, 0,
         ),
-      );
+      }));
     };
-    context.save();
-    clip(context, headers.rows);
     for (let row = firstRow; row <= lastRow && row < rowBoundaries.length - 1; row++)
-      header(
+      header(rows, `${key}:row:${row}`,
         {
           x: headers.rows.x,
           y: frame.y + rowBoundaries[row],
@@ -733,11 +716,8 @@ export class NativeDocTableInteraction {
         { top: row === 0, right: rowHeaderRight },
         String(row + 1),
       );
-    context.restore();
-    context.save();
-    clip(context, headers.columns);
     for (let col = firstColumn; col <= lastColumn && col < columnBoundaries.length - 1; col++)
-      header(
+      header(columns, `${key}:column:${col}`,
         {
           x: frame.x + columnBoundaries[col] - frame.offsetX,
           y: headers.columns.y,
@@ -748,59 +728,55 @@ export class NativeDocTableInteraction {
         { left: col === 0, bottom: false },
         columnIndexToLabel(col),
       );
-    context.restore();
-    header(headers.corner, false, { right: rowHeaderRight, bottom: false });
+    header(corner, key + ':corner', headers.corner, false, { right: rowHeaderRight, bottom: false });
     for (const { range, selection } of selections) {
       const [start, end] = range.shape;
       const rect = gridRangeRect(frame, start, end);
       const active = selection.activeCell && gridCellRect(frame, selection.activeCell);
-      context.save();
-      clip(context, body);
-      for (const shade of getSheetSelectionShadeRects(rect, active ?? null))
-        fill(context, shade, sheetSelectionColors.defaultBackgroundColor);
+      const nodes: RenderNode<NodeProperties>[] = [];
+      const selectionKey = `${key}:selection:${selection.id}`;
+      const box = (name: string, bounds: PositionRectProps, fill: string) => {
+        if (bounds.width <= 0 || bounds.height <= 0) return;
+        nodes.push(new FixBoxNode<NodeProperties>(bounds, {
+          nodeKey: selectionKey + ':' + name, fill, strokeInside: true, skipHit: true,
+        }));
+      };
+      getSheetSelectionShadeRects(rect, active ?? null).forEach((shade, i) =>
+        box('shade:' + i, shade, sheetSelectionColors.defaultBackgroundColor));
       const barThickness = sheetHeaderHighlightPluginConfig.headerHighlightActiveBarThickness;
       const activeBarColor = sheetHeaderHighlightPluginConfig.headerHighlightActiveBorderColor;
-      fill(
-        context,
-        { x: headers.rows.x + headers.rows.width, y: rect.y, width: barThickness, height: rect.height },
-        activeBarColor,
-      );
-      fill(context, { x: rect.x, y: frame.y, width: rect.width, height: barThickness }, activeBarColor);
-      context.setStrokeStyle(sheetSelectionColors.defaultBorderColor);
-      context.setLineWidth(2);
-      // The outline stays inside its selected region so the viewport does not clip its outer half.
+      box('left', { x: headers.rows.x + headers.rows.width, y: rect.y, width: barThickness, height: rect.height }, activeBarColor);
+      box('top', { x: rect.x, y: frame.y, width: rect.width, height: barThickness }, activeBarColor);
       if (rect.width >= 2 && rect.height >= 2) {
-        context.strokeRect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2);
+        nodes.push(new FixBoxNode<NodeProperties>(rect, {
+          nodeKey: selectionKey + ':outline', stroke: sheetSelectionColors.defaultBorderColor,
+          strokeWidth: 2, strokeInside: true, skipHit: true,
+        }));
       }
-      context.restore();
+      layers.push({ clip: body, nodes });
     }
     const reorder = this.#axisDrag.preview;
     if (reorder?.context.table === frame.table) {
       const { axis, before } = reorder.destination;
       const row = axis === SheetDragAxis.Row;
       const position = row ? frame.y + rowBoundaries[before] : frame.x + columnBoundaries[before] - frame.offsetX;
-      context.save();
-      clip(context, { x: headers.corner.x, y: headers.corner.y,
-        width: body.x + body.width - headers.corner.x, height: body.y + body.height - headers.corner.y });
-      createDragGuideNode(row
+      const clip = { x: headers.corner.x, y: headers.corner.y,
+        width: body.x + body.width - headers.corner.x, height: body.y + body.height - headers.corner.y };
+      const guide = createDragGuideNode<NodeProperties>(row
         ? { x1: headers.rows.x, y1: position, x2: body.x + body.width, y2: position }
-        : { x1: position, y1: headers.columns.y, x2: position, y2: body.y + body.height }, {}).drawScene(context);
-      context.restore();
+        : { x1: position, y1: headers.columns.y, x2: position, y2: body.y + body.height }, { nodeKey: key + ':reorder' });
+      layers.push({ clip, nodes: [guide] });
     }
     if (this.#guide?.frame.block.id === frame.block.id) {
       const { handle, position } = this.#guide;
       const row = handle.axis === SheetResizeAxis.Row;
-      context.save();
-      clip(context, body);
-      fill(
-        context,
-        row
-          ? { x: frame.x, y: frame.y + position, width: body.width, height: 1 }
-          : { x: frame.x + position - frame.offsetX, y: frame.y, width: 1, height: body.height },
-        sheetSelectionColors.defaultBorderColor,
-      );
-      context.restore();
+      const rect = row
+        ? { x: frame.x, y: frame.y + position, width: body.width, height: 1 }
+        : { x: frame.x + position - frame.offsetX, y: frame.y, width: 1, height: body.height };
+      layers.push({ clip: body, nodes: [new FixBoxNode<NodeProperties>(rect, {
+        nodeKey: key + ':resize', fill: sheetSelectionColors.defaultBorderColor, skipHit: true, strokeInside: true,
+      })] });
     }
-    context.restore();
+    return layers;
   }
 }

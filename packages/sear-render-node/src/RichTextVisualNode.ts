@@ -1,7 +1,7 @@
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
 
-import { Node } from './Node';
+import { VisualNode } from './VisualNode';
 import {
   type RichTextBlockId,
   type RichTextRenderNodeProperties,
@@ -20,7 +20,7 @@ export interface RichTextVisualNodeInput {
 }
 
 /** Base class for rich-text nodes that only draw pixels and do not own hit state. */
-export abstract class RichTextVisualNode extends Node<RichTextRenderNodeProperties> {
+export abstract class RichTextVisualNode extends VisualNode<RichTextRenderNodeProperties> {
   /** Creates a visual-only rich-text node with common metadata. */
   protected constructor(input: RichTextVisualNodeInput) {
     super(input.rect, {
@@ -36,14 +36,8 @@ export abstract class RichTextVisualNode extends Node<RichTextRenderNodeProperti
     });
   }
 
-  /** Rich-text visual nodes are ignored by hit testing unless a subclass opts in. */
-  public drawHit(_context: RenderContext): void {}
-
   /** Optionally supplies visible grid-line gaps for structural selection highlights. */
   public getSelectionMaskGaps?(viewport: PositionRectProps, pixel: number): readonly PositionRectProps[];
-
-  /** Rich-text visual node pixels are cleared by strategy-owned dirty rectangles. */
-  public clear(_context: RenderContext): void {}
 
   /** Starts a draw scope and optionally switches to viewport coordinates. */
   protected beginScene(context: RenderContext, viewportOverlay: boolean = false): void {

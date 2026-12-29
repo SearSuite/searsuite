@@ -3,8 +3,11 @@
  * @packageDocumentation
  */
 
+/** Persisted scalar or list of selected identifiers. Blank cells omit the entry. */
 export type BaseValue = string | number | boolean | string[];
+/** Sparse field values for one record. */
 export interface BaseRecord {
+  /** Maps field identifiers to stored values. Links live in the snapshot link index. */
   values: Record<string, BaseValue>;
 }
 
@@ -15,59 +18,97 @@ interface SelectOptions {
 
 /** Plugins can augment this map with their persisted field configuration. Runtime support is editor-local. */
 export interface BaseFieldTypes {
+  /** Stores a string without further configuration. */
   text: unknown;
+  /** Stores a finite numeric value. */
   number: unknown;
+  /** Stores a boolean checked state. */
   checkbox: unknown;
+  /** Stores a validated calendar date in YYYY-MM-DD form. */
   date: unknown;
+  /** Stores a timestamp as a safe integer. */
   dateTime: unknown;
+  /** Stores one identifier from the configured options. */
   singleSelect: SelectOptions;
+  /** Stores distinct option identifiers in sorted order. */
   multiSelect: SelectOptions;
+  /** Stores an expression evaluated separately for each record. */
   formula: { formula: string };
+  /** Identifies the target table for links from this field. */
   relation: { targetTableId: string };
 }
 
+/** Combines a display name and type with the configuration registered for that type. */
 export type BaseField<K extends keyof BaseFieldTypes = keyof BaseFieldTypes> = {
   [T in K]: { name: string; type: T } & BaseFieldTypes[T];
 }[K];
 
+/** Presentation settings referencing stable field identifiers. */
 export interface BaseView {
+  /** Label displayed below the owning table. */
   name: string;
+  /** Presentation kind of the view. */
   type: 'grid' | 'calendar' | 'kanban';
+  /** Fields in their display order for this view. */
   visibleFieldIds: string[];
+  /** Sort keys in priority order with a direction per field. */
   sort: { fieldId: string; direction: 'asc' | 'desc' }[];
+  /** Optional field used to group records. */
   groupFieldId?: string;
 }
 
+/** A record collection with shared schema and saved views. */
 export interface BaseTable {
+  /** Label displayed in book navigation. */
   name: string;
+  /** Field used as the primary label for records. */
   primaryFieldId: string;
+  /** Field definitions keyed by stable identifier. */
   fields: Record<string, BaseField>;
+  /** Default ordering of fields in the table. */
   fieldOrder: string[];
+  /** Record contents keyed independently of row positions. */
   records: Record<string, BaseRecord>;
+  /** Base ordering before applying a view sort. */
   recordOrder: string[];
+  /** Saved views keyed by table-local identifier. */
   views: Record<string, BaseView>;
+  /** Sequence used when listing the views of this table. */
   viewOrder: string[];
 }
 
+/** Directed relationship from a relation cell to a target record. */
 export interface BaseLink {
+  /** Table referenced by the relation field. */
   targetTableId: string;
+  /** Table containing the source cell. */
   tableId: string;
+  /** Relation field on the source record. */
   fieldId: string;
+  /** Source record within the owning table. */
   recordId: string;
+  /** Linked record within the target table. */
   targetRecordId: string;
 }
 
+/** Versioned book data for persistence and collaboration. */
 export interface BaseSnapshot {
+  /** Version of the storage layout. */
   schemaVersion: 1;
+  /** Tables keyed by stable identifier. */
   tables: Record<string, BaseTable>;
+  /** Order in which tables appear in navigation. */
   tableOrder: string[];
+  /** Directed relationships indexed by baseLinkId. */
   links: Record<string, BaseLink>;
 }
 
+/** Creates an empty book document with independent maps and order arrays. */
 export function createBaseSnapshot(): BaseSnapshot {
   return { schemaVersion: 1, tables: {}, tableOrder: [], links: {} };
 }
 
+/** Encodes the source cell and target record into a stable link key. */
 export function baseLinkId(link: BaseLink): string {
   return JSON.stringify([link.tableId, link.fieldId, link.recordId, link.targetRecordId]);
 }
@@ -75,6 +116,7 @@ export function baseLinkId(link: BaseLink): string {
 export { isBaseId, isBaseFormula } from './baseValidation';
 import { isBaseId, requireValid, checkOrder } from './baseValidation';
 
+/** Checks storage shape before applying field-specific validation. */
 export function isBaseValue(value: unknown): value is BaseValue {
   return (
     typeof value === 'string' ||

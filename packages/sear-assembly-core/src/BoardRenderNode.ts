@@ -1,10 +1,10 @@
 import { type BoardNode } from '@searsuite/sear-domain-board';
 import { type EmbeddedEditorViewSlot, RenderContext } from '@searsuite/sear-render-context';
-import { type NodeProperties, Node } from '@searsuite/sear-render-node';
+import { drawEmbeddedSurface, type NodeProperties, RenderNode } from '@searsuite/sear-render-node';
 import { appendBoardCardPath, paintBoardCardShadow } from './BoardCardStyle';
 
 /** A spatial scene node that lazily acquires a reusable child presentation. */
-export class BoardRenderNode extends Node<NodeProperties> {
+export class BoardRenderNode extends RenderNode<NodeProperties> {
   public constructor(public readonly node: BoardNode, public readonly slot: EmbeddedEditorViewSlot) {
     super(node, { nodeKey: node.id, depth: node.zIndex });
   }
@@ -19,7 +19,7 @@ export class BoardRenderNode extends Node<NodeProperties> {
       context.clip();
       context.setFillStyle('#ffffff');
       context.fill();
-      this.slot.render(context, rect);
+      drawEmbeddedSurface(context, this.slot, rect);
     } finally {
       context.restore();
     }

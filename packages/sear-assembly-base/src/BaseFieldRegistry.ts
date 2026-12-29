@@ -12,21 +12,28 @@ import type { BaseCellAddress, BaseCellResult } from './BaseCommands';
 
 /** A field sees its own value and address, never a mutable document or transaction. */
 export interface BaseFieldReadContext extends BaseCellAddress {
+  /** Stored value at this address, or null for an absent entry. */
   readonly value: BaseValue | null;
+  /** Returns record identifiers linked from this cell. */
   targets(): string[];
 }
 
 /** One contribution supplies storage semantics, user-visible projection and formula coercion. */
 export interface BaseFieldDefinition<K extends BaseField['type'] = BaseField['type']> extends BaseFieldRules<K> {
+  /** Projects stored or linked data into a query result. */
   read?(field: BaseField<K>, cell: BaseFieldReadContext): BaseCellResult;
+  /** Supplies the formula operand for a blank cell. */
   missingFormulaValue?(): FormulaValue;
+  /** Converts a stored value into an operand for the formula engine. */
   toFormulaValue?(field: BaseField<K>, value: BaseValue): FormulaValue;
+  /** Extracts the source of a calculated field. */
   expression?(field: BaseField<K>): string;
 }
 
 /** Field storage contracts are fixed before the first snapshot is admitted to this editor. */
 @Injectable()
 export class BaseFieldRegistry {
+  /** Resolves this book’s field registry. */
   public static readonly symbol = Symbol.for('BaseFieldRegistry');
   readonly #fields = new Map<string, BaseFieldDefinition>();
   #sealed = false;
@@ -38,6 +45,7 @@ export class BaseFieldRegistry {
     this.#evaluate = read;
   }
 
+  /** Adds a field definition before schema validation starts. */
   public register<K extends BaseField['type']>(definition: BaseFieldDefinition<K>): void {
     if (this.#sealed) throw new SearError('Base field registration is closed.');
     if (!isBaseId(definition.type) || this.#fields.has(definition.type))
@@ -63,6 +71,7 @@ export class BaseFieldRegistry {
     this.#fields.set(definition.type, Object.freeze(methods) as BaseFieldDefinition);
   }
 
+  /** Closes field registration for this book. */
   public seal(): void {
     if (this.#sealed) return;
     for (const [type, definition] of this.#fields) {
@@ -78,8 +87,10 @@ export class BaseFieldRegistry {
     Object.freeze(this);
   }
 
+  /** Looks up storage rules for snapshot validation and OT. */
   public readonly lookup: BaseFieldLookup = (type) => this.#fields.get(type);
 
+  /** Resolves an installed field definition or reports an unsupported type. */
   public get(type: string): BaseFieldDefinition {
     const field = this.#fields.get(type);
     if (!field) throw new SearError('Unknown Base field type.');

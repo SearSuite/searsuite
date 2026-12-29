@@ -3,7 +3,7 @@ import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { RenderContext } from '@searsuite/sear-render-context';
 
 import { type ClipRegion } from './Node';
-import { applyClip } from './RichTextRenderNodeUtils';
+import { applyClip } from './applyClip';
 import { RichTextVisualNode } from './RichTextVisualNode';
 import { excludeSelectionGridLineGaps } from './SelectionGridLineGaps';
 

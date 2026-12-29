@@ -141,9 +141,9 @@
  * ```ts
  * adapters: {
  *   ...WebSheetAdapterDefaults,
- *   platform: BrowserPlatform,
+ *   platform: WebPlatform,
  *   createRenderContexts() {
- *     const renderContext = new WebCanvasRenderContext(canvas, false, new BrowserPlatform());
+ *     const renderContext = new WebCanvasRenderContext(canvas, false, new WebPlatform());
  *     return {
  *       renderContext,
  *       offScreenRenderContext: renderContext.cloneNode(),
@@ -331,3 +331,9 @@ export * from './board/runtimePlugin/selection/BoardSelectionCommands';
 export { BoardResizeCorner } from './board/runtimePlugin/selection/BoardSelectionGeometry';
 
 export { ReadRenderedDocTableCellAlignmentQuery } from './doc/runtimePlugin/table/DocTableView';
+
+export { createBaseBookEditor } from './base/createBaseBookEditor';
+export type { BaseBookEditor, BaseBookEditorConfiguration } from './base/BaseBookEditor';
+export { BaseBookConnection } from './base/BaseBookConnection';
+export { BaseBookNavigationView, type BaseBookNavigationFrame, type BaseBookNavigationRow } from './base/runtimePlugin/navigation/BaseBookNavigationView';
+export * from './base/BaseBookViewCommands';

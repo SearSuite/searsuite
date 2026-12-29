@@ -263,3 +263,96 @@ test('DI boundary recognizes real decorators through aliases and ignores unrelat
   assert.match(result.stderr, /injected dependency broken must be supplied/);
   assert.doesNotMatch(result.stderr, /injected dependency allowed/);
 });
+
+test('rejects business hooks in injected BaseBook navigation implementations', () => {
+  const result = audit({
+    'contracts/sear-assembly-setup/index.ts': 'export abstract class BaseBookNavigationView { abstract render(): readonly unknown[]; }',
+    'main.ts': `
+      import { BaseBookNavigationView as Navigation } from '@searsuite/sear-assembly-setup';
+      export class Alternate extends Navigation { render() { return []; } apply(){} }
+    `,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /business state hook on view apply/);
+});
+
+test('platform implementations require both a host prefix and the matching source directory', () => {
+  const result = audit({
+    'contracts/sear-assembly-setup/index.ts': 'export abstract class BaseBookNavigationView { abstract render(): readonly unknown[]; }',
+    'src/flat.ts': `
+      import { BaseBookNavigationView as Navigation } from '@searsuite/sear-assembly-setup';
+      export class GenericPane extends Navigation { render() { return []; } }
+      export class WebPane extends Navigation { render() { return []; } }
+      export class HeadlessInput {}
+    `,
+    'src/web/toolbar.ts': 'export class Toolbar {}',
+    'src/node/web.ts': 'export class WebInput {}',
+    'src/native/navigation.ts': `
+      import { BaseBookNavigationView } from '@searsuite/sear-assembly-setup';
+      export class NativeNavigation extends BaseBookNavigationView { render() { return []; } }
+    `,
+    'src/node/platform.ts': 'export class NodePlatform {}',
+    'src/web/navigation.ts': 'export class WebNavigation {}',
+    'src/headless/input.ts': 'export class HeadlessKeyboard {}',
+    'src/contract.ts': 'export abstract class Navigation {}',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /GenericPane: navigation implementation/);
+  assert.match(result.stderr, /WebPane: platform implementation requires Web prefix and web/);
+  assert.match(result.stderr, /HeadlessInput: platform implementation requires Headless prefix and headless/);
+  assert.match(result.stderr, /Toolbar: platform implementation requires Web/);
+  assert.match(result.stderr, /WebInput: platform implementation requires Node/);
+  assert.equal(result.report.violations.length, 5);
+});
+
+test('navigation implementations cannot draw through aliased or inferred rendering contexts', () => {
+  const result = audit({
+    'contracts/sear-assembly-setup/index.ts': 'export abstract class BaseBookNavigationView { abstract render(): readonly unknown[]; }',
+    'contracts/sear-render-context/index.ts': `
+      export abstract class RenderContext { abstract fillText(text: string): void; }
+      export declare function surface(): RenderContext;
+    `,
+    'src/web/navigation.ts': `
+      import { BaseBookNavigationView as Navigation } from '@searsuite/sear-assembly-setup';
+      import { RenderContext as Surface, surface } from '@searsuite/sear-render-context';
+      export class WebDirect extends Navigation {
+        constructor(readonly context: Surface) { super(); }
+        render() { this.context.fillText('title'); return []; }
+      }
+      export class WebCallback extends Navigation {
+        render() { return [() => surface().fillText('title')]; }
+      }
+      export class WebNodes extends Navigation {
+        render() { return [{ text: 'title' }]; }
+      }
+    `,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /WebDirect: navigation views must return render nodes/);
+  assert.match(result.stderr, /navigation views cannot call drawing APIs/);
+  assert.doesNotMatch(result.stderr, /WebNodes:/);
+});
+
+test('editor views project nodes and can read scale, but neither draw directly nor defer drawing to a callback', () => {
+  const result = audit({
+    'contracts/sear-render-context/index.ts': `
+      export abstract class RenderContext { abstract getViewScale(): number; abstract rect(): void; }
+      export declare function paintBox(context: RenderContext): void;
+      export declare function surface(): RenderContext;
+    `,
+    'contracts/sear-render-node/index.ts': 'export abstract class Node { abstract drawScene(): void; }',
+    'src/views.ts': `
+      import { ViewExtensionBase as View } from '@searsuite/sear-render-event-engine';
+      import { surface, paintBox as box } from '@searsuite/sear-render-context';
+      import { Node } from '@searsuite/sear-render-node';
+      export class Wrapped extends View { render() { box(surface()); } }
+      export class Deferred extends View { render() { return () => surface().rect(); } }
+      export class Eager extends View { render(node: Node) { node.drawScene(); } }
+      export class Native extends View { render(canvas: HTMLCanvasElement) { canvas.getContext('2d')!.fillRect(1,2,3,4); } }
+      export class Projection extends View { render(node: Node) { return { node, scale: surface().getViewScale() }; } }
+    `,
+  });
+  assert.equal(result.status, 1);
+  for (const name of ['rect', 'drawScene', 'fillRect', 'paintBox']) assert.ok(result.stderr.includes('drawing APIs (' + name + ')'), result.stderr);
+  assert.equal(result.stderr.match(/views cannot call drawing APIs/g)?.length, 4);
+});

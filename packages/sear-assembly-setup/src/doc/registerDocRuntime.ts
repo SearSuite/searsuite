@@ -20,7 +20,7 @@ import {
   StickyRenderStrategy,
 } from '@searsuite/sear-render-strategy';
 
-import { RenderContextTextShaper, TextMeasurementManager, TextShaper } from '@searsuite/sear-render-metrics';
+import { PortableTextShaper, TextMeasurementManager, TextShaper } from '@searsuite/sear-render-metrics';
 import { type DocEditorAdapters, type DocEditorViewport } from './createDocEditor';
 import { createDocFontDescriptor } from './createDocFontDescriptor';
 import { DocVirtualLayoutStore } from './DocVirtualLayoutStore';
@@ -56,22 +56,16 @@ export function registerDocRuntime(
   const font = createDocFontDescriptor(defaultConfig);
   const devicePixelRatio = defaultConfig.devicePixelRatio;
   const renderContext = adapters.createRenderContext();
-  renderContext.initialize(devicePixelRatio);
-  renderContext.setFont(font);
-  renderContext.resize(viewport.width, viewport.height, devicePixelRatio);
+  DocRenderEngine.initializeSurface(renderContext, viewport, devicePixelRatio, font);
 
   const offScreenRenderContext = renderContext.cloneNode();
-  offScreenRenderContext.initialize(devicePixelRatio);
-  offScreenRenderContext.setFont(font);
-  offScreenRenderContext.resize(viewport.width, viewport.height, devicePixelRatio);
+  DocRenderEngine.initializeSurface(offScreenRenderContext, viewport, devicePixelRatio, font);
 
   const hitRenderContext = renderContext.createHitNode();
-  hitRenderContext.initialize(devicePixelRatio);
-  hitRenderContext.setFont(font);
-  hitRenderContext.resize(viewport.width, viewport.height, devicePixelRatio);
+  DocRenderEngine.initializeSurface(hitRenderContext, viewport, devicePixelRatio, font);
 
   container.registerInstance(RenderContext.symbol, renderContext);
-  const textShaper = adapters.createTextShaper?.(renderContext) ?? new RenderContextTextShaper(renderContext);
+  const textShaper = adapters.createTextShaper?.(renderContext) ?? new PortableTextShaper(renderContext);
   container.registerInstance(TextShaper.symbol, textShaper);
   container.registerFactory(
     TextMeasurementManager.symbol,

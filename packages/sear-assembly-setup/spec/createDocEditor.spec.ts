@@ -147,6 +147,9 @@ import {
 } from '@searsuite/sear-render-input';
 import {
   SceneGraph,
+  RenderNode,
+  SheetCornerNode,
+  LabelNode,
   FixBoxNode,
   Tree,
   ViewportOverlayNode,
@@ -417,7 +420,6 @@ function createPluginEchoCommand(): {
   };
 }
 
-function noopViewportOverlayDraw(): void {}
 
 function createDefaultDocAdapters(registerEnvironment?: (editorContainer: Container) => void) {
   return {
@@ -788,6 +790,15 @@ describe('createDocEditor', () => {
       input.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 35 }));
       editor.commands.run(RenderDocViewportCommand, undefined);
       const headerPaint = renderContext.calls.slice(paintStart);
+      const stage = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
+      const chrome = stage.getNodeByNodeKey(`native-table-chrome:${readBlock().id}`) as ViewportOverlayNode;
+      expect(chrome).toBeInstanceOf(ViewportOverlayNode);
+      expect(chrome.layers[0].clip).toBeDefined();
+      expect(chrome.layers[1].clip).toBeDefined();
+      const visuals = chrome.layers.flatMap((layer) => layer.nodes);
+      expect(visuals).toContainEqual(expect.any(SheetCornerNode));
+      expect(visuals).toContainEqual(expect.any(LabelNode));
+      expect(visuals.every((visual) => visual instanceof RenderNode)).toBe(true);
       // Header strips end at the same logical boundaries as the body grid.
       expect(headerPaint).toContainEqual({ name: 'rect', args: [119, 0, 1, 24] });
       expect(headerPaint).toContainEqual({ name: 'rect', args: [0, 55, 6, 1] });
@@ -1142,6 +1153,11 @@ describe('createDocEditor', () => {
       const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
       const node = scene.getNodeByNodeKey(block.id) as DocSheetTableBlockNode;
       const sheet = node.adapter.getView();
+      const beforeProjection = renderContext.calls.length;
+      const contentLayers = sheet.renderContent({ x: 0, y: 0, width: node.width, height: node.height });
+      expect(contentLayers[0].nodes.length).toBeGreaterThan(0);
+      expect(contentLayers[0].nodes.every((item) => item instanceof RenderNode)).toBe(true);
+      expect(renderContext.calls.slice(beforeProjection).some(({ name }) => ['clip', 'fill', 'stroke', 'fillText'].includes(name))).toBe(false);
       const committed = jest.fn();
       const disposeCommit = sheet.observations.subscribe(SheetCommitObservation, committed);
       expect(sheet.queries.run(readPressed, undefined)).toBe(false);
@@ -3696,7 +3712,7 @@ describe('createDocEditor', () => {
               width: layout.viewport.width,
               height: layout.viewport.height,
             },
-            drawOverlay: () => void 0,
+            layers: [],
           }),
         ];
       }
@@ -3883,7 +3899,7 @@ describe('createDocEditor', () => {
         return new ViewportOverlayNode({
           nodeKey: `${this.key.key}:overlay`,
           rect: { x: 0, y: 0, width: 10, height: 10 },
-          drawOverlay: noopViewportOverlayDraw,
+          layers: [],
         });
       }
       public onMouseDown(): void {

@@ -1,6 +1,6 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { TextInput } from './TextInput';
-import { type TextInputHandlers } from './TextInputEvent';
+import { TextInput } from '../TextInput';
+import { type TextInputHandlers } from '../TextInputEvent';
 
 /** Text-input adapter that intentionally owns no platform input element. */
 @Injectable()

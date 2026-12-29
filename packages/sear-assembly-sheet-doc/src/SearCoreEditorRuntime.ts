@@ -26,7 +26,7 @@ import { DocLayoutEngine } from '@searsuite/sear-domain-editor';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
-import { createFontDescriptor, RenderContextTextShaper } from '@searsuite/sear-render-metrics';
+import { createFontDescriptor, PortableTextShaper } from '@searsuite/sear-render-metrics';
 import {
   BlockManager,
   createBuiltinRichTextRunRenderContributions,
@@ -97,7 +97,7 @@ export class SearCoreEditorRuntime {
     }
 
     const textShaper =
-      options.createTextShaper?.(context.renderContext) ?? new RenderContextTextShaper(context.renderContext);
+      options.createTextShaper?.(context.renderContext) ?? new PortableTextShaper(context.renderContext);
     this.inlineStyles = createDocEditStyleRegistry(options.inlineStyleContributions?.());
     this.runRenderRegistry = new RichTextRunRenderRegistry();
     const runRenderers = options.inlineStyleRenderers ?? createBuiltinRichTextRunRenderContributions();

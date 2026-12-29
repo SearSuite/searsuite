@@ -1,6 +1,6 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { type ScrollPublisher } from './ScrollManager';
-import { Scroller } from './Scroller';
+import { type ScrollPublisher } from '../ScrollManager';
+import { Scroller } from '../Scroller';
 
 /** Scroller adapter for hosts that have no native scroll surface. */
 @Injectable()

@@ -6,7 +6,7 @@ import {
   type RichTextRenderLine,
 } from './RichTextRenderNodeTypes';
 import { RichTextLineRenderer } from './RichTextLinePainter';
-import { applyClip } from './RichTextRenderNodeUtils';
+import { applyClip } from './applyClip';
 import { RichTextVisualNode } from './RichTextVisualNode';
 
 /** Scene node that draws laid-out rich-text lines in world coordinates. */

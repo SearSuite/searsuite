@@ -10,9 +10,14 @@ import {
 } from '@searsuite/sear-assembly-base';
 import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
 import type { OTOperation } from '@searsuite/sear-domain-ot';
-import { createHeadlessBaseEditor } from '../src';
+import { createHeadlessBaseBookEditor } from '../src';
 import { createBaseSnapshot, type BaseSnapshot } from '@searsuite/sear-domain-base';
 import {
+  BaseNavigationObservation,
+  ReadBaseNavigationQuery,
+  SelectBaseViewCommand,
+  SelectBaseTableCommand,
+  ToggleBaseTableCommand,
   BaseChangesObservation,
   BaseDocumentObservation,
   ChangeBaseTableCommand,
@@ -27,6 +32,8 @@ import {
   type BaseChangesEvent,
 } from '@searsuite/sear-assembly-base';
 import {
+  createBaseViewOTOperations,
+  createBaseTableOTOperations,
   BaseTableOT,
   BaseTableTransactionOT,
   createBuiltinTransactionOTRegistry,
@@ -54,7 +61,7 @@ const cell = { tableId: 't', recordId: 'r', fieldId: 'title' };
 
 test('input, query reads and publications are detached from committed data', () => {
   const state = fixture();
-  const editor = createHeadlessBaseEditor({ documentState: state });
+  const editor = createHeadlessBaseBookEditor({ documentState: state });
   const listener = jest.fn();
   const stop = editor.observations.subscribe(BaseDocumentObservation, listener);
   expect(listener).toHaveBeenCalledWith(fixture());
@@ -76,9 +83,9 @@ test('input, query reads and publications are detached from committed data', () 
 
 test('two clients rebase and invert remote writes with the right origin', () => {
   const leftChannel = createTestChannel('base.document');
-  const left = createHeadlessBaseEditor({ collaboration: leftChannel, documentState: fixture() });
+  const left = createHeadlessBaseBookEditor({ collaboration: leftChannel, documentState: fixture() });
   const rightChannel = createTestChannel('base.document');
-  const right = createHeadlessBaseEditor({ collaboration: rightChannel, documentState: fixture() });
+  const right = createHeadlessBaseBookEditor({ collaboration: rightChannel, documentState: fixture() });
   const a: BaseChangesEvent[] = [];
   const b: BaseChangesEvent[] = [];
   left.observations.subscribe(BaseChangesObservation, (event) => a.push(event));
@@ -122,7 +129,7 @@ test('two clients rebase and invert remote writes with the right origin', () => 
 
 test('invalid operations roll back the batch and recovery publishes revision one', () => {
   const editorChannel = createTestChannel('base.document');
-  const editor = createHeadlessBaseEditor({ collaboration: editorChannel, documentState: fixture() });
+  const editor = createHeadlessBaseBookEditor({ collaboration: editorChannel, documentState: fixture() });
   const events = jest.fn();
   editor.observations.subscribe(BaseChangesObservation, events);
   const op = createBaseValueOTOperation('t', 'r', 'title', 'Draft', 'Changed');
@@ -136,7 +143,7 @@ test('invalid operations roll back the batch and recovery publishes revision one
 });
 
 test('build, link, reorder and restore a table through commands', () => {
-  const editor = createHeadlessBaseEditor({ documentState: createBaseSnapshot() });
+  const editor = createHeadlessBaseBookEditor({ documentState: createBaseSnapshot() });
   editor.commands.run(ChangeBaseTableCommand, {
     tableId: 't',
     change: { action: 'insert', value: fixture().tables['t'] },
@@ -178,7 +185,7 @@ test('build, link, reorder and restore a table through commands', () => {
   expect(Object.keys(saved.links)).toHaveLength(1);
   editor.commands.run(ChangeBaseFieldCommand, { tableId: 't', fieldId: 'related', change: { action: 'delete' } });
   expect(editor.queries.run(ReadBaseDocumentQuery, undefined).links).toEqual({});
-  const restored = createHeadlessBaseEditor({ documentState: saved });
+  const restored = createHeadlessBaseBookEditor({ documentState: saved });
   expect(restored.queries.run(ReadBaseDocumentQuery, undefined)).toEqual(saved);
   restored.destroy();
   editor.destroy();
@@ -199,11 +206,11 @@ test('initialization errors release installed owners and reject duplicate regist
       disposed();
     }
   }
-  expect(() => createHeadlessBaseEditor({ documentState: fixture(), plugins: [Tracker, Tracker] })).toThrow(
+  expect(() => createHeadlessBaseBookEditor({ documentState: fixture(), plugins: [Tracker, Tracker] })).toThrow(
     /Duplicate/,
   );
   expect(() =>
-    createHeadlessBaseEditor({
+    createHeadlessBaseBookEditor({
       documentState: fixture(),
       plugins: [Tracker],
       onCreated: () => {
@@ -238,7 +245,7 @@ test('a rejected remote batch never leaks into another owner or publishes staged
       throw new Error('secondary failed');
     }
   }
-  const editor = createHeadlessBaseEditor({ documentState: fixture(), plugins: [Secondary] });
+  const editor = createHeadlessBaseBookEditor({ documentState: fixture(), plugins: [Secondary] });
   const events = jest.fn();
   editor.observations.subscribe(BaseChangesObservation, events);
   expect(() => editor.commands.run(reject, undefined)).toThrow(/secondary failed/);
@@ -275,7 +282,7 @@ test('Base routes cell changes by their semantic action and excludes OT payload 
       throw new Error('Payload keys must not dispatch Base edits.');
     }
   }
-  const editor = createHeadlessBaseEditor({ documentState: fixture(), plugins: [CellObserver, PayloadObserver] });
+  const editor = createHeadlessBaseBookEditor({ documentState: fixture(), plugins: [CellObserver, PayloadObserver] });
   editor.commands.run(SetBaseValueCommand, { ...cell, value: 'Changed' });
   expect(called).toHaveBeenCalledTimes(1);
   editor.destroy();
@@ -284,7 +291,7 @@ test('Base routes cell changes by their semantic action and excludes OT payload 
 test('a channel rejected during startup cannot retain an editor after teardown', () => {
   const channel = createTestChannel('base.document');
   expect(() =>
-    createHeadlessBaseEditor({
+    createHeadlessBaseBookEditor({
       documentState: fixture(),
       collaboration: channel,
       onCreated: () => {
@@ -293,7 +300,7 @@ test('a channel rejected during startup cannot retain an editor after teardown',
     }),
   ).toThrow(/after attach/);
   expect(() => channel.receive([])).toThrow(/detached/);
-  const next = createHeadlessBaseEditor({ documentState: fixture(), collaboration: channel });
+  const next = createHeadlessBaseBookEditor({ documentState: fixture(), collaboration: channel });
   const events = jest.fn();
   next.observations.subscribe(BaseChangesObservation, events);
   channel.receive([createBaseValueOTOperation('t', 'r', 'title', 'Draft', 'Synced')]);
@@ -301,4 +308,77 @@ test('a channel rejected during startup cannot retain an editor after teardown',
   expect(events).toHaveBeenCalledTimes(1);
   expect(channel.submitLocal).not.toHaveBeenCalled();
   next.destroy();
+});
+
+test('BaseBook keeps per-table navigation local and reconciles remote view and table removal', () => {
+  const state = fixture();
+  const table = state.tables['t'];
+  table.viewOrder = ['all', 'board'];
+  table.views = {
+    all: { type: 'grid', name: 'All', visibleFieldIds: ['title'], sort: [] },
+    board: { type: 'kanban', name: 'Board', visibleFieldIds: ['title'], sort: [] },
+  };
+  state.tables['other'] = fixture().tables['t'];
+  state.tableOrder.push('other');
+  const channel = createTestChannel('base.document');
+  const book = createHeadlessBaseBookEditor({ documentState: state, collaboration: channel });
+  const read = () => book.queries.run(ReadBaseNavigationQuery, undefined);
+  const snapshot = () => book.queries.run(ReadBaseDocumentQuery, undefined);
+  const listener = jest.fn();
+  const stop = book.observations.subscribe(BaseNavigationObservation, listener);
+  expect(listener).toHaveBeenCalledWith(expect.objectContaining({ tableId: 't', viewId: 'all' }));
+  expect(read().tables[0]).not.toHaveProperty('records');
+  expect(book.commands.has('base.navigation.scroll')).toBe(false);
+  expect(book.queries.has('base.viewport.read')).toBe(false);
+  expect(() => book.commands.run(SelectBaseViewCommand, { tableId: 'other', viewId: 'board' })).toThrow(/view/);
+  expect(() => book.commands.run(ToggleBaseTableCommand, { tableId: 'missing' })).toThrow(/table/);
+  book.commands.run(SelectBaseViewCommand, { tableId: 't', viewId: 'all' });
+  expect(listener).toHaveBeenCalledTimes(1);
+  book.commands.run(SelectBaseViewCommand, { tableId: 't', viewId: 'board' });
+  book.commands.run(ToggleBaseTableCommand, { tableId: 't' });
+  expect(read().tables[0].expanded).toBe(false);
+  book.commands.run(SelectBaseTableCommand, { tableId: 'other' });
+  expect(read().viewId).toBeNull();
+  book.commands.run(SelectBaseTableCommand, { tableId: 't' });
+  expect(read()).toMatchObject({ tableId: 't', viewId: 'board' });
+  expect(read().tables[0].expanded).toBe(true);
+  expect(snapshot()).toEqual(state);
+  expect(channel.submitLocal).not.toHaveBeenCalled();
+  const count = listener.mock.calls.length;
+  book.commands.run(SetBaseValueCommand, { ...cell, value: 'Edited' });
+  expect(listener).toHaveBeenCalledTimes(count);
+  book.commands.run(ChangeBaseTableCommand, { tableId: 't', change: { action: 'move' } });
+  expect(read().tables.map((t) => t.id)).toEqual(['other', 't']);
+  expect(read().viewId).toBe('board');
+  channel.receive(createBaseViewOTOperations(snapshot(), 't', 'board', { action: 'delete' }));
+  expect(read().viewId).toBe('all');
+  channel.receive(createBaseTableOTOperations(snapshot(), 't', { action: 'delete' }));
+  expect(read()).toMatchObject({ tableId: 'other', viewId: null });
+  channel.receive(createBaseTableOTOperations(snapshot(), 'other', { action: 'delete' }));
+  expect(read()).toEqual({ tableId: null, viewId: null, tables: [] });
+  expect(listener).toHaveBeenCalledTimes(count + 4);
+  expect(channel.submitLocal).toHaveBeenCalledTimes(2);
+  stop();
+  book.destroy();
+  expect(() => channel.receive([])).toThrow(/detached/);
+});
+
+test('a nested navigation command cannot replay stale state to other observers', () => {
+  const state = fixture();
+  state.tables['other'] = fixture().tables['t'];
+  state.tableOrder.push('other');
+  const book = createHeadlessBaseBookEditor({ documentState: state });
+  const seen: (string | null)[] = [];
+  book.observations.subscribe(BaseNavigationObservation, (snapshot) => {
+    Object.assign(snapshot.tables[0], { name: 'local copy' });
+    if (snapshot.tableId === 'other') book.commands.run(SelectBaseTableCommand, { tableId: 't' });
+  });
+  book.observations.subscribe(BaseNavigationObservation, (snapshot) => seen.push(snapshot.tableId));
+  book.commands.run(SelectBaseTableCommand, { tableId: 'other' });
+  expect(seen).toEqual(['t', 't']);
+  const copy = book.queries.run(ReadBaseNavigationQuery, undefined);
+  expect(copy.tables[0].name).toBe('Tasks');
+  Object.assign(copy.tables[0], { name: 'mutated' });
+  expect(book.queries.run(ReadBaseNavigationQuery, undefined).tables[0].name).toBe('Tasks');
+  book.destroy();
 });

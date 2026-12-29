@@ -13,9 +13,9 @@ export class EmbeddedEditorViewSlot {
     private readonly ancestry: readonly EmbeddedEditorReference[],
   ) {}
 
-  public render(context: RenderContext, rect: PositionRectProps): void {
+  public prepare(context: RenderContext, rect: PositionRectProps): ReturnType<RenderContext['getRenderTarget']> {
     this.#view ??= this.registry.mount({ reference: this.reference, ancestry: this.ancestry, context, viewport: rect });
-    this.#view.render(context, rect);
+    return this.#view.prepare(context.getRasterScale() * context.getViewScale(), rect);
   }
 
   public destroy(): void {

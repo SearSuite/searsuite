@@ -4,7 +4,7 @@ import {
   type RenderImageData,
   type RenderImageSource,
   type RenderPaint,
-} from './RenderContext';
+} from '../RenderContext';
 
 /** Render context that preserves engine state while producing no raster output. */
 export class HeadlessRenderContext extends RenderContext {

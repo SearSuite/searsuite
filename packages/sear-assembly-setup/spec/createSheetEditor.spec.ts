@@ -217,7 +217,7 @@ import {
   type KeyboardRouterHandlers,
   type PointerCaptureHandlers,
 } from '@searsuite/sear-render-input';
-import { RenderContextTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
+import { PortableTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
 import {
   CellRegion,
   SheetCellVisualReaderRegistry,
@@ -2136,7 +2136,7 @@ describe('createSheetEditor', () => {
 
   it('registers one editor-local neutral text shaper and accepts a host override', () => {
     const defaultEditor = createSheetEditor({ sheetState: createSheetState(), adapters: createHeadlessAdapters() });
-    expect(defaultEditor.services.require(SheetViewCapability.TextShaper)).toBeInstanceOf(RenderContextTextShaper);
+    expect(defaultEditor.services.require(SheetViewCapability.TextShaper)).toBeInstanceOf(PortableTextShaper);
     defaultEditor.destroy();
 
     const customTextShaper = {

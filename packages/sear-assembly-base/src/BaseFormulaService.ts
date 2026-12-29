@@ -27,6 +27,7 @@ interface TableProjection {
   readonly records: Map<string, Map<number, BaseFormulaResult>>;
 }
 
+/** Scalar, blank or typed error produced by a formula field. */
 export type BaseFormulaResult = string | number | boolean | null | FormulaError;
 
 function scalar(value: FormulaValue): BaseFormulaResult {

@@ -21,7 +21,7 @@ import {
   type BaseChangesEvent,
 } from '@searsuite/sear-assembly-base';
 import { BaseTableOT, createBaseValueOTOperation } from '@searsuite/sear-domain-ot';
-import { createHeadlessBaseEditor } from '../src';
+import { createHeadlessBaseBookEditor } from '../src';
 import { createTestChannel } from './createTestChannel';
 
 function fixture(): BaseSnapshot {
@@ -55,7 +55,7 @@ const quantity = { ...row, fieldId: 'qty' };
 
 test('headless queries share scalar functions, recalculate chains and keep OT and snapshots source-only', () => {
   const doc = fixture();
-  const editor = createHeadlessBaseEditor({ documentState: doc });
+  const editor = createHeadlessBaseBookEditor({ documentState: doc });
   const events: BaseChangesEvent[] = [];
   editor.observations.subscribe(BaseChangesObservation, (event) => events.push(event));
   const values = () => editor.queries.run(ReadBaseRecordQuery, row);
@@ -68,7 +68,7 @@ test('headless queries share scalar functions, recalculate chains and keep OT an
   expect(events[0]!.operations).toHaveLength(1);
   const saved = editor.queries.run(ReadBaseDocumentQuery, undefined);
   expect(saved.tables['t'].records['a'].values).toEqual({ qty: 1, price: 5.555 });
-  const restored = createHeadlessBaseEditor({ documentState: JSON.parse(JSON.stringify(saved)) });
+  const restored = createHeadlessBaseBookEditor({ documentState: JSON.parse(JSON.stringify(saved)) });
   expect(restored.queries.run(ReadBaseRecordQuery, row)).toEqual(values());
   expect(doc.tables['t'].records['a'].values['qty']).toBe(2);
   editor.destroy();
@@ -76,7 +76,7 @@ test('headless queries share scalar functions, recalculate chains and keep OT an
 });
 
 test('semantic writes and forged record values cannot persist calculated cells', () => {
-  const editor = createHeadlessBaseEditor({ documentState: fixture() });
+  const editor = createHeadlessBaseBookEditor({ documentState: fixture() });
   const listener = jest.fn();
   editor.observations.subscribe(BaseChangesObservation, listener);
   for (const value of [42, null])
@@ -96,7 +96,7 @@ test('semantic writes and forged record values cannot persist calculated cells',
 
 test('field IDs survive renaming and reordering, removal and inverse replay invalidate bindings', () => {
   const channel = createTestChannel('base.document');
-  const editor = createHeadlessBaseEditor({ documentState: fixture(), collaboration: channel });
+  const editor = createHeadlessBaseBookEditor({ documentState: fixture(), collaboration: channel });
   const changes: BaseChangesEvent[] = [];
   editor.observations.subscribe(BaseChangesObservation, (e) => changes.push(e));
   const read = () => editor.queries.run(ReadBaseCellQuery, amount);
@@ -122,8 +122,8 @@ test('field IDs survive renaming and reordering, removal and inverse replay inva
 test('two editors exchange formula definitions and prospective edits without broadcasting derived values', () => {
   const local = createTestChannel('base.document');
   const remote = createTestChannel('base.document');
-  const left = createHeadlessBaseEditor({ documentState: fixture(), collaboration: local });
-  const right = createHeadlessBaseEditor({ documentState: fixture(), collaboration: remote });
+  const left = createHeadlessBaseBookEditor({ documentState: fixture(), collaboration: local });
+  const right = createHeadlessBaseBookEditor({ documentState: fixture(), collaboration: remote });
   const read = () => right.queries.run(ReadBaseCellQuery, amount);
   expect(read()).toBe(11.11);
   left.commands.run(ChangeBaseFieldCommand, {
@@ -172,7 +172,7 @@ test('cycles, malformed input, missing references and unsupported Sheet referenc
     t.fieldOrder.push(id);
     t.fields[id] = { name: id, type: 'formula', formula };
   }
-  const editor = createHeadlessBaseEditor({ documentState: doc });
+  const editor = createHeadlessBaseBookEditor({ documentState: doc });
   const result = editor.queries.run(ReadBaseRecordQuery, row);
   expect(result).toMatchObject({
     loop: { code: '#CALC!' },
@@ -219,7 +219,7 @@ test('formula inputs use shared date serials, selection labels and the current r
     tags: ['open', 'ready'],
     active: true,
   });
-  const editor = createHeadlessBaseEditor({ documentState: state });
+  const editor = createHeadlessBaseBookEditor({ documentState: state });
   const a = editor.queries.run(ReadBaseRecordQuery, row);
   expect(a).toMatchObject({ dated: 2032, details: 'READY:Ready, Open' });
   expect(editor.queries.run(ReadBaseCellQuery, { ...row, fieldId: 'tags' })).toEqual(['open', 'ready']);
@@ -229,7 +229,7 @@ test('formula inputs use shared date serials, selection labels and the current r
 
 test('a commit observer sees current formula values, and remote changes invalidate cached plans', () => {
   const state = fixture();
-  const editor = createHeadlessBaseEditor({ documentState: state });
+  const editor = createHeadlessBaseBookEditor({ documentState: state });
   const values: unknown[] = [];
   const stop = editor.observations.subscribe(BaseChangesObservation, () =>
     values.push(editor.queries.run(ReadBaseCellQuery, amount)),
@@ -314,7 +314,7 @@ function instrument(override = false) {
   table.fields['summary'] = { type: 'formula', name: 'Summary', formula: '=Field[total]+1' };
   table.fieldOrder.push('extra');
   table.fields['extra'] = { type: 'formula', name: 'Extra', formula: '=ABS(999)' };
-  const editor = createHeadlessBaseEditor({ documentState: state, plugins: [Probe] });
+  const editor = createHeadlessBaseBookEditor({ documentState: state, plugins: [Probe] });
   const read = (fieldId = 'summary') => editor.queries.run(ReadBaseCellQuery, { ...row, fieldId });
   return {
     editor,

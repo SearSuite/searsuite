@@ -22,7 +22,7 @@ async function visit(directory) {
     if (
       /\bconsole\.warn\s*\(/.test(source) &&
       // NodePlatform implements the host warning sink for headless editors.
-      relativePath !== join('packages', 'sear-node-adapters', 'src', 'NodePlatform.ts')
+      relativePath !== join('packages', 'sear-node-adapters', 'src', 'node', 'NodePlatform.ts')
     ) {
       violations.push(`${relativePath}: reusable packages must report diagnostics through Platform.warn`);
     }

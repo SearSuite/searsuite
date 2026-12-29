@@ -1,4 +1,4 @@
-import { HeadlessCursorEngine } from '../src/HeadlessCursorEngine';
+import { HeadlessCursorEngine } from '../src/headless/HeadlessCursorEngine';
 import { CursorToken } from '../src/CursorToken';
 
 describe('HeadlessCursorEngine', () => {

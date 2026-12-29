@@ -5,7 +5,7 @@ import { type BoardPresentationExtension, type BoardViewFrame, SearCoreBoard } f
 import { type Container } from '@searsuite/sear-foundation-di';
 import { type EmbeddedEditorViewFactory, type RenderContext } from '@searsuite/sear-render-context';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { type NodeProperties } from '@searsuite/sear-render-node';
+import { type NodeProperties, type RenderNode } from '@searsuite/sear-render-node';
 import {
   type PluginExtension,
   type RuntimeCapabilityRegistry,
@@ -57,9 +57,9 @@ export abstract class BoardView
   public initialize?(context: BoardViewSetupContext): void;
   public start?(context: BoardViewSetupContext): void;
   public destroyView?(): void;
-  public paintBackground?(context: RenderContext, frame: BoardViewFrame): void;
+  public renderBackground?(frame: BoardViewFrame): readonly RenderNode<NodeProperties>[];
   public projectPlacement?(placement: BoardNode): PositionRectProps | undefined;
-  public paintOverlay?(context: RenderContext, frame: BoardViewFrame): void;
+  public renderOverlay?(frame: BoardViewFrame): readonly RenderNode<NodeProperties>[];
 }
 
 export interface BoardViewImplementation<T extends BoardView = BoardView> {

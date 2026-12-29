@@ -54,3 +54,7 @@ Collaboration is optional. Sheet and Workbook hosts register collaboration capab
 
 
 `createHeadlessBoardEditor({ documentState, resourceReader, plugins, sessionState })` creates the Board business kernel directly. Use the commands and queries exported by `sear-assembly-board` to manage placements, extract a detached document snapshot and resolve resource snapshots through the supplied reader. No scene, camera, render context or native input adapter is allocated.
+
+### BaseBook
+
+`createHeadlessBaseBookEditor({ documentState, plugins, collaboration })` creates one BaseBook for all tables and views using Node adapters. A visual host can use `createBaseBook` from `@searsuite/sear-assembly-base-kernel` with its own platform adapter and [attach a presentation](../sear-assembly-setup/README.md#basebook-presentation). Navigation belongs to the local book session. Selecting a view or collapsing a table leaves document snapshots and collaborative operations unchanged.

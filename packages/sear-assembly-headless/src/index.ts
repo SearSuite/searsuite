@@ -14,9 +14,9 @@ export {
   type HeadlessWorkbookEditor,
   type HeadlessWorkbookEditorOptions,
 } from './createHeadlessEditor';
-export { NodeXmlDocumentParser } from './NodeXmlDocumentParser';
-export { NodeXmlXPathEngine } from './NodeXmlXPathEngine';
-export { NodeXmlXPathEvaluator } from './NodeXmlXPathEvaluator';
+export { NodeXmlDocumentParser } from './node/NodeXmlDocumentParser';
+export { NodeXmlXPathEngine } from './node/NodeXmlXPathEngine';
+export { NodeXmlXPathEvaluator } from './node/NodeXmlXPathEvaluator';
 
 export {
   createHeadlessDocEditor,
@@ -25,9 +25,9 @@ export {
 } from './createHeadlessDocEditor';
 
 export {
-  createHeadlessBaseEditor,
-  type HeadlessBaseEditor,
-  type HeadlessBaseEditorOptions,
-} from './createHeadlessBaseEditor';
+  createHeadlessBaseBookEditor,
+  type HeadlessBaseBookEditor,
+  type HeadlessBaseBookEditorOptions,
+} from './createHeadlessBaseBookEditor';
 export { createHeadlessBoardEditor, type HeadlessBoardEditor, type HeadlessBoardEditorOptions } from './createHeadlessBoardEditor';
 export type {EditorCollaborationChannel} from '@searsuite/sear-assembly-base-kernel';

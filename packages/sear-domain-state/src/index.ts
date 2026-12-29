@@ -231,7 +231,7 @@
  *   adapters: {
  *     ...WebSheetAdapterDefaults,
  *     collabTransport: WebSocketTransport,
- *     toolbar: SearWebToolbar,
+ *     toolbar: WebToolbar,
  *   }
  *   ```
  *

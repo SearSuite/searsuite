@@ -14,9 +14,12 @@ import { bindBaseFormula } from './bindBaseFormula';
 
 /** The injected factory creates an isolated, short-lived graph for each field layout. */
 export namespace BaseFormulaGraphFactory {
+  /** Resolves the editor-local graph factory. */
   export const symbol = Symbol.for('BaseFormulaGraphFactory');
+  /** Identifies the graph implementation used by the factory. */
   export const graph = Symbol.for('BaseFormulaGraphFactory.graph');
 }
+/** Creates a dependency graph for a field layout. */
 export type BaseFormulaGraphFactory = () => IDependencyGraph;
 
 interface Expression {

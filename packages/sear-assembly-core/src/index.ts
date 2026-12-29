@@ -32,7 +32,6 @@
 export { DocRenderEngine, type DocRenderViewport } from '@searsuite/sear-render-engine';
 export { DocCompositionManager, type DocCompositionLayout, type DocCompositionProvider } from './DocCompositionManager';
 export { DocCursorManager } from './DocCursorManager';
-export { DocImmediateRenderPainter, type DocImmediateRenderPainterContentInput } from './DocImmediateRenderPainter';
 export {
   collectDocBlockSplice,
   collectDocReflowBlockIds,

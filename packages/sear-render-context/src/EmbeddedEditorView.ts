@@ -16,7 +16,8 @@ export interface EmbeddedEditorReference {
 
 /** Presentation of an editor in a host-owned rectangle. */
 export interface EmbeddedEditorView {
-  render(context: RenderContext, rect: PositionRectProps): void;
+  /** Returns the child surface for the requested placement and effective raster density. */
+  prepare(rasterScale: number, rect: PositionRectProps): ReturnType<RenderContext['getRenderTarget']>;
   destroy(): void;
 }
 

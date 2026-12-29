@@ -17,7 +17,8 @@ import {
   projectViewToWorld,
   type EventWithOffset,
 } from '@searsuite/sear-render-context';
-import { SceneGraph, type Node, type NodeProperties, type Tree } from '@searsuite/sear-render-node';
+import { renderSpatialFrame } from '@searsuite/sear-render-engine';
+import { FixBoxNode, type RenderNode, SceneGraph, type Node, type NodeProperties, type Tree } from '@searsuite/sear-render-node';
 import { type ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { type BoardPresentationExtension, type BoardViewFrame } from './BoardPresentationExtension';
 import { type BoardCamera } from './BoardCamera';
@@ -210,45 +211,25 @@ export class SearCoreBoard {
       this.#expandSceneBoundary(nodes.map((node) => node.positionRect));
       this.#stage.updateViewportNodes(`board:view:${view.key.key}`, nodes);
     });
-    const context = this.#context;
-    context.setViewScale(zoom);
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.beginFrame();
-    context.clearRect(0, 0, width / zoom, height / zoom);
-    context.beginPath();
-    context.rect(0, 0, width / zoom, height / zoom);
-    context.setFillStyle('#f4f5f7');
-    context.fill();
+    const background: RenderNode<NodeProperties>[] = [
+      new FixBoxNode<NodeProperties>({ x: 0, y: 0, width: width / zoom, height: height / zoom },
+        { nodeKey: 'board:surface', skipHit: true, strokeInside: true, fill: '#f4f5f7' }),
+    ];
+    const overlay: RenderNode<NodeProperties>[] = [];
     this.#extensions.forEach((view) => {
-      if (!view.paintBackground) return;
-      context.save();
-      try {
-        view.paintBackground(context, frame);
-      } finally {
-        context.restore();
-      }
+      if (view.renderBackground) background.push(...view.renderBackground(frame));
+      if (view.renderOverlay) overlay.push(...view.renderOverlay(frame));
     });
-    context.setTransform(1, 0, 0, 1, -x, -y);
+    const outset = getBoardCardPaintOutset(zoom);
+    const visible = new PositionRect<HexColor>(
+      x - outset,
+      y - outset,
+      width / zoom + 2 * outset,
+      height / zoom + 2 * outset,
+    );
     try {
-      const outset = getBoardCardPaintOutset(zoom);
-      const visible = new PositionRect<HexColor>(
-        x - outset,
-        y - outset,
-        width / zoom + 2 * outset,
-        height / zoom + 2 * outset,
-      );
-      for (const node of this.#stage.query(visible)) node.drawScene(context);
-      this.#extensions.forEach((view) => {
-        if (!view.paintOverlay) return;
-        context.save();
-        try {
-          view.paintOverlay(context, frame);
-        } finally {
-          context.restore();
-        }
-      });
+      renderSpatialFrame(this.#context, frame, background, this.#stage.query(visible), overlay);
     } finally {
-      context.setTransform(1, 0, 0, 1, 0, 0);
       this.#dirty.clear();
     }
   }

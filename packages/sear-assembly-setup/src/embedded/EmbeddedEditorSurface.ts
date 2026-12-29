@@ -22,9 +22,9 @@ export function mountEmbeddedEditorSurface(
   const editor = mount(surface, viewport);
   let destroyed = false;
   return {
-    render(context, rect) {
+    prepare(rasterScale, rect) {
       if (destroyed || rect.width <= 0 || rect.height <= 0) return;
-      const next = resolveViewport(context, rect);
+      const next = { width: rect.width, height: rect.height, rasterScale };
       if (
         next.width !== viewport.width ||
         next.height !== viewport.height ||
@@ -33,15 +33,7 @@ export function mountEmbeddedEditorSurface(
         editor.resize(next);
         viewport = next;
       }
-      context.save();
-      try {
-        context.beginPath();
-        context.rect(rect.x, rect.y, rect.width, rect.height);
-        context.clip();
-        context.drawImage(surface.getRenderTarget(), rect.x, rect.y, rect.width, rect.height);
-      } finally {
-        context.restore();
-      }
+      return surface.getRenderTarget();
     },
     destroy() {
       if (destroyed) return;

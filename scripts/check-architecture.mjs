@@ -350,11 +350,11 @@ function inspectSetupFeaturePluginLayout(violations, containsFeatureExtension) {
         rule: {
           id: 'setup-feature-plugins-must-live-in-feature-folders',
           message:
-            'Assembly setup runtime plugins must live under doc/runtimePlugin/<feature>/ or sheet/runtimePlugin/<feature>/; do not keep a flat features directory.',
+            'Assembly setup runtime plugins must live under each editor runtimePlugin/<feature>/ folder; do not keep a flat features directory.',
         },
       });
     }
-    if (/packages\/sear-assembly-setup\/src\/(?:doc|sheet)\/[^/]+$/.test(location) && containsFeatureExtension(filePath)) {
+    if (/packages\/sear-assembly-setup\/src\/(?:doc|sheet|base)\/[^/]+$/.test(location) && containsFeatureExtension(filePath)) {
       violations.push({
         source: '@searsuite/sear-assembly-setup',
         target: 'setup-feature-plugin-layout',

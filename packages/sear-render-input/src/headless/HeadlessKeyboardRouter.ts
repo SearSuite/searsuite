@@ -1,5 +1,5 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { KeyboardRouter, type KeyboardRouterHandlers } from './KeyboardRouter';
+import { KeyboardRouter, type KeyboardRouterHandlers } from '../KeyboardRouter';
 
 /** Keyboard router for hosts that do not expose a keyboard event source. */
 @Injectable()

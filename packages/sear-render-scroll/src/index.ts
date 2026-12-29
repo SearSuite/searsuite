@@ -16,7 +16,7 @@ export {
 } from './RubberBandController';
 export { ScrollAxisLock, type ScrollAxis, type ScrollAxisLockConfig } from './ScrollAxisLock';
 export { ScrollAxisLockConfigError } from './ScrollAxisLockConfigError';
-export { HeadlessScroller } from './HeadlessScroller';
+export { HeadlessScroller } from './headless/HeadlessScroller';
 export { Scroller } from './Scroller';
 
 export { ScrollerFactory } from './ScrollerFactory';

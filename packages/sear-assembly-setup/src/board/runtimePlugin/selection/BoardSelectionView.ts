@@ -8,16 +8,14 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import {
-  appendCirclePath,
   EmbeddedEditorViewRegistry,
   projectViewToWorld,
   type CoordinatePoint,
-  type RenderContext,
 } from '@searsuite/sear-render-context';
 import { CursorEngine, CursorToken } from '@searsuite/sear-render-cursor';
 import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { type KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
-import { type NodeProperties } from '@searsuite/sear-render-node';
+import { CircleNode, FixBoxNode, RectOutlineNode, type RenderNode, type NodeProperties } from '@searsuite/sear-render-node';
 import { type BoardViewRuntime, BoardView, type BoardViewSetupContext } from '../../BoardView';
 import { RenderBoardCommand } from '../../BoardViewCommands';
 import {
@@ -204,46 +202,34 @@ export class BoardSelectionView extends BoardView {
     return bounds && { ...bounds };
   }
 
-  public paintOverlay(context: RenderContext, { camera }: BoardViewFrame): void {
+  public renderOverlay({ camera }: BoardViewFrame): readonly RenderNode<NodeProperties>[] {
     const nodes = this.#selected.flatMap((id) => {
       const placement = this.#core.readPlacement(id);
       return placement ? [placement] : [];
     });
     const bounds = boardSelectionBounds(nodes);
-    if (bounds && !this.#marquee) {
-      context.setLineWidth(1 / camera.zoom);
-      if (nodes.length > 1) {
-        context.beginPath();
-        context.setStrokeStyle(selectionColor);
-        for (const { x, y, width, height } of [...nodes, bounds]) {
-          context.rect(x, y, width, height);
-        }
-        context.stroke();
-      }
-      context.setFillStyle(selectionColor);
-      context.setStrokeStyle('#ffffff');
-      for (const corner of boardResizeCorners) {
-        context.beginPath();
-        appendCirclePath(
-          context,
-          bounds.x + corner.x * bounds.width,
-          bounds.y + corner.y * bounds.height,
-          handleRadius / camera.zoom,
-        );
-        context.fill();
-        context.stroke();
-      }
-    }
+    const strokeWidth = 1 / camera.zoom;
+    const key = this.key.key;
     if (this.#marquee) {
-      const { x, y, width, height } = this.#marquee;
-      context.beginPath();
-      context.rect(x, y, width, height);
-      context.setFillStyle('rgba(50,103,250,0.12)');
-      context.fill();
-      context.setStrokeStyle(selectionColor);
-      context.setLineWidth(1 / camera.zoom);
-      context.stroke();
+      return [new FixBoxNode<NodeProperties>(this.#marquee, {
+        nodeKey: key + ':marquee', fill: 'rgba(50,103,250,0.12)', stroke: selectionColor,
+        strokeWidth, skipHit: true, exactStroke: true,
+      })];
     }
+    if (!bounds) return [];
+    const visuals: RenderNode<NodeProperties>[] = [];
+    if (nodes.length > 1) {
+      visuals.push(new RectOutlineNode(bounds, [...nodes, bounds], {
+        nodeKey: key + ':outline', stroke: selectionColor, strokeWidth,
+      }));
+    }
+    for (const corner of boardResizeCorners) {
+      visuals.push(new CircleNode(bounds.x + corner.x * bounds.width, bounds.y + corner.y * bounds.height,
+        handleRadius / camera.zoom, {
+          nodeKey: `${key}:handle:${corner.x}:${corner.y}`, fill: selectionColor, stroke: '#ffffff', strokeWidth,
+        }));
+    }
+    return visuals;
   }
 
   public onCommit(): void {

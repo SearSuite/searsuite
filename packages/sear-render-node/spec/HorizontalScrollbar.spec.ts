@@ -1,6 +1,7 @@
 import { type Platform } from '@searsuite/sear-foundation-platform';
 import { type RenderContext } from '@searsuite/sear-render-context';
-import { beginHorizontalScrollbarDrag, horizontalScrollbarGeometry, HorizontalScrollbarPresentation, paintHorizontalScrollbar } from '../src/HorizontalScrollbar';
+import { beginHorizontalScrollbarDrag, horizontalScrollbarGeometry, HorizontalScrollbarPresentation } from '../src/HorizontalScrollbar';
+import { HorizontalScrollbarNode } from '../src/HorizontalScrollbarNode';
 
 it('maps both scrollbar endpoints to the intrinsic horizontal content range', () => {
   const geometry = horizontalScrollbarGeometry(200, 800, 300);
@@ -74,13 +75,13 @@ it('paints a translucent rounded thumb and only shows a track while expanded', (
     moveTo: jest.fn(), lineTo: jest.fn(), closePath: jest.fn(), fill: jest.fn(),
   };
   const render = context as unknown as RenderContext;
-  paintHorizontalScrollbar(render, 0, 0, 200, 800, 300, { opacity: 0, expanded: false, dragging: false });
+  new HorizontalScrollbarNode('scroll', 0, 0, 200, 800, 300, { opacity: 0, expanded: false, dragging: false }).drawScene(render);
   expect(context.fill).not.toHaveBeenCalled();
-  paintHorizontalScrollbar(render, 0, 0, 200, 800, 300, { opacity: 1, expanded: false, dragging: false });
+  new HorizontalScrollbarNode('scroll', 0, 0, 200, 800, 300, { opacity: 1, expanded: false, dragging: false }).drawScene(render);
   expect(context.fill).toHaveBeenCalledTimes(1);
   expect(context.moveTo).toHaveBeenCalledWith(122, 3);
   expect(context.setFillStyle).toHaveBeenLastCalledWith('rgba(0, 0, 0, 0.38)');
-  paintHorizontalScrollbar(render, 0, 0, 200, 800, 300, { opacity: 1, expanded: true, dragging: true });
+  new HorizontalScrollbarNode('scroll', 0, 0, 200, 800, 300, { opacity: 1, expanded: true, dragging: true }).drawScene(render);
   expect(context.fill).toHaveBeenCalledTimes(3);
   expect(context.setFillStyle).toHaveBeenLastCalledWith('rgba(0, 0, 0, 0.65)');
 });

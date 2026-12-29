@@ -254,14 +254,12 @@ export class DocSheetTableView extends DocView {
         (node === active || node.hasViewRendering()),
     );
     if (active && !tables.includes(active)) tables.push(active);
+    const scroll = runtime.scroll.manager.getState();
     return tables.map((table) => new ViewportOverlayNode({
       nodeKey: `${this.key.key}:interaction:${table.nodeKey}`,
       rect: table.positionRect,
-      drawOverlay: (context) => {
-        const scroll = runtime.scroll.manager.getState();
-        context.translate(table.x - scroll.x, table.y - scroll.y);
-        table.paintInteraction(context, table === active || (table.adapter.readView()?.selection.hasSelection() ?? false));
-      },
+      offset: { x: table.x - scroll.x, y: table.y - scroll.y },
+      layers: table.interactionLayers(table === active || (table.adapter.readView()?.selection.hasSelection() ?? false)),
     }));
   }
 

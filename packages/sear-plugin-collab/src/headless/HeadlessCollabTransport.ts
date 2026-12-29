@@ -1,7 +1,7 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { type CollaborationClientMessage, type CollaborationServerMessage } from '@searsuite/sear-domain-collaboration';
-import { CollabTransport } from './CollabTransport';
-import { type CollaborationTransportConnectOptions } from './CollabTransport';
+import { CollabTransport } from '../CollabTransport';
+import { type CollaborationTransportConnectOptions } from '../CollabTransport';
 
 /** Collaboration transport that keeps the plugin local to the current host. */
 @Injectable()

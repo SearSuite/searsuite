@@ -3,15 +3,21 @@ import { checkOrder, isBaseFormula, isBaseId } from './baseValidation';
 
 /** The durable contract is independent of renderers, formula evaluators and editor containers. */
 export interface BaseFieldRules<K extends BaseField['type'] = BaseField['type']> {
+  /** Discriminator shared by the field definition and its storage rules. */
   readonly type: K;
+  /** Checks configuration associated with this field type. */
   validate?(field: BaseField<K>): boolean;
+  /** Checks whether this cell may store a given value. */
   accepts?(field: BaseField<K>, value: BaseValue): boolean;
+  /** Checks that an option belongs to the field. */
   hasOption?(field: BaseField<K>, id: string): boolean;
   /** Multi-choice storage uses one invertible OT toggle per option. */
   readonly multiOption?: boolean;
+  /** Resolves the target table for a relationship. */
   target?(field: BaseField<K>): string;
 }
 
+/** Resolves a field type to its storage rules, if installed. */
 export type BaseFieldLookup = (type: string) => BaseFieldRules | undefined;
 
 function selections(field: BaseField<'singleSelect' | 'multiSelect'>): boolean {
@@ -60,5 +66,6 @@ export const builtinBaseFields = Object.freeze({
   }),
   formula: rule({ type: 'formula', validate: (field) => isBaseFormula(field.formula) }),
 });
+/** Looks up built-in storage rules for standalone validation. */
 export const defaultBaseFields: BaseFieldLookup = (type) =>
   Object.hasOwn(builtinBaseFields, type) ? builtinBaseFields[type as keyof typeof builtinBaseFields] : undefined;

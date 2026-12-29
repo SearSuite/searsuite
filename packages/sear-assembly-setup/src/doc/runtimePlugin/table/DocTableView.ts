@@ -10,7 +10,7 @@ import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 import { docBlockMoveOffset, readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
 import { CoordinateTransformer, type CoordinatePoint } from '@searsuite/sear-render-context';
-import { beginHorizontalScrollbarDrag, HorizontalScrollbarPresentation, horizontalScrollbarHeight, paintHorizontalScrollbar, ViewportOverlayNode } from '@searsuite/sear-render-node';
+import { beginHorizontalScrollbarDrag, HorizontalScrollbarPresentation, horizontalScrollbarHeight, HorizontalScrollbarNode, ViewportOverlayNode } from '@searsuite/sear-render-node';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
 import { addDocEmbeddedPointerListeners, addDocEmbeddedWheelListener, addDocPointerStartCapture } from '../../DocRootEventListeners';
@@ -287,10 +287,9 @@ export class DocTableView extends DocView {
       return [new ViewportOverlayNode({
         nodeKey: `${this.key.key}:scrollbar:${block.id}`,
         rect,
-        drawOverlay: (context) => {
-          const scroll = runtime.scroll.manager.getState();
-          paintHorizontalScrollbar(context, rect.x - scroll.x, rect.y - scroll.y, viewport.width, viewport.contentWidth, viewport.offsetX, appearance);
-        },
+        offset: { x: -layout.scroll.x, y: -layout.scroll.y },
+        layers: [{ nodes: [new HorizontalScrollbarNode(`${this.key.key}:thumb:${block.id}`,
+          rect.x, rect.y, viewport.width, viewport.contentWidth, viewport.offsetX, appearance)] }],
       })];
     })];
   }

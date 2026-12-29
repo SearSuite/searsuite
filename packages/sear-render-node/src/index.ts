@@ -37,6 +37,8 @@ export { HitColorRegistry } from './HitColorRegistry';
 export { Node, type ClipRegion } from './Node';
 export { LayoutNode } from './LayoutNode';
 export { RenderNode } from './RenderNode';
+export { LabelNode } from './LabelNode';
+export { IconNode, type IconPath } from './IconNode';
 export { BoxNode } from './BoxNode';
 export { FixBoxNode } from './FixBoxNode';
 export { CellVisualLayerNode } from './CellVisualLayerNode';
@@ -44,7 +46,7 @@ export { CellVisualLayerShape, type CellVisualLayer, type CellVisualLabel } from
 export { DashedLineNode } from './DashedLineNode';
 export { createDragGuideNode } from './createDragGuideNode';
 export { AffixNode, AffixTextNode } from './AffixNode';
-export { SheetCornerNode, paintSheetCornerMarker } from './SheetCornerNode';
+export { SheetCornerNode } from './SheetCornerNode';
 export { defaultSheetHeaderStyle } from './SheetHeaderStyle';
 export { SceneGraph } from './SceneGraph';
 export { StickyNode } from './StickyNode';
@@ -59,16 +61,16 @@ export {
   type RichTextRunRenderContribution,
 } from './RichTextRunRenderRegistry';
 export { RichTextBlockNode } from './RichTextBlockNode';
-export { paintRichTextBoxBorder } from './RichTextBoxBorderPainter';
 export { getSelectionGridLineGaps } from './SelectionGridLineGaps';
-export { horizontalScrollbarHeight, horizontalScrollbarGeometry, beginHorizontalScrollbarDrag, paintHorizontalScrollbar, HorizontalScrollbarPresentation, type HorizontalScrollbarAppearance } from './HorizontalScrollbar';
+export { horizontalScrollbarHeight, horizontalScrollbarGeometry, beginHorizontalScrollbarDrag, HorizontalScrollbarPresentation, type HorizontalScrollbarAppearance } from './HorizontalScrollbar';
 export { RichTextContentNode } from './RichTextContentNode';
 export { RichTextSelectionNode, type RichTextSelectionRect } from './RichTextSelectionNode';
 export { RichTextCaretNode, type RichTextCaretInfo } from './RichTextCaretNode';
 export { RichTextCompositionNode } from './RichTextCompositionNode';
 export { RichTextRunNode } from './RichTextRunNode';
 export { ViewportOverlayNode } from './ViewportOverlayNode';
-export { applyClip, createRichTextRunRect } from './RichTextRenderNodeUtils';
+export { applyClip, resolveOverlayClip } from './applyClip';
+export { createRichTextRunRect } from './RichTextRenderNodeUtils';
 export {
   type RichTextBlockId,
   type RichTextInlineStyle,
@@ -89,3 +91,9 @@ export * from './DocTextStyleRenderContributions';
 export { resolveRichTextInsertionFont } from './resolveRichTextInsertionFont';
 
 export { paintGridBorderStroke, type BorderLineSegment } from './GridBorderStroke';
+export { type RenderLayer, drawRenderLayers } from './RenderLayer';
+export { CircleNode } from './CircleNode';
+export { RectOutlineNode } from './RectOutlineNode';
+export { DotGridNode } from './DotGridNode';
+export { drawEmbeddedSurface } from './drawEmbeddedSurface';
+export { HorizontalScrollbarNode } from './HorizontalScrollbarNode';

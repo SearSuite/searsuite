@@ -1,6 +1,6 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
 
-import { PointerCapture, type PointerCaptureHandlers } from './PointerCapture';
+import { PointerCapture, type PointerCaptureHandlers } from '../PointerCapture';
 
 /** No-op pointer capture adapter for hosts without a pointer event source. */
 @Injectable()

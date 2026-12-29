@@ -603,6 +603,9 @@ importers:
 
   packages/sear-assembly-setup:
     dependencies:
+      '@searsuite/sear-assembly-base':
+        specifier: workspace:*
+        version: link:../sear-assembly-base
       '@searsuite/sear-assembly-board':
         specifier: workspace:*
         version: link:../sear-assembly-board
@@ -636,6 +639,9 @@ importers:
       '@searsuite/sear-assembly-sheet-state':
         specifier: workspace:*
         version: link:../sear-assembly-sheet-state
+      '@searsuite/sear-domain-base':
+        specifier: workspace:*
+        version: link:../sear-domain-base
       '@searsuite/sear-domain-board':
         specifier: workspace:*
         version: link:../sear-domain-board

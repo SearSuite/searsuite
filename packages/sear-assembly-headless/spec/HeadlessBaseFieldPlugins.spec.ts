@@ -14,7 +14,7 @@ import {
 import { createBaseFormulaFunctionPlugin } from '@searsuite/sear-assembly-base-kernel';
 import { createBaseSnapshot, isBaseFormula } from '@searsuite/sear-domain-base';
 import { createBaseValueOTOperation } from '@searsuite/sear-domain-ot';
-import { createHeadlessBaseEditor } from '../src';
+import { createHeadlessBaseBookEditor } from '../src';
 import { createTestChannel } from './createTestChannel';
 
 declare module '@searsuite/sear-domain-base' {
@@ -60,8 +60,8 @@ function custom() {
 
 test('field and function plugins validate before startup, convert formula inputs and leave snapshots portable', () => {
   const documentState = custom();
-  expect(() => createHeadlessBaseEditor({ documentState })).toThrow();
-  const editor = createHeadlessBaseEditor({ documentState, plugins });
+  expect(() => createHeadlessBaseBookEditor({ documentState })).toThrow();
+  const editor = createHeadlessBaseBookEditor({ documentState, plugins });
   try {
     expect(editor.queries.run(ReadBaseCellQuery, address)).toBe('2 × 10');
     expect(editor.queries.run(ReadBaseCellQuery, total)).toBe(27);
@@ -71,7 +71,7 @@ test('field and function plugins validate before startup, convert formula inputs
     expect(editor.queries.run(ReadBaseRecordQuery, address)).toMatchObject({ qty: '4 × 10', total: 47 });
     const saved = editor.queries.run(ReadBaseDocumentQuery, undefined);
     expect(saved.tables['t'].records['a'].values).toEqual({ qty: 4, price: 5.555 });
-    const next = createHeadlessBaseEditor({ documentState: JSON.parse(JSON.stringify(saved)), plugins });
+    const next = createHeadlessBaseBookEditor({ documentState: JSON.parse(JSON.stringify(saved)), plugins });
     try {
       expect(next.queries.run(ReadBaseCellQuery, total)).toBe(47);
     } finally {
@@ -85,11 +85,11 @@ test('field and function plugins validate before startup, convert formula inputs
 test('editor-local contracts reject duplicates, invalid settings and missing functions', () => {
   const doc = custom();
   const duplicate = createBaseFieldPlugin({ type: 'scaled', accepts: () => true });
-  expect(() => createHeadlessBaseEditor({ documentState: doc, plugins: [Scaled, duplicate] })).toThrow(/Duplicate/);
+  expect(() => createHeadlessBaseBookEditor({ documentState: doc, plugins: [Scaled, duplicate] })).toThrow(/Duplicate/);
   const invalid = custom();
   invalid.tables['t'].fields['qty'] = { type: 'scaled', name: 'Quantity', factor: 0 };
-  expect(() => createHeadlessBaseEditor({ documentState: invalid, plugins })).toThrow();
-  const editor = createHeadlessBaseEditor({ documentState: doc, plugins: [Scaled] });
+  expect(() => createHeadlessBaseBookEditor({ documentState: invalid, plugins })).toThrow();
+  const editor = createHeadlessBaseBookEditor({ documentState: doc, plugins: [Scaled] });
   try {
     expect(editor.queries.run(ReadBaseCellQuery, total)).toMatchObject({ code: '#NAME?' });
     expect(() =>
@@ -108,8 +108,8 @@ test('editor-local contracts reject duplicates, invalid settings and missing fun
 test('remote custom values and configuration are validated atomically before recalculation', () => {
   const local = createTestChannel('base.document');
   const remote = createTestChannel('base.document');
-  const left = createHeadlessBaseEditor({ documentState: custom(), plugins, collaboration: local });
-  const right = createHeadlessBaseEditor({ documentState: custom(), plugins, collaboration: remote });
+  const left = createHeadlessBaseBookEditor({ documentState: custom(), plugins, collaboration: local });
+  const right = createHeadlessBaseBookEditor({ documentState: custom(), plugins, collaboration: remote });
   const read = () => right.queries.run(ReadBaseCellQuery, total);
   try {
     expect(read()).toBe(27);
@@ -150,7 +150,7 @@ test('computed extensions delegate to the shared dependency plan and retained fi
   const doc = custom();
   const table = doc.tables['t'];
   table.fields['total'] = { type: 'derived', name: 'Derived', source: '=Field[qty]+BONUS()' };
-  const editor = createHeadlessBaseEditor({ documentState: doc, plugins: [...plugins, Derived, Capture] });
+  const editor = createHeadlessBaseBookEditor({ documentState: doc, plugins: [...plugins, Derived, Capture] });
   try {
     expect(editor.queries.run(ReadBaseCellQuery, total)).toBe(27);
     expect(() => retained.register({ type: 'scaled', accepts: () => true })).toThrow(/closed/);
@@ -178,7 +178,7 @@ test('a missing plugin function rebinds nested calls on registration, disposal a
       off = registry.register({ name: 'BONUS', evaluate: () => 4 });
     });
   });
-  const editor = createHeadlessBaseEditor({ documentState: doc, plugins: [Scaled, Register] });
+  const editor = createHeadlessBaseBookEditor({ documentState: doc, plugins: [Scaled, Register] });
   const read = () => editor.queries.run(ReadBaseCellQuery, total);
   try {
     expect(read()).toMatchObject({ code: '#NAME?' });

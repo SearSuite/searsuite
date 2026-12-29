@@ -248,6 +248,6 @@ export { CommandBusRuntime } from './CommandBusRuntime';
 
 export { createDocRegistryRegistrar, recordDocCommandRegistrations } from './DocRegistrationRecorder';
 
-export { type ScopedCommandBus } from './ScopedCommandBus';
+export { ScopedCommandBus } from './ScopedCommandBus';
 export { BaseCommandBus } from './BaseCommandBus';
 export { BoardCommandBus } from './BoardCommandBus';

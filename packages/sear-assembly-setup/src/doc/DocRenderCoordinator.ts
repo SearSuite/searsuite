@@ -297,7 +297,6 @@ export class DocRenderCoordinator {
     if (!requestedPluginKeys) return false;
     if (this.#lifecycle.isDestroyed()) return false;
     this.#updateViewport();
-    this.#renderContext.setFont(createDocFontDescriptor(this.#configEngine.getDefaultConfig()));
     const currentContentRect = this.#viewportEnvironment.getContentRect();
     const currentViewport = this.#viewportEnvironment.getViewport();
     const layout = this.#renderLayouts.refreshInteractionLayout(currentContentRect, currentViewport);
@@ -318,7 +317,6 @@ export class DocRenderCoordinator {
   }): boolean {
     if (this.#lifecycle.isDestroyed()) return false;
     this.#updateViewport();
-    this.#renderContext.setFont(createDocFontDescriptor(this.#configEngine.getDefaultConfig()));
     const currentContentRect = this.#viewportEnvironment.getContentRect();
     const currentViewport = this.#viewportEnvironment.getViewport();
     const prepareMode = options.reuseLayout ? 'viewport' : 'full';
@@ -521,6 +519,7 @@ export class DocRenderCoordinator {
   #updateViewport(): void {
     const viewport = this.#viewportEnvironment.getViewport();
     this.#renderEngine.setViewport({
+      font: createDocFontDescriptor(this.#configEngine.getDefaultConfig()),
       width: viewport.width,
       height: viewport.height,
       contentRect: this.#viewportEnvironment.getContentRect(),
