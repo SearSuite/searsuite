@@ -1,10 +1,9 @@
 import { type Container } from '@searsuite/sear-foundation-di';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
-import { SheetFormatTransferRegistry, SheetClipboardTransferRegistry, SheetRangeMoveRegistry, SheetRangeReorderRegistry, SheetStructureMoveRegistry, type Plugin } from '@searsuite/sear-assembly-plugin';
-import { SheetCommandBus, SheetQueryRegistry, ReadSheetCellStyleQuery, registerSheetPluginCellStyles, registerSheetPluginObservations } from '@searsuite/sear-assembly-commands';
+import { registerPluginContributions, SheetFormatTransferRegistry, SheetClipboardTransferRegistry, SheetRangeMoveRegistry, SheetRangeReorderRegistry, SheetStructureMoveRegistry, type Plugin } from '@searsuite/sear-assembly-plugin';
+import { SheetCommandBus, SheetQueryRegistry, ReadSheetCellStyleQuery, registerSheetPluginCellStyles } from '@searsuite/sear-assembly-commands';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
-import { registerSheetKernelCommandContributions } from './SheetKernelLifecycle';
 import { registerSheetFormatTransfers } from './runtimePlugin/formatPainter/registerSheetFormatPainterPlugin';
 import { registerSheetClipboardTransfers } from './registerSheetClipboardTransfers';
 import { registerSheetRangeMoves } from './registerSheetRangeMoves';
@@ -39,6 +38,5 @@ export function registerSheetOwnerContributions(container: Container, plugins: r
   registerSheetRangeMoves(plugins, ranges);
   registerSheetRangeReorders(plugins, reorders);
   registerSheetStructureMoves(plugins, structure);
-  registerSheetKernelCommandContributions(plugins, commands, queries);
-  registerSheetPluginObservations(plugins, observations);
+  registerPluginContributions(plugins, { commands, queries, observations });
 }

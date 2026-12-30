@@ -1,4 +1,4 @@
-import { Injectable } from '@searsuite/sear-foundation-di';
+import { ScopedRegistry, Injectable } from '@searsuite/sear-foundation-di';
 import {
   assertSessionStateId,
   assertSessionStateRestorePhase,
@@ -22,7 +22,7 @@ const orderedRestorePhases: readonly SessionStateRestorePhase[] = [
 
 /** Editor-local coordinator for all built-in and plugin-contributed session state. */
 @Injectable()
-export class SessionStateRegistry {
+export class SessionStateRegistry extends ScopedRegistry {
   /** DI token for resolving the editor-local registry. */
   public static readonly symbol = Symbol.for('SessionStateRegistry');
 
@@ -78,12 +78,15 @@ export class SessionStateRegistry {
     this.#registrations.set(registeredDefinition.id, registration);
 
     let disposed = false;
-    return () => {
-      if (disposed || this.#lifecycleToken) return;
+    const release = this.recordRegistration(() => {
+      if (disposed) return;
       disposed = true;
       if (this.#registrations.get(registeredDefinition.id) === registration) {
         this.#registrations.delete(registeredDefinition.id);
       }
+    });
+    return () => {
+      if (!this.#lifecycleToken) release();
     };
   }
 

@@ -1,4 +1,6 @@
 import { defineCommand } from '@searsuite/sear-foundation-common';
+import { type BaseCommandBus, QueryRegistry } from '@searsuite/sear-assembly-commands';
+import type { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -27,20 +29,24 @@ export class BaseBookNavigationPlugin extends BasePlugin<null> {
   readonly #collapsed = new Set<string>();
   readonly #listeners = new Set<(snapshot: BaseNavigation) => void>();
   #schema: readonly BaseNavigationTable[] = [];
+  readonly #queries: QueryRegistry;
   #snapshot: BaseNavigation = { tableId: null, viewId: null, tables: [] };
   #unsubscribe?: () => void;
 
-  public constructor(@Inject(BaseDocumentPlugin.symbol) owner: BaseDocumentPlugin) {
+  public constructor(
+    @Inject(BaseDocumentPlugin.symbol) owner: BaseDocumentPlugin,
+    @Inject(QueryRegistry.symbol) queries: QueryRegistry,
+  ) {
     super({ key: new PluginKey('BaseBookNavigation'), state: null });
     this.#ownerKey = owner.key;
+    this.#queries = queries;
   }
 
   public apply(): null {
     return null;
   }
 
-  public configure({ runtime }: BasePluginRuntimeContext): void {
-    const { commands, queries, observations } = runtime;
+  public registerCommands(commands: BaseCommandBus): void {
     const publish = (tableId: string | null) => {
       this.#snapshot = {
         tableId,
@@ -55,7 +61,7 @@ export class BaseBookNavigationPlugin extends BasePlugin<null> {
       }
     };
     commands.register(refresh, () => {
-      this.#schema = queries.run(ReadBaseNavigationSchemaQuery, undefined);
+      this.#schema = this.#queries.run(ReadBaseNavigationSchemaQuery, undefined);
       const tables = new Set(this.#schema.map((table) => table.id));
       for (const id of this.#collapsed) if (!tables.has(id)) this.#collapsed.delete(id);
       for (const id of this.#selection.keys()) if (!tables.has(id)) this.#selection.delete(id);
@@ -96,7 +102,13 @@ export class BaseBookNavigationPlugin extends BasePlugin<null> {
       if (!this.#collapsed.delete(tableId)) this.#collapsed.add(tableId);
       publish(this.#snapshot.tableId);
     });
+  }
+
+  public registerQueries(queries: QueryRegistry): void {
     queries.register(ReadBaseNavigationQuery, () => this.#snapshot);
+  }
+
+  public registerObservations(observations: ObservationRegistry): void {
     observations.register(BaseNavigationObservation, {
       getSnapshot: () => this.#snapshot,
       subscribe: (listener) => {
@@ -104,6 +116,10 @@ export class BaseBookNavigationPlugin extends BasePlugin<null> {
         return () => this.#listeners.delete(listener);
       },
     });
+  }
+
+  public initialize({ runtime }: BasePluginRuntimeContext): void {
+    const { commands } = runtime;
     commands.run(refresh, undefined);
     this.#unsubscribe = runtime.subscribeOwner(this.#ownerKey, ({ transactions }) => {
       if (

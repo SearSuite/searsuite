@@ -4,21 +4,22 @@ import {
   createSheetTransaction,
   PipelineExecutionCommand,
   SheetCommandBus,
+  SheetPlugin,
   type SheetCommandResult,
 } from '@searsuite/sear-assembly-commands';
 import {
   defineSessionState,
   type CommandCommitContext,
   Pipeline,
-  Plugin,
   PluginKey,
   PluginManager,
-  runOutsideCommandExecution,
+  HistoryPlugin,
+  type HistoryOwner,
   SessionStateRegistry,
   SessionStateRestorePhase,
   SheetInteractionStore,
 } from '@searsuite/sear-assembly-plugin';
-import { MatrixOTActionName, OTClone } from '@searsuite/sear-domain-ot';
+import { OTClone } from '@searsuite/sear-domain-ot';
 import { Transaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -47,15 +48,11 @@ export interface SheetHistorySessionState {
 /** Stable session-state identity owned by SheetHistoryPlugin. */
 export const SheetHistorySessionStateDefinition = defineSessionState<SheetHistorySessionState>('sheet.history');
 
-/** Session-local identity shared by a structural deletion and both directions of its history entry. */
-export const SheetDeletionHistoryTokenMeta = 'sheet.history.deletionToken';
-
 const pluginKey = new PluginKey('SheetHistory');
-const MAX_HISTORY_ENTRIES = 100;
 
 /** Editor-local command history for plugin-owned Sheet state with registered transaction algebra. */
 @Injectable()
-export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStatusProvider {
+export class SheetHistoryPlugin extends SheetPlugin<null> implements SheetHistoryStatusProvider {
   readonly #plugins: PluginManager;
   readonly #interaction: SheetInteractionStore;
   readonly #platform: Platform;
@@ -68,11 +65,11 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
 
   public readonly warnOnDuplicateDepth = false;
 
-  readonly #listeners = new Set<(status: SheetHistoryStatus) => void>();
+  readonly #history: HistoryPlugin;
   #disposeInteractionListener: (() => void) | null = null;
   #disposeExternalHistory: (() => void) | null = null;
   #localSequence = 0;
-  #historyState: SheetHistorySessionState = { undoStack: [], redoStack: [] };
+  readonly #historyState: HistoryOwner<SheetHistoryEntry>;
   readonly #commands: SheetCommandBus;
 
   public constructor(
@@ -84,7 +81,8 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
     platform: Platform,
     @Inject(SheetCommandBus.symbol)
     commands: SheetCommandBus,
-    @Inject(SheetExternalHistory.symbol)
+    @Inject(HistoryPlugin.symbol) history: HistoryPlugin,
+    @Inject(SheetExternalHistory.symbol, { optional: true })
     externalHistory?: SheetExternalHistory,
   ) {
     super({ key: pluginKey, state: null });
@@ -93,6 +91,14 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
     this.#platform = platform;
     this.#externalHistory = externalHistory;
     this.#commands = commands;
+    this.#history = history;
+    this.#historyState = history.register<SheetHistoryEntry>('Sheet', (local) => {
+      const editing = this.#interaction.getState().editSession !== null;
+      return {
+        canUndo: !editing && (local.canUndo || this.#useExternalUndo()),
+        canRedo: !editing && (local.canRedo || this.#useExternalRedo()),
+      };
+    });
   }
 
   /** Registers typed history commands on this editor's command bus. */
@@ -135,28 +141,23 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
   /** Starts observation of committed commands and local history status. */
   public start(): void {
     if (this.#disposeInteractionListener) return;
-    this.#disposeInteractionListener = this.#interaction.subscribe(() => this.#emitStatus());
-    this.#disposeExternalHistory = this.#externalHistory?.subscribe(() => this.#emitStatus()) ?? null;
+    this.#disposeInteractionListener = this.#interaction.subscribe(() => this.#historyState.publish());
+    this.#disposeExternalHistory = this.#externalHistory?.subscribe(() => this.#historyState.publish()) ?? null;
   }
 
   /** Releases command/status subscriptions owned by this editor instance. */
-  public destroy(): void {
+  public onEditorDestroy(): void {
     this.assertRuntimeWriteAllowed();
     this.#disposeInteractionListener?.();
     this.#disposeInteractionListener = null;
     this.#disposeExternalHistory?.();
     this.#disposeExternalHistory = null;
-    this.#listeners.clear();
+    this.#historyState.dispose();
   }
 
   /** Returns current undo and redo availability. */
   public getStatus(): SheetHistoryStatus {
-    const state = this.#historyState;
-    const editing = this.#interaction.getState().editSession !== null;
-    return {
-      canUndo: !editing && (state.undoStack.length > 0 || this.#useExternalUndo()),
-      canRedo: !editing && (state.redoStack.length > 0 || this.#useExternalRedo()),
-    };
+    return this.#history.getStatus();
   }
 
   #useExternalUndo(): boolean {
@@ -202,10 +203,7 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
   }
 
   #restoreSessionState(state: SheetHistorySessionState): void {
-    this.#historyState = {
-      undoStack: cloneHistoryStack(state.undoStack).slice(-MAX_HISTORY_ENTRIES),
-      redoStack: cloneHistoryStack(state.redoStack).slice(-MAX_HISTORY_ENTRIES),
-    };
+    this.#historyState.replace(cloneHistoryStack(state.undoStack), cloneHistoryStack(state.redoStack));
     this.#localSequence = Math.max(
       0,
       ...[...this.#historyState.undoStack, ...this.#historyState.redoStack].flatMap((entry) => [
@@ -213,13 +211,12 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
         entry.redoOrder ?? 0,
       ]),
     );
-    this.#emitStatus();
+    this.#historyState.publish();
   }
 
   /** Subscribes to future history availability changes. */
   public subscribe(listener: (status: SheetHistoryStatus) => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
+    return this.#history.subscribe(listener);
   }
 
   /** History state is private runtime state and is never persisted or synchronized. */
@@ -256,12 +253,7 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
   }
 
   #record(transactions: Transaction[], group?: SheetCommandResult['historyGroup']): void {
-    const redo = transactions.map((transaction) => {
-      // Later commit listeners may need to associate a deleted range with its exact inverse.
-      if (transaction.operations.some((op) => MatrixOTActionName.RowDelete in op || MatrixOTActionName.ColDelete in op))
-        transaction.setMeta(SheetDeletionHistoryTokenMeta, Symbol());
-      return cloneTransaction(transaction);
-    });
+    const redo = transactions.map(cloneTransaction);
     const undo: Transaction[] = [];
     for (let index = transactions.length - 1; index >= 0; index--) {
       const transaction = transactions[index];
@@ -304,18 +296,13 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
       pending.undoOrder = undoOrder;
       delete pending.groupId;
     } else {
-      state.undoStack.push({ undo, redo, undoOrder, ...(group?.phase === 'begin' ? { groupId: group.id } : {}) });
+      state.record({ undo, redo, undoOrder, ...(group?.phase === 'begin' ? { groupId: group.id } : {}) });
     }
-    if (state.undoStack.length > MAX_HISTORY_ENTRIES) {
-      state.undoStack.splice(0, state.undoStack.length - MAX_HISTORY_ENTRIES);
-    }
-    state.redoStack.length = 0;
-    this.#emitStatus();
+    this.#historyState.publish();
   }
 
   #createHistoryPipeline(direction: 'undo' | 'redo'): Pipeline {
-    const state = this.#historyState;
-    const entry = direction === 'undo' ? state.undoStack.at(-1) : state.redoStack.at(-1);
+    const entry = this.#historyState.peek(direction);
     const pipeline = new Pipeline(direction === 'undo' ? UndoSheetCommand.id : RedoSheetCommand.id);
     if (this.#interaction.getState().editSession !== null) return pipeline;
     const transactions = entry?.[direction] ?? [];
@@ -330,21 +317,13 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
   }
 
   #completeUndo(): void {
-    const state = this.#historyState;
-    const entry = state.undoStack.pop();
-    if (!entry) return;
-    entry.redoOrder = this.#nextOrder();
-    state.redoStack.push(entry);
-    this.#emitStatus();
+    this.#historyState.complete('undo', (entry) => { entry.redoOrder = this.#nextOrder(); });
+    this.#historyState.publish();
   }
 
   #completeRedo(): void {
-    const state = this.#historyState;
-    const entry = state.redoStack.pop();
-    if (!entry) return;
-    entry.undoOrder = this.#nextOrder();
-    state.undoStack.push(entry);
-    this.#emitStatus();
+    this.#historyState.complete('redo', (entry) => { entry.undoOrder = this.#nextOrder(); });
+    this.#historyState.publish();
   }
 
   #rebaseHistory(transactions: Transaction[]): void {
@@ -362,12 +341,11 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
       this.#clearHistory();
       return;
     }
-    state.undoStack.splice(0, state.undoStack.length, ...undoStack);
-    state.redoStack.splice(0, state.redoStack.length, ...redoStack);
-    this.#emitStatus();
+    state.replace(undoStack, redoStack);
+    this.#historyState.publish();
   }
 
-  #rebaseStack(entries: SheetHistoryEntry[], transactions: Transaction[]): SheetHistoryEntry[] {
+  #rebaseStack(entries: readonly SheetHistoryEntry[], transactions: Transaction[]): SheetHistoryEntry[] {
     return entries
       .map((entry) => ({
         undo: this.#rebaseTransactions(entry.undo, transactions),
@@ -396,27 +374,11 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
     });
   }
 
-  #emitStatus(): void {
-    const status = this.getStatus();
-    runOutsideCommandExecution(() => {
-      this.#listeners.forEach((listener) => this.#notifyStatusListener(listener, status));
-    });
-  }
-
-  #notifyStatusListener(listener: (status: SheetHistoryStatus) => void, status: SheetHistoryStatus): void {
-    try {
-      listener(status);
-    } catch (error) {
-      this.#platform.warn('SheetHistoryPlugin status listener failed.', error);
-    }
-  }
-
   #clearHistory(): void {
     const state = this.#historyState;
     const changed = state.undoStack.length > 0 || state.redoStack.length > 0;
-    state.undoStack.length = 0;
-    state.redoStack.length = 0;
-    if (changed) this.#emitStatus();
+    state.replace([], []);
+    if (changed) this.#historyState.publish();
   }
 }
 

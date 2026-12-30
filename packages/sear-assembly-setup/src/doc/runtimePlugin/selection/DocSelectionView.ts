@@ -10,7 +10,8 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 
 import { SelectAllDocCommand, SelectDocTextUnitCommand, UpdateDocSelectionGestureCommand, ClearDocSelectionCommand } from '@searsuite/sear-assembly-doc';
 import { RichTextSelectionNode, type Node, type NodeProperties } from '@searsuite/sear-render-node';
-import { type DocInteractionRuntime, type DocPointerInput } from '../../DocInteractionRuntime';
+import { PointerPlugin, type PointerInput } from '@searsuite/sear-render-cursor';
+import { type DocInteractionRuntime } from '../../DocInteractionRuntime';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import {
@@ -31,9 +32,8 @@ enum SelectionPointerPhase {
   Flush = 'flush',
   DismissContextMenu = 'dismiss-context-menu',
 }
-type SelectionPointer = Omit<DocPointerInput, 'preventDefault' | 'stopImmediatePropagation'>;
 const handleSelectionPointer = defineDocCommand<
-  | { readonly phase: SelectionPointerPhase.Start | SelectionPointerPhase.Move; readonly pointer: SelectionPointer }
+  | { readonly phase: SelectionPointerPhase.Start | SelectionPointerPhase.Move; readonly pointer: PointerInput }
   | { readonly phase: SelectionPointerPhase.End | SelectionPointerPhase.Cancel | SelectionPointerPhase.Flush | SelectionPointerPhase.DismissContextMenu }
 >('doc.selection.pointer');
 
@@ -52,8 +52,7 @@ export class DocSelectionView extends DocView {
   #containerGesture = false;
   #contextMenuPending = false;
   #disposePointerCapture: (() => void) | null = null;
-  #pendingPointerMove: DocPointerInput | null = null;
-  #pointerMoveFrame: number | null = null;
+  #pendingPointerMove: PointerInput | null = null;
   #disposers: (() => void)[] = [];
 
   public constructor() {
@@ -87,11 +86,11 @@ export class DocSelectionView extends DocView {
       id: handleSelectionPointer.id,
       execute: () => {
         switch (input.phase) {
-          case SelectionPointerPhase.Start: this.#handlePointerStart(createDeferredPointerInput(input.pointer)); break;
-          case SelectionPointerPhase.Move: this.#handlePointerMove(createDeferredPointerInput(input.pointer)); break;
+          case SelectionPointerPhase.Start: this.#handlePointerStart(input.pointer); break;
+          case SelectionPointerPhase.Move: this.#handlePointerMove(input.pointer); break;
           case SelectionPointerPhase.End: this.#handlePointerEnd(); break;
           case SelectionPointerPhase.Cancel: this.#cancelPointer(); break;
-          case SelectionPointerPhase.Flush: this.#runScheduledPointerMove(); break;
+          case SelectionPointerPhase.Flush: this.#applyPendingPointerMove(); break;
           case SelectionPointerPhase.DismissContextMenu: this.#contextMenuPending = false; break;
         }
         return { pipeline: new Pipeline(handleSelectionPointer.id) };
@@ -116,20 +115,26 @@ export class DocSelectionView extends DocView {
     });
   }
 
-  public start(): void {
-    if (!this.#interaction) return;
+  public start({ container }: DocViewSetupContext): void {
+    if (!this.#interaction || this.#runtime?.events.engine.inputEnabled === false) return;
     this.#disposers.push(
-      this.#interaction.subscribePointerDrag({
-        onStart: (pointer) => {
-          if (pointer.button === undefined || pointer.button === 0 || pointer.button === 2) pointer.preventDefault();
-          this.#dispatchPointer(SelectionPointerPhase.Start, pointer);
+      container.resolve<PointerPlugin>(PointerPlugin.symbol).registerInput({
+        key: this.key.key,
+        priority: 0,
+        kind: ['down', 'move', 'up'],
+        handle: (pointer) => {
+          if (pointer.kind === 'up') {
+            this.#dispatchEnd();
+            return;
+          }
+          if (pointer.kind === 'move' && !this.#pointerSelecting) return;
+          if (pointer.kind === 'down' && pointer.button !== undefined && pointer.button !== 0 && pointer.button !== 2) return;
+          this.#requireRuntime().commands.run(handleSelectionPointer, {
+            phase: pointer.kind === 'down' ? SelectionPointerPhase.Start : SelectionPointerPhase.Move,
+            pointer,
+          });
+          return true;
         },
-        onMove: (pointer) => {
-          if (!this.#pointerSelecting) return;
-          pointer.preventDefault();
-          this.#dispatchPointer(SelectionPointerPhase.Move, pointer);
-        },
-        onEnd: () => this.#dispatchEnd(),
       }),
     );
   }
@@ -147,30 +152,20 @@ export class DocSelectionView extends DocView {
     this.#interaction = null;
   }
 
-  #dispatchPointer(phase: SelectionPointerPhase.Start | SelectionPointerPhase.Move, pointer: DocPointerInput): void {
-    const { viewX, viewY, button = 0, shiftKey = false, altKey = false, ctrlKey = false, metaKey = false, clickCount = 1 } = pointer;
-    const point = { viewX, viewY, button, shiftKey, altKey, ctrlKey, metaKey, clickCount };
-    this.#requireRuntime().commands.run(handleSelectionPointer, {
-      phase, pointer: point,
-    });
-  }
-
   #dispatchEnd(phase: SelectionPointerPhase.End | SelectionPointerPhase.Cancel = SelectionPointerPhase.End): void {
     if (this.#pointerSelecting) this.#requireRuntime().commands.run(handleSelectionPointer, { phase });
   }
 
-  #handlePointerStart(pointer: DocPointerInput): void {
+  #handlePointerStart(pointer: PointerInput): void {
     const runtime = this.#requireRuntime();
     if (pointer.button !== undefined && pointer.button !== 0) {
       if (pointer.button === 2) {
         this.#contextMenuPending = true;
-        pointer.preventDefault();
         runtime.input.text.refocus();
       }
       return;
     }
     this.#contextMenuPending = false;
-    pointer.preventDefault();
     this.#cancelScheduledPointerMove();
     const contributed = this.#inputBindings?.resolveSelectionPoint(pointer);
     const point = contributed ?? this.#point(pointer);
@@ -193,29 +188,21 @@ export class DocSelectionView extends DocView {
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = runtime.input.drag.start({
       owner: this.key.key,
+      onFrame: () => runtime.commands.run(handleSelectionPointer, { phase: SelectionPointerPhase.Flush }),
       onRelease: () => this.#dispatchEnd(),
       onCancel: () => this.#dispatchEnd(SelectionPointerPhase.Cancel),
     });
     runtime.input.text.refocus();
   }
 
-  #handlePointerMove(pointer: DocPointerInput): void {
+  #handlePointerMove(pointer: PointerInput): void {
     if (!this.#pointerSelecting) return;
-    pointer.preventDefault();
-    this.#pendingPointerMove = createDeferredPointerInput(pointer);
+    this.#pendingPointerMove = pointer;
     if (this.#containerGesture || this.#inputBindings?.resolveSelectionPoint(pointer)) {
       this.#flushScheduledPointerMove();
       return;
     }
-    if (this.#pointerMoveFrame !== null) return;
-    this.#pointerMoveFrame = this.#requireRuntime().platform.requestAnimationFrame(
-      () => this.#requireRuntime().commands.run(handleSelectionPointer, { phase: SelectionPointerPhase.Flush }),
-    );
-  }
-
-  #runScheduledPointerMove(): void {
-    this.#pointerMoveFrame = null;
-    this.#applyPendingPointerMove();
+    this.#requireRuntime().input.drag.requestFrame(this.key.key);
   }
 
   #applyPendingPointerMove(): void {
@@ -253,7 +240,7 @@ export class DocSelectionView extends DocView {
     this.#disposePointerCapture = null;
   }
 
-  #point(pointer: DocPointerInput): DocSelectionPoint {
+  #point(pointer: PointerInput): DocSelectionPoint {
     return this.#inputBindings?.resolveSelectionPoint(pointer) ??
       docTextPoint(this.#requireInteraction().resolveCursorFromPointer(pointer));
   }
@@ -269,18 +256,12 @@ export class DocSelectionView extends DocView {
   }
 
   #flushScheduledPointerMove(): void {
-    if (this.#pointerMoveFrame !== null) {
-      this.#requireRuntime().platform.cancelAnimationFrame(this.#pointerMoveFrame);
-      this.#pointerMoveFrame = null;
-    }
+    this.#requireRuntime().input.drag.cancelFrame(this.key.key);
     this.#applyPendingPointerMove();
   }
 
   #cancelScheduledPointerMove(): void {
-    if (this.#pointerMoveFrame !== null && this.#runtime) {
-      this.#runtime.platform.cancelAnimationFrame(this.#pointerMoveFrame);
-    }
-    this.#pointerMoveFrame = null;
+    this.#runtime?.input.drag.cancelFrame(this.key.key);
     this.#pendingPointerMove = null;
   }
 }
@@ -293,12 +274,3 @@ function createVisibleWorldRect(layout: DocRenderLayoutState) {
     height: layout.viewport.height,
   };
 }
-
-function createDeferredPointerInput(pointer: SelectionPointer): DocPointerInput {
-  return {
-    ...pointer,
-    preventDefault: noopPreventDefault,
-  };
-}
-
-function noopPreventDefault(): void {}

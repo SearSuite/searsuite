@@ -1,11 +1,14 @@
 import { ViewExtensionBase, ViewExtensionRole, sealViewExtensionLifecycle, type ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
-import { type CellProperties } from '@searsuite/sear-render-registry';
+import { type NodeProperties } from '@searsuite/sear-render-node';
+import { type ViewExtension } from '@searsuite/sear-render-event-engine';
+import { sealContributionWrites } from '@searsuite/sear-assembly-plugin';
 
 /** Pins presentation contracts independently of business state ownership. */
-export function sealSheetViewWrites<Context>(
-  views: ViewExtensionRegistry<Context, CellProperties>,
+export function sealViewWrites<Context, Properties extends NodeProperties, View extends ViewExtension<Context, Properties>>(
+  views: ViewExtensionRegistry<Context, Properties, View>,
   assertWrite: () => void,
 ): void {
+  sealContributionWrites(views, assertWrite);
   views.forEach((view) => {
     if (view instanceof ViewExtensionBase)
       ViewExtensionBase.prototype.enforceRuntimeWriteBoundary.call(view, assertWrite);
@@ -15,6 +18,9 @@ export function sealSheetViewWrites<Context>(
     }
     for (const name of [
       'render',
+      'renderLayer',
+      'renderOverlay',
+      'renderBackground',
       'dirtyRect',
       'onClick',
       'onDblClick',

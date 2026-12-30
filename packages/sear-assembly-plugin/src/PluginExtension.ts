@@ -1,3 +1,5 @@
+import { ScopedRegistry } from '@searsuite/sear-foundation-di';
+
 /** Plugin capability for registering typed commands against one host command bus. */
 export interface PluginCommandExtension<CommandBus> {
   /** Registers every stable command id owned by this plugin. */
@@ -95,4 +97,54 @@ export function hasPluginRuntimeCapabilityRegistrar<RuntimeCapabilityRegistry>(
   plugin: unknown,
 ): plugin is PluginRuntimeCapabilityRegistrar<RuntimeCapabilityRegistry> {
   return typeof (plugin as { registerCapabilities?: unknown }).registerCapabilities === 'function';
+}
+
+/** Common registration phases for state owners and presentation features in any host. */
+export function registerPluginContributions<Owner, Commands extends object, Queries extends object, Observations extends object, Session extends object, Extensions extends object>(
+  plugins: readonly Owner[],
+  registries: {
+    readonly commands?: Commands;
+    readonly queries?: Queries;
+    readonly observations?: Observations;
+    readonly session?: Session;
+    readonly extensions?: Extensions;
+  },
+  options: {
+    readonly own?: (plugin: Owner, dispose: () => void) => void;
+    /** A preceding registration hook may have unmounted another participant. */
+    readonly isActive?: (plugin: Owner) => boolean;
+    readonly commandScope?: (plugin: Owner, register: () => void) => void;
+  } = {},
+): void {
+  const { own, commandScope } = options;
+  function contribute(plugin: Owner, registry: object, register: () => void): void {
+    if (options.isActive && !options.isActive(plugin)) return;
+    if (own && registry instanceof ScopedRegistry)
+      registry.collectRegistrations((dispose) => own(plugin, dispose), register);
+    else register();
+  }
+  const { commands, queries, observations, session, extensions } = registries;
+  if (commands !== undefined)
+    for (const plugin of plugins)
+      if (hasPluginCommandRegistrar<Commands>(plugin))
+        contribute(plugin, commands, () => {
+          if (commandScope) commandScope(plugin, () => plugin.registerCommands(commands));
+          else plugin.registerCommands(commands);
+        });
+  if (queries !== undefined)
+    for (const plugin of plugins)
+      if (hasPluginQueryRegistrar<Queries>(plugin))
+        contribute(plugin, queries, () => plugin.registerQueries(queries));
+  if (observations !== undefined)
+    for (const plugin of plugins)
+      if (hasPluginObservationRegistrar<Observations>(plugin))
+        contribute(plugin, observations, () => plugin.registerObservations(observations));
+  if (session !== undefined)
+    for (const plugin of plugins)
+      if (hasPluginSessionStateRegistrar<Session>(plugin))
+        contribute(plugin, session, () => plugin.registerSessionState(session));
+  if (extensions !== undefined)
+    for (const plugin of plugins)
+      if (hasPluginRuntimeCapabilityRegistrar<Extensions>(plugin))
+        contribute(plugin, extensions, () => plugin.registerCapabilities(extensions));
 }

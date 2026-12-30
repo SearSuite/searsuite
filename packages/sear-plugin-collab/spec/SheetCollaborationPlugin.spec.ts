@@ -1,3 +1,4 @@
+import { CollaborationPlugin } from '@searsuite/sear-assembly-plugin';
 import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { Plugin, PluginKey, PluginManager } from '@searsuite/sear-assembly-plugin';
 import { MatrixOTActionName, MatrixTransactionOT, type Operation } from '@searsuite/sear-domain-ot';
@@ -102,10 +103,11 @@ function createRuntime() {
   const transport = new TestTransport();
   const platform = { warn: jest.fn(), createId: jest.fn(() => 'client-test') };
   const channel = new CollaborationChannel(transport, platform);
-  const collaboration = new SheetCollaborationPlugin({ channel, owner: 'editor' }, plugins as never, commands);
+  const subscribe = jest.fn<() => void, Parameters<ConstructorParameters<typeof CollaborationPlugin>[1]>>(() => jest.fn());
+  const collaboration = new SheetCollaborationPlugin({ channel, owner: 'editor' }, new CollaborationPlugin(plugins, subscribe), commands);
   collaboration.registerCommands(commands);
   collaboration.start();
-  return { channel, collaboration, commands, executePipeline, owner, platform, transport };
+  return { channel, collaboration, commands, executePipeline, owner, platform, transport, publish: subscribe.mock.calls[0]![0] };
 }
 
 describe('SheetCollaborationPlugin', () => {
@@ -195,10 +197,11 @@ describe('SheetCollaborationPlugin', () => {
   });
 
   it('publishes committed owner transactions without inspecting concrete OT actions', async () => {
-    const { collaboration, owner, transport } = createRuntime();
+    const { collaboration, owner, transport, publish } = createRuntime();
     await collaboration.connect({ url: 'ws://example.test', resourceId: 'sheet-1' });
 
-    collaboration.onTransactionCommitted(createCollaborativeTransaction(owner, 'local'));
+    expect(collaboration.onTransactionCommitted).toBeUndefined();
+    publish({ transactions: [createCollaborativeTransaction(owner, 'local')] });
 
     expect(transport.connections).toEqual([{ url: 'ws://example.test', resourceId: 'sheet-1', revision: 0 }]);
     expect(transport.sent).toHaveLength(1);
@@ -241,13 +244,49 @@ describe('SheetCollaborationPlugin', () => {
     expect(transaction.operations as Operation[]).toHaveLength(1);
   });
 
+  it('detaches a failed initial replay and retries only the uncommitted queue on the next mount', async () => {
+    const transport = new TestTransport();
+    const channel = new CollaborationChannel(transport, { warn: jest.fn(), createId: () => 'client-test' });
+    channel.registerContributor({ ownerId: 'third-party.cells', definition: MatrixTransactionOT });
+    await channel.connect({ url: 'ws://example.test', resourceId: 'sheet-1' });
+    for (const revision of [1, 2]) {
+      transport.emit({
+        kind: 'accepted',
+        protocolVersion: CollaborationProtocolVersion,
+        resourceId: 'sheet-1',
+        clientId: 'remote',
+        operationId: 'remote:' + revision,
+        ownerId: 'third-party.cells',
+        operationType: { id: 'sear.matrix', version: 1 },
+        baseRevision: revision - 1,
+        serverRevision: revision,
+        payload: [{ p: [0, revision], [MatrixOTActionName.UpdateCell]: { value: 'remote', prev: null } }],
+      });
+    }
+    const seen: number[] = [];
+    expect(() => channel.attachRemoteApplier(({ serverRevision }) => {
+      seen.push(serverRevision);
+      if (serverRevision === 2) throw new Error('rejected during initialization');
+    })).toThrow('rejected during initialization');
+    expect(seen).toEqual([1, 2]);
+    const retry = jest.fn();
+    const detach = channel.attachRemoteApplier(retry);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledWith(expect.objectContaining({ serverRevision: 2 }));
+    detach();
+    const later = jest.fn();
+    channel.attachRemoteApplier(later)();
+    expect(later).not.toHaveBeenCalled();
+    channel.destroy();
+  });
+
   it('disposes the transport subscription and resets transient state idempotently', async () => {
     const { collaboration, transport } = createRuntime();
     await collaboration.connect({ url: 'ws://example.test', resourceId: 'sheet-1' });
     expect(transport.listenerCount).toBe(1);
 
-    collaboration.destroy();
-    collaboration.destroy();
+    collaboration.onEditorDestroy();
+    collaboration.onEditorDestroy();
 
     expect(transport.listenerCount).toBe(0);
     expect(transport.disconnectCount).toBe(1);

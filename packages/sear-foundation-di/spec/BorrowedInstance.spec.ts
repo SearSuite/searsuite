@@ -32,3 +32,23 @@ describe('borrowed DI instance ownership', () => {
     expect(instance.dispose).toHaveBeenCalledTimes(1);
   });
 });
+
+it('releases owned services in reverse acquisition order and clears the container after cleanup errors', () => {
+  const trace: string[] = [];
+  const container = new Container();
+  const failure = new Error('failed dispose');
+  container.registerInstance('first', { destroy: () => trace.push('first') });
+  container.registerFactory('child', () => ({ dispose: () => trace.push('child') }));
+  container.registerFactory('parent', () => {
+    container.resolve('child');
+    return { dispose() { trace.push('parent'); throw failure; } };
+  });
+  container.resolve('parent');
+  container.registerInstance('last', { dispose: () => trace.push('last') });
+  container.registerInstance('alias', container.resolve('child'));
+  expect(() => container.reset()).toThrow(expect.objectContaining({ cause: failure }));
+  expect(trace).toEqual(['last', 'parent', 'child', 'first']);
+  expect(container.hasBinding('child')).toBe(false);
+  expect(container.hasSingleton('parent')).toBe(false);
+  expect(() => container.reset()).not.toThrow();
+});

@@ -4,4 +4,4 @@
 export * from './EditorPlugin';
 export * from './PluginStateKernel';
 export * from './prepareBusinessKernel';
-export type { EditorCollaborationChannel } from './EditorCollaboration';
+export type { EditorCollaborationChannel } from '@searsuite/sear-assembly-plugin';

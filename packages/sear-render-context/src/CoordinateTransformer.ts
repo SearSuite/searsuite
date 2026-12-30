@@ -5,7 +5,9 @@ import { RenderContext } from './RenderContext';
 
 /** Public contract for viewport/world/raster coordinate points. */
 export interface CoordinatePoint {
+  /** Horizontal component in the coordinate system supplied to the transformer. */
   x: number;
+  /** Vertical component in the coordinate system supplied to the transformer. */
   y: number;
 }
 

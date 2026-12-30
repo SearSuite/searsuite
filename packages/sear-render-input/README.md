@@ -4,7 +4,7 @@ Sheet, Doc, Board and Base presentations each install one `FocusPlugin`, `Shortc
 
 ## Focus and shortcuts
 
-`FocusPlugin.register` declares an input scope by key, priority and optional `when` predicate. The highest active scope owns text and composition. Without an active owner, `registerText` subscribers receive the text stream. A shortcut without a scope belongs to that same default content. Use `EditorShortcutScope` for actions that must also work inside embedded content.
+`FocusPlugin.register` declares an input scope by key, priority and optional `when` predicate. The highest active scope owns text and composition. Its optional `onBeforeInput` handler returns true to block a cancelable native insertion for a selected non-text feature. Without an active owner, `registerText` subscribers receive the text stream. A shortcut without a scope belongs to that same default content. Use `EditorShortcutScope` for actions that must also work inside embedded content.
 
 `ShortcutPlugin.register` accepts a normalized key event handler. Return `true` only when the action was handled. Otherwise the next eligible rule or the native host can take the event. `ShortcutPlugin.bind` provides standard bindings for features that share keyboard conventions, including platform-specific text navigation and deletion.
 
@@ -25,6 +25,6 @@ Each registration returns an independent disposer. Higher priorities run first. 
 
 ## Clipboard
 
-`ClipboardPlugin.register` associates native handlers and optional keyboard shortcuts with one scope. Each feature defines its own formats and invokes its editor commands. The host commits a cut only after all formats have been written and ownership still matches. For asynchronous shortcut reads and writes, check the supplied `isCurrent()` before applying a result. An embedding presentation can forward native clipboard events to the child's `ClipboardPlugin.input`.
+`ClipboardPlugin.register` associates native handlers and optional keyboard shortcuts with one scope. Toolbars and menus call `clipboard.invoke("copy")`, `clipboard.invoke("cut")` or `clipboard.invoke("paste", { valuesOnly, onError })` to reach the same scoped handlers as shortcuts. Each feature defines its own formats and invokes its editor commands. The host commits a cut only after all formats have been written and ownership still matches. For asynchronous shortcut reads and writes, check the supplied `isCurrent()` before applying a result. An embedding presentation can forward native clipboard events to the child's `ClipboardPlugin.input`.
 
 [API reference](https://searsuite.com/docs/ref/#sear-render-input) · [Repository](https://github.com/SearSuite/searsuite/tree/main/packages/sear-render-input)

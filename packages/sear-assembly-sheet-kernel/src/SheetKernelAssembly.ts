@@ -1,6 +1,9 @@
 import { createSheetKernelLifecycle } from './SheetKernelLifecycle';
-import { SheetCommandBus, SheetRuntimeCapability, type SheetEditor, type SheetPlugin, type SheetPluginRuntimeContext, type SheetPluginSetupContext } from '@searsuite/sear-assembly-commands';
+import { SheetCommandBus, SheetRuntimeCapability, type SheetEditor, SheetPlugin, type SheetPluginRuntimeContext, type SheetPluginSetupContext } from '@searsuite/sear-assembly-commands';
 import {
+  businessPluginLifecycle,
+  registerCollaborationCommitSource,
+  registerPluginServices,
   EditorLifecycleStack,
   SessionStateRestorePhase,
   createRuntimeCapabilityReader,
@@ -38,16 +41,13 @@ export function prepareSheetKernel(
     ...(options.cellFontSize === undefined ? {} : { sheetCellFontSize: options.cellFontSize }),
     ...(options.cellFontFamily === undefined ? {} : { sheetCellFontFamily: options.cellFontFamily }),
   });
+  registerCollaborationCommitSource(container, base.registerPublicationConsumer, 'editor');
   adapters.registerEnvironment?.(container);
   if (!container.hasBinding(IFormulaDateSystemProvider.symbol))
     container.registerInstance(IFormulaDateSystemProvider.symbol, { getDateSystem: () => FormulaDateSystem.Excel1900 });
   if (adapters.createFunctionRegistry && !container.hasBinding(IFunctionRegistry.symbol))
     container.registerFactory(IFunctionRegistry.symbol, adapters.createFunctionRegistry, Scope.Singleton);
-  const setupServices = { container };
-  for (const implementation of options.plugins ?? []) {
-    container.register(implementation.symbol, implementation, Scope.Singleton);
-    implementation.registerServices?.(setupServices);
-  }
+  registerPluginServices(container, options.plugins ?? [], 'Sheet');
   const { pluginManager } = registerSheetRuntimeServices(container, adapters),
     ownsExternalServices = !container.hasBinding(IFormulaExternalServiceProvider.symbol);
   registerDefaultSheetFeatures(container, pluginManager, adapters, cloneSheetDocumentStateForCommit(options.sheetState));
@@ -57,14 +57,8 @@ export function prepareSheetKernel(
     FormulaExternalServiceRegistry.prototype.enforceTeardownBoundary.call(services, token);
     lifecycle.add(() => services.destroy(token));
   }
-  const customPlugins = (options.plugins ?? []).map((implementation) => {
-    const plugin = container.resolve<SheetPlugin<unknown>>(implementation.symbol);
-    pluginManager.registerPlugin(plugin);
-    return plugin;
-  });
   const runtime = createSheetPluginSetupRuntime({ container, ...base, pluginManager });
   const setupContext: SheetPluginSetupContext = { container, runtime };
-  registerSheetKernelContributions(container, runtime, options);
   const sessionToken = {}, schedulerToken = {};
   lifecycle.add(() => runtime.session.clear(sessionToken));
   lifecycle.add(() => runtime.extensions.destroy());
@@ -81,10 +75,17 @@ export function prepareSheetKernel(
   });
   const { kernel, commands } = kernelLifecycle;
   const context: SheetPluginRuntimeContext = { container, runtime: { ...runtime, commands } };
-  lifecycle.add(() => {
-    for (const plugin of [...pluginManager.getAllPlugins()].reverse())
-      (plugin as SheetPlugin<unknown>).onEditorDestroy?.(context);
+  const pluginLifecycle = businessPluginLifecycle(lifecycle, context);
+  for (const plugin of pluginManager.getAllPlugins())
+    pluginLifecycle.register(plugin as SheetPlugin<unknown>, plugin instanceof SheetPlugin);
+  const customPlugins = (options.plugins ?? []).map((implementation) => {
+    const plugin = container.resolve<SheetPlugin<unknown>>(implementation.symbol);
+    pluginLifecycle.register(plugin);
+    pluginManager.registerPlugin(plugin);
+    return plugin;
   });
+  for (const plugin of customPlugins) plugin.configure?.(setupContext);
+  registerSheetKernelContributions(container, runtime, options);
   let destroyed = false;
   const editor: SheetEditor = {
     commands,
@@ -102,8 +103,6 @@ export function prepareSheetKernel(
       lifecycle.dispose();
     },
   };
-  let initialized = false,
-    started = false;
   let assertWrite: (() => void) | undefined;
   return {
     ...base,
@@ -113,17 +112,16 @@ export function prepareSheetKernel(
     initialize(attachPresentation?: () => void): void {
       kernelLifecycle.initialize(() => {
         runtime.session.restorePhase(SessionStateRestorePhase.BeforeInitialize);
-        customPlugins.forEach((plugin) => plugin.configure?.(setupContext));
         bindSheetKernelCommands(container, kernel, runtime);
       }, () => {
         attachPresentation?.();
         runtime.session.restorePhase(SessionStateRestorePhase.AfterInitialize);
         runtime.session.sealRestoration(sessionToken);
-        customPlugins.forEach((plugin) => plugin.initialize?.(context));
+        pluginLifecycle.initialize();
       });
     },
     start(): void {
-      kernelLifecycle.start(() => customPlugins.forEach((plugin) => plugin.start?.(context)));
+      pluginLifecycle.start();
     },
     seal(): () => void {
       if (!assertWrite) {

@@ -103,7 +103,7 @@ export class PluginManager {
   }
 
   /** Returns the shared transaction OT contribution for one local transaction owner. */
-  public getTransactionOTContribution(transaction: Transaction) {
+  public getTransactionOTContribution(transaction: Transaction<OTOperation>) {
     return this.#plugins.get(transaction.pluginKey.key)?.transactionOT;
   }
 
@@ -136,18 +136,23 @@ export class PluginManager {
 
   /** Rebases a retained transaction over another committed transaction through the shared registry. */
   public transformTransaction(transaction: Transaction, other: Transaction): Transaction | null {
+    const transformed = this.transformTransactionPair(transaction, other).left;
+    return transformed.length > 0
+      ? createTransaction(transaction.pluginKey, transformed as Operation[], transaction.meta)
+      : null;
+  }
+
+  /** Transform both sides so the remote branch can be carried through older history entries. */
+  public transformTransactionPair(transaction: Transaction<OTOperation>, other: Transaction<OTOperation>) {
     const contribution = this.#getRequiredTransactionOT(transaction);
     const otherContribution = this.#getRequiredTransactionOT(other);
-    const transformed = this.#transactionOTRegistry.transformPair(
+    return this.#transactionOTRegistry.transformPair(
       contribution.definition,
       transaction.operations,
       otherContribution.definition,
       other.operations,
       OTTransformPriority.RIGHT,
-    ).left;
-    return transformed.length > 0
-      ? createTransaction(transaction.pluginKey, transformed as Operation[], transaction.meta)
-      : null;
+    );
   }
 
   /** Visits state owners in registration order. */
@@ -192,7 +197,7 @@ export class PluginManager {
     this.#transactionOTDisposers.delete(plugin.key.key);
   }
 
-  #getRequiredTransactionOT(transaction: Transaction): {
+  #getRequiredTransactionOT(transaction: Transaction<OTOperation>): {
     readonly definition: TransactionOTDefinition<OTOperation>;
   } {
     const contribution = this.getTransactionOTContribution(transaction);

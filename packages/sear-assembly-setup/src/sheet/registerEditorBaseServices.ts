@@ -36,9 +36,6 @@ export function registerEditorBaseServices(
   const dataEngine = container.resolve<SheetDataEngine>(DataEngine.symbol);
   container.register(SheetLifecycleCoordinator.symbol, SheetLifecycleCoordinator, Scope.Singleton);
   container.register(SheetViewportResizeController.symbol, SheetViewportResizeController, Scope.Singleton);
-  container
-    .resolve<SheetLifecycleCoordinator>(SheetLifecycleCoordinator.symbol)
-    .register(container.resolve<SheetViewportResizeController>(SheetViewportResizeController.symbol));
   const stage = registerSceneGraph<CellProperties>(container, { x: 0, y: 0, ...viewport });
   return { configEngine, dataEngine, stage };
 }

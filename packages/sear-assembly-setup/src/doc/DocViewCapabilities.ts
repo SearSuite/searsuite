@@ -1,3 +1,4 @@
+import { type PointerInput } from '@searsuite/sear-render-cursor';
 import { type DocTableGridGeometry } from './runtimePlugin/table/DocTableViewProtocol';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type DocCompositionManager } from '@searsuite/sear-assembly-core';
@@ -8,7 +9,9 @@ import { defineDocRuntimeCapability } from '@searsuite/sear-assembly-doc';
 
 /** Caret-state capability consumed by document plugins. */
 export interface DocCaretStateCapability {
+  /** Check whether the current caret should be painted. */
   isVisible(): boolean;
+  /** Restart the caret's visibility cycle after an editing interaction. */
   reset(): void;
 }
 
@@ -17,56 +20,40 @@ export type DocKeyboardHandlerScope = Pick<ShortcutContribution, 'priority' | 's
 
 /** Input-binding capability consumed by document plugins. */
 export interface DocInputBindingRegistryCapability {
+  /** Subscribe to document text input until the returned cleanup runs. */
   registerTextHandlers(handlers: TextInputHandlers): () => void;
+  /** Register scoped document shortcuts and return their cleanup function. */
   registerKeyboardHandlers(handlers: ShortcutHandlers, options?: DocKeyboardHandlerScope): () => void;
-}
-
-/** Pointer input used by document interaction plugins. */
-export interface DocPointerInput {
-  readonly viewX: number;
-  readonly viewY: number;
-  /** Native pointer button number; primary is zero. */
-  readonly button?: number;
-  /** Selection extension requested by the host. */
-  readonly shiftKey?: boolean;
-  /** Host alternate modifier used by text-copy drag gestures. */
-  readonly altKey?: boolean;
-  readonly ctrlKey?: boolean;
-  readonly metaKey?: boolean;
-  /** Consecutive activation count supplied by the host. */
-  readonly clickCount?: number;
-  preventDefault(): void;
-  /** Claims a native gesture before other root interaction handlers receive it. */
-  stopImmediatePropagation?(): void;
-}
-
-/** Document pointer-drag lifecycle consumed by interaction plugins. */
-export interface DocPointerDragHandlers {
-  onStart(input: DocPointerInput): void;
-  onMove(input: DocPointerInput): void;
-  onEnd(): void;
 }
 
 /** Current document viewport model exposed to interaction plugins. */
 export interface DocInteractionViewport {
+  /** Current logical width of the document viewport. */
   readonly width: number;
+  /** Current logical height of the document viewport. */
   readonly height: number;
 }
 
 /** Current document content rectangle exposed to interaction plugins. */
 export interface DocInteractionContentRect extends DocInteractionViewport {
+  /** Horizontal origin of the document's content area. */
   readonly x: number;
+  /** Vertical origin of the document's content area. */
   readonly y: number;
 }
 
 /** View services exposed to document interaction plugins. */
 export interface DocInteractionRuntime {
+  /** Return the opaque platform target that owns this view. */
   getRoot(): unknown;
+  /** Read the current logical dimensions of the document viewport. */
   getViewport(): DocInteractionViewport;
+  /** Read the current placement and size of the document content. */
   getContentRect(): DocInteractionContentRect;
+  /** Read the render root's offset for host-to-view coordinate conversion. */
   readRootViewOffset(): { x: number; y: number };
-  resolveCursorFromPointer(input: DocPointerInput): DocCursorPos;
-  subscribePointerDrag(handlers: DocPointerDragHandlers): () => void;
+  /** Resolve a normalized pointer event to a logical document cursor position. */
+  resolveCursorFromPointer(input: PointerInput): DocCursorPos;
 }
 
 /** Runtime extension tokens owned by document plugins assembled by editor composition roots. */

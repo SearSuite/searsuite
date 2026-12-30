@@ -1,9 +1,9 @@
+import { assembleKernel } from '@searsuite/sear-assembly-plugin';
 import { BaseFormulaPlugin } from './BaseFormulaPlugin';
 import { Scope } from '@searsuite/sear-foundation-di';
 import {
   type BusinessOptions,
   type BusinessEditor,
-  createBusinessEditor,
   prepareBusinessKernel,
 } from '@searsuite/sear-assembly-editor-kernel';
 import {
@@ -12,6 +12,10 @@ import {
   BaseFieldRegistry,
   baseFieldPlugins,
   CaptureBaseSessionStateCommand,
+  UndoBaseCommand,
+  RedoBaseCommand,
+  ReadBaseHistoryStatusQuery,
+  BaseHistoryStatusObservation,
   type BasePlugin,
   type BasePluginRuntime,
 } from '@searsuite/sear-assembly-base';
@@ -57,6 +61,12 @@ export function prepareBaseKernel(
       createDocument: () =>
         new BaseDocumentPlugin(options.documentState, container.resolve<BaseFieldRegistry>(BaseFieldRegistry.symbol)),
       capture: CaptureBaseSessionStateCommand,
+      history: {
+        undo: UndoBaseCommand,
+        redo: RedoBaseCommand,
+        query: ReadBaseHistoryStatusQuery,
+        observation: BaseHistoryStatusObservation,
+      },
       extend: (runtime) => runtime,
     },
   );
@@ -64,7 +74,7 @@ export function prepareBaseKernel(
 
 /** Creates Base business state independently of all rendering and native input. */
 export function createBaseBook(options: BaseKernelConfiguration): BaseBook {
-  return createBusinessEditor(
+  return assembleKernel(
     (container, lifecycle) => prepareBaseKernel(container, lifecycle, options),
     options.onCreated,
   );

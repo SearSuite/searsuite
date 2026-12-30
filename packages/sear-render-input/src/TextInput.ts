@@ -44,6 +44,9 @@ export class TextInput extends Input {
     return this.#clipboard.current;
   }
 
+  /** True only for the active native text control created by this adapter. */
+  public owns(_target: unknown): boolean { return false; }
+
   /** Indicates that the host can request a native clipboard copy from a command. */
   public readonly supportsProgrammaticCopy: boolean = false;
   /** Invokes the same copy path as the host's native clipboard event. */

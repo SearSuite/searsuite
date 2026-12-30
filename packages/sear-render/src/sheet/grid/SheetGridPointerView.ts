@@ -1,9 +1,9 @@
-import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
+import { type SearCoreSheet, type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
 import { CoordinateEngine } from '@searsuite/sear-render-coord';
-import { CursorPlugin, type PointerPosition, CursorToken, PointerPlugin, registerPointerTarget } from '@searsuite/sear-render-cursor';
+import { CursorPlugin, type PointerInput, type PointerPosition, CursorToken, PointerPlugin, registerPointerTarget } from '@searsuite/sear-render-cursor';
 import { ViewExtensionBase, type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry';
 
@@ -20,6 +20,22 @@ export interface SheetPointerPosition extends PointerPosition {
   readonly core: SheetPresentationContext;
   readonly world: CoordinatePoint;
   readonly target: Partial<CellProperties> | null;
+}
+
+/** Resolve a discrete host action against the current hit layer, including pinned cells. */
+export function createSheetPointerPosition(
+  core: SearCoreSheet, offsetX: number, offsetY: number,
+): SheetPointerPosition {
+  const coordinates = core.getViewExtensions().get(CoordinateEngine.viewKey) as CoordinateEngine;
+  const target = core.eventEngine.getNodeAtViewPoint(offsetX, offsetY)?.properties ?? null;
+  return projectSheetPointer(core, coordinates, offsetX, offsetY, target);
+}
+
+function projectSheetPointer(
+  core: SheetPresentationContext, coordinates: CoordinateEngine, x: number, y: number,
+  target: SheetPointerPosition['target'],
+): SheetPointerPosition {
+  return { ...coordinates.screenToView(x, y), world: coordinates.screenToWorld(x, y), core, target };
 }
 
 /** Translates Sheet pointer input and contributes the default grid and header cursors. */
@@ -53,22 +69,47 @@ export class SheetGridPointerView extends ViewExtensionBase<SheetPresentationCon
     });
   }
 
-  public onMouseMove(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {
-    const { offsetX, offsetY } = event.origin;
-    this.#pointer.update({
-      ...this.#coordinates.screenToView(offsetX, offsetY),
-      world: this.#coordinates.screenToWorld(offsetX, offsetY),
-      core,
-      target: event.target?.properties ?? null,
-    });
+  public onMouseMove(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>) {
+    this.onPointerRefresh(core, event);
+    return this.#route('move', core, event, this.#pointer.position);
   }
 
   public onPointerRefresh(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>): void {
-    this.onMouseMove(core, event);
+    const { offsetX, offsetY } = event.origin;
+    this.#pointer.update(projectSheetPointer(core, this.#coordinates, offsetX, offsetY, event.target?.properties ?? null));
   }
 
-  public onMouseLeave(): void {
+  public onMouseLeave(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>) {
     this.#pointer.leave();
+    return this.#route('leave', core, event);
+  }
+
+  public onMouseDown(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>) {
+    return this.#route('down', core, event);
+  }
+
+  public onMouseUp(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>) {
+    return this.#route('up', core, event);
+  }
+
+  public onClick(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>) {
+    return this.#route('click', core, event);
+  }
+
+  public onDblClick(core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>) {
+    return this.#route('dblclick', core, event);
+  }
+
+  #route(
+    kind: PointerInput['kind'], core: SheetPresentationContext, event: EventWithOffsetAndTarget<CellProperties>,
+    position?: SheetPointerPosition,
+  ): false | void {
+    if (!this.#pointer.handles(kind)) return;
+    const { offsetX, offsetY, button, shiftKey, altKey, ctrlKey, metaKey } = event.origin;
+    if (this.#pointer.dispatchInput({
+      kind, button, shiftKey, altKey, ctrlKey, metaKey, clickCount: event.clickCount,
+      position: position ?? projectSheetPointer(core, this.#coordinates, offsetX, offsetY, event.target?.properties ?? null),
+    })) return false;
   }
 
   public destroyView(): void {

@@ -1,3 +1,5 @@
+import type { BaseViewImplementation } from './BaseView';
+import type { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import type { PresentationPluginOptions } from '@searsuite/sear-assembly-plugin';
 import type { QueryRegistry } from '@searsuite/sear-assembly-commands';
 import type { Platform } from '@searsuite/sear-foundation-platform';
@@ -20,6 +22,8 @@ export interface BaseBookEditorConfiguration extends PresentationPluginOptions, 
   readonly navigationWidth?: number;
   /** Skips input registration while keeping observation-driven painting active. */
   readonly renderOnly?: boolean;
+  /** Additional independently injected view layers, ordered by depth. */
+  readonly viewExtensions?: readonly BaseViewImplementation[];
   /** Selects the injectable navigation renderer for this mount. */
   readonly views: {
     readonly navigation: new (...args: never[]) => BaseBookNavigationView;
@@ -32,6 +36,8 @@ export interface BaseBookEditor {
   readonly commands: Pick<BaseBookViewCommandBus, 'run'>;
   /** Reads presentation state such as the current scroll offset. */
   readonly queries: Pick<QueryRegistry, 'run'>;
+  /** Observes committed presentation state independently of the book. */
+  readonly observations: Pick<ObservationRegistry, 'subscribe' | 'getSnapshot'>;
   /** Removes listeners and subscriptions while leaving the shared book usable. */
   destroy(): void;
 }

@@ -54,7 +54,7 @@ export function registerDocBaseServices(
   container.register(DocLayoutEngine.symbol, DocLayoutEngine, Scope.Singleton);
   container.register(DocBlockLayoutRegistry.symbol, DocBlockLayoutRegistry, Scope.Singleton);
   container.register(DocTextLayoutMeasurer.symbol, DocTextLayoutMeasurer, Scope.Singleton);
-  container.register(ViewExtensionRegistry.symbol, ViewExtensionRegistry, Scope.Singleton);
+  container.registerBorrowedInstance(ViewExtensionRegistry.symbol, new ViewExtensionRegistry());
   const configEngine = container.resolve<ConfigEngine>(ConfigEngine.symbol);
   container.register(SubscriptionManager.symbol, SubscriptionManager, Scope.Prototype);
   container.registerFactory(

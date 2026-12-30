@@ -1,7 +1,6 @@
 import { CommandExecutionPhase, type CommandExecutionEvent } from '@searsuite/sear-foundation-common';
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
-  getCommandObserverEpoch,
   isInsideCommandExecution,
   runInsideCommandExecution,
   runOutsideCommandExecution,
@@ -16,8 +15,7 @@ export class CommandBusRuntime<
   readonly #name: string;
   readonly #warn: (message: string, ...details: unknown[]) => void;
   #destroyed = false;
-  #executionDepth = 0;
-  #activeObserverEpoch = 0;
+  readonly #owner = Symbol();
   readonly #listeners = new Set<(event: Event) => void>();
   readonly #registrations = new Map<string, { readonly definition: Definition; readonly handler: Handler }>();
   #assertRegistrationWrite: (() => void) | null = null;
@@ -102,34 +100,20 @@ export class CommandBusRuntime<
   }
   public execute<Value>(id: string, run: () => Value): Value {
     return runInsideCommandExecution(id, () => {
-      const previousObserverEpoch = this.#activeObserverEpoch;
-      this.#activeObserverEpoch = getCommandObserverEpoch();
-      this.#executionDepth++;
       try {
         this.notify({ phase: CommandExecutionPhase.Started, id } as Event);
         return run();
       } catch (error) {
         this.notify({ phase: CommandExecutionPhase.Failed, id, error } as Event);
         throw error;
-      } finally {
-        this.#executionDepth--;
-        this.#activeObserverEpoch = previousObserverEpoch;
       }
-    });
+    }, this.#owner);
   }
   public isExecuting(): boolean {
-    return (
-      this.#executionDepth > 0 && isInsideCommandExecution() && this.#activeObserverEpoch === getCommandObserverEpoch()
-    );
+    return isInsideCommandExecution(this.#owner);
   }
   public runWithoutMutationAuthority<Value>(callback: () => Value): Value {
-    const previousDepth = this.#executionDepth;
-    this.#executionDepth = 0;
-    try {
-      return runOutsideCommandExecution(callback);
-    } finally {
-      this.#executionDepth = previousDepth;
-    }
+    return runOutsideCommandExecution(callback);
   }
   public destroy(): void {
     if (this.#destroyed) return;

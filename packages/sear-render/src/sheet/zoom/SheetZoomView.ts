@@ -1,21 +1,19 @@
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
 import { LocalActionCommand, SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
-import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
+import { ZoomPlugin } from '@searsuite/sear-render-scroll';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { ShortcutPlugin } from '@searsuite/sear-render-input';
 import {
   PluginKey,
   SessionStateRegistry,
-  SessionStateRestorePhase,
   defineSessionState,
 } from '@searsuite/sear-assembly-plugin';
 import { ConfigUnit } from '@searsuite/sear-assembly-config';
 import { CellProperties } from '@searsuite/sear-render-registry';
 
 import { ReadSheetZoomQuery, SetSheetZoomCommand, SheetZoomObservation } from './SheetZoomCommands';
-import { Platform } from '@searsuite/sear-foundation-platform';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 
 const key = new PluginKey('SheetZoom');
@@ -31,7 +29,7 @@ export const sheetZoomPluginConfig = {
 /** Local-only Excel-style sheet view zoom. It never changes document data or OT state. */
 @Injectable()
 export class SheetZoomView extends ViewExtensionBase<SearCoreSheet, CellProperties> {
-  readonly #platform: Platform | undefined;
+  readonly #zoom: ZoomPlugin;
 
   /** DI token for resolving SheetZoomView. */
   public static readonly symbol = Symbol.for('SheetZoomView');
@@ -39,50 +37,40 @@ export class SheetZoomView extends ViewExtensionBase<SearCoreSheet, CellProperti
   public static readonly pluginKey = key;
 
   #scale = 1;
-  #commands: SheetCommandBus | null;
+  readonly #commands: SheetCommandBus;
   #core: SearCoreSheet | undefined;
-  readonly #zoomListeners = new Set<(scale: number) => void>();
+  readonly #releaseZoom: () => void;
+  readonly #releaseShortcuts: () => void;
 
-  /** Creates a SheetZoomView instance. */
   constructor(
     @Inject(ShortcutPlugin.symbol) shortcuts: ShortcutPlugin,
-    @Inject(SheetCommandBus.symbol) commands?: SheetCommandBus,
-    @Inject(Platform.symbol) platform?: Platform,
+    @Inject(SheetCommandBus.symbol) commands: SheetCommandBus,
+    @Inject(ZoomPlugin.symbol) zoom: ZoomPlugin,
   ) {
     super(key);
-    this.#platform = platform;
-    this.#commands = commands ?? null;
-    this.#unregister = shortcuts.bind(this.key.key, 0, {
-      onZoomIn: this.#handleZoomInKey.bind(this),
-      onZoomOut: this.#handleZoomOutKey.bind(this),
-      onZoomReset: this.#handleZoomResetKey.bind(this),
+    this.#zoom = zoom;
+    this.#commands = commands;
+    this.#releaseZoom = zoom.register({
+      key: this.key.key,
+      priority: 0,
+      limits: () => ({ ...this.#getConfig(), precision: 2 }),
+      read: () => this.#scale,
+      apply: (scale) => commands.run(SetSheetZoomCommand, scale),
     });
+    this.#releaseShortcuts = shortcuts.bind(this.key.key, 0, zoom.shortcuts);
   }
-
-  readonly #unregister: () => void;
 
   public destroyView(): void {
-    this.#unregister();
-  }
-
-  #handleZoomInKey(): void {
-    this.setScale(this.#scale + this.#getConfig().step);
-  }
-
-  #handleZoomOutKey(): void {
-    this.setScale(this.#scale - this.#getConfig().step);
-  }
-
-  #handleZoomResetKey(): void {
-    this.setScale(1);
+    this.#releaseShortcuts();
+    this.#releaseZoom();
+    this.#core = undefined;
   }
 
   /** Registers the commands. */
   public registerCommands(commands: SheetCommandBus): void {
-    if (this.#commands && this.#commands !== commands) {
+    if (this.#commands !== commands) {
       throw new SearError('Sheet zoom commands are already bound to an editor.');
     }
-    this.#commands = commands;
     const zoomPlugin = this;
     commands.register(SetSheetZoomCommand, function createSetSheetZoomCommand(scale) {
       return new LocalActionCommand(SetSheetZoomCommand.id, function applySheetZoomScale(): void {
@@ -98,28 +86,15 @@ export class SheetZoomView extends ViewExtensionBase<SearCoreSheet, CellProperti
   }
 
   public registerObservations(observations: ObservationRegistry): void {
-    observations.register(SheetZoomObservation, {
-      getSnapshot: () => this.#scale,
-      subscribe: (listener) => {
-        this.#zoomListeners.add(listener);
-        return () => this.#zoomListeners.delete(listener);
-      },
-    });
+    observations.register(SheetZoomObservation, this.#zoom.source(this.key.key));
   }
 
-  /** Registers local view scale after Core initialization makes zoom effects available. */
   public registerSessionState(registry: SessionStateRegistry): void {
-    this.registerOwnedSessionState(registry, () => {
-      registry.register(SheetZoomSessionStateDefinition, {
-        restorePhase: SessionStateRestorePhase.AfterInitialize,
-        capture: this.getScale.bind(this),
-        restore: (scale) => {
-          SessionStateRegistry.prototype.assertRestorationOpen.call(registry);
-          this.setScale(scale);
-        },
-      });
-    });
+    this.registerOwnedSessionState(registry, () =>
+      this.#zoom.registerSession(this.key.key, registry, SheetZoomSessionStateDefinition),
+    );
   }
+
   /** @inheritdoc */
   public override registerConfig() {
     return [{ key: this.key, config: new ConfigUnit(sheetZoomPluginConfig) }];
@@ -139,22 +114,8 @@ export class SheetZoomView extends ViewExtensionBase<SearCoreSheet, CellProperti
     return this.#scale;
   }
 
-  /** Updates the scale. */
-  public setScale(nextScale: number): void {
-    const core = this.#core;
-    if (!core) return;
-    const commands = this.#commands;
-    if (!commands) {
-      this.#platform?.warn('SheetZoomView setScale skipped: SheetCommandBus is missing.');
-      return;
-    }
-    commands.run(SetSheetZoomCommand, nextScale);
-  }
-
   #applyScale(core: SearCoreSheet, nextScale: number): void {
-    if (!Number.isFinite(nextScale)) throw new SearError('Sheet zoom requires a finite numeric scale.');
-    const { minScale, maxScale } = this.#getConfig();
-    const scale = Math.round(Math.min(maxScale, Math.max(minScale, nextScale)) * 100) / 100;
+    const scale = this.#zoom.normalize(this.key.key, nextScale);
     if (scale === this.#scale) return;
 
     const scrollManager = core.renderEngine.scrollManager;
@@ -173,15 +134,7 @@ export class SheetZoomView extends ViewExtensionBase<SearCoreSheet, CellProperti
     // Scale changes the visible cell range as well as canvas coordinates.
     // Rebuild visual nodes and hit colors before the next pointer event.
     core.refreshViewport();
-    runOutsideCommandExecution(() => {
-      for (const listener of this.#zoomListeners) {
-        try {
-          listener(scale);
-        } catch (error) {
-          this.#platform?.warn('Sheet zoom listener failed.', error);
-        }
-      }
-    });
+    this.#zoom.publish(this.key.key);
   }
 
   #getConfig(): typeof sheetZoomPluginConfig {

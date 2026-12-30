@@ -1,4 +1,4 @@
-import { assertSheetContributionWrite } from '@searsuite/sear-assembly-plugin';
+import { assertContributionWrite } from '@searsuite/sear-assembly-plugin';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 
 /** Shared effect listener ownership, keyed by the feature's discriminant. */
@@ -16,13 +16,13 @@ export abstract class CommandEffectRegistry<Effect, Key extends keyof Effect> {
     kind: Kind,
     handle: (effect: Extract<Effect, Record<Key, Kind>>) => void,
   ): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     const listener = (effect: Effect) => handle(effect as Extract<Effect, Record<Key, Kind>>);
     const listeners = this.#listeners.get(kind) ?? new Set();
     listeners.add(listener);
     this.#listeners.set(kind, listeners);
     return () => {
-      assertSheetContributionWrite(this);
+      assertContributionWrite(this);
       listeners.delete(listener);
       if (!listeners.size) this.#listeners.delete(kind);
     };
@@ -38,7 +38,7 @@ export abstract class CommandEffectRegistry<Effect, Key extends keyof Effect> {
     }
   }
   public destroy(): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     this.#listeners.clear();
   }
 }

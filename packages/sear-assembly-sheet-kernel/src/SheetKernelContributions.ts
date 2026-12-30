@@ -7,8 +7,8 @@ import {
   SheetCellInputValidationRegistry,
   SheetDisplayedValueChanges,
 } from '@searsuite/sear-domain-cell-types';
-import { Pipeline, SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
-import { SheetCommandBus, SheetRuntimeCapability, registerSheetPluginSessionStates, registerSheetPluginCapabilities, type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
+import { registerPluginContributions, Pipeline, SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
+import { SheetCommandBus, SheetRuntimeCapability, type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
 import { registerDefaultSheetStructureCommands } from './SheetStructureCommands';
 import { registerDefaultSheetRangeCommands } from './SheetRangeCommands';
 import { registerSheetConfigCommands } from './SheetConfigCommands';
@@ -35,8 +35,7 @@ export function registerSheetKernelContributions(
   registerSheetOwnerContributions(container, plugins);
   const structure = container.resolve<SheetStructureMoveRegistry>(SheetStructureMoveRegistry.symbol);
   const config = container.resolve<ConfigEngine>(ConfigEngine.symbol);
-  registerSheetPluginSessionStates(plugins, runtime.session);
-  registerSheetPluginCapabilities(plugins, runtime.extensions);
+  registerPluginContributions(plugins, { session: runtime.session, extensions: runtime.extensions });
   const validation = container.resolve<SheetCellInputValidationRegistry>(SheetCellInputValidationRegistry.symbol);
   registerDefaultSheetStructureCommands(commands, runtime.data, structure);
   registerDefaultSheetRangeCommands(commands, runtime.data, validation);

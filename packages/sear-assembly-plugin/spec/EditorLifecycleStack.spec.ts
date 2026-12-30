@@ -1,4 +1,4 @@
-import { EditorLifecycleError, EditorLifecycleErrorCode, EditorLifecycleStack } from '../src';
+import { assembleEditor, EditorLifecycleError, EditorLifecycleErrorCode, EditorLifecycleStack } from '../src';
 
 describe('EditorLifecycleStack', () => {
   it('disposes resources once in reverse acquisition order', () => {
@@ -59,4 +59,23 @@ describe('EditorLifecycleStack', () => {
       });
     }
   });
+});
+
+test('partial editor assembly reports both errors and releases the local container last', () => {
+  const calls: string[] = [];
+  const setup = new Error('setup'), cleanup = new Error('cleanup');
+  const build = () => assembleEditor((container, lifecycle) => {
+    container.registerInstance(Symbol('owned'), { dispose() { calls.push('container'); } });
+    lifecycle.add(() => {
+      calls.push('cleanup');
+      throw cleanup;
+    });
+    throw setup;
+  });
+  expect(build).toThrow(expect.objectContaining({
+    code: EditorLifecycleErrorCode.SetupAndCleanupFailed,
+    cause: setup,
+    details: { errors: [setup, cleanup] },
+  }));
+  expect(calls).toEqual(['cleanup', 'container']);
 });

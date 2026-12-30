@@ -133,7 +133,7 @@ export function registerEditorRuntime(
   if (adapters.toolbar) container.register(SearToolbar.symbol, adapters.toolbar, Scope.Singleton);
   if (adapters.formulaBar) container.register(SearFormulaBar.symbol, adapters.formulaBar, Scope.Singleton);
   container.register(EventEngine.symbol, EventEngine, Scope.Singleton);
-  container.registerInstance(ViewExtensionRegistry.symbol, new ViewExtensionRegistry<SearCoreSheet, CellProperties>());
+  container.registerBorrowedInstance(ViewExtensionRegistry.symbol, new ViewExtensionRegistry<SearCoreSheet, CellProperties>());
   bindSheetFormulaPriority(container, scrollManager);
   return {
     sealPresentation,

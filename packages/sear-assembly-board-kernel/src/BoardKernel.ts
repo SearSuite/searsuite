@@ -7,8 +7,8 @@ import { type Platform } from '@searsuite/sear-foundation-platform';
 /** Publishes all Board business owners in one atomic state batch. */
 export class BoardKernel extends PluginStateKernel<BoardPlugin<unknown>> {
   public static readonly symbol = Symbol.for('BoardKernel');
-  public constructor(plugins: PluginManager, commands: BoardCommandBus, platform: Platform) {
-    super('Board', BoardPlugin, plugins, commands, platform, (operation) =>
+  public constructor(plugins: PluginManager, commands: BoardCommandBus, platform: Platform, ownerToken: object) {
+    super('Board', BoardPlugin, plugins, commands, platform, ownerToken, (operation) =>
       Object.keys(operation).filter((key) => key !== 'p'),
     );
   }

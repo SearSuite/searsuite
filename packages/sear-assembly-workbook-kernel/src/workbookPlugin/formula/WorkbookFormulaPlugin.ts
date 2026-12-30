@@ -2,7 +2,6 @@ import { registerFormulaEngineDefaults } from '@searsuite/sear-domain-formula-en
 import { createFormulaCallMatcher } from '@searsuite/sear-domain-formula-engine';
 import { createDefaultSheetFormulaValueConverters } from '@searsuite/sear-assembly-sheet-kernel';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
-import { SheetDeletionHistoryTokenMeta } from '@searsuite/sear-plugin-history';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { type SheetRangeMoveContext, type SheetStructureMoveContext } from '@searsuite/sear-assembly-plugin';
 import {
@@ -52,7 +51,7 @@ import {
   type WorkbookSheetId,
   type WorkbookDocumentState,
 } from '@searsuite/sear-domain-workbook';
-import { TRANSACTION_ORIGIN_META_KEY, TransactionOrigin, type Transaction } from '@searsuite/sear-domain-transaction';
+import { TRANSACTION_LINEAGE_META_KEY, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin, type Transaction } from '@searsuite/sear-domain-transaction';
 import { Injectable, Scope } from '@searsuite/sear-foundation-di';
 import {
   FormulaTextServiceRegistry,
@@ -438,7 +437,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     this.#observedSheetTransactionCount += 1;
     const structureChanges = matrixOperationsToStructureChanges(transaction.operations);
     structureChanges.forEach(assertSupportedStructureChange);
-    const token = transaction.getMeta<symbol>(SheetDeletionHistoryTokenMeta);
+    const token = transaction.getMeta<symbol>(TRANSACTION_LINEAGE_META_KEY);
     const origin = transaction.getMeta<TransactionOrigin>(TRANSACTION_ORIGIN_META_KEY);
     const isHistory = origin === TransactionOrigin.History;
     const isDelete = structureChanges.some((change) => getStructureChangeKind(change) === StructureChangeKind.Delete);

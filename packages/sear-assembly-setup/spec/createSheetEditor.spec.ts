@@ -231,6 +231,7 @@ import { FakeSheetEmbeddedEditor, SheetEmbeddedEditor } from '@searsuite/sear-sh
 import { createSheetEditor } from '../src/sheet/createSheetEditor';
 import {
   ApplyViewportScrollCommand,
+  ResizeSheetViewportCommand,
   ScrollViewportToCommand,
   SheetViewportSessionStateDefinition,
 } from '../src/sheet/SheetViewportCommands';
@@ -444,6 +445,27 @@ function observeExecutedTransactions(container: Container) {
 }
 
 describe('createSheetEditor', () => {
+  it('converts host dimensions once when resizing an already zoomed Sheet', () => {
+    let container!: Container;
+    const editor = createSheetEditor({
+      sheetState: createSheetState({ size: 30 }),
+      viewport: { width: 240, height: 140 },
+      adapters: { ...createHeadlessAdapters(), registerEnvironment: (value) => { container = value; } },
+    });
+    try {
+      const manager = container.resolve<SearCoreSheet>(SearCoreSheet.symbol).renderEngine.scrollManager;
+      editor.commands.run(SetSheetZoomCommand, 2);
+      expect(manager.getShape()).toEqual([120, 70]);
+      editor.commands.run(ResizeSheetViewportCommand, { width: 400, height: 260 });
+      expect(manager.getShape()).toEqual([200, 130]);
+      editor.commands.run(SetSheetZoomCommand, 1);
+      expect(manager.getShape()).toEqual([400, 260]);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+
   it('omits toolbar and collaboration services when the host does not select them', () => {
     const { toolbar: _toolbar, collabTransport: _transport, ...adapters } = createHeadlessAdapters();
     let container: Container | undefined;

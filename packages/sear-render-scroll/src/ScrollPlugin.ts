@@ -12,21 +12,33 @@ export type ScrollUnit = (typeof ScrollUnit)[keyof typeof ScrollUnit];
 
 /** Logical coordinates are local to the presentation, independent of its current scroll offsets. */
 export interface ScrollIntent {
+  /** Gesture location relative to the presentation surface. */
   readonly position: PlatformViewOffset;
+  /** Horizontal movement measured in the input's declared unit. */
   readonly deltaX: number;
+  /** Vertical movement measured in the input's declared unit. */
   readonly deltaY: number;
+  /** Pixel, line or page units used by both movement components. */
   readonly unit: ScrollUnit;
+  /** Whether Shift was held for this scroll sample. */
   readonly shiftKey?: boolean;
+  /** Whether Control was held for this scroll sample. */
   readonly ctrlKey?: boolean;
+  /** Whether the system Meta key was held for this scroll sample. */
   readonly metaKey?: boolean;
+  /** Multiplicative zoom factor for a recognized pinch gesture. */
   readonly pinchScale?: number | undefined;
+  /** Marks movement originating from direct touch input. */
   readonly touch?: boolean;
 }
 
 /** Returning false lets an outer viewport handle an unconsumed gesture. */
 export interface ScrollRegion extends PresentationContribution {
+  /** Enable platform gesture tracking for regions that support zoom. */
   readonly zoom?: boolean;
+  /** Accept locations inside this region's current geometry. */
   readonly contains?: (position: PlatformViewOffset) => boolean;
+  /** Consume the gesture or return false to let a lower-priority region handle it. */
   readonly onScroll: (intent: ScrollIntent) => boolean;
 }
 
@@ -51,6 +63,7 @@ interface WheelSample {
 /** Offers one scroll event to the highest-priority matching region, then to its parents. */
 @Injectable()
 export class ScrollPlugin extends PresentationPlugin<{ readonly target: unknown }> {
+  /** DI token for the editor-local ScrollPlugin. */
   public static readonly symbol = Symbol.for('ScrollPlugin');
   readonly #platform: Platform;
   readonly #gestures: ScrollGestureAdapter | undefined;
@@ -59,6 +72,7 @@ export class ScrollPlugin extends PresentationPlugin<{ readonly target: unknown 
   #target: unknown;
   #stop: (() => void) | undefined;
 
+  /** Combine platform wheel delivery with optional native pinch detection. */
   public constructor(
     @Inject(Platform.symbol) platform: Platform,
     @Inject(ScrollGestureAdapter.symbol, { optional: true }) gestures?: ScrollGestureAdapter,
@@ -78,6 +92,7 @@ export class ScrollPlugin extends PresentationPlugin<{ readonly target: unknown 
     };
   }
 
+  /** Require the editor's write permission for later registrations and removals. */
   public enforceRegistrationBoundary(assertWrite: () => void): void {
     this.#regions.enforceRegistrationBoundary(assertWrite);
   }

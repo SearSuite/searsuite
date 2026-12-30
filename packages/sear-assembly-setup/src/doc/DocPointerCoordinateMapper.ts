@@ -3,20 +3,18 @@ import { SearCoreDoc } from '@searsuite/sear-assembly-core';
 import { ReadDocNavigationSnapshotQuery } from '@searsuite/sear-assembly-doc';
 import { type DocCursorPos } from '@searsuite/sear-domain-doc';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { Platform } from '@searsuite/sear-foundation-platform';
+import { type PointerInput } from '@searsuite/sear-render-cursor';
 import { CoordinateTransformer } from '@searsuite/sear-render-context';
 
-import { type DocInteractionRuntime, type DocPointerDragHandlers, type DocPointerInput } from './DocInteractionRuntime';
-import { addDocPointerDragListeners } from './DocRootEventListeners';
+import { type DocInteractionRuntime } from './DocInteractionRuntime';
 import { DocViewportEnvironment } from './DocViewportEnvironment';
 
-/** Maps host pointer coordinates into document cursor positions. */
+/** Maps surface pointer coordinates into document cursor positions. */
 @Injectable()
 export class DocPointerCoordinateMapper implements DocInteractionRuntime {
   readonly #viewportEnvironment: DocViewportEnvironment;
   readonly #searCoreDoc: SearCoreDoc;
   readonly #queries: DocQueryRegistry;
-  readonly #platform: Platform;
   readonly #coordinates: CoordinateTransformer;
 
   /** DI token for resolving the document pointer coordinate mapper. */
@@ -30,15 +28,12 @@ export class DocPointerCoordinateMapper implements DocInteractionRuntime {
     searCoreDoc: SearCoreDoc,
     @Inject(DocQueryRegistry.symbol)
     queries: DocQueryRegistry,
-    @Inject(Platform.symbol)
-    platform: Platform,
     @Inject(CoordinateTransformer.symbol)
     coordinates: CoordinateTransformer,
   ) {
     this.#viewportEnvironment = viewportEnvironment;
     this.#searCoreDoc = searCoreDoc;
     this.#queries = queries;
-    this.#platform = platform;
     this.#coordinates = coordinates;
   }
 
@@ -63,14 +58,13 @@ export class DocPointerCoordinateMapper implements DocInteractionRuntime {
   }
 
   /** Resolves a pointer input to the nearest document cursor. */
-  public resolveCursorFromPointer(input: DocPointerInput): DocCursorPos {
+  public resolveCursorFromPointer(input: PointerInput): DocCursorPos {
     const snapshot = this.#queries.has(ReadDocNavigationSnapshotQuery)
       ? this.#queries.run(ReadDocNavigationSnapshotQuery, undefined)
       : null;
     if (!snapshot) return { path: [0, 0], offset: 0 };
-    const rootOffset = this.#viewportEnvironment.readRootViewOffset();
     const contentRect = this.#viewportEnvironment.getContentRect();
-    const world = this.#coordinates.viewToWorld({ x: input.viewX - rootOffset.x, y: input.viewY - rootOffset.y });
+    const world = this.#coordinates.viewToWorld(input.position);
     let px = world.x - contentRect.x;
     const py = world.y - contentRect.y;
     const viewportBlock = snapshot.blocks?.find((block) => block.horizontalViewport &&
@@ -79,10 +73,5 @@ export class DocPointerCoordinateMapper implements DocInteractionRuntime {
       px = Math.min(Math.max(0, viewportBlock.horizontalViewport.width - 0.01), Math.max(0, px));
     }
     return this.#searCoreDoc.resolveCursorFromPoint(px, py, snapshot);
-  }
-
-  /** Subscribes to pointer-drag input rooted at the document surface. */
-  public subscribePointerDrag(handlers: DocPointerDragHandlers): () => void {
-    return addDocPointerDragListeners(this.#platform, this.#viewportEnvironment.getRoot(), handlers);
   }
 }

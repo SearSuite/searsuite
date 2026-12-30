@@ -24,7 +24,7 @@ export interface SheetApplyRemoteOperationsInput {
 }
 
 /** Command that applies remote collaboration operations through the normal pipeline. */
-export const ApplyRemoteOperationsCommand = defineSheetCommand<SheetApplyRemoteOperationsInput>(
+export const ApplyRemoteOperationsCommand = defineSheetCommand<SheetApplyRemoteOperationsInput | { readonly delivery: number }>(
   'collaboration.applyRemoteOperations',
 );
 

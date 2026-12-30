@@ -2,7 +2,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { SheetRangeMoveStatus, type SheetRangeMoveAnalysis } from './SheetRangeMoveAnalysis';
 import { SheetRangeMoveRejectedError } from './SheetRangeMoveRejectedError';
-import { assertSheetContributionWrite } from './SheetContributionWriteBoundary';
+import { assertContributionWrite } from './ContributionWriteBoundary';
 import {
   type SheetRangeMoveContext,
   type SheetRangeMoveContribution,
@@ -17,7 +17,7 @@ export class SheetRangeMoveRegistry {
 
   /** Registers one owner and returns an idempotent disposer. */
   public register(contribution: SheetRangeMoveContribution): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (this.#contributions.has(contribution.id)) throw new SearError(`Duplicate range-move owner: ${contribution.id}`);
     const registered: SheetRangeMoveContribution = Object.freeze({
       id: contribution.id,
@@ -28,7 +28,7 @@ export class SheetRangeMoveRegistry {
     });
     this.#contributions.set(registered.id, registered);
     return () => {
-      assertSheetContributionWrite(this);
+      assertContributionWrite(this);
       if (this.#contributions.get(registered.id) === registered) this.#contributions.delete(registered.id);
     };
   }
@@ -73,7 +73,7 @@ export class SheetRangeMoveRegistry {
 
   /** Releases all editor-owned registrations. */
   public destroy(): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     this.#contributions.clear();
   }
 }

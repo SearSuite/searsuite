@@ -1,85 +1,71 @@
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { SubscriptionManager } from '@searsuite/sear-foundation-subscription';
+import { ViewportPlugin, isViewportSizeValid, type ViewportSize } from '@searsuite/sear-render-scroll';
 import { type SheetLifecycleContext, type SheetLifecycleController } from './SheetLifecycleController';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
 import { SearError } from '@searsuite/sear-foundation-error';
 
-/** Keeps rendering, scrolling, and viewport-culled plugin nodes in sync with viewport size. */
+/** Applies host viewport changes to the zoomed Sheet grid and its culled nodes. */
 @Injectable()
 export class SheetViewportResizeController implements SheetLifecycleController {
-  readonly #subscriptionManager: SubscriptionManager;
-
-  /** DI token for resolving SheetViewportResizeController. */
+  /** Identifies the resize controller in one Sheet presentation. */
   public static readonly symbol = Symbol.for('SheetViewportResizeController');
-
+  readonly #viewport: ViewportPlugin;
   #context: SheetLifecycleContext | undefined;
   #stopObserving: (() => void) | undefined;
-  #resizeExecutor: ((size: { width: number; height: number }) => void) | undefined;
+  #resizeExecutor: ((size: ViewportSize) => void) | undefined;
+  #hostSize: ViewportSize | undefined;
 
-  /** Creates a SheetViewportResizeController instance. */
-  constructor(
-    @Inject(SubscriptionManager.symbol)
-    subscriptionManager: SubscriptionManager,
-  ) {
-    this.#subscriptionManager = subscriptionManager;
+  /** Receive host size changes through the shared viewport plugin. */
+  constructor(@Inject(ViewportPlugin.symbol) viewport: ViewportPlugin) {
+    this.#viewport = viewport;
   }
 
   /** Routes platform resize notifications through the owning editor's command bus. */
-  setResizeExecutor(executor: (size: { width: number; height: number }) => void): void {
+  setResizeExecutor(executor: (size: ViewportSize) => void): void {
     if (this.#resizeExecutor || this.#context)
       throw new SearError('Sheet viewport resize executor is already configured.');
     this.#resizeExecutor = executor;
   }
 
-  /** Starts SheetViewportResizeController. */
+  /** Always rebuild once after initial layout, including a restored zoom session. */
   start(context: SheetLifecycleContext): void {
     if (this.#context) return;
+    const resize = this.#resizeExecutor;
+    if (!resize) throw new SearError('Missing Sheet viewport resize command.');
     this.#context = context;
-    this.#stopObserving = this.#subscriptionManager.observeResize(
-      context.core.renderEngine.renderContext.getRenderTarget(),
-      this.#handleViewportResize.bind(this),
-    );
-
-    // Plugin rendering can be viewport-culled. Run the same complete
-    // synchronization once after every sheet has finished bootstrapping,
-    // even when its current dimensions have not changed yet.
-    const [width, height] = context.core.renderEngine.scrollManager.getShape();
-    this.#requestViewportResize(width, height, true);
+    const { renderEngine } = context.core;
+    const [width, height] = renderEngine.scrollManager.getShape();
+    const scale = renderEngine.renderContext.getViewScale();
+    const initial = { width: width * scale, height: height * scale };
+    if (isViewportSizeValid(initial)) resize(initial);
+    this.#stopObserving = this.#viewport.register({
+      key: SheetViewportResizeController.symbol,
+      priority: 0,
+      current: () => this.#hostSize ?? initial,
+      resize,
+    });
   }
 
-  /** Releases resources owned by SheetViewportResizeController. */
+  /** Stop observing the viewport and release the current sheet context. */
   destroy(): void {
     this.#stopObserving?.();
-    this.#stopObserving = void 0;
-    this.#context = void 0;
+    this.#stopObserving = undefined;
+    this.#context = undefined;
+    this.#hostSize = undefined;
   }
 
-  #handleViewportResize({ width, height }: { width: number; height: number }): void {
-    this.#requestViewportResize(width, height, false);
-  }
-
-  #requestViewportResize(width: number, height: number, force: boolean): void {
-    const context = this.#context;
-    if (!context || width <= 0 || height <= 0) return;
-    const [currentWidth, currentHeight] = context.core.renderEngine.scrollManager.getShape();
-    if (!force && currentWidth === width && currentHeight === height) return;
-    if (this.#resizeExecutor) this.#resizeExecutor({ width, height });
-    else this.applyViewportResize(width, height);
-  }
-
-  /** Applies a resize inside the command dispatched by the owning editor. */
+  /** Backing stores use host units. Scroll boundaries and visible cells use zoomed world units. */
   applyViewportResize(width: number, height: number, rasterScale?: number): void {
     const context = this.#context;
-    if (!context || width <= 0 || height <= 0) return;
+    if (!context || !isViewportSizeValid({ width, height })) return;
     const { core } = context;
-    const scale = rasterScale ?? (core.configEngine.getDefaultConfig() as Partial<SheetConfig>).devicePixelRatio ?? 4;
-    core.renderEngine.scrollManager.resize(width, height);
-    core.renderEngine.resize(width, height, scale);
+    this.#hostSize = { width, height };
+    const scale = core.renderEngine.renderContext.getViewScale();
+    const density = rasterScale ?? (core.configEngine.getDefaultConfig() as Partial<SheetConfig>).devicePixelRatio ?? 4;
+    core.renderEngine.scrollManager.resize(width / scale, height / scale);
+    core.renderEngine.resize(width, height, density);
     context.refreshSheetBoundaries();
-
     core.getViewExtensions().forEach((plugin) => plugin.onResize?.());
-    // Resizing clears canvas backing stores. The shared viewport refresh also consumes
-    // any previously scheduled presentation requests before rebuilding the surface.
     core.refreshViewport();
   }
 }

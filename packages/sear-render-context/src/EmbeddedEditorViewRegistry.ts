@@ -7,11 +7,13 @@ import {
 
 /** Editor-local registrations shared by nested editor presentations. */
 export class EmbeddedEditorViewRegistry {
+  /** DI token for the mounted editor's embedded view registry. */
   public static readonly symbol = Symbol.for('EmbeddedEditorViewRegistry');
   readonly #factories = new Map<string, EmbeddedEditorViewFactory>();
   readonly #removals = new Set<(type: string) => void>();
   #assertWrite: (() => void) | undefined;
 
+  /** Seed the registry with at most one factory per editor type. */
   public constructor(factories: readonly EmbeddedEditorViewFactory[] = []) {
     for (const factory of factories) this.register(factory);
   }
@@ -55,6 +57,7 @@ export class EmbeddedEditorViewRegistry {
     };
   }
 
+  /** Check for cycles and dispatch to the matching factory with the extended ancestry. */
   public mount(request: EmbeddedEditorViewRequest): EmbeddedEditorView {
     const { reference, ancestry } = request;
     if (ancestry.some((entry) => entry.type === reference.type && entry.resourceId === reference.resourceId))

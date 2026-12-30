@@ -1,16 +1,11 @@
-import { createDocRegistryRegistrar, recordDocCommandRegistrations } from '@searsuite/sear-assembly-commands';
+import { createDocRegistryRegistrar } from '@searsuite/sear-assembly-commands';
 import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
-import { DocEditingStatePlugin, DocEditingTransactionMeta } from '../input/DocEditingStatePlugin';
+import { DocEditingStatePlugin } from '../input/DocEditingStatePlugin';
 
 import {
-  hasPluginCommandRegistrar,
-  hasPluginObservationRegistrar,
-  hasPluginQueryRegistrar,
-  hasPluginRuntimeCapabilityRegistrar,
-  hasPluginSessionStateRegistrar,
-  Plugin,
-  type PluginExtension,
+  BusinessPlugin,
+  type PluginImplementation,
   type PluginManager,
   type SessionStateRegistry,
 } from '@searsuite/sear-assembly-plugin';
@@ -30,13 +25,21 @@ import { defineDocRuntimeCapability, DocRuntimeExtensionRegistry } from './DocRu
 
 /** State and command capabilities available to document feature owners. */
 export interface DocPluginSetupRuntime {
+  /** Resolves optional services contributed by document features. */
   readonly extensions: DocRuntimeExtensionRegistry;
+  /** Host operations available without a mounted presentation. */
   readonly platform: Platform;
+  /** Document settings used by business features. */
   readonly config: ConfigEngine;
+  /** Query registry for reading document projections and feature state. */
   readonly queries: DocQueryRegistry;
+  /** State observations published to hosts and other features. */
   readonly observations: ObservationRegistry;
+  /** Local plugin snapshots for restoring a document session. */
   readonly session: SessionStateRegistry;
+  /** Tracks registered document owners and their transaction contracts. */
   readonly plugins: PluginManager;
+  /** Shared editing state and registries for document structure, styles and flow. */
   readonly document: {
     readonly input: DocEditingStatePlugin;
     readonly nodes: DocNodeRegistry;
@@ -47,8 +50,10 @@ export interface DocPluginSetupRuntime {
 }
 /** Business capabilities available after the command dispatcher is bound. */
 export interface DocPluginRuntime extends DocPluginSetupRuntime {
+  /** Dispatches typed document commands once setup has finished. */
   readonly commands: DocCommandBus;
 }
+/** Typed keys for discovering document capabilities supplied by other plugins. */
 export const DocRuntimeCapability = {
   Config: defineDocRuntimeCapability<ConfigEngine>('doc.runtime.config'),
   Platform: defineDocRuntimeCapability<Platform>('doc.runtime.platform'),
@@ -84,39 +89,21 @@ export interface DocPluginRuntimeContext extends DocPluginSetupContext {
 
 /** Declares the effect of a feature's document mutations on the content view. */
 export interface DocPluginRenderImpact {
+  /** Request a visual refresh even if block geometry remains unchanged. */
   readonly repaint: boolean;
+  /** Mark affected content for layout before the next paint. */
   readonly reflow: boolean;
 }
 
 /** Convenience base class for a Plugin targeting createDocEditor(). */
 export abstract class DocPlugin<StateType>
-  extends Plugin<StateType>
-  implements
-    PluginExtension<
-      DocCommandBus,
-      ObservationRegistry,
-      SessionStateRegistry,
-      DocRuntimeExtensionRegistry,
-      DocQueryRegistry
-    >,
-    DocPluginRenderImpact
+  extends BusinessPlugin<StateType, DocPluginSetupContext, DocPluginRuntimeContext>
+  implements DocPluginRenderImpact
 {
   /** Whether the feature changes the painted content. */
   public abstract readonly repaint: boolean;
   /** Whether the feature changes document layout or text metrics. */
   public abstract readonly reflow: boolean;
-
-  /** Registers bindings required before this Doc plugin is instantiated. */
-  public static registerServices?(context: DocPluginServiceContext): void;
-
-  /** Registers every stable command id owned by this document plugin. */
-  public registerCommands?(commands: DocCommandBus): void;
-
-  /** Registers typed, side-effect-free queries owned by this document plugin. */
-  public registerQueries?(queries: DocQueryRegistry): void;
-
-  /** Registers typed state and event observations owned by this document plugin. */
-  public registerObservations?(observations: ObservationRegistry): void;
 
   /** Registers plugin-owned inline text style readers and mutation policies. */
   public registerInlineStyles?(registry: RichTextInlineStyleRegistry): void;
@@ -127,63 +114,10 @@ export abstract class DocPlugin<StateType>
   /** Registers plugin-owned top-level block flow resolvers. */
   public registerBlockFlows?(registry: RichTextBlockFlowRegistry): void;
 
-  /** Registers local state that must survive an in-memory editor remount. */
-  public registerSessionState?(registry: SessionStateRegistry): void;
-
-  /** Publishes typed runtime services owned by this document plugin. */
-  public registerCapabilities?(registry: DocRuntimeExtensionRegistry): void;
-
-  /** Configures the document editor before runtime start. */
-  public configure?(context: DocPluginSetupContext): void;
-
-  /** Prepares behavior that requires initialized state before runtime effects. */
-  public initialize?(context: DocPluginRuntimeContext): void;
-
-  /** Starts lifecycle-owned behavior after document initialization. */
-  public start?(context: DocPluginRuntimeContext): void;
-
-  /** Releases subscriptions and resources owned by this plugin during teardown. */
-  public onEditorDestroy?(context: DocPluginRuntimeContext): void;
 }
 
 /** Injectable DocPlugin class accepted by createDocEditor(). */
-export interface DocPluginImplementation<TPlugin extends DocPlugin<unknown>> {
-  new (...args: never[]): TPlugin;
-  readonly symbol: symbol;
-  registerServices?(context: DocPluginServiceContext): void;
-}
-
-/** Runs the register document plugin commands helper. */
-export function registerDocPluginCommands(plugins: readonly unknown[], commands: DocCommandBus): () => void {
-  const unregisterCommands: Array<() => void> = [];
-  try {
-    plugins.forEach(function registerDocPluginCommand(plugin) {
-      if (hasPluginCommandRegistrar<DocCommandBus>(plugin)) {
-        const impact =
-          plugin instanceof DocPlugin ? Object.freeze({ repaint: plugin.repaint, reflow: plugin.reflow }) : undefined;
-        plugin.registerCommands(createDocCommandRegistrationRecorder(commands, unregisterCommands, impact));
-      }
-    });
-  } catch (error) {
-    unregisterRecordedDocCommands(unregisterCommands);
-    throw error;
-  }
-  return function unregisterDocPluginCommands(): void {
-    unregisterRecordedDocCommands(unregisterCommands);
-  };
-}
-
-/** Registers typed reads contributed by business plugins or independent views. */
-export function registerDocPluginQueries(plugins: readonly unknown[], queries: DocQueryRegistry): void {
-  for (const plugin of plugins) if (hasPluginQueryRegistrar<DocQueryRegistry>(plugin)) plugin.registerQueries(queries);
-}
-
-/** Registers every typed observation source contributed by document plugins. */
-export function registerDocPluginObservations(plugins: readonly unknown[], observations: ObservationRegistry): void {
-  plugins.forEach(function registerDocPluginObservation(plugin) {
-    if (hasPluginObservationRegistrar<ObservationRegistry>(plugin)) plugin.registerObservations(observations);
-  });
-}
+export type DocPluginImplementation<TPlugin extends DocPlugin<unknown>> = PluginImplementation<TPlugin>;
 
 /** Registers every inline text-style contribution owned by document plugins. */
 export function registerDocPluginInlineStyles(
@@ -240,25 +174,6 @@ export function registerDocPluginBlockFlows(
   return function unregisterDocPluginBlockFlows(): void {
     unregisterRecordedDocBlockFlows(unregisterContributions);
   };
-}
-
-/** Registers every local session-state adapter contributed by document plugins. */
-export function registerDocPluginSessionStates(plugins: readonly unknown[], registry: SessionStateRegistry): void {
-  plugins.forEach(function registerDocPluginSessionState(plugin) {
-    if (hasPluginSessionStateRegistrar<SessionStateRegistry>(plugin)) plugin.registerSessionState(registry);
-  });
-}
-
-/** Publishes every typed runtime capability contributed by document plugins. */
-export function registerDocPluginCapabilities(
-  plugins: readonly unknown[],
-  registry: DocRuntimeExtensionRegistry,
-): void {
-  plugins.forEach(function registerDocPluginCapability(plugin) {
-    if (hasPluginRuntimeCapabilityRegistrar<DocRuntimeExtensionRegistry>(plugin)) {
-      plugin.registerCapabilities(registry);
-    }
-  });
 }
 
 interface DocInlineStyleRegistrar {
@@ -318,21 +233,8 @@ function createDocBlockFlowRegistrationRecorder(
   });
 }
 
-
-
 function unregisterRecordedDocBlockFlows(unregisters: readonly (() => void)[]): void {
   for (let index = unregisters.length - 1; index >= 0; index--) unregisters[index]();
-}
-
-function createDocCommandRegistrationRecorder(commands: DocCommandBus, unregisterCommands: Array<() => void>, impact: DocPluginRenderImpact | undefined): DocCommandBus {
-  return recordDocCommandRegistrations(commands, unregisterCommands, impact ? (result) => {
-    for (const step of result?.pipeline?.steps ?? []) step.transaction?.setMeta(DocEditingTransactionMeta.RenderImpact, impact);
-  } : undefined);
-}
-
-function unregisterRecordedDocCommands(unregisterCommands: Array<() => void>): void {
-  for (let index = unregisterCommands.length - 1; index >= 0; index--) unregisterCommands[index]();
-  unregisterCommands.length = 0;
 }
 
 function unregisterRecordedDocInlineStyles(unregisterContributions: Array<() => void>): void {

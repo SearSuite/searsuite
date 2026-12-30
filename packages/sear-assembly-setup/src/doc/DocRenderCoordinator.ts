@@ -11,7 +11,7 @@ import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-comman
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { Platform, RenderFrameScheduler } from '@searsuite/sear-foundation-platform';
+import { Platform } from '@searsuite/sear-foundation-platform';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
@@ -19,7 +19,7 @@ import { PointerPlugin } from '@searsuite/sear-render-cursor';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { TextInput } from '@searsuite/sear-render-input';
 import { SceneGraph, type RichTextRenderNodeProperties } from '@searsuite/sear-render-node';
-import { ScrollManager } from '@searsuite/sear-render-scroll';
+import { RenderInvalidationPlugin, ScrollManager, type RenderInvalidation } from '@searsuite/sear-render-scroll';
 import {
   BlockRasterCopyPlan,
   IncrementalRenderDecisionReason,
@@ -71,7 +71,7 @@ export class DocRenderCoordinator {
   public static readonly symbol = Symbol.for('DocRenderCoordinator');
 
   #stopScrollReRender: (() => void) | null = null;
-  readonly #frames: RenderFrameScheduler;
+  readonly #frames: RenderInvalidation;
   readonly #pendingRequests = new Map<string, DocRenderRequest>();
   #scrollPending = false;
   #paintPending = false;
@@ -155,6 +155,8 @@ export class DocRenderCoordinator {
     inputBindings: DocInputBindingRegistry,
     @Inject(DocQueryRegistry.symbol)
     queries: DocQueryRegistry,
+    @Inject(RenderInvalidationPlugin.symbol)
+    invalidation: RenderInvalidationPlugin,
   ) {
     this.#searCoreDoc = searCoreDoc;
     this.#renderEngine = renderEngine;
@@ -174,8 +176,12 @@ export class DocRenderCoordinator {
     this.#pointer = pointer;
     this.#inputBindings = inputBindings;
     this.#queries = queries;
-    this.#frames = new RenderFrameScheduler(platform, () => {
-      if (!this.#lifecycle.isDestroyed()) this.#commands.run(RenderDocViewportCommand, undefined);
+    this.#frames = invalidation.register({
+      key: DocRenderCoordinator.symbol,
+      priority: 0,
+      render: () => {
+        if (!this.#lifecycle.isDestroyed()) this.#commands.run(RenderDocViewportCommand, undefined);
+      },
     });
   }
 
@@ -198,7 +204,7 @@ export class DocRenderCoordinator {
     this.#destroyed = true;
     this.#stopScrollReRender?.();
     this.#stopScrollReRender = null;
-    this.#frames.destroy();
+    this.#frames.dispose();
     this.#pendingRequests.clear();
     this.#scrollPending = false;
     this.#paintPending = false;

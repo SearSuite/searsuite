@@ -4,15 +4,18 @@ import { SearError } from '@searsuite/sear-foundation-error';
 
 /** A feature's visual defaults or a higher-priority host palette. */
 export interface ThemeContribution extends PresentationContribution {
+  /** Map semantic token names to host paint values. */
   readonly tokens: Readonly<Record<string, string>>;
 }
 
 /** Resolves semantic paint tokens within one editor, independently of persisted document styles. */
 @Injectable()
 export class ThemePlugin extends PresentationPlugin {
+  /** DI token for the editor-local ThemePlugin. */
   public static readonly symbol = Symbol.for('ThemePlugin');
   readonly #entries = new PresentationContributions<ThemeContribution>();
 
+  /** Create the presentation's independent registry of paint token overrides. */
   public constructor() {
     super(new PluginKey('ThemePlugin'));
   }

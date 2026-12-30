@@ -24,3 +24,6 @@ export { Scroller } from './Scroller';
 export { ScrollerFactory } from './ScrollerFactory';
 
 export { type ScrollPublisher, type ScrollManagerState, createDefaultScrollManagerState } from './ScrollManager';
+export { ViewportPlugin, isViewportSizeValid, type ViewportContribution, type ViewportSize } from './ViewportPlugin';
+export { RenderInvalidationPlugin, type RenderContribution, type RenderInvalidation } from './RenderInvalidationPlugin';
+export { ZoomPlugin, type ZoomAnchor, type ZoomContribution, type ZoomLimits } from './ZoomPlugin';

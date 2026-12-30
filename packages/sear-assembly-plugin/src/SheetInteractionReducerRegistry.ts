@@ -1,5 +1,5 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { assertSheetContributionWrite } from './SheetContributionWriteBoundary';
+import { assertContributionWrite } from './ContributionWriteBoundary';
 
 import { SearRegistryConflictError } from './errors/SearRegistryConflictError';
 import { type SheetInteractionSignal, type SheetInteractionState } from './SheetInteractionStore';
@@ -20,7 +20,7 @@ export class SheetInteractionReducerRegistry {
 
   /** Registers the value. */
   public register(reducer: SheetInteractionReducer): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (this.#reducers.has(reducer.type)) {
       throw new SearRegistryConflictError(
         'interaction reducer',
@@ -35,7 +35,7 @@ export class SheetInteractionReducerRegistry {
     this.#reducers.set(registered.type, registered);
     const registry = this;
     return function unregisterSheetInteractionReducer(): void {
-      assertSheetContributionWrite(registry);
+      assertContributionWrite(registry);
       if (registry.#reducers.get(registered.type) === registered) registry.#reducers.delete(registered.type);
     };
   }

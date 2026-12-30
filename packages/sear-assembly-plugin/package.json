@@ -22,6 +22,7 @@
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
+    "@searsuite/sear-domain-collaboration": "workspace:*",
     "@searsuite/sear-domain-matrix": "workspace:*",
     "@searsuite/sear-domain-ot": "workspace:*",
     "@searsuite/sear-domain-state": "workspace:*",

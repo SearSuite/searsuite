@@ -1,7 +1,10 @@
 import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { RedoSheetCommand, UndoSheetCommand } from '@searsuite/sear-plugin-history';
+import { ActionPlugin } from '../../presentation/ActionPlugin';
+import { I18nPlugin } from '../../presentation/I18nPlugin';
+import { registerHistoryActions } from '../../presentation/registerHistoryActions';
+import { SheetHistoryStatusProvider, RedoSheetCommand, UndoSheetCommand } from '@searsuite/sear-plugin-history';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { ShortcutPlugin } from '@searsuite/sear-render-input';
 import { type CellProperties } from '@searsuite/sear-render-registry';
@@ -10,6 +13,9 @@ import { type CellProperties } from '@searsuite/sear-render-registry';
 @Injectable()
 export class SheetHistoryKeyboardView extends ViewExtensionBase<unknown, CellProperties> {
   public static readonly symbol = Symbol.for('SheetHistoryKeyboardView');
+  readonly #actions: ActionPlugin;
+  readonly #language: I18nPlugin;
+  readonly #history: SheetHistoryStatusProvider;
   readonly #keyboard: ShortcutPlugin;
   readonly #commands: SheetCommandBus;
   #dispose: (() => void) | undefined;
@@ -17,18 +23,24 @@ export class SheetHistoryKeyboardView extends ViewExtensionBase<unknown, CellPro
   public constructor(
     @Inject(ShortcutPlugin.symbol) keyboard: ShortcutPlugin,
     @Inject(SheetCommandBus.symbol) commands: SheetCommandBus,
+    @Inject(ActionPlugin.symbol) actions: ActionPlugin,
+    @Inject(I18nPlugin.symbol) language: I18nPlugin,
+    @Inject(SheetHistoryStatusProvider.symbol) history: SheetHistoryStatusProvider,
   ) {
     super(new PluginKey('SheetHistoryKeyboardView'));
+    this.#actions = actions;
+    this.#language = language;
+    this.#history = history;
     this.#keyboard = keyboard;
     this.#commands = commands;
   }
 
   public initializeView(): void {
-    this.#dispose =
-      this.#keyboard.bind(this.key.key, 10, {
-        onUndo: () => this.#commands.run(UndoSheetCommand, undefined),
-        onRedo: () => this.#commands.run(RedoSheetCommand, undefined),
-      }) || undefined;
+    this.#dispose = registerHistoryActions(this.#actions, this.#keyboard, this.#language, {
+      read: () => this.#history.getStatus(),
+      undo: () => this.#commands.run(UndoSheetCommand, undefined),
+      redo: () => this.#commands.run(RedoSheetCommand, undefined),
+    });
   }
 
   public destroyView(): void {

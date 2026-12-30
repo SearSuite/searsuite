@@ -7,7 +7,7 @@ import {
   DocNavigationPlugin,
   FontFamilyTextStylePlugin,
   FontSizeTextStylePlugin,
-  HistoryPlugin,
+  DocHistoryPlugin,
   ItalicTextStylePlugin,
   ParagraphPlugin,
   HeadingPlugin,
@@ -46,5 +46,5 @@ export const DefaultDocFeaturePlugins = [
   StrikethroughTextStylePlugin,
   TextColorStylePlugin,
   TablePlugin,
-  HistoryPlugin,
+  DocHistoryPlugin,
 ] as const;

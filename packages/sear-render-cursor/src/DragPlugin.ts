@@ -21,14 +21,21 @@ export function dragEdgeDelta(value: number, start: number, end: number, band = 
 
 /** Callbacks dispatch typed commands owned by the feature. Only a release can commit a drag. */
 export interface DragSession {
+  /** Feature identity used to route frame and cursor requests to this gesture. */
   readonly owner: string | symbol;
+  /** Optional cursor claim held until the gesture ends. */
   readonly cursor?: { readonly token: CursorToken; readonly priority: number };
   /** A host that already delivers a captured pointer stream can drive the session manually. */
   readonly capture?: boolean;
+  /** Native pointer identifier used by hosts that capture individual pointers. */
+  readonly pointerId?: number;
   /** Dispatch the owner's next edge-scroll command, if this feature supports scrolling. */
   readonly onFrame?: () => void;
+  /** Update the feature's preview from a captured movement. */
   readonly onMove?: (point: PointerCapturePoint) => void;
+  /** Commit the gesture at the final captured point. */
   readonly onRelease?: (point: PointerCapturePoint) => void;
+  /** Discard the preview on cancellation, replacement or teardown. */
   readonly onCancel: () => void;
 }
 
@@ -58,6 +65,7 @@ const DragFrameCommand = defineCommand<'presentation', {
 /** A single owner for pointer capture and its transient cursor on each presentation. */
 @Injectable()
 export class DragPlugin extends PresentationPlugin {
+  /** DI token for the editor-local DragPlugin. */
   public static readonly symbol = Symbol.for('DragPlugin');
   readonly #commands: PresentationCommandBus;
   readonly #cursor: Pick<CursorPlugin, 'claim'>;
@@ -67,6 +75,7 @@ export class DragPlugin extends PresentationPlugin {
   readonly #bindings = new Map<symbol, DragSession>();
   #active: ActiveDrag | undefined;
 
+  /** Connect the gesture owner to presentation commands and optional capture and frame services. */
   public constructor(
     @Inject(PresentationCommandBus.symbol) commands: PresentationCommandBus,
     @Inject(CursorPlugin.symbol) cursor: Pick<CursorPlugin, 'claim'>,
@@ -100,10 +109,12 @@ export class DragPlugin extends PresentationPlugin {
     return () => lifecycle.dispose();
   }
 
+  /** Identity of the active gesture owner, if any. */
   public get owner(): string | symbol | undefined {
     return this.#active?.input.owner;
   }
 
+  /** Whether the host can keep delivering input outside the presentation surface. */
   public get supportsCapture(): boolean {
     return this.#capture?.supportsCapture === true;
   }
@@ -139,6 +150,7 @@ export class DragPlugin extends PresentationPlugin {
       if (input.cursor) this.#setCursor(active, input.cursor.token);
       if (input.capture !== false && this.#capture?.supportsCapture) {
         const stop = this.#capture.start({
+          ...(input.pointerId === undefined ? {} : { pointerId: input.pointerId }),
           onMove: (point) => {
             if (this.#active !== active) return;
             try {
@@ -173,6 +185,7 @@ export class DragPlugin extends PresentationPlugin {
       this.#commands.run(DragFrameCommand, { id: active.id, pending: true });
   }
 
+  /** Cancel a pending frame only if it belongs to the supplied owner. */
   public cancelFrame(owner: string | symbol): void {
     const active = this.#active;
     if (active?.input.owner === owner && active.frame?.pending)
@@ -194,6 +207,7 @@ export class DragPlugin extends PresentationPlugin {
     previous?.();
   }
 
+  /** End the active gesture without committing its preview. */
   public cancel(): void {
     const active = this.#active;
     if (active) this.#commands.run(FinishDragCommand, { id: active.id, cancelled: true });

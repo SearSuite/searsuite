@@ -1,3 +1,4 @@
+import { HistoryPlugin, registerPluginServices } from '@searsuite/sear-assembly-plugin';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
 import { sealCellExtensionWrites } from '@searsuite/sear-domain-cell-types';
 import { type SheetCommandClient } from '@searsuite/sear-assembly-commands';
@@ -152,11 +153,15 @@ interface PrepareClipboardMoveInput {
   readonly paste: SheetPasteRangeInput;
 }
 
-const PrepareClipboardCutCommand = defineWorkbookCommand<{
+interface PrepareClipboardCutInput {
   readonly cutId: string;
   readonly sourceId: WorkbookSheetId;
   readonly range: SheetClipboardRangeInput;
-}, void>('workbook.clipboard.prepareCut');
+}
+
+type ClipboardPreparation = PrepareClipboardCutInput | PrepareClipboardMoveInput;
+
+const PrepareClipboardCutCommand = defineWorkbookCommand<PrepareClipboardCutInput>('workbook.clipboard.prepareCut');
 
 const PrepareClipboardMoveCommand = defineWorkbookCommand<
   PrepareClipboardMoveInput, { readonly id: string; readonly range: SheetClipboardRangeInput }
@@ -225,6 +230,7 @@ export function createWorkbookRuntime(configuration: WorkbookRuntimeConfiguratio
     container.registerInstance(WorkbookCollaborationTransportFactory.symbol, {
       create: () => new collaborationTransport(),
     });
+  registerPluginServices(container, [HistoryPlugin], 'Workbook');
   container.register(ObservationRegistry.symbol, ObservationRegistry, Scope.Singleton);
   container.register(SessionStateRegistry.symbol, SessionStateRegistry, Scope.Singleton);
   container.registerFactory(
@@ -278,6 +284,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
 
   readonly #formatPainterSession = new SheetFormatPainterSession(() => this.#isSessionCommandExecuting());
   readonly #clipboardCutSession = new SheetClipboardCutSession(() => this.#isSessionCommandExecuting());
+  readonly #clipboardRequests = new WeakMap<ClipboardPreparation, SheetEditor>();
   #preparedClipboardCut: {
     readonly id: string;
     readonly sourceId: WorkbookSheetId;
@@ -705,10 +712,32 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     return this.createCommandResult(activeSheetEditorChanged);
   }
 
-  #prepareClipboardCut({ cutId, sourceId, range }: { cutId: string; sourceId: WorkbookSheetId; range: SheetClipboardRangeInput }): void {
+  // Validate the Sheet while it owns dispatch. The nested Workbook command consumes only this exact request.
+  #requestClipboardPreparation<Input extends ClipboardPreparation>(input: Input): Input {
     const active = this.#requireActiveSheetEditor();
-    if (this.#sessionStore.getActiveSheetId() !== sourceId || !active.commands.isExecuting())
-      throw new SearError('Workbook cut preparation requires a command from its mounted source Sheet.');
+    const move = 'targetId' in input;
+    const sheetId = move ? input.targetId : input.sourceId;
+    if (this.#sessionStore.getActiveSheetId() !== sheetId || !active.commands.isExecuting())
+      throw new SearError(move
+        ? 'Workbook paste preparation requires a command from its mounted target Sheet.'
+        : 'Workbook cut preparation requires a command from its mounted source Sheet.', { sheetId });
+    this.#clipboardRequests.set(input, active);
+    return input;
+  }
+
+  #consumeClipboardPreparation(input: ClipboardPreparation): SheetEditor {
+    const sheet = this.#clipboardRequests.get(input);
+    this.#clipboardRequests.delete(input);
+    if (!sheet || sheet !== this.#activeSheetEditor)
+      throw new SearError('No pending clipboard request from the mounted Sheet.', {
+        activeSheetId: this.#sessionStore.getActiveSheetId(),
+      });
+    return sheet;
+  }
+
+  #prepareClipboardCut(input: PrepareClipboardCutInput): void {
+    const active = this.#consumeClipboardPreparation(input);
+    const { cutId, sourceId, range } = input;
     const { before, cleared } = active.commands.run(PreviewSheetClipboardCutCommand, range);
     const sourceAfter = cleared;
     lockCommittedSheetState(sourceAfter);
@@ -722,10 +751,9 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     };
   }
 
-  #prepareClipboardMove({ cutId, sourceId, targetId, paste }: PrepareClipboardMoveInput) {
-    const target = this.#requireActiveSheetEditor();
-    if (this.#sessionStore.getActiveSheetId() !== targetId || !target.commands.isExecuting())
-      throw new SearError('Workbook paste preparation requires a command from its mounted target Sheet.');
+  #prepareClipboardMove(input: PrepareClipboardMoveInput) {
+    const target = this.#consumeClipboardPreparation(input);
+    const { cutId, sourceId, targetId, paste } = input;
     const pending = this.#clipboardCutSession.getPending();
     if (
       sourceId === targetId || !pending || pending.id !== cutId || pending.sourceId !== sourceId ||
@@ -1154,11 +1182,12 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     return Object.freeze<SheetClipboardWorkbookBridge>({
       prepareCut: (cutId, sourceId, range) => {
         if (sourceId !== sheetId) throw new SearError('Clipboard cut source does not match the mounted sheet.');
-        this.#commands.run(PrepareClipboardCutCommand, { cutId, sourceId, range });
+        this.#commands.run(PrepareClipboardCutCommand, this.#requestClipboardPreparation({ cutId, sourceId, range }));
       },
       prepareMove: (cutId, sourceId, targetId, paste) => {
         if (targetId !== sheetId) throw new SearError('Clipboard paste target does not match the mounted sheet.');
-        const { id, range } = this.#commands.run(PrepareClipboardMoveCommand, { cutId, sourceId, targetId, paste }).result;
+        const request = this.#requestClipboardPreparation({ cutId, sourceId, targetId, paste });
+        const { id, range } = this.#commands.run(PrepareClipboardMoveCommand, request).result;
         return {
           range,
           completion: Promise.resolve().then(() => { this.#commands.run(CommitClipboardMoveCommand, { id }); }),

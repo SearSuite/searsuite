@@ -1,5 +1,5 @@
 import { SearError } from '@searsuite/sear-foundation-error';
-import { assertSheetContributionWrite } from './SheetContributionWriteBoundary';
+import { assertContributionWrite } from './ContributionWriteBoundary';
 import {
   type SheetFormatRange,
   type SheetFormatTransferContribution,
@@ -14,7 +14,7 @@ export class SheetFormatTransferRegistry {
   readonly #owners = new Map<string, SheetFormatTransferContribution>();
 
   public register(owner: SheetFormatTransferContribution): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (this.#owners.has(owner.id)) throw new SearError('Duplicate format-transfer owner.', { ownerId: owner.id });
     const registered: SheetFormatTransferContribution = Object.freeze({
       id: owner.id,
@@ -26,7 +26,7 @@ export class SheetFormatTransferRegistry {
     });
     this.#owners.set(registered.id, registered);
     return () => {
-      assertSheetContributionWrite(this);
+      assertContributionWrite(this);
       if (this.#owners.get(registered.id) === registered) this.#owners.delete(registered.id);
     };
   }
@@ -92,7 +92,7 @@ export class SheetFormatTransferRegistry {
   }
 
   public destroy(): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     this.#owners.clear();
   }
 }

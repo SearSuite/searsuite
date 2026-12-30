@@ -1,10 +1,62 @@
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import {
   CircleNode, DotGridNode, FixBoxNode, IconNode, RectOutlineNode, RenderNode, ViewportOverlayNode, drawRenderLayers,
-  type NodeProperties,
+  RetainedRenderLayer, type RenderLayerBuilder, type NodeProperties,
 } from '../src';
 
 const rect = { x: 2, y: 6, width: 50, height: 30 };
+
+test('retains only visible nodes, respecting order, style and the entire input sequence', () => {
+  const layer = new RetainedRenderLayer();
+  const inputs = [1, 2];
+  const build = jest.fn((nodeKey: string) => new CircleNode(1, 2, 3, { nodeKey }));
+  const frame = (color: string) => layer.render(({ node, box }) => {
+    box('surface', 0, 0, 120, 100, color);
+    node('handle', inputs, build);
+    box('empty', 0, 0, 0, 1, 'red');
+  });
+  const first = frame('white');
+  expect(first).toHaveLength(2);
+  expect(first.every((item) => item.properties.skipHit)).toBe(true);
+  expect(frame('white')).toBe(first);
+  expect(build).toHaveBeenCalledTimes(1);
+  const recolored = frame('green');
+  expect(recolored[0]).not.toBe(first[0]);
+  expect(recolored[1]).toBe(first[1]);
+  inputs.pop();
+  const shorter = frame('green');
+  expect(shorter[1]).not.toBe(first[1]);
+  const reversed = layer.render(({ node, box }) => {
+    node('handle', inputs, build);
+    box('surface', 0, 0, 120, 100, 'green');
+  });
+  expect(reversed[0]).toBe(shorter[1]);
+  expect(reversed[1]).toBe(shorter[0]);
+  layer.render(() => {});
+  expect(frame('white')[1]).not.toBe(shorter[1]);
+  layer.clear();
+  frame('white');
+  expect(build).toHaveBeenCalledTimes(4);
+});
+
+test('rejects late and duplicate contributions without replacing the preceding frame on failure', () => {
+  const layer = new RetainedRenderLayer();
+  let previous!: RenderLayerBuilder;
+  const project = (builder: RenderLayerBuilder) => {
+    previous = builder;
+    builder.box('box', 1, 1, 5, 5, 'white');
+  };
+  const first = layer.render(project);
+  expect(() => previous.box('late', 1, 1, 5, 5, 'red')).toThrow(/closed/);
+  expect(() => layer.render((builder) => {
+    project(builder);
+    project(builder);
+  })).toThrow(/Duplicate/);
+  expect(() => layer.render(({ node }) => {
+    node('box', [], () => new CircleNode(2, 3, 1, { nodeKey: 'other' }));
+  })).toThrow(/mismatch/);
+  expect(layer.render(project)).toBe(first);
+});
 
 test('layers clip before translating, respect node clips and keep borrowed nodes out of the parent scene', () => {
   const context = new HeadlessRenderContext();

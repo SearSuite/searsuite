@@ -1,3 +1,4 @@
+import { ScopedRegistry } from '@searsuite/sear-foundation-di';
 import { CommandBusRuntime } from './CommandBusRuntime';
 import {
   CommandExecutionPhase,
@@ -7,7 +8,7 @@ import {
 import { type Platform } from '@searsuite/sear-foundation-platform';
 
 /** Scoped dispatch shared by editors with input-only command handlers. */
-export abstract class ScopedCommandBus<Scope extends string> {
+export abstract class ScopedCommandBus<Scope extends string> extends ScopedRegistry {
   readonly #runtime: CommandBusRuntime<
     CommandDefinition<Scope, unknown, unknown>,
     (input: unknown) => unknown,
@@ -15,6 +16,7 @@ export abstract class ScopedCommandBus<Scope extends string> {
   >;
 
   protected constructor(platform: Platform, name: string) {
+    super();
     this.#runtime = new CommandBusRuntime(name, platform.warn.bind(platform), this);
   }
 
@@ -22,7 +24,7 @@ export abstract class ScopedCommandBus<Scope extends string> {
     command: CommandDefinition<Scope, Input, Result>,
     handler: (input: Input) => Result,
   ): () => void {
-    return this.#runtime.register(command, handler as (input: unknown) => unknown);
+    return this.recordRegistration(this.#runtime.register(command, handler as (input: unknown) => unknown));
   }
 
   public run<Input, Result>(

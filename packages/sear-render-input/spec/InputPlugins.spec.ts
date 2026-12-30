@@ -158,3 +158,35 @@ test('disposed input plugins cannot acquire new contributions or reconnect adapt
   expect(f.native()).toBeUndefined();
   expect(f.shortcuts.dispatch({ key: 'a' })).toBe(false);
 });
+
+test('explicit clipboard actions use the shortcut owner and ignore stale paste errors', () => {
+  const f = fixture();
+  const copy = jest.fn();
+  const cut = jest.fn();
+  const paste = jest.fn();
+  const onError = jest.fn();
+  const remove = f.clipboard.register({
+    key: 'grid', priority: 1, handlers: {},
+    shortcuts: { onCopy: copy, onCut: cut, onPaste: paste },
+  });
+  expect(f.clipboard.invoke('copy')).toBe(true);
+  expect(f.clipboard.invoke('cut')).toBe(true);
+  expect(f.clipboard.invoke('paste', { valuesOnly: true, onError })).toBe(true);
+  expect(paste).toHaveBeenCalledWith(true, expect.any(Function), expect.any(Function));
+  const [, current, fail] = paste.mock.calls[0];
+  expect(current()).toBe(true);
+  fail('bounds');
+  expect(onError).toHaveBeenCalledWith('bounds');
+  const close = f.focus.register({ key: 'dialog', priority: 100 });
+  expect(copy.mock.calls[0][0]()).toBe(false);
+  expect(cut.mock.calls[0][0]()).toBe(false);
+  expect(current()).toBe(false);
+  expect(f.clipboard.invoke('paste')).toBe(false);
+  fail('stale');
+  close();
+  remove();
+  fail('removed');
+  expect(onError).toHaveBeenCalledTimes(1);
+  expect(f.clipboard.invoke('paste')).toBe(false);
+  f.destroy();
+});

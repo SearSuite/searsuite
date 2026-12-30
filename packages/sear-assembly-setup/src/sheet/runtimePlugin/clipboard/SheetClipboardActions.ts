@@ -36,7 +36,11 @@ export function createSheetClipboardActions(
       ...(cutId ? { cancel: () => { if (isActive()) commands.run(CancelCutRangeCommand, { cutId }); } } : {}),
     };
   }
-  function paste(payload: SheetClipboardPayload, mode: SheetPasteMode = SheetPasteMode.All): void | Promise<void> {
+  function paste(
+    payload: SheetClipboardPayload,
+    mode: SheetPasteMode = SheetPasteMode.All,
+    isCurrent: () => boolean = isActive,
+  ): void | Promise<void> {
     if (isEditing()) {
       if (payload.plainText) input({ kind: TextInputKind.Text, text: payload.plainText });
       return;
@@ -44,7 +48,7 @@ export function createSheetClipboardActions(
     if (!commands.has(PasteRangeCommand)) return;
     const result = commands.run(PasteRangeCommand, { payload, mode });
     const select = () => {
-      if (isActive() && result.success && !result.workbookMove) {
+      if (isActive() && isCurrent() && result.success && !result.workbookMove) {
         commands.run(SelectRangeCommand, { anchor: [...result.range.start], focus: [...result.range.end] });
       }
     };

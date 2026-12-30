@@ -341,6 +341,39 @@ describe('sheet commands', () => {
     expect(observed).toEqual([false, true, false]);
   });
 
+  it('scopes even identical command IDs to the innermost bus and restores it after a failure', () => {
+    const outer = new SheetCommandBus();
+    const inner = new SheetCommandBus();
+    const context = { executePipeline: executePipelineWithLocalActions, applyEffect: () => void 0 };
+    outer.bind(context);
+    inner.bind(context);
+    const Edit = defineSheetCommand('sheet.lifecycle.edit');
+    const observed: boolean[][] = [];
+    const record = () => observed.push([outer.isExecuting(), inner.isExecuting()]);
+    inner.register(Edit, () => new LocalActionCommand(Edit.id, () => {
+      record();
+      runInsideCommandExecution(Edit.id, record);
+      record();
+      throw new Error('nested failure');
+    }));
+    outer.register(Edit, () => new LocalActionCommand(Edit.id, () => {
+      record();
+      expect(() => inner.run(Edit, undefined)).toThrow('nested failure');
+      record();
+    }));
+
+    outer.run(Edit, undefined);
+    record();
+    expect(observed).toEqual([
+      [true, false],
+      [false, true],
+      [false, false],
+      [false, true],
+      [true, false],
+      [false, false],
+    ]);
+  });
+
   it('isolates command lifecycle listener failures from command execution', () => {
     const platform = createWarningPlatform();
     const executePipeline = jest.fn();
@@ -567,6 +600,24 @@ describe('doc commands', () => {
       },
     };
   }
+
+  it('keeps result contributions on their own commands, even if nested registration fails', () => {
+    const bus = new DocCommandBus();
+    const prepare = jest.fn(), rejected = jest.fn();
+    const scoped = defineDocCommand('doc.test.scoped'), plain = defineDocCommand('doc.test.plain');
+    bus.bind({ executePipeline: () => void 0, applyEffect: () => void 0 });
+    bus.withResultContribution(prepare, () => {
+      expect(() => bus.withResultContribution(rejected, () => { throw new Error('invalid'); })).toThrow('invalid');
+      bus.register(scoped, () => createDocCommand(scoped.id));
+    });
+    bus.register(plain, () => createDocCommand(plain.id));
+    bus.run(plain, undefined);
+    expect(prepare).not.toHaveBeenCalled();
+    bus.run(scoped, undefined);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(rejected).not.toHaveBeenCalled();
+    bus.destroy();
+  });
 
   it('runs document lifecycle observers without mutation authority', () => {
     const bus = new DocCommandBus();

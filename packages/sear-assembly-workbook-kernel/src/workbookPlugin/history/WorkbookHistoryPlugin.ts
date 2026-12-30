@@ -2,7 +2,7 @@ import type { WorkbookCommandResult } from '../../WorkbookCommands';
 import { type HistoryStatus } from '@searsuite/sear-foundation-common';
 
 import { SearError } from '@searsuite/sear-foundation-error';
-import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
+import { HistoryPlugin, type HistoryOwner } from '@searsuite/sear-assembly-plugin';
 import {
   SessionStateRestorePhase,
   defineSessionState,
@@ -10,7 +10,7 @@ import {
 } from '@searsuite/sear-assembly-plugin';
 import { serializeSheetDocumentState, type SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { type WorkbookDocumentState, type WorkbookSheetId } from '@searsuite/sear-domain-workbook';
-import { Injectable } from '@searsuite/sear-foundation-di';
+import { Injectable, Inject } from '@searsuite/sear-foundation-di';
 import { defineStateObservation, type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type WorkbookCommandBus } from '../../WorkbookCommandBus';
 import { defineWorkbookCommand } from '../../WorkbookCommandDefinition';
@@ -59,19 +59,23 @@ export const WorkbookHistorySessionStateDefinition =
 export const WorkbookHistoryStatusObservation =
   defineStateObservation<WorkbookHistoryStatus>('workbook.history.status');
 
-const MaxHistoryEntries = 100;
 
 /** Built-in contributor for workbook structure and declared multi-sheet content history. */
 @Injectable()
 export class WorkbookHistoryPlugin extends WorkbookPlugin {
   public static readonly symbol = Symbol.for('WorkbookHistoryPlugin');
 
-  readonly #undoStack: WorkbookHistoryEntry[] = [];
-  readonly #redoStack: WorkbookHistoryEntry[] = [];
+  readonly #state: HistoryOwner<WorkbookHistoryEntry>;
+  readonly #history: HistoryPlugin;
   #sequence = 0;
-  readonly #listeners = new Set<(status: WorkbookHistoryStatus) => void>();
   #runtime: WorkbookPluginContext['runtime'] | null = null;
   #initialized = false;
+
+  public constructor(@Inject(HistoryPlugin.symbol) history: HistoryPlugin) {
+    super();
+    this.#history = history;
+    this.#state = history.register<WorkbookHistoryEntry>('Workbook');
+  }
 
   public registerCommands(commands: WorkbookCommandBus): void {
     commands.register(UndoWorkbookCommand, () => this.#executeHistory('undo'));
@@ -91,27 +95,18 @@ export class WorkbookHistoryPlugin extends WorkbookPlugin {
       restorePhase: SessionStateRestorePhase.BeforeInitialize,
       restoreAfter: [WorkbookActiveSheetSessionStateDefinition, WorkbookSheetSessionsStateDefinition],
       capture: () => ({
-        undoStack: this.#undoStack.map(cloneHistoryEntry),
-        redoStack: this.#redoStack.map(cloneHistoryEntry),
+        undoStack: this.#state.undoStack.map(cloneHistoryEntry),
+        redoStack: this.#state.redoStack.map(cloneHistoryEntry),
         sequence: this.#sequence,
       }),
       restore: (state) => {
         if (this.#initialized) throw new SearError('Workbook history session restoration is closed for this editor.');
-        this.#undoStack.splice(
-          0,
-          this.#undoStack.length,
-          ...state.undoStack.slice(-MaxHistoryEntries).map(cloneHistoryEntry),
-        );
-        this.#redoStack.splice(
-          0,
-          this.#redoStack.length,
-          ...state.redoStack.slice(-MaxHistoryEntries).map(cloneHistoryEntry),
-        );
+        this.#state.replace(state.undoStack.map(cloneHistoryEntry), state.redoStack.map(cloneHistoryEntry));
         this.#sequence = Math.max(
           state.sequence ?? 0,
-          ...[...this.#undoStack, ...this.#redoStack].flatMap((entry) => [entry.undoOrder ?? 0, entry.redoOrder ?? 0]),
+          ...[...this.#state.undoStack, ...this.#state.redoStack].flatMap((entry) => [entry.undoOrder ?? 0, entry.redoOrder ?? 0]),
         );
-        this.#emitStatus();
+        this.#state.publish();
       },
     });
   }
@@ -136,7 +131,7 @@ export class WorkbookHistoryPlugin extends WorkbookPlugin {
           )
         )
           return;
-        this.#undoStack.push({
+        this.#state.record({
           before: cloneTransactionState(event.before),
           after: cloneTransactionState(event.after),
           undoOrder: this.nextSequence(),
@@ -144,46 +139,33 @@ export class WorkbookHistoryPlugin extends WorkbookPlugin {
             ? { contentSheetIds: [...event.transaction.contentSheetIds] }
             : {}),
         });
-        if (this.#undoStack.length > MaxHistoryEntries)
-          this.#undoStack.splice(0, this.#undoStack.length - MaxHistoryEntries);
-        this.#redoStack.length = 0;
         break;
-      case WorkbookHistoryAction.Undo: {
-        const entry = this.#undoStack.pop();
-        if (entry) {
-          entry.redoOrder = this.nextSequence();
-          this.#redoStack.push(entry);
-        }
+      case WorkbookHistoryAction.Undo:
+        this.#state.complete('undo', (entry) => { entry.redoOrder = this.nextSequence(); });
         break;
-      }
-      case WorkbookHistoryAction.Redo: {
-        const entry = this.#redoStack.pop();
-        if (entry) {
-          entry.undoOrder = this.nextSequence();
-          this.#undoStack.push(entry);
-        }
+      case WorkbookHistoryAction.Redo:
+        this.#state.complete('redo', (entry) => { entry.undoOrder = this.nextSequence(); });
         break;
-      }
       default:
         return;
     }
-    this.#emitStatus();
+    this.#state.publish();
   }
 
   public onWorkbookDestroy(): void {
     this.assertRuntimeWriteAllowed();
     this.#runtime = null;
-    this.#listeners.clear();
+    this.#state.dispose();
   }
 
   public getStatus(): WorkbookHistoryStatus {
-    return { canUndo: this.#undoStack.length > 0, canRedo: this.#redoStack.length > 0 };
+    return this.#history.getStatus();
   }
 
   public getOrderStatus(): { undoOrder?: number; redoOrder?: number } {
     return {
-      ...(this.#undoStack.at(-1)?.undoOrder !== void 0 ? { undoOrder: this.#undoStack.at(-1)!.undoOrder } : {}),
-      ...(this.#redoStack.at(-1)?.redoOrder !== void 0 ? { redoOrder: this.#redoStack.at(-1)!.redoOrder } : {}),
+      ...(this.#state.undoStack.at(-1)?.undoOrder !== void 0 ? { undoOrder: this.#state.undoStack.at(-1)!.undoOrder } : {}),
+      ...(this.#state.redoStack.at(-1)?.redoOrder !== void 0 ? { redoOrder: this.#state.redoStack.at(-1)!.redoOrder } : {}),
     };
   }
 
@@ -197,15 +179,14 @@ export class WorkbookHistoryPlugin extends WorkbookPlugin {
   /** Exposes only multi-sheet content entries to the mounted Sheet history adapter. */
   public getContentMoveStatus(): WorkbookHistoryStatus {
     return {
-      canUndo: (this.#undoStack.at(-1)?.contentSheetIds?.length ?? 0) > 1,
-      canRedo: (this.#redoStack.at(-1)?.contentSheetIds?.length ?? 0) > 1,
+      canUndo: (this.#state.undoStack.at(-1)?.contentSheetIds?.length ?? 0) > 1,
+      canRedo: (this.#state.redoStack.at(-1)?.contentSheetIds?.length ?? 0) > 1,
     };
   }
 
   #executeHistory(action: 'undo' | 'redo') {
     const runtime = this.#requireRuntime();
-    const stack = action === 'undo' ? this.#undoStack : this.#redoStack;
-    const entry = stack[stack.length - 1];
+    const entry = this.#state.peek(action);
     if (!entry) return { ...runtime.createCommandResult(false), applied: false };
     const target = action === 'undo' ? entry.before : entry.after;
     const transaction = new WorkbookTransaction(
@@ -239,13 +220,7 @@ export class WorkbookHistoryPlugin extends WorkbookPlugin {
   }
 
   public subscribe(listener: (status: WorkbookHistoryStatus) => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  }
-
-  #emitStatus(): void {
-    const status = this.getStatus();
-    runOutsideCommandExecution(() => this.#listeners.forEach((listener) => listener(status)));
+    return this.#history.subscribe(listener);
   }
 
   #requireRuntime(): WorkbookPluginContext['runtime'] {

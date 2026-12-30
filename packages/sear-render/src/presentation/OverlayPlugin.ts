@@ -17,9 +17,13 @@ type Size = Pick<PositionRectProps, 'width' | 'height'>;
 
 /** A host owns the concrete surface, its close effects and the focus target. */
 export interface OverlayContribution extends PresentationContribution {
+  /** Status notices share the mount's lifetime without capturing focus or consuming Escape. */
+  readonly passive?: boolean;
   /** A non-modal surface can yield text and keyboard input without closing. Defaults to modal. */
   readonly ownsFocus?: () => boolean;
+  /** Remove the concrete surface and release any resources it owns. */
   readonly onClose: () => void;
+  /** Restore the previous focus target when the active overlay closes. */
   readonly restoreFocus?: () => void;
 }
 
@@ -36,6 +40,7 @@ export const CancelOverlayCommand = defineCommand<'presentation', OverlayKey | u
 /** One ordered stack of transient controls for a presentation, independent of the underlying renderer. */
 @Injectable()
 export class OverlayPlugin extends PresentationPlugin {
+  /** DI token for the editor-local OverlayPlugin. */
   public static readonly symbol = Symbol.for('OverlayPlugin');
   readonly #commands: PresentationCommandBus;
   readonly #focus: FocusPlugin;
@@ -47,6 +52,7 @@ export class OverlayPlugin extends PresentationPlugin {
     }
   });
 
+  /** Route overlay commands, focus ownership and cancellation through this presentation. */
   public constructor(
     @Inject(PresentationCommandBus.symbol) commands: PresentationCommandBus,
     @Inject(FocusPlugin.symbol) focus: FocusPlugin,
@@ -78,7 +84,7 @@ export class OverlayPlugin extends PresentationPlugin {
     lifecycle.add(this.#focus.register({ key, priority: 1000, when: () => this.ownsFocus }));
     lifecycle.add(this.#shortcuts.register({
       key, priority: 1000, scope: EditorShortcutScope,
-      when: () => this.#stack.length > 0,
+      when: () => this.active !== undefined,
       handle: (event) => event.key === 'Escape' && this.#commands.run(CancelOverlayCommand, undefined).result,
     }));
     return () => {
@@ -101,13 +107,13 @@ export class OverlayPlugin extends PresentationPlugin {
 
   /** Current top surface, ordered first by priority and then by most recent open. */
   public get active(): OverlayKey | undefined {
-    return this.#stack[0]?.key;
+    return this.#stack.find((owner) => !owner.passive)?.key;
   }
 
   /** An open non-modal control leaves underlying input available unless another surface still owns focus. */
   public get ownsFocus(): boolean {
     for (const owner of this.#stack) {
-      if (owner.ownsFocus?.() ?? true) return true;
+      if (!owner.passive && (owner.ownsFocus?.() ?? true)) return true;
     }
     return false;
   }
@@ -115,10 +121,11 @@ export class OverlayPlugin extends PresentationPlugin {
   #close(key: OverlayKey, restoreFocus: boolean): boolean {
     const index = this.#stack.findIndex((entry) => entry.key === key);
     if (index < 0) return false;
+    const shouldRestore = restoreFocus && this.active === key;
     const [owner] = this.#stack.splice(index, 1);
     const next = this.active;
     owner.onClose();
-    if (restoreFocus && index === 0 && next === this.active) owner.restoreFocus?.();
+    if (shouldRestore && next === this.active) owner.restoreFocus?.();
     return true;
   }
 }

@@ -1,5 +1,5 @@
 import { SearError } from '@searsuite/sear-foundation-error';
-import { assertSheetContributionWrite } from './SheetContributionWriteBoundary';
+import { assertContributionWrite } from './ContributionWriteBoundary';
 import type { SheetMoveRange } from './SheetRangeMoveContribution';
 import type {
   SheetClipboardCapturedInstance, SheetClipboardTransferContribution, SheetClipboardTransferPlan,
@@ -12,7 +12,7 @@ export class SheetClipboardTransferRegistry {
   readonly #owners = new Map<string, SheetClipboardTransferContribution>();
 
   public register(owner: SheetClipboardTransferContribution): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (this.#owners.has(owner.id)) throw new SearError('Duplicate clipboard-transfer owner.', { ownerId: owner.id });
     const registered = Object.freeze({
       id: owner.id,
@@ -22,7 +22,7 @@ export class SheetClipboardTransferRegistry {
     });
     this.#owners.set(owner.id, registered);
     return () => {
-      assertSheetContributionWrite(this);
+      assertContributionWrite(this);
       if (this.#owners.get(owner.id) === registered) this.#owners.delete(owner.id);
     };
   }
@@ -52,7 +52,7 @@ export class SheetClipboardTransferRegistry {
   }
 
   public destroy(): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     this.#owners.clear();
   }
 }

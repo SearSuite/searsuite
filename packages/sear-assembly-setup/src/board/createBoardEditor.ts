@@ -1,3 +1,9 @@
+import { RenderInvalidationPlugin, ViewportPlugin, ZoomPlugin } from '@searsuite/sear-render-scroll';
+import { ShortcutPlugin, PointerCapture } from '@searsuite/sear-render-input';
+import { ReadBoardHistoryStatusQuery, UndoBoardCommand, RedoBoardCommand } from '@searsuite/sear-assembly-board';
+import { bindHistoryActions } from '../PresentationInfrastructure';
+import { assembleViews } from '../ViewAssembly';
+import { sealViewWrites } from '../sealViewWrites';
 import { ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
 import {
   prepareBoardKernel,
@@ -10,19 +16,18 @@ import {
   type BoardCameraState,
   type BoardPresentationExtension,
 } from '@searsuite/sear-assembly-core';
-import { EditorLifecycleStack, installPresentationPlugin, installPresentationPlugins, type PresentationPluginOptions, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
+import { assembleEditor, installPresentationPlugin, type PresentationPluginOptions } from '@searsuite/sear-assembly-plugin';
 import { defineCommand } from '@searsuite/sear-foundation-common';
-import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { PlatformEventName } from '@searsuite/sear-foundation-platform';
-import { getViewHandlerName, ViewExtensionBase, ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
+import { getViewHandlerName, ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { PointerPlugin } from '@searsuite/sear-render-cursor';
 import { type NodeProperties } from '@searsuite/sear-render-node';
 import { BoardView, type BoardViewImplementation, type BoardViewSetupContext } from './BoardView';
 import {
   EmbeddedEditorViewRegistry,
   type EmbeddedEditorReference,
-  RenderContext,
+  RenderContext, snapshotRenderViewport,
 } from '@searsuite/sear-render-context';
 import { FrameDirtyTracker, Tree } from '@searsuite/sear-render-node';
 import { registerSceneGraph } from '../registerSceneGraph';
@@ -41,13 +46,17 @@ import {
 const RenderBoardCommitCommand = defineCommand<'board', void, void>('board.render.commit');
 
 export interface BoardEditorConfiguration extends PresentationPluginOptions, Omit<BoardKernelConfiguration, 'adapters'> {
+  /** Supply the platform, input adapters and render context factory for this mount. */
   readonly adapters: BoardKernelConfiguration['adapters'] & PresentationAdapters & {
     createRenderContext(): RenderContext;
   };
+  /** Initial logical size and backing density of the Board surface. */
   readonly viewport: BoardViewport;
+  /** Optional camera position and zoom to apply when the presentation mounts. */
   readonly camera?: BoardCameraState;
   /** Presentation contributions selected independently of business plugins. */
   readonly viewExtensions?: readonly BoardViewImplementation[];
+  /** Parent resource chain used to reject cycles when embedding editors. */
   readonly ancestry?: readonly EmbeddedEditorReference[];
   /** Nested viewports are controlled by their parent instead of resize observation. */
   readonly renderOnly?: boolean;
@@ -55,17 +64,13 @@ export interface BoardEditorConfiguration extends PresentationPluginOptions, Omi
 
 /** Assembles Board presentation on top of the same business kernel as Headless. */
 export function createBoardEditor(options: BoardEditorConfiguration): BoardEditor {
-  const container = new Container();
-  const lifecycle = new EditorLifecycleStack();
-  lifecycle.add(() => container.reset());
-  try {
+  return assembleEditor((container, lifecycle) => {
     const business = prepareBoardKernel(container, lifecycle, options);
     const { editor, runtime } = business;
     const { platform } = runtime;
     const { commands, queries, observations } = editor;
     const context = options.adapters.createRenderContext();
-    const viewport = options.viewport;
-    validateViewport(viewport);
+    const viewport = snapshotRenderViewport(options.viewport, 'Board');
     context.initialize(viewport.rasterScale);
     context.resize(viewport.width, viewport.height, viewport.rasterScale);
     const camera = new BoardCamera(options.camera);
@@ -77,14 +82,6 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
     const extensions = new ViewExtensionRegistry<SearCoreBoard, NodeProperties, BoardPresentationExtension>();
     container.registerBorrowedInstance(ViewExtensionRegistry.symbol, extensions);
     const implementations = options.viewExtensions ?? [];
-    const symbols = new Set<symbol>();
-    for (const implementation of implementations) {
-      if (symbols.has(implementation.symbol) || container.hasBinding(implementation.symbol))
-        throw new SearError('Duplicate Board view implementation.', { symbol: String(implementation.symbol) });
-      symbols.add(implementation.symbol);
-      container.register(implementation.symbol, implementation, Scope.Singleton);
-      implementation.registerServices?.({ container });
-    }
     const stage = registerSceneGraph(container, { x: 0, y: 0, width: 1, height: 1 });
     const core = new SearCoreBoard(
       stage,
@@ -100,35 +97,28 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
     container.registerBorrowedInstance(SearCoreBoard.symbol, core);
     const coreToken = {};
     lifecycle.add(() => core.destroyView(coreToken));
-    const viewRegistrations = new Map<BoardPresentationExtension, EditorLifecycleStack>();
-    const viewLifecycle = new EditorLifecycleStack();
-    lifecycle.add(() => viewLifecycle.dispose());
-    lifecycle.add(() => extensions.destroy());
-    const views = implementations.map((implementation) => {
-      const view = container.resolve<BoardView>(implementation.symbol);
-      if (!(view instanceof BoardView)) throw new SearError('Board presentation requires a BoardView.');
-      extensions.register(view);
-      return view;
-    });
-    lifecycle.add(
-      extensions.subscribeRemovals((view) => {
-        const owned = viewRegistrations.get(view);
-        viewRegistrations.delete(view);
-        owned?.dispose();
-      }),
-    );
-    for (const view of views) {
-      const owned = new EditorLifecycleStack();
-      viewRegistrations.set(view, owned);
-      viewLifecycle.add(() => owned.dispose());
-      for (const factory of view.registerEmbeddedViews?.() ?? []) owned.add(embeddedViews.register(factory));
-    }
     const listeners = new Set<(state: BoardCameraState) => void>();
     lifecycle.add(() => listeners.clear());
-    function paint(): void {
-      core.render();
-      pointer.refresh();
-    }
+    const invalidation = container.resolve<RenderInvalidationPlugin>(RenderInvalidationPlugin.symbol).register({
+      key: 'board.scene', priority: 0,
+      render: () => {
+        core.render();
+        pointer.refresh();
+      },
+    });
+    lifecycle.add(() => invalidation.dispose());
+    const paint = () => invalidation.renderNow();
+    const zoomPlugin = container.resolve<ZoomPlugin>(ZoomPlugin.symbol);
+    const zoomKey = 'board.camera';
+    lifecycle.add(zoomPlugin.register({
+      key: zoomKey, priority: 0, ...BoardCamera.limits, step: 0.1,
+      read: () => camera.read().zoom,
+      apply: (zoom, anchor) => {
+        const { width, height } = core.readFrame().viewport;
+        commands.run(ZoomBoardCameraCommand, { zoom, anchor: anchor ?? { x: width / 2, y: height / 2 } });
+      },
+    }));
+    lifecycle.add(container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol).bind(zoomKey, 10, zoomPlugin.shortcuts));
     function renderFrame(committed: boolean): void {
       if (committed) core.onCommit();
       core.reconcile(queries.run(ReadBoardDocumentQuery, undefined));
@@ -153,20 +143,30 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
       publishCamera();
     });
     commands.register(ZoomBoardCameraCommand, ({ zoom, anchor }) => {
-      camera.zoom(zoom, anchor);
+      if (zoom <= 0) throw new SearError('Invalid Board zoom.', { zoom });
+      const previous = camera.read().zoom;
+      camera.zoom(zoomPlugin.normalize(zoomKey, zoom), anchor);
+      if (previous !== camera.read().zoom) zoomPlugin.publish(zoomKey);
       publishCamera();
     });
     commands.register(ResizeBoardViewportCommand, (size) => {
-      validateViewport(size);
       core.resize(size);
       paint();
     });
     queries.register(ReadBoardCameraQuery, () => camera.read());
+    if (commands.has(UndoBoardCommand)) bindHistoryActions(container, lifecycle, {
+      read: () => queries.run(ReadBoardHistoryStatusQuery, undefined),
+      undo: () => commands.run(UndoBoardCommand, undefined),
+      redo: () => commands.run(RedoBoardCommand, undefined),
+    });
     installPresentationPlugin(container, BoardPanPlugin, {
       commands,
       viewportHeight: () => core.readFrame().viewport.height,
     }, lifecycle);
-    installPresentationPlugins(container, lifecycle, options);
+    const assembly = assembleViews<BoardView, BoardViewSetupContext, BoardViewSetupContext>(
+      container, lifecycle, options, extensions, implementations, BoardView,
+    );
+    const { views } = assembly;
     observations.register(BoardCameraObservation, {
       getSnapshot: () => camera.read(),
       subscribe(listener) {
@@ -189,76 +189,70 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
       },
     };
     for (const view of views) {
+      for (const factory of view.registerEmbeddedViews?.() ?? []) assembly.own(view, embeddedViews.register(factory));
       for (const unit of view.registerConfig()) business.config.registerConfig(unit.key, unit.config);
-      view.configure?.(setup);
-      view.registerCommands?.(commands);
-      view.registerQueries?.(queries);
-      view.registerObservations?.(observations);
-      view.registerSessionState?.(runtime.session);
-      view.registerCapabilities?.(runtime.extensions);
     }
+    assembly.configure(setup, {
+      commands, queries, observations, session: runtime.session, extensions: runtime.extensions,
+    });
     let initialized = false;
     lifecycle.add(
       business.kernel.subscribe(() => {
         if (initialized) commands.run(RenderBoardCommitCommand, undefined);
       }),
     );
+    let tearingDown = false;
+    business.initialize();
+    core.initialize();
+    assembly.initialize(setup);
+    initialized = true;
+    commands.run(RenderBoardCommand, undefined);
+    assembly.start(setup, business);
     if (!options.renderOnly) {
-      for (const name of [
-        PlatformEventName.Click,
-        PlatformEventName.DoubleClick,
-        PlatformEventName.MouseDown,
-        PlatformEventName.MouseMove,
-        PlatformEventName.MouseUp,
-        PlatformEventName.MouseLeave,
-      ]) {
+      const capture = container.resolve<PointerCapture>(PointerCapture.symbol);
+      if (capture.listenStart) lifecycle.add(capture.listenStart(({ view, shiftKey, altKey }, pointerId) =>
+        pointer.dispatchInput({ kind: 'down', pointerId, button: 0, position: view, shiftKey, altKey })));
+      for (const [name, kind] of [
+        [PlatformEventName.Click, 'click'],
+        [PlatformEventName.DoubleClick, 'dblclick'],
+        [PlatformEventName.MouseDown, 'down'],
+        [PlatformEventName.MouseMove, 'move'],
+        [PlatformEventName.MouseUp, 'up'],
+        [PlatformEventName.MouseLeave, 'leave'],
+      ] as const) {
         const dispatch = views.some((view) => typeof Reflect.get(view, getViewHandlerName(name)) === 'function');
         const track = name === PlatformEventName.MouseMove || name === PlatformEventName.MouseLeave;
-        if (!dispatch && !track) continue;
+        const route = kind !== 'down' || !capture.listenStart;
+        if (!dispatch && !track && !(route && pointer.handles(kind))) continue;
         lifecycle.add(context.addEventListener(name, (event) => {
           if (name === PlatformEventName.MouseLeave) pointer.leave();
           else if (track) pointer.update({ x: event.offsetX, y: event.offsetY });
+          if (route && pointer.handles(kind) && pointer.dispatchInput({
+            kind, position: { x: event.offsetX, y: event.offsetY }, button: event.button,
+            shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+          })) return;
           if (dispatch) core.dispatchInput(name, event);
         }));
       }
-      lifecycle.add(
-        platform.observeResize(context.getRoot(), (size) => {
-          if (size.width > 0 && size.height > 0)
-            commands.run(ResizeBoardViewportCommand, { ...size, rasterScale: context.getRasterScale() });
-        }),
-      );
+      lifecycle.add(container.resolve<ViewportPlugin>(ViewportPlugin.symbol).register({
+        key: 'board.viewport', priority: 0, current: () => core.readFrame().viewport,
+        resize: (size) => commands.run(ResizeBoardViewportCommand, { ...size, rasterScale: context.getRasterScale() }),
+      }));
     }
-    let tearingDown = false;
     lifecycle.add(() => {
       tearingDown = true;
       business.beginTeardown();
     });
-    business.initialize();
-    core.initialize();
-    for (const view of views) view.initialize?.(setup);
-    initialized = true;
-    commands.run(RenderBoardCommand, undefined);
-    for (const view of views) view.start?.(setup);
-    business.start();
     const assertViewWrite = () => {
       if (!tearingDown && !commands.isExecuting()) throw new SearError('Board views require a command.');
     };
-    for (const view of views) ViewExtensionBase.prototype.enforceRuntimeWriteBoundary.call(view, assertViewWrite);
+    sealViewWrites(extensions, assertViewWrite);
     sealPresentation(assertViewWrite);
-    sealSheetContributionWrites(extensions, assertViewWrite);
     embeddedViews.enforceWriteBoundary(assertViewWrite);
     core.enforceViewBoundary(assertViewWrite, coreToken);
     business.seal();
     options.onCreated?.(editor);
     business.sealCommands();
     return editor;
-  } catch (error) {
-    lifecycle.dispose();
-    throw error;
-  }
-}
-
-function validateViewport(viewport: BoardViewport): void {
-  if (![viewport.width, viewport.height, viewport.rasterScale].every((value) => Number.isFinite(value) && value > 0))
-    throw new SearError('Invalid Board viewport.', { viewport });
+  });
 }

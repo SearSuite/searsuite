@@ -6,3 +6,4 @@
 
 export * from './Container';
 export * from './Decorators';
+export { ScopedRegistry } from './ScopedRegistry';

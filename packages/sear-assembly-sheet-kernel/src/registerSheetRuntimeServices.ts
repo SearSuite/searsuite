@@ -1,4 +1,4 @@
-import { SheetCommandBus, SheetCommandEffectRegistry, SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { SheetCommandBus, SheetCommandEffectRegistry, QueryRegistry, SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import {
   PluginManager,
   SheetRangeMoveRegistry,
@@ -50,6 +50,7 @@ export function registerSheetRuntimeServices(container: Container, adapters: Pic
       new SheetClipboardSheetIdentity(container.resolve<Platform>(Platform.symbol).createId('sheet-clipboard-source')),
     );
   container.register(SheetQueryRegistry.symbol, SheetQueryRegistry, Scope.Singleton);
+  container.registerBorrowedInstance(QueryRegistry.symbol, container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol));
   container.register(ObservationRegistry.symbol, ObservationRegistry, Scope.Singleton);
   container.registerFactory(
     PluginManager.symbol,

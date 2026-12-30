@@ -32,7 +32,6 @@
     "@searsuite/sear-foundation-common": "workspace:*",
     "@searsuite/sear-foundation-di": "workspace:*",
     "@searsuite/sear-foundation-error": "workspace:*",
-    "@searsuite/sear-foundation-platform": "workspace:*",
     "@searsuite/sear-foundation-subscription": "workspace:*"
   },
   "exports": {

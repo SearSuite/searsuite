@@ -1,5 +1,5 @@
 import { SearError } from '@searsuite/sear-foundation-error';
-import { type StateKernelAdapter } from './StateKernelContracts';
+import { type StateKernelAdapter, type StateKernelCommit } from './StateKernelContracts';
 
 /** Prospective owner states isolated from committed data until the entire batch succeeds. */
 export class StateKernelBatch<Owner, Transaction> {
@@ -8,6 +8,7 @@ export class StateKernelBatch<Owner, Transaction> {
   readonly #states = new Map<Owner, unknown>();
   readonly #reads = new Map<Owner, unknown>();
   readonly #changes = new Map<Owner, Transaction[]>();
+  readonly #transactions: Transaction[] = [];
   #closed = false;
 
   /** Batches are created by StateKernel.begin(). */
@@ -24,10 +25,11 @@ export class StateKernelBatch<Owner, Transaction> {
     return state;
   }
 
-  /** Applies an operation to each interested owner using independent mutable copies. */
-  stage(transaction: Transaction): boolean {
+  /** Stage all interested projections. Only the designated owner can accept a targeted edit for replay. */
+  stage(transaction: Transaction, target?: Owner): boolean {
     if (this.#closed) throw new SearError('State batch is closed.');
     let changed = false;
+    let accepted = false;
     try {
       this.#adapter.forEachOwner(transaction, (owner) => {
         const previous = this.#states.has(owner) ? this.#states.get(owner) : this.#adapter.clone(this.read(owner));
@@ -38,12 +40,19 @@ export class StateKernelBatch<Owner, Transaction> {
         transactions.push(transaction);
         this.#changes.set(owner, transactions);
         changed = true;
+        if (target === undefined || target === owner) accepted = true;
       });
     } catch (error) {
       this.#closed = true;
       throw error;
     }
+    if (accepted) this.#transactions.push(transaction);
     return changed;
+  }
+
+  /** Projection changes still publish even when the targeted reducer declined the edit. */
+  get hasChanges(): boolean {
+    return this.#states.size > 0;
   }
 
   /** Returns detached staged states for non-publishing validation. */
@@ -56,7 +65,7 @@ export class StateKernelBatch<Owner, Transaction> {
   publish(
     adapter: StateKernelAdapter<Owner, Transaction>,
     revision: number,
-  ): ReadonlyMap<Owner, readonly Transaction[]> {
+  ): Pick<StateKernelCommit<Owner, Transaction>, 'changes' | 'transactions'> {
     if (this.#closed) throw new SearError('State batch is closed.');
     this.#closed = true;
     if (adapter !== this.#adapter) throw new SearError('State batch belongs to another kernel.');
@@ -66,6 +75,9 @@ export class StateKernelBatch<Owner, Transaction> {
     const prepared = new Map<Owner, unknown>();
     for (const [owner, state] of this.#states) prepared.set(owner, adapter.prepare(owner, state));
     adapter.publish(prepared);
-    return new Map([...this.#changes].map(([owner, transactions]) => [owner, Object.freeze([...transactions])]));
+    return {
+      transactions: Object.freeze(this.#transactions),
+      changes: new Map([...this.#changes].map(([owner, transactions]) => [owner, Object.freeze(transactions)])),
+    };
   }
 }

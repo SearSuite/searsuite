@@ -64,7 +64,7 @@ export * from './plugin/DocStatePluginKeys';
 export * from './input/DocEditingStatePlugin';
 export * from './input/lockCommittedDocEditingState';
 
-export * from './history/HistoryPlugin';
+export * from './history/DocHistoryPlugin';
 export * from './input/DocNavigationPlugin';
 export * from './input/DocTextPlugin';
 export * from './selection/DocSelectionPlugin';

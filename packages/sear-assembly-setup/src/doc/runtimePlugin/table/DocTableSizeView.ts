@@ -18,26 +18,23 @@ import {
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { PlatformEventName } from '@searsuite/sear-foundation-platform';
 import {
   CoordinateTransformer,
   type CoordinatePoint,
 } from '@searsuite/sear-render-context';
-import { CursorPlugin, CursorToken, PointerPlugin, dragThresholdReached, registerPointerTarget } from '@searsuite/sear-render-cursor';
+import { CursorPlugin, CursorToken, PointerPlugin, type PointerInput, type PointerHit, dragThresholdReached, registerPointerTarget } from '@searsuite/sear-render-cursor';
 import { EditorShortcutScope, type PointerCapturePoint } from '@searsuite/sear-render-input';
 import { CircleNode, FixBoxNode, IconNode, LabelNode, type NodeProperties, type RenderNode, ViewportOverlayNode } from '@searsuite/sear-render-node';
-import { DocViewRuntimeCapability, type DocPointerInput } from '../../DocViewCapabilities';
+import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import {
   DocView,
   type DocViewRuntime,
   type DocViewSetupContext,
   type DocKeyboardHandlerRegistrationContext,
 } from '../../DocViewContracts';
-import { addDocPointerStartCapture } from '../../DocRootEventListeners';
 import { tableSizeAtDelta } from './DocTableSizeGeometry';
 import { type DocTableGridGeometry } from './DocTableViewProtocol';
 
-import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocBlockLayoutRegistry } from '../../DocBlockLayoutRegistry';
 import { readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
 import { DocLayoutProjectionKey } from '../../DocViewKeys';
@@ -109,7 +106,6 @@ export class DocTableSizeView extends DocView {
   #runtime: DocViewRuntime | undefined;
   #coordinates: CoordinateTransformer | undefined;
   #layouts: DocBlockLayoutRegistry | undefined;
-  #targets: PointerPlugin | undefined;
   #theme!: ThemePlugin;
   #i18n!: I18nPlugin;
   #disposers: (() => void)[] = [];
@@ -139,9 +135,8 @@ export class DocTableSizeView extends DocView {
     this.#coordinates = container.resolve(CoordinateTransformer.symbol);
     this.#layouts = container.resolve(DocBlockLayoutRegistry.symbol);
     if (runtime.events.engine.inputEnabled !== false && runtime.commands.has(ResizeDocTableGridCommand)) {
-      this.#targets = container.resolve<PointerPlugin>(PointerPlugin.symbol);
       this.#disposers.push(
-        registerPointerTarget(this.#targets, container.resolve<CursorPlugin>(CursorPlugin.symbol), {
+        registerPointerTarget(container.resolve<PointerPlugin>(PointerPlugin.symbol), container.resolve<CursorPlugin>(CursorPlugin.symbol), {
           key: this.key.key,
           priority: 200,
           hit: (view) => this.#hit(this.#frame(), view)?.type,
@@ -204,19 +199,17 @@ export class DocTableSizeView extends DocView {
     const runtime = this.#runtime;
     if (!runtime || runtime.events.engine.inputEnabled === false || !runtime.commands.has(ResizeDocTableGridCommand))
       return;
-    const root = runtime.render.context.getRoot();
     this.#disposers.push(
       runtime.commands.subscribe((event) => {
         if (this.#drag && (event.result?.execution.operationCount ?? 0) > 0
           && !this.#isCurrent(this.#drag)) this.#dispatch({ phase: TableSizeGesturePhase.Cancel });
       }),
-      addDocPointerStartCapture(runtime.platform, root, (pointer) => this.#start(pointer)),
-      container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).registerSurfacePointer(
-        (name, pointer, view) => this.#pointer(name, pointer, view),
-        () => {
-          if (!this.#drag) this.#setHover(undefined);
-        },
-      ),
+      container.resolve<PointerPlugin>(PointerPlugin.symbol).registerInput({
+        key: this.key.key,
+        priority: 200,
+        kind: ['down', 'move', 'up', 'click', 'dblclick', 'leave'],
+        handle: (pointer, hit) => this.#pointer(pointer, hit),
+      }),
     );
   }
 
@@ -271,12 +264,6 @@ export class DocTableSizeView extends DocView {
     ].filter(({ center }) => center.y >= viewport.y && center.y <= viewport.y + viewport.height && right > left);
   }
 
-  #viewPoint(pointer: DocPointerInput): CoordinatePoint {
-    const runtime = this.#runtime!;
-    const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
-    return { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y };
-  }
-
   #hit(frame: Frame | undefined, view: CoordinatePoint): Handle | undefined {
     if (!frame) return undefined;
     const coordinates = this.#coordinates!;
@@ -286,18 +273,15 @@ export class DocTableSizeView extends DocView {
     });
   }
 
-  #start(pointer: DocPointerInput): void {
+  #start(pointer: PointerInput, hit: PointerHit | undefined): boolean {
     this.#suppressClick = false;
-    if ((pointer.button ?? 0) !== 0 || this.#drag) return;
-    const runtime = this.#runtime!;
-    const view = this.#viewPoint(pointer);
-    if (this.#targets?.hit(view)?.key !== this.key.key) return;
+    if ((pointer.button ?? 0) !== 0 || this.#drag || hit?.key !== this.key.key) return false;
     const frame = this.#frame();
-    if (!frame) return;
-    const bounds = runtime.queries.run(ReadDocTableGridSizeQuery, { tableIndex: frame.index });
-    if (!bounds || bounds.rows !== frame.geometry.rows.count || bounds.columns !== frame.geometry.columns.count) return;
-    this.#claim(pointer);
-    this.#dispatch({ phase: TableSizeGesturePhase.Begin, point: { view, altKey: pointer.altKey === true } });
+    if (!frame) return false;
+    const bounds = this.#runtime!.queries.run(ReadDocTableGridSizeQuery, { tableIndex: frame.index });
+    if (!bounds || bounds.rows !== frame.geometry.rows.count || bounds.columns !== frame.geometry.columns.count) return false;
+    this.#dispatch({ phase: TableSizeGesturePhase.Begin, point: { view: pointer.position, altKey: pointer.altKey === true } });
+    return true;
   }
 
   #dispatch(input: TableSizeGestureInput): void {
@@ -340,26 +324,21 @@ export class DocTableSizeView extends DocView {
     this.#refresh();
   }
 
-  #pointer(name: string, pointer: DocPointerInput, view: CoordinatePoint): void {
-    // Root capture handlers own gestures within the editor. Host-wide capture covers movement outside it.
-    if (this.#drag && (name === PlatformEventName.MouseMove || name === PlatformEventName.MouseUp)) {
-      this.#claim(pointer);
-      const event = { view, altKey: pointer.altKey === true };
-      this.#dispatch({ phase: name === PlatformEventName.MouseUp ? TableSizeGesturePhase.Release : TableSizeGesturePhase.Update, point: event });
-      return;
+  #pointer(pointer: PointerInput, hit: PointerHit | undefined): boolean {
+    const { kind, position } = pointer;
+    if (kind === 'down') return this.#start(pointer, hit);
+    if (kind === 'leave') {
+      if (!this.#drag) this.#setHover(undefined);
+      return false;
     }
-    if (this.#suppressClick && (name === PlatformEventName.Click || name === PlatformEventName.DoubleClick)) {
-      this.#claim(pointer);
-      return;
+    if (kind === 'click' || kind === 'dblclick') return this.#suppressClick;
+    if (this.#drag) {
+      const point = { view: position, altKey: pointer.altKey === true };
+      this.#dispatch({ phase: kind === 'up' ? TableSizeGesturePhase.Release : TableSizeGesturePhase.Update, point });
+      return true;
     }
-    if (name !== PlatformEventName.MouseMove) return;
-    const target = this.#targets?.current;
-    this.#setHover(target?.key === this.key.key ? target.value as GridHandle : undefined);
-  }
-
-  #claim(pointer: DocPointerInput): void {
-    pointer.preventDefault();
-    pointer.stopImmediatePropagation?.();
+    if (kind === 'move') this.#setHover(hit?.key === this.key.key ? hit.value as GridHandle : undefined);
+    return false;
   }
 
   #setHover(type: GridHandle | undefined, render = true): void {
@@ -610,7 +589,6 @@ export class DocTableSizeView extends DocView {
     const drag = this.#drag;
     if (drag?.preview) this.#layouts?.setBlockPreview(drag.frame.index, drag.frame.table, null);
     this.#clearDrag();
-    this.#targets = undefined;
     for (const dispose of this.#disposers.splice(0).reverse()) dispose();
     this.#runtime = undefined;
     this.#coordinates = undefined;

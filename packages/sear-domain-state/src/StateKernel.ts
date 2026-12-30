@@ -40,8 +40,8 @@ export class StateKernel<Owner, Transaction, Effect = never> {
   /** Publishes all prepared owner states before any listener can run. */
   commit(batch: StateKernelBatch<Owner, Transaction>, effect?: Effect): StateKernelCommit<Owner, Transaction, Effect> {
     if (this.#destroyed) throw new SearError('State kernel is destroyed.');
-    const changes = batch.publish(this.#adapter, this.#revision);
-    const commit = Object.freeze({ revision: ++this.#revision, changes, effect });
+    const { changes, transactions } = batch.publish(this.#adapter, this.#revision);
+    const commit = Object.freeze({ revision: ++this.#revision, changes, transactions, effect });
     this.#pending.set(commit, false);
     return commit;
   }

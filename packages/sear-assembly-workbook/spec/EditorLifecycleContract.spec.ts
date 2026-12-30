@@ -657,10 +657,23 @@ describe('editor initialization failure contract', () => {
 });
 
 let teardownEvents: string[] = [];
+let releasedDocEvents: string[] = [];
 
 class TeardownOrderPlatform extends HeadlessPlatform {
   public destroy(): void {
     teardownEvents.push('container');
+  }
+}
+
+/** Doc shares the host surface between pointer and scroll plugins. */
+class TeardownOrderDocPlatform extends TeardownOrderPlatform {
+  public override addEventListener(...args: Parameters<HeadlessPlatform['addEventListener']>): () => void {
+    const dispose = super.addEventListener(...args);
+    return () => {
+      dispose();
+      releasedDocEvents.push(args[1]);
+      teardownEvents.push('host-listener');
+    };
   }
 }
 
@@ -706,7 +719,7 @@ describe.each([
       createDocEditor({
         documentState: { document: [] },
         adapters: {
-          platform: TeardownOrderPlatform,
+          platform: TeardownOrderDocPlatform,
           createRenderContext: () => new TeardownOrderRenderContext(),
           eventRegistrar: TeardownOrderEventRegistrar,
           textInput: HeadlessTextInput,
@@ -727,13 +740,18 @@ describe.each([
         adapters: createTeardownAdapters(),
       }),
   },
-])('$name host resource ordering contract', ({ create }) => {
+])('$name host resource ordering contract', ({ create, name }) => {
   it('releases host event listeners before resetting editor-local DI resources', () => {
     teardownEvents = [];
+    releasedDocEvents = [];
     const editor = create();
+    editor.destroy();
     editor.destroy();
     expect(teardownEvents).toContain('host-listener');
     expect(teardownEvents).toContain('container');
-    expect(teardownEvents.indexOf('host-listener')).toBeLessThan(teardownEvents.indexOf('container'));
+    if (name === 'DocEditor') expect(releasedDocEvents.sort()).toEqual([
+      'click', 'dblclick', 'mousedown', 'mouseleave', 'mousemove', 'mouseup', 'wheel',
+    ]);
+    expect(teardownEvents.lastIndexOf('host-listener')).toBeLessThan(teardownEvents.indexOf('container'));
   });
 });

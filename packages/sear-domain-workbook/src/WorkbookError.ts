@@ -10,6 +10,8 @@ export class WorkbookError extends SearError {
   /** Creates a WorkbookError instance. */
   constructor(code: WorkbookErrorCode, message: string, details: SearErrorDetails = {}) {
     super(message, details);
+    // Minifiers can rename the constructor, but hosts also inspect the public error name.
+    if (new.target === WorkbookError) this.name = 'WorkbookError';
     this.code = code;
   }
 }

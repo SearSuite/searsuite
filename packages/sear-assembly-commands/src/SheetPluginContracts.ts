@@ -4,15 +4,8 @@ import {
   type SheetCellStyleDefaults,
 } from '@searsuite/sear-domain-cell-types';
 import {
-  hasPluginCommandRegistrar,
-  hasPluginQueryRegistrar,
-  hasPluginObservationRegistrar,
-  hasPluginSessionStateRegistrar,
-  hasPluginRuntimeCapabilityRegistrar,
-} from '@searsuite/sear-assembly-plugin';
-import {
-  Plugin,
-  type PluginExtension,
+  BusinessPlugin,
+  type PluginImplementation,
   type PluginManager,
   type SessionStateRegistry,
   type SheetRangeMoveRegistry,
@@ -146,28 +139,14 @@ export interface SheetPluginRuntimeContext extends SheetPluginSetupContext {
 
 /** Sheet business extension independent of Core, input adapters and presentation. */
 export abstract class SheetPlugin<State>
-  extends Plugin<State>
-  implements
-    PluginExtension<
-      SheetCommandBus,
-      ObservationRegistry,
-      SessionStateRegistry,
-      SheetRuntimeExtensionRegistry,
-      SheetQueryRegistry
-    >
+  extends BusinessPlugin<State, SheetPluginSetupContext, SheetPluginRuntimeContext>
 {
-  /** Registers editor-local dependencies before this contribution is constructed. */
-  public static registerServices?(context: SheetPluginServiceContext): void;
   /** True for state changes that leave the underlying Sheet content scene unchanged. */
   public readonly interactionOnly?: boolean;
   /** Captures a reader of cells where formula arrays cannot spill. */
   public createFormulaSpillObstacleReader?(): (row: number, column: number) => boolean;
   /** Contributes semantic cell styles without supplying drawing nodes or native input. */
   public registerCellStyles?(registry: SheetCellStyleRegistry, defaults: SheetCellStyleDefaults): void;
-  /** Registers typed commands; subsequent mutations run through the owning command bus. */
-  public registerCommands?(commands: SheetCommandBus): void;
-  /** Registers read-only projections without granting mutation authority to callers. */
-  public registerQueries?(queries: SheetQueryRegistry): void;
   /** Contributes atomic projections for cell-range moves. */
   public registerRangeMoves?(registry: SheetRangeMoveRegistry): void;
   /** Contributes projections for row and column structural changes. */
@@ -176,62 +155,7 @@ export abstract class SheetPlugin<State>
   public registerFormatTransfers?(registry: SheetFormatTransferRegistry): void;
   /** Contributes feature-owned cell data to clipboard transfers. */
   public registerClipboardTransfers?(registry: SheetClipboardTransferRegistry): void;
-  /** Registers state or event sources whose subscriptions are owned by this editor. */
-  public registerObservations?(observations: ObservationRegistry): void;
-  /** Registers detachable local session state separately from durable document content. */
-  public registerSessionState?(registry: SessionStateRegistry): void;
-  /** Publishes editor-local typed capabilities for other extensions. */
-  public registerCapabilities?(registry: SheetRuntimeExtensionRegistry): void;
-  /** Connects editor-local capabilities during assembly before startup. */
-  public configure?(context: SheetPluginSetupContext): void;
-  /** Completes setup after command, query and observation registrations are available. */
-  public initialize?(context: SheetPluginRuntimeContext): void;
-  /** Starts lifecycle-owned subscriptions after initialization succeeds. */
-  public start?(context: SheetPluginRuntimeContext): void;
-  /** Releases state-owner subscriptions during editor teardown. */
-  public onEditorDestroy?(context: SheetPluginRuntimeContext): void;
 }
 
 /** Injectable state-plugin implementation selected by an assembly. */
-export interface SheetPluginImplementation<TPlugin extends SheetPlugin<unknown>> {
-  new (...args: never[]): TPlugin;
-  /** Dependency injection token for this editor-local implementation. */
-  readonly symbol: symbol;
-  /** Registers editor-local dependencies before this contribution is constructed. */
-  registerServices?(context: SheetPluginServiceContext): void;
-}
-
-export function registerSheetPluginCommands(plugins: readonly unknown[], commands: SheetCommandBus): void {
-  plugins.forEach(function registerSheetPluginCommand(plugin) {
-    if (hasPluginCommandRegistrar<SheetCommandBus>(plugin)) plugin.registerCommands(commands);
-  });
-}
-
-export function registerSheetPluginQueries(plugins: readonly unknown[], queries: SheetQueryRegistry): void {
-  plugins.forEach(function registerSheetPluginQuery(plugin) {
-    if (hasPluginQueryRegistrar<SheetQueryRegistry>(plugin)) plugin.registerQueries(queries);
-  });
-}
-
-export function registerSheetPluginObservations(plugins: readonly unknown[], observations: ObservationRegistry): void {
-  plugins.forEach(function registerSheetPluginObservation(plugin) {
-    if (hasPluginObservationRegistrar<ObservationRegistry>(plugin)) plugin.registerObservations(observations);
-  });
-}
-
-export function registerSheetPluginSessionStates(plugins: readonly unknown[], registry: SessionStateRegistry): void {
-  plugins.forEach(function registerSheetPluginSessionState(plugin) {
-    if (hasPluginSessionStateRegistrar<SessionStateRegistry>(plugin)) plugin.registerSessionState(registry);
-  });
-}
-
-export function registerSheetPluginCapabilities(
-  plugins: readonly unknown[],
-  registry: SheetRuntimeExtensionRegistry,
-): void {
-  plugins.forEach(function registerSheetPluginCapability(plugin) {
-    if (hasPluginRuntimeCapabilityRegistrar<SheetRuntimeExtensionRegistry>(plugin)) {
-      plugin.registerCapabilities(registry);
-    }
-  });
-}
+export type SheetPluginImplementation<TPlugin extends SheetPlugin<unknown>> = PluginImplementation<TPlugin>;

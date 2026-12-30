@@ -76,7 +76,7 @@ class HeadlessLifecyclePlugin extends SheetPlugin<null> {
     for (const field of ['textShaper', 'render', 'events', 'input', 'scroll', 'lifecycle', 'embeddedEditor', 'toolbar'])
       expect(field in context.runtime).toBe(false);
     expect('core' in context).toBe(false);
-    lifecyclePhases.push('strategies');
+    lifecyclePhases.push('configure');
   }
 
   public registerObservations(_observations: ObservationRegistry): void {
@@ -176,7 +176,7 @@ describe('createHeadlessEditor', () => {
       plugins: [HeadlessLifecyclePlugin],
     });
 
-    expect(lifecyclePhases.slice(0, 4)).toEqual(['services', 'commands', 'observations', 'strategies']);
+    expect(lifecyclePhases).toEqual(['services', 'configure', 'commands', 'observations', 'initialize', 'start']);
     expect(editor.commands.getRegisteredCommandIds()).toContain('headless.lifecycle');
     editor.commands.run(HeadlessLifecycleCommand, void 0);
     expect(lifecyclePhases).toContain('command-run');

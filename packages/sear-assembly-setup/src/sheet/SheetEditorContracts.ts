@@ -32,7 +32,9 @@ export type InjectableImplementation<T> = new (...args: never[]) => T;
 
 /** Platform-specific services required to assemble the default sheet editor. */
 export interface SheetEditorAdapters extends TextPresentationAdapters {
+  /** Platform service used for host events, scheduling and diagnostics. */
   platform: InjectableImplementation<Platform>;
+  /** Create the visible, off-screen and hit-testing render contexts for this mount. */
   createRenderContexts(): {
     renderContext: RenderContext;
     offScreenRenderContext: RenderContext;
@@ -40,8 +42,11 @@ export interface SheetEditorAdapters extends TextPresentationAdapters {
   };
   /** Creates an editor-local text shaper; omission uses render-context measurements. */
   createTextShaper?(renderContext: RenderContext): TextShaper;
+  /** Host scrolling adapter connected to the Sheet viewport. */
   scroller: InjectableImplementation<Scroller>;
+  /** Platform adapter for registering render surface events. */
   eventRegistrar: InjectableImplementation<EventRegistrar>;
+  /** Optional transport for synchronizing committed Sheet changes. */
   collabTransport?: InjectableImplementation<CollabTransport>;
   /** Optional host toolbar; omit it when the host has no toolbar surface. */
   toolbar?: InjectableImplementation<SearToolbar>;
@@ -61,6 +66,7 @@ export interface SheetEditorAdapters extends TextPresentationAdapters {
   webServiceClient?: InjectableImplementation<WebServiceClient>;
   /** Creates the function catalog owned by this editor or its parent workbook. */
   createFunctionRegistry?(): IFunctionRegistry;
+  /** Optional host clipboard service used by Sheet editing features. */
   clipboard?: InjectableImplementation<SheetClipboard>;
 }
 
@@ -76,8 +82,11 @@ export interface SheetEditorConfiguration extends PresentationPluginOptions {
   renderOnly?: boolean;
   /** Raster density of the initial presentation target. */
   devicePixelRatio?: number;
+  /** Initial logical viewport size when supplied by the host. */
   viewport?: { width: number; height: number };
+  /** Platform bindings and rendering factories for this Sheet presentation. */
   adapters: SheetEditorAdapters;
+  /** Initial document state for the mounted sheet. */
   sheetState: SheetDocumentState;
   /** Default font size used by ordinary Sheet cells. */
   cellFontSize?: number;
@@ -87,7 +96,9 @@ export interface SheetEditorConfiguration extends PresentationPluginOptions {
   embeddedEditor?: SheetEmbeddedEditor;
   /** Optional editor-local state restored when remounting a workbook sheet. */
   sessionState?: SheetSessionState;
+  /** Receive the public editor when creation finishes. */
   onCreated?(editor: SheetEditor): void;
+  /** Additional business plugin implementations installed for this sheet. */
   plugins?: readonly SheetPluginImplementation<SheetPlugin<unknown>>[];
   /** Input, drawing and host UI extensions. */
   viewExtensions?: readonly SheetViewImplementation[];

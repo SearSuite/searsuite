@@ -1,3 +1,5 @@
+import { PluginKey } from '@searsuite/sear-assembly-plugin';
+import { type Container } from '@searsuite/sear-foundation-di';
 import { HeadlessKeyboardRouter } from '@searsuite/sear-render-input';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { createBaseSnapshot } from '@searsuite/sear-domain-base';
@@ -13,6 +15,7 @@ import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import { CursorToken, HeadlessCursorEngine } from '@searsuite/sear-render-cursor';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
 import {
+  BaseView, BaseViewportObservation, type BaseViewSetupContext,
   BaseBookConnection,
   BaseBookNavigationView,
   type BaseBookNavigationFrame,
@@ -334,4 +337,71 @@ test('navigation owns unmodified arrow keys and releases its keyboard on teardow
     book.destroy();
   }
   expect(keyboard.dispatch({ key: 'ArrowDown' })).toBe(false);
+});
+
+test('Base mounts ordered view layers in one frame and publishes only changed viewport snapshots', () => {
+  const book = fixture();
+  const calls: string[] = [];
+  const context = new HeadlessRenderContext();
+  const paint = jest.spyOn(context, 'beginFrame');
+  const release = jest.fn();
+  @Injectable()
+  class Later extends BaseView {
+    public static readonly symbol = Symbol('later');
+    public constructor() { super(new PluginKey('later')); }
+    public override readonly depth = -1;
+    public configure() { calls.push('configure b'); }
+    public initialize() { calls.push('initialize b'); }
+    public start() { calls.push('start b'); }
+    public renderLayer() {
+      calls.push('paint b');
+      return { clip: { x: 0, y: 0, width: 40, height: 40 }, nodes: [] };
+    }
+    public destroyView() { calls.push('destroy b'); }
+  }
+  @Injectable()
+  class First extends BaseView {
+    public static readonly symbol = Symbol('first');
+    public static registerServices({ container }: { container: Container }) {
+      expect(container.hasBinding(Later.symbol)).toBe(true);
+    }
+    public constructor(@Inject(Later.symbol) later: Later) {
+      super(new PluginKey('first'));
+      expect(later).toBeInstanceOf(Later);
+    }
+    public configure({ runtime }: BaseViewSetupContext) {
+      expect(Object.keys(runtime.book).sort()).toEqual(['commands', 'observations', 'queries']);
+      calls.push('configure a');
+    }
+    public initialize({ runtime }: BaseViewSetupContext) {
+      const initial = runtime.queries.run(ReadBaseViewportQuery, undefined);
+      expect(initial).toMatchObject(viewport);
+      expect(runtime.observations.getSnapshot(BaseViewportObservation)).toEqual(initial);
+      calls.push('initialize a');
+    }
+    public start() { calls.push('start a'); }
+    public renderLayer() {
+      calls.push('paint a');
+      return { clip: { x: 40, y: 0, width: 10, height: 10 }, nodes: [] };
+    }
+    public destroyView() { release(); calls.push('destroy a'); }
+  }
+  const editor = createBaseBookEditor({ ...mountOptions(book, context), viewExtensions: [First, Later] });
+  expect(calls).toEqual(['configure a', 'configure b', 'initialize a', 'initialize b', 'paint b', 'paint a', 'start a', 'start b']);
+  expect(paint).toHaveBeenCalledTimes(1);
+  const observe = jest.fn();
+  const stop = editor.observations.subscribe(BaseViewportObservation, observe);
+  expect(editor.observations.getSnapshot(BaseViewportObservation)).toMatchObject(viewport);
+  observe.mockClear();
+  editor.commands.run(RenderBaseCommand, undefined);
+  expect(observe).not.toHaveBeenCalled();
+  editor.commands.run(ResizeBaseViewportCommand, { ...viewport, width: 100 });
+  expect(observe).toHaveBeenCalledTimes(1);
+  expect(observe).toHaveBeenCalledWith(expect.objectContaining({ width: 100, navigationWidth: 100 }));
+  stop();
+  editor.destroy();
+  editor.destroy();
+  expect(calls.slice(-2)).toEqual(['destroy b', 'destroy a']);
+  expect(release).toHaveBeenCalledTimes(1);
+  book.destroy();
 });

@@ -3,7 +3,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { type Operation } from '@searsuite/sear-domain-ot';
 import { type PluginKey } from './PluginKey';
 import { type SheetMoveRange } from './SheetRangeMoveContribution';
-import { assertSheetContributionWrite } from './SheetContributionWriteBoundary';
+import { assertContributionWrite } from './ContributionWriteBoundary';
 
 /** One stable row permutation within an inclusive cell range. */
 export interface SheetRangeReorderContext {
@@ -34,7 +34,7 @@ export class SheetRangeReorderRegistry {
   readonly #contributions = new Map<string, SheetRangeReorderContribution>();
 
   public register(contribution: SheetRangeReorderContribution): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (this.#contributions.has(contribution.id))
       throw new SearError('Duplicate range-reorder contribution.', { id: contribution.id });
     const registered: SheetRangeReorderContribution = Object.freeze({
@@ -45,7 +45,7 @@ export class SheetRangeReorderRegistry {
     });
     this.#contributions.set(registered.id, registered);
     return () => {
-      assertSheetContributionWrite(this);
+      assertContributionWrite(this);
       if (this.#contributions.get(registered.id) === registered) this.#contributions.delete(registered.id);
     };
   }
@@ -60,5 +60,5 @@ export class SheetRangeReorderRegistry {
     return plans;
   }
 
-  public destroy(): void { assertSheetContributionWrite(this); this.#contributions.clear(); }
+  public destroy(): void { assertContributionWrite(this); this.#contributions.clear(); }
 }

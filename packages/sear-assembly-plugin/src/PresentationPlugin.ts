@@ -1,4 +1,5 @@
-import { Scope, type Container } from '@searsuite/sear-foundation-di';
+import { registerPluginServices, type PluginImplementation } from './PluginImplementation';
+import { type Container } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import type { EditorLifecycleStack } from './EditorLifecycleStack';
 import type { PluginKey } from './PluginKey';
@@ -44,13 +45,12 @@ export abstract class PresentationPlugin<Context = void> {
 /** Installs a single DI-owned plugin using the same lifecycle in every interactive editor. */
 export function installPresentationPlugin<Context, T extends PresentationPlugin<Context>>(
   container: Container,
-  implementation: { readonly symbol: symbol; new (...args: never[]): T },
+  implementation: PluginImplementation<T>,
   context: Context,
   lifecycle?: EditorLifecycleStack,
 ): T {
   const token = implementation.symbol;
-  if (container.hasBinding(token)) throw new SearError('Presentation plugin already registered.', { token: String(token) });
-  container.register(token, implementation, Scope.Singleton);
+  registerPluginServices(container, [implementation], 'presentation');
   const plugin = container.resolve<T>(token);
   lifecycle?.add(() => plugin.dispose());
   plugin.initialize(context);
@@ -59,10 +59,7 @@ export function installPresentationPlugin<Context, T extends PresentationPlugin<
 
 /** Optional feature plugins that can be installed unchanged on any presentation. */
 export interface PresentationPluginOptions {
-  readonly presentationPlugins?: readonly {
-    readonly symbol: symbol;
-    new (...args: never[]): PresentationPlugin;
-  }[];
+  readonly presentationPlugins?: readonly PluginImplementation<PresentationPlugin>[];
 }
 
 /** Install feature plugins after shared services, and release them in reverse registration order. */
@@ -70,7 +67,14 @@ export function installPresentationPlugins(
   container: Container,
   lifecycle: EditorLifecycleStack,
   options: PresentationPluginOptions,
+  views: readonly PluginImplementation<unknown>[],
 ): void {
-  for (const implementation of options.presentationPlugins ?? [])
-    installPresentationPlugin(container, implementation, undefined, lifecycle);
+  const implementations = options.presentationPlugins ?? [];
+  // All tokens must exist before either kind of extension contributes services.
+  registerPluginServices(container, [...implementations, ...views], 'presentation');
+  for (const implementation of implementations) {
+    const plugin = container.resolve<PresentationPlugin>(implementation.symbol);
+    lifecycle.add(() => plugin.dispose());
+    plugin.initialize(undefined);
+  }
 }

@@ -6,7 +6,6 @@ import { SheetKernel, type SheetCommitSnapshot, type SheetOwnerPublication } fro
 import { type SheetDataEngine } from '@searsuite/sear-domain-sheet';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { Platform } from '@searsuite/sear-foundation-platform';
 import { RenderEngine, SheetRenderEngine } from '@searsuite/sear-render-engine';
 import {
   EventEngine,
@@ -16,7 +15,7 @@ import {
 } from '@searsuite/sear-render-event-engine';
 import { SceneGraph } from '@searsuite/sear-render-node';
 import { type CellProperties } from '@searsuite/sear-render-registry';
-import { ScrollManager } from '@searsuite/sear-render-scroll';
+import { RenderInvalidationPlugin, ScrollManager } from '@searsuite/sear-render-scroll';
 import { SheetLifecycleCoordinator } from './SheetLifecycleCoordinator';
 import { SheetViewRuntime } from './SheetViewRuntime';
 import { type SheetPresentationContext } from './SheetPresentationContext';
@@ -24,11 +23,17 @@ import { type SheetPresentationContext } from './SheetPresentationContext';
 /** Owns the visual Sheet session attached to an independent transactional kernel. */
 @Injectable()
 export class SearCoreSheet implements SheetPresentationContext {
+  /** Token used by views to resolve the current Sheet presentation. */
   public static readonly symbol = Symbol.for('SearCoreSheet');
+  /** Provides cell and axis data to the current sheet. */
   public readonly dataEngine: SheetDataEngine;
+  /** Identifies the state owners installed for this sheet. */
   public readonly pluginManager: PluginManager;
+  /** Resolves sheet defaults and settings contributed by installed features. */
   public readonly configEngine: ConfigEngine;
+  /** Coordinates viewport painting and scrolling for this presentation. */
   public readonly renderEngine: SheetRenderEngine;
+  /** Maps host input to rendered cell targets and dispatches view events. */
   public readonly eventEngine: EventEngine<CellProperties>;
   readonly #kernel: SheetKernel;
   readonly #stage: SceneGraph<CellProperties>;
@@ -40,13 +45,14 @@ export class SearCoreSheet implements SheetPresentationContext {
   #started = false;
   #destroyed = false;
   #teardownToken: object | undefined;
+  /** Bind one sheet to its injected business services and presentation engines. */
   constructor(
     @Inject(SceneGraph.symbol) stage: SceneGraph<CellProperties>,
     @Inject(SheetKernel.symbol) kernel: SheetKernel,
     @Inject(RenderEngine.symbol) render: SheetRenderEngine,
     @Inject(EventEngine.symbol) events: EventEngine<CellProperties>,
     @Inject(SheetLifecycleCoordinator.symbol) lifecycle: SheetLifecycleCoordinator,
-    @Inject(Platform.symbol) platform: Platform,
+    @Inject(RenderInvalidationPlugin.symbol) invalidation: RenderInvalidationPlugin,
     @Inject(ViewExtensionRegistry.symbol) views: ViewExtensionRegistry<SearCoreSheet, CellProperties>,
   ) {
     this.#kernel = kernel;
@@ -60,7 +66,7 @@ export class SearCoreSheet implements SheetPresentationContext {
     this.eventEngine = events;
     for (const key of ['dataEngine', 'pluginManager', 'configEngine', 'renderEngine', 'eventEngine'])
       Object.defineProperty(this, key, { writable: false, configurable: false });
-    this.#view = new SheetViewRuntime(this, views, platform);
+    this.#view = new SheetViewRuntime(this, views, invalidation);
   }
   /** Connects commit-time presentation to the assembly-owned publication port. */
   public attachPublications(register: (listener: (commit: SheetOwnerPublication) => void) => () => void): void {
@@ -138,7 +144,6 @@ export class SearCoreSheet implements SheetPresentationContext {
     if (this.#started || this.#destroyed) return;
     if (!this.#initialized) this.initialize();
     this.#started = true;
-    this.#kernel.start();
     this.#view.start();
     this.#lifecycle.start({ core: this, refreshSheetBoundaries: () => this.refreshContentBoundary() });
   }
@@ -190,6 +195,7 @@ export class SearCoreSheet implements SheetPresentationContext {
   }
 
   #registerViewEvents(): void {
+    this.eventEngine.registerEventListenersToRenderContext();
     for (const eventName of this.eventEngine.eventRegistrar.registeredEvents) {
       this.eventEngine.registerEvent<EventWithOffsetAndTarget<CellProperties>>(eventName, (event) =>
         this.#view.dispatchInput(eventName, event),

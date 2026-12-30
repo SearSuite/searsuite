@@ -1,6 +1,6 @@
 import { commandLifecycleReceipt, type PublicCommandResult } from './CommandExecutionResult';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { Inject, Injectable } from '@searsuite/sear-foundation-di';
+import { ScopedRegistry, Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { CommandExecutionPhase } from '@searsuite/sear-foundation-common';
 import { warnIfSyntheticCommandDefinition } from '@searsuite/sear-assembly-plugin';
@@ -30,7 +30,7 @@ import { DocCommandDispatcher } from './DocCommandDispatcher';
  * events. The bus must be bound to an editor context before commands can run.
  */
 @Injectable()
-export class DocCommandBus {
+export class DocCommandBus extends ScopedRegistry {
   public static readonly symbol = Symbol.for('DocCommandBus');
   readonly #runtime: CommandBusRuntime<
     DocCommandDefinition<unknown, DocCommandResult>,
@@ -40,9 +40,11 @@ export class DocCommandBus {
   readonly #dispatcher = new DocCommandDispatcher();
   readonly #warn: (message: string, ...details: unknown[]) => void;
   #context: DocCommandContext | undefined;
+  #prepareResult: ((result: DocCommandResult) => void) | undefined;
 
   /** Creates the editor-local command bus. */
   constructor(@Inject(Platform.symbol) platform?: Platform) {
+    super();
     this.#warn = (message, ...details) => platform?.warn?.(message, ...details);
     this.#runtime = new CommandBusRuntime('DocCommandBus', this.#warn, this);
   }
@@ -79,11 +81,35 @@ export class DocCommandBus {
       return result as PublicCommandResult<DocCommandDefinitionResult<Definition>>;
     });
   }
+  /** Apply feature-specific transaction metadata to commands registered in this synchronous scope. */
+  public withResultContribution(prepare: (result: DocCommandResult) => void, register: () => void): void {
+    const previous = this.#prepareResult;
+    this.#prepareResult = prepare;
+    try {
+      register();
+    } finally {
+      this.#prepareResult = previous;
+    }
+  }
+
   public register<Definition extends DocCommandDefinition<unknown, DocCommandResult>>(
     definition: Definition,
     factory: DocCommandFactory<Definition>,
   ): () => void {
-    return this.#runtime.register(definition, factory as (input: unknown) => DocEditorCommand<DocCommandResult>);
+    const create = factory as (input: unknown) => DocEditorCommand<DocCommandResult>;
+    const prepare = this.#prepareResult;
+    if (!prepare) return this.recordRegistration(this.#runtime.register(definition, create));
+    return this.recordRegistration(this.#runtime.register(definition, (input) => {
+      const command = create(input);
+      return {
+        id: command.id,
+        execute(context) {
+          const result = command.execute(context);
+          prepare(result);
+          return result;
+        },
+      };
+    }));
   }
   public subscribe(listener: DocCommandListener): () => void {
     return this.#runtime.subscribe(listener);

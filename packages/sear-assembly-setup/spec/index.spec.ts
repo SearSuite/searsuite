@@ -1,3 +1,4 @@
+import * as pluginApi from '@searsuite/sear-assembly-plugin';
 import * as docApi from '@searsuite/sear-assembly-doc';
 import * as ownerApi0 from '@searsuite/sear-assembly-commands';
 import * as moduleExports from '../src/index';
@@ -8,9 +9,11 @@ describe('@searsuite/sear-assembly-setup public API', () => {
     expect('SheetEditorPlugin' in moduleExports).toBe(false);
     expect(moduleExports.registerDefaultDependencies).toBeDefined();
     expect(ownerApi0.SheetPlugin).toBeDefined();
-    expect(ownerApi0.registerSheetPluginCommands).toBeDefined();
-    expect(ownerApi0.registerSheetPluginObservations).toBeDefined();
-    expect(ownerApi0.registerSheetPluginSessionStates).toBeDefined();
+    expect(pluginApi.registerPluginContributions).toBeDefined();
+    expect(pluginApi.BusinessPlugin).toBeDefined();
+    expect(pluginApi.HistoryPlugin).toBeDefined();
+    expect(pluginApi.CollaborationPlugin).toBeDefined();
+    expect(docApi.DocHistoryPlugin).toBeDefined();
     expect(moduleExports.SessionStateRegistry).toBeDefined();
     expect(moduleExports.SessionStateRestorePhase).toBeDefined();
     expect(moduleExports.defineSessionState).toBeDefined();
@@ -19,9 +22,7 @@ describe('@searsuite/sear-assembly-setup public API', () => {
     expect(ownerApi0.SheetRuntimeCapability).toBeDefined();
     expect(ownerApi0.SheetRuntimeExtensionRegistry).toBeDefined();
     expect(docApi.DocPlugin).toBeDefined();
-    expect(docApi.registerDocPluginCommands).toBeDefined();
-    expect(docApi.registerDocPluginObservations).toBeDefined();
-    expect(docApi.registerDocPluginSessionStates).toBeDefined();
+    expect(pluginApi.assembleKernel).toBeDefined();
     expect(moduleExports.CaptureDocSessionStateCommand).toBeDefined();
     expect(moduleExports.ExportDocStateCommand).toBeDefined();
     expect(moduleExports.DocDocumentObservation).toBeDefined();

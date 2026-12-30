@@ -1,31 +1,14 @@
 import { EditorLifecycleErrorCode } from '@searsuite/sear-assembly-plugin';
 import { type Platform, PlatformEventName } from '@searsuite/sear-foundation-platform';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
-import { addDocPointerDragListeners, addDocSurfacePointerListeners } from '../src/doc/DocRootEventListeners';
+import { addDocSurfacePointerListeners } from '../src/doc/DocRootEventListeners';
 
 const { MouseDown, MouseMove, MouseUp, Click, DoubleClick, MouseLeave } = PlatformEventName;
 
-describe.each([
-  {
-    name: 'surface',
-    events: [MouseMove, MouseUp, Click, DoubleClick, MouseLeave],
-    attach: (platform: Platform) => addDocSurfacePointerListeners(platform, {}, jest.fn(), jest.fn()),
-  },
-  {
-    name: 'drag',
-    events: [MouseDown, MouseMove, MouseUp],
-    attach: (platform: Platform) =>
-      addDocPointerDragListeners(
-        platform,
-        {},
-        {
-          onStart: jest.fn(),
-          onMove: jest.fn(),
-          onEnd: jest.fn(),
-        },
-      ),
-  },
-])('Doc $name pointer listeners', ({ events, attach }) => {
+describe('Doc pointer listeners', () => {
+  const events = [MouseDown, MouseMove, MouseUp, Click, DoubleClick, MouseLeave];
+  const attach = (platform: Platform) => addDocSurfacePointerListeners(platform, {}, jest.fn(), jest.fn(), jest.fn());
+
   it('releases earlier listeners when a later subscription fails', () => {
     const platform = new NodePlatform();
     const released: string[] = [];

@@ -12,7 +12,8 @@ import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { docCursorToPoint, isCollapsed, compareCursor, normalizeSelection } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { RichTextCaretNode, type Node, type NodeProperties } from '@searsuite/sear-render-node';
-import { DocViewRuntimeCapability, type DocInteractionRuntime, type DocPointerInput } from '../../DocViewCapabilities';
+import { PointerPlugin, type PointerInput } from '@searsuite/sear-render-cursor';
+import { DocViewRuntimeCapability, type DocInteractionRuntime } from '../../DocViewCapabilities';
 import {
   DocView,
   type DocViewRuntime,
@@ -35,51 +36,54 @@ export class DocTextDragView extends DocView {
     this.#runtime = context.runtime;
     this.#interaction = context.runtime.extensions.get(DocViewRuntimeCapability.Interaction) ?? null;
   }
-  public start(): void {
-    if (!this.#runtime?.commands.has(BeginDocTextDragCommand)) return;
-    this.#unsubscribe =
-      this.#interaction?.subscribePointerDrag({
-        onStart: (pointer) => {
-          const runtime = this.#runtime!,
-            interaction = this.#interaction!;
-          if ((pointer.button ?? 0) !== 0 || pointer.shiftKey || (pointer.clickCount ?? 1) > 1) return;
-          const state = runtime.queries.run(ReadDocSelectionQuery, undefined);
-          const selection = state.selections.length === 1 ? getPrimaryDocTextRange(state) : undefined;
-          if (!selection) return;
-          if (isCollapsed(selection)) return;
-          const position = interaction.resolveCursorFromPointer(pointer),
-            { start, end } = normalizeSelection(selection);
-          if (compareCursor(position, start) < 0 || compareCursor(position, end) >= 0) return;
-          runtime.commands.run(BeginDocTextDragCommand, {
-            position, pointer: { x: pointer.viewX, y: pointer.viewY }, operation: pointer.altKey ? 'copy' : 'move',
-          });
-          if (!runtime.queries.run(ReadDocTextDragQuery, undefined).active) return;
-          this.#claim(pointer);
-          this.#disposePointer?.();
-          this.#disposePointer = runtime.input.drag.start({
-            owner: this.key.key,
-            onRelease: () => this.#cancel(),
-            onCancel: () => this.#cancel(),
-          });
-          runtime.input.text.refocus();
-        },
-        onMove: (pointer) => {
-          const runtime = this.#runtime;
-          if (!runtime || !runtime.queries.run(ReadDocTextDragQuery, undefined).active) return;
-          this.#claim(pointer);
+  public start({ container }: DocViewSetupContext): void {
+    const runtime = this.#runtime;
+    const interaction = this.#interaction;
+    if (!runtime || !interaction || runtime.events.engine.inputEnabled === false || !runtime.commands.has(BeginDocTextDragCommand)) return;
+    this.#unsubscribe = container.resolve<PointerPlugin>(PointerPlugin.symbol).registerInput({
+      key: this.key.key,
+      priority: 10,
+      kind: ['down', 'move', 'up'],
+      handle: (pointer) => {
+        if (pointer.kind === 'down') return this.#begin(runtime, interaction, pointer);
+        if (!runtime.queries.run(ReadDocTextDragQuery, undefined).active) return;
+        if (pointer.kind === 'move') {
           runtime.commands.run(UpdateDocTextDragCommand, {
-            target: this.#interaction!.resolveCursorFromPointer(pointer),
-            pointer: { x: pointer.viewX, y: pointer.viewY },
+            target: interaction.resolveCursorFromPointer(pointer),
+            pointer: pointer.position,
             operation: pointer.altKey ? 'copy' : 'move',
           });
-        },
-        onEnd: () => {
-          if (!this.#runtime?.queries.run(ReadDocTextDragQuery, undefined).active) return;
-          this.#runtime.commands.run(EndDocTextDragCommand, undefined);
+        } else {
+          runtime.commands.run(EndDocTextDragCommand, undefined);
           this.#release();
-        },
-      }) ?? null;
+        }
+        return true;
+      },
+    });
   }
+
+  #begin(runtime: DocViewRuntime, interaction: DocInteractionRuntime, pointer: PointerInput): boolean {
+    if ((pointer.button ?? 0) !== 0 || pointer.shiftKey || (pointer.clickCount ?? 1) > 1) return false;
+    const state = runtime.queries.run(ReadDocSelectionQuery, undefined);
+    const selection = state.selections.length === 1 ? getPrimaryDocTextRange(state) : undefined;
+    if (!selection || isCollapsed(selection)) return false;
+    const position = interaction.resolveCursorFromPointer(pointer);
+    const { start, end } = normalizeSelection(selection);
+    if (compareCursor(position, start) < 0 || compareCursor(position, end) >= 0) return false;
+    runtime.commands.run(BeginDocTextDragCommand, {
+      position, pointer: pointer.position, operation: pointer.altKey ? 'copy' : 'move',
+    });
+    if (!runtime.queries.run(ReadDocTextDragQuery, undefined).active) return false;
+    this.#disposePointer?.();
+    this.#disposePointer = runtime.input.drag.start({
+      owner: this.key.key,
+      onRelease: () => this.#cancel(),
+      onCancel: () => this.#cancel(),
+    });
+    runtime.input.text.refocus();
+    return true;
+  }
+
   public registerKeyboardHandlers({ bindings }: DocKeyboardHandlerRegistrationContext): void {
     bindings.registerKeyboardHandlers({
       onEscape: () => {
@@ -112,10 +116,6 @@ export class DocTextDragView extends DocView {
         depth: 10_025,
       }),
     ];
-  }
-  #claim(pointer: DocPointerInput): void {
-    pointer.preventDefault();
-    pointer.stopImmediatePropagation?.();
   }
   #release(): void {
     const dispose = this.#disposePointer;

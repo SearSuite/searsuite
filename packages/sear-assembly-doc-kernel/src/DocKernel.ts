@@ -15,6 +15,7 @@ import {
   SearPipelineStepExecutorNotFoundError,
   adoptCommittedPluginState,
   clonePluginStateForStaging,
+  notifyTransactionPlugins,
   runOutsideCommandExecution,
   snapshotPluginPublication,
   warnIfOutsideCommandExecution,
@@ -216,7 +217,6 @@ export class DocKernel {
     warnIfOutsideCommandExecution('DocKernel.executePipeline', this.#warn);
     pipeline.emitStart();
     const batch = this.#kernel.begin(),
-      transactions: Transaction[] = [],
       projections = new Set<PluginKey>(),
       postCommit: Array<() => void> = [],
       rollback: Array<() => void> = [];
@@ -225,7 +225,6 @@ export class DocKernel {
         if (step.transaction) {
           assertWrite();
           batch.stage(step.transaction);
-          transactions.push(step.transaction);
         }
       },
       invalidateProjection: (step) => {
@@ -261,12 +260,11 @@ export class DocKernel {
         executor.execute(context, step);
         pipeline.emitStepComplete(step);
       }
-      if (transactions.length || projections.size)
+      if (batch.hasChanges || projections.size)
         publication = this.#kernel.commit(
           batch,
           Object.freeze({
             projections: Object.freeze([...projections]),
-            transactions: Object.freeze([...transactions]),
           }),
         );
     } catch (error) {
@@ -288,15 +286,9 @@ export class DocKernel {
           this.#warn('Doc post-commit action failed.', error);
         }
       }
-      const batchTransactions = Object.freeze(transactions);
-      for (const transaction of transactions)
-        this.pluginManager.forEach((plugin) => {
-          try {
-            plugin.onTransactionCommitted?.(transaction, batchTransactions);
-          } catch (error) {
-            this.#warn('Doc transaction listener failed.', error);
-          }
-        });
+      notifyTransactionPlugins(this.pluginManager, publication?.transactions ?? [], (error) =>
+        this.#warn('Doc transaction listener failed.', error),
+      );
     } finally {
       if (publication) this.#kernel.notify(publication);
     }

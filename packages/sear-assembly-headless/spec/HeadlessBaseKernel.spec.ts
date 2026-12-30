@@ -29,6 +29,10 @@ import {
   SetBaseOptionCommand,
   SetBaseLinkCommand,
   CaptureBaseSessionStateCommand,
+  BaseHistoryStatusObservation,
+  ReadBaseHistoryStatusQuery,
+  UndoBaseCommand,
+  RedoBaseCommand,
   type BaseChangesEvent,
 } from '@searsuite/sear-assembly-base';
 import {
@@ -75,7 +79,9 @@ test('input, query reads and publications are detached from committed data', () 
   stop();
   editor.commands.run(SetBaseValueCommand, { ...cell, value: null });
   expect(listener).toHaveBeenCalledTimes(2);
-  expect(editor.commands.run(CaptureBaseSessionStateCommand, undefined).result).toEqual({});
+  expect(editor.commands.run(CaptureBaseSessionStateCommand, undefined).result).toEqual({
+    'base.history': { undoStack: [expect.any(Array), expect.any(Array)], redoStack: [] },
+  });
   editor.destroy();
   editor.destroy();
   expect(() => editor.commands.run(SetBaseValueCommand, { ...cell, value: 'Late' })).toThrow();
@@ -219,6 +225,57 @@ test('initialization errors release installed owners and reject duplicate regist
     }),
   ).toThrow('startup');
   expect(disposed).toHaveBeenCalledTimes(1);
+});
+
+test('a nested BaseBook command cannot borrow the suspended book’s commit authority', () => {
+  const edit = defineCommand<'base', void, void>('test.base.nestedEdit');
+  let writeFirst: (() => void) | undefined;
+  let runSecond: () => void;
+  @Injectable()
+  class NestedEdit extends BasePlugin<null> {
+    public static readonly symbol = Symbol.for('test.base.nestedEdit');
+    public constructor() {
+      super({ key: new PluginKey('NestedEdit'), state: null });
+    }
+    public configure({ runtime, container }: BasePluginRuntimeContext) {
+      const document = container.resolve<BaseDocumentPlugin>(BaseDocumentPlugin.symbol);
+      const write = () => runtime.commit(
+        createTransaction(document.key, [createBaseValueOTOperation('t', 'r', 'title', 'Draft', 'Committed')]),
+      );
+      if (!writeFirst) {
+        writeFirst = write;
+        runtime.commands.register(edit, () => {
+          runSecond();
+          write();
+        });
+      } else {
+        runtime.commands.register(edit, () => {
+          expect(writeFirst).toThrow(/command/);
+          write();
+        });
+      }
+    }
+    public apply() {
+      return null;
+    }
+  }
+  const open = () => createHeadlessBaseBookEditor({ documentState: fixture(), plugins: [NestedEdit] });
+  const first = open();
+  const second = open();
+  runSecond = () => second.commands.run(edit, undefined);
+  try {
+    first.commands.run(edit, undefined);
+    for (const book of [first, second]) {
+      const title = () => book.queries.run(ReadBaseDocumentQuery, undefined).tables['t'].records['r'].values['title'];
+      expect(title()).toBe('Committed');
+      book.commands.run(UndoBaseCommand, undefined);
+      expect(title()).toBe('Draft');
+    }
+    expect(writeFirst).toThrow(/command/);
+  } finally {
+    second.destroy();
+    first.destroy();
+  }
 });
 
 test('a rejected remote batch never leaks into another owner or publishes staged state', () => {
@@ -381,4 +438,57 @@ test('a nested navigation command cannot replay stale state to other observers',
   Object.assign(copy.tables[0], { name: 'mutated' });
   expect(book.queries.run(ReadBaseNavigationQuery, undefined).tables[0].name).toBe('Tasks');
   book.destroy();
+});
+
+test('Base replays committed OT by stable owner across a session remount without undoing remote cells', () => {
+  const channel = createTestChannel('base.document');
+  const editor = createHeadlessBaseBookEditor({ documentState: fixture(), collaboration: channel });
+  const events: BaseChangesEvent[] = [];
+  const status = jest.fn();
+  editor.observations.subscribe(BaseHistoryStatusObservation, status);
+  editor.observations.subscribe(BaseChangesObservation, (event) => events.push(event));
+  expect(status).toHaveBeenCalledWith({ canUndo: false, canRedo: false });
+  expect(editor.commands.run(UndoBaseCommand, undefined).result).toBe(false);
+  editor.commands.run(SetBaseValueCommand, { ...cell, value: 'Edited' });
+  expect(status).toHaveBeenLastCalledWith({ canUndo: true, canRedo: false });
+  channel.receive([createBaseValueOTOperation('t', 'r', 'count', null, 13)]);
+  expect(editor.commands.run(UndoBaseCommand, undefined).result).toBe(true);
+  expect(events.map((event) => event.origin)).toEqual([
+    TransactionOrigin.Local, TransactionOrigin.Remote, TransactionOrigin.History,
+  ]);
+  expect(channel.submitLocal).toHaveBeenCalledTimes(2);
+  expect(status).toHaveBeenLastCalledWith({ canUndo: false, canRedo: true });
+  const documentState = editor.queries.run(ReadBaseDocumentQuery, undefined);
+  expect(documentState.tables['t'].records['r'].values).toEqual({ title: 'Draft', count: 13 });
+  const sessionState = editor.commands.run(CaptureBaseSessionStateCommand, undefined).result;
+  editor.destroy();
+
+  const restored = createHeadlessBaseBookEditor({ documentState, sessionState });
+  expect(restored.queries.run(ReadBaseHistoryStatusQuery, undefined)).toEqual({ canUndo: false, canRedo: true });
+  expect(restored.commands.run(RedoBaseCommand, undefined).result).toBe(true);
+  expect(restored.queries.run(ReadBaseDocumentQuery, undefined).tables['t'].records['r'].values).toEqual({
+    title: 'Edited', count: 13,
+  });
+  restored.commands.run(UndoBaseCommand, undefined);
+  restored.commands.run(SetBaseValueCommand, { ...cell, value: 'Branch' });
+  expect(restored.commands.run(RedoBaseCommand, undefined).result).toBe(false);
+  restored.destroy();
+});
+
+test('a rejected replay leaves the Base history stacks and publications untouched', () => {
+  const editor = createHeadlessBaseBookEditor({ documentState: fixture() });
+  editor.commands.run(SetBaseValueCommand, { ...cell, value: 'Other' });
+  const sessionState = editor.commands.run(CaptureBaseSessionStateCommand, undefined).result;
+  editor.destroy();
+  const stale = createHeadlessBaseBookEditor({ documentState: fixture(), sessionState });
+  const status = jest.fn();
+  const commits = jest.fn();
+  stale.observations.subscribe(BaseHistoryStatusObservation, status);
+  stale.observations.subscribe(BaseChangesObservation, commits);
+  expect(() => stale.commands.run(UndoBaseCommand, undefined)).toThrow();
+  expect(stale.queries.run(ReadBaseHistoryStatusQuery, undefined)).toEqual({ canUndo: true, canRedo: false });
+  expect(stale.commands.run(CaptureBaseSessionStateCommand, undefined).result).toEqual(sessionState);
+  expect(status).toHaveBeenCalledTimes(1);
+  expect(commits).not.toHaveBeenCalled();
+  stale.destroy();
 });

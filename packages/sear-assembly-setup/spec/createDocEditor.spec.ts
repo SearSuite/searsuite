@@ -1,5 +1,5 @@
 import { DocInputBindingRegistry } from '../src/doc/DocInputBindingRegistry';
-import { createUpdateCellOTOperation } from '@searsuite/sear-domain-ot';
+import { createUpdateCellOTOperation, RichDocOTActionName } from '@searsuite/sear-domain-ot';
 import { ReadSheetCellBorderQuery, SheetBorderLineStyle, SheetBorderPreset } from '@searsuite/sear-plugin-cell-border';
 import { getPrimaryDocSelection, isDocTableSelection, DocTableSelectionMode } from '@searsuite/sear-domain-doc';
 import { resolveDocTableSelectionRange } from '@searsuite/sear-assembly-doc';
@@ -10,7 +10,7 @@ import { ReadSheetCellDataQuery } from '@searsuite/sear-domain-sheet';
 import { SheetCommitObservation } from '@searsuite/sear-assembly-sheet-kernel';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand } from '@searsuite/sear-plugin-resize';
 import type { InlineStyleState } from '@searsuite/sear-domain-doc';
-import { CursorEngine, CursorPlugin, CursorToken, DragPlugin, PointerPlugin } from '@searsuite/sear-render-cursor';
+import { CursorEngine, CursorPlugin, CursorToken, DragPlugin, PointerPlugin, type PointerInput } from '@searsuite/sear-render-cursor';
 import { DocSheetTableBlockNode } from '../src/doc/runtimePlugin/table/DocSheetTableBlockNode';
 import {
   CommandExecutionPhase,
@@ -41,7 +41,7 @@ import {
   DocRuntimeCapability,
   DocSelectionObservation,
   DocSelectionSessionStateDefinition,
-  HistoryPlugin,
+  DocHistoryPlugin,
   ReadDocBlockInteractionQuery,
   InsertDocTableCommand,
   InsertDocTextCommand,
@@ -78,6 +78,7 @@ import {
 import { DocKernel, ReadDocCommittedStateQuery, ReadDocDocumentQuery, ReadDocSelectionQuery, ReadDocTextQuery } from '@searsuite/sear-assembly-doc-kernel';
 import {
   Pipeline,
+  type EditorCollaborationChannel,
   Plugin,
   PluginKey,
   PluginManager,
@@ -390,10 +391,6 @@ function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function noopPreventDefault(): void {
-  return void 0;
-}
-
 function isDocBlockNode(node: Node<RichTextRenderNodeProperties>): boolean {
   return node.properties.renderRole === 'block';
 }
@@ -468,6 +465,7 @@ function createDefaultDocAdapters(registerEnvironment?: (editorContainer: Contai
 function createRecordingDocEditor(input: {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly paragraphs: readonly string[];
+  readonly collaboration?: EditorCollaborationChannel;
   readonly contentRect?: Parameters<typeof createDocEditor>[0]['contentRect'];
   readonly document?: RichDocNode[];
   readonly renderContext?: RecordingDocRenderContext;
@@ -484,6 +482,7 @@ function createRecordingDocEditor(input: {
     viewport: input.viewport,
     ...(input.contentRect ? { contentRect: input.contentRect } : {}),
     documentState: { document: input.document ?? createRichDocument(...input.paragraphs) },
+    ...(input.collaboration ? { collaboration: input.collaboration } : {}),
     ...(input.plugins ? { plugins: input.plugins } : {}),
     ...(input.viewExtensions ? { viewExtensions: input.viewExtensions } : {}),
     ...(input.incrementalRenderPolicyLimits
@@ -519,6 +518,42 @@ function setCollapsedDocSelection(commands: DocCommandBus, index: number, offset
 }
 
 describe('createDocEditor', () => {
+  it('keeps remote text through keyboard undo and redo and paints the rebased Doc', () => {
+    const detach = jest.fn();
+    const attach = jest.fn<() => void, Parameters<EditorCollaborationChannel['attachRemoteApplier']>>(() => detach);
+    const submit = jest.fn();
+    const { editor, renderContext } = createRecordingDocEditor({
+      viewport: { width: 320, height: 160 },
+      paragraphs: ['abc'],
+      collaboration: { registerContributor: jest.fn(), attachRemoteApplier: attach, submitLocal: submit },
+    });
+    try {
+      const keyboard = container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol);
+      const input = container.resolve<HeadlessTextInput>(TextInput.symbol);
+      setCollapsedDocSelection(editor.commands, 0, 3);
+      input.dispatchText({ kind: TextInputKind.Text, text: 'd' });
+      expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('abcd');
+      const remote = { p: [0, 0, 0], [RichDocOTActionName.StringInsert]: 'X' };
+      attach.mock.calls[0]![0]({
+        ownerId: 'doc.input',
+        operations: [remote],
+        serverRevision: 1,
+      });
+      expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Xabcd');
+      expect(submit).toHaveBeenCalledTimes(1);
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
+      expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Xabc');
+      keyboard.dispatch({ key: 'y', ctrlKey: true });
+      expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Xabcd');
+      expect(submit).toHaveBeenCalledTimes(3);
+      editor.commands.run(RenderDocViewportCommand, undefined);
+      expect(renderContext.calls.some((call) => call.name === 'fillText' && call.args[0] === 'Xabcd')).toBe(true);
+    } finally {
+      editor.destroy();
+    }
+    expect(detach).toHaveBeenCalledTimes(1);
+  });
+
   it('commits document edits synchronously and paints all requests in one scheduled frame', () => {
     const { editor, renderContext } = createRecordingDocEditor({ viewport: { width: 320, height: 160 }, paragraphs: ['abc'] });
     const platform = container.resolve<Platform>(Platform.symbol);
@@ -2510,20 +2545,36 @@ describe('createDocEditor', () => {
     editor.destroy();
   });
 
-  it('routes registered document pointer events to DocPlugin handlers through EventEngine', () => {
+  it('normalizes Doc pointer events once and lets an injected feature claim them before selection', () => {
+    const input = new EventTarget();
+    const attached = jest.spyOn(input, 'addEventListener');
     const eventContext = new EventfulDocRenderContext();
-    const onMouseDown = jest.fn();
+    const probe = new PluginKey('PointerProbeView');
+    const handle = jest.fn((_input: PointerInput) => true);
+    const hit = jest.fn(() => 'probe');
 
     @Injectable()
     class PointerProbeView extends DocView {
       public static readonly symbol = Symbol.for('PointerProbeView');
+      #stopTarget?: () => void;
+      #stopInput?: () => void;
 
       public constructor() {
-        super(new PluginKey('PointerProbeView'));
+        super(probe);
       }
 
-      public onMouseDown(core: SearCoreDoc, event: unknown): void {
-        onMouseDown(core, event);
+      public start({ container }: DocViewSetupContext): void {
+        const pointer = container.resolve<PointerPlugin>(PointerPlugin.symbol);
+        const key = this.key.key;
+        this.#stopTarget = pointer.register({ key, priority: 300, hit });
+        this.#stopInput = pointer.registerInput({
+          key, priority: 300, kind: ['down', 'move', 'up', 'click', 'dblclick', 'leave'], handle,
+        });
+      }
+
+      public destroyView(): void {
+        this.#stopInput?.();
+        this.#stopTarget?.();
       }
     }
 
@@ -2531,34 +2582,44 @@ describe('createDocEditor', () => {
       viewport: { width: 320, height: 180 },
       documentState: { document: createRichDocument('Alpha') },
       adapters: {
-        platform: HeadlessPlatform,
-        createRenderContext() {
-          return eventContext;
-        },
+        ...createDefaultDocAdapters((value) => { container = value; }),
+        platform: createDocPointerPlatform(input, { x: 57, y: 91 }),
+        createRenderContext: () => eventContext,
         eventRegistrar: MouseDownDocEventRegistrar,
-        textInput: HeadlessTextInput,
-        keyboardRouter: HeadlessKeyboardRouter,
-        pointerCapture: HeadlessPointerCapture,
-        registerEnvironment(editorContainer: Container) {
-          container = editorContainer;
-          editorContainer.registerInstance(WebKeyboardRouter.eventTargetSymbol, new EventTarget());
-        },
       },
       viewExtensions: [PointerProbeView],
     });
 
-    eventContext.listeners.get('mousedown')?.(new MouseEvent('mousedown') as EventWithOffset);
-
-    expect(onMouseDown).toHaveBeenCalledTimes(1);
-    expect(onMouseDown.mock.calls[0]?.[0]).toBe(container.resolve<SearCoreDoc>(SearCoreDoc.symbol));
-    expect(onMouseDown.mock.calls[0]?.[1]).toEqual(
-      expect.objectContaining({
-        origin: expect.any(MouseEvent),
-        target: null,
-      }),
-    );
-
-    editor.destroy();
+    const pointer = container.resolve<PointerPlugin>(PointerPlugin.symbol);
+    const press = () => input.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: 64, clientY: 100, detail: 2, altKey: true, shiftKey: true, cancelable: true,
+    }));
+    try {
+      expect(eventContext.listeners.size).toBe(0);
+      for (const name of ['mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'mouseleave']) {
+        expect(attached.mock.calls.filter(([type]) => type === name)).toHaveLength(1);
+      }
+      const before = editor.queries.run(ReadDocSelectionQuery, undefined);
+      expect(press()).toBe(false);
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(before);
+      expect(handle).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'down', position: { x: 7, y: 9 }, clickCount: 2, shiftKey: true, altKey: true }),
+        { key: probe.key, value: 'probe' },
+      );
+      hit.mockClear();
+      input.dispatchEvent(new MouseEvent('mousemove', { clientX: 70, clientY: 110 }));
+      expect(hit).toHaveBeenCalledTimes(1);
+      expect(pointer.position).toEqual({ x: 13, y: 19 });
+      for (const name of ['mouseup', 'click', 'dblclick', 'mouseleave']) input.dispatchEvent(new MouseEvent(name));
+      expect(handle.mock.calls.map(([pointer]) => pointer.kind)).toEqual([
+        'down', 'move', 'up', 'click', 'dblclick', 'leave',
+      ]);
+      expect(pointer.position).toBeUndefined();
+    } finally {
+      editor.destroy();
+    }
+    expect(press()).toBe(true);
+    expect(handle).toHaveBeenCalledTimes(6);
   });
 
   it('refreshes standalone document content nodes for the visible SceneGraph slice', () => {
@@ -3607,9 +3668,8 @@ describe('createDocEditor', () => {
 
     editor.commands.run(ScrollDocViewportToCommand, { x: 0, y: 14 });
     const cursor = interaction.resolveCursorFromPointer({
-      viewX: 6,
-      viewY: 8,
-      preventDefault: noopPreventDefault,
+      kind: 'down',
+      position: { x: 6, y: 8 },
     });
     expect(cursor).toEqual({ path: [0, 0], offset: 26 });
 
@@ -3962,8 +4022,14 @@ describe('createDocEditor', () => {
           layers: [],
         });
       }
-      public onMouseDown(): void {
-        onMouseDown();
+      #release?: () => void;
+      public start({ container }: DocViewSetupContext): void {
+        this.#release = container.resolve<PointerPlugin>(PointerPlugin.symbol).registerInput({
+          key: this.key.key, priority: 400, kind: 'down', handle: onMouseDown,
+        });
+      }
+      public destroyView(): void {
+        this.#release?.();
       }
       public registerCommands(commands: DocCommandBus): void {
         commands.register(RemoveRemovablePluginCommand, () => ({
@@ -3983,7 +4049,7 @@ describe('createDocEditor', () => {
       }
     }
 
-    const eventContext = new EventfulDocRenderContext();
+    const input = new EventTarget();
     const editor = createDocEditor({
       viewport: { width: 320, height: 180 },
       defaultPlugins: false,
@@ -3991,10 +4057,8 @@ describe('createDocEditor', () => {
       plugins: [RemovablePlugin],
       viewExtensions: [RemovableView],
       adapters: {
-        platform: HeadlessPlatform,
-        createRenderContext() {
-          return eventContext;
-        },
+        platform: createDocPointerPlatform(input),
+        createRenderContext: () => new RecordingDocRenderContext(),
         eventRegistrar: MouseDownDocEventRegistrar,
         textInput: HeadlessTextInput,
         keyboardRouter: HeadlessKeyboardRouter,
@@ -4015,8 +4079,11 @@ describe('createDocEditor', () => {
     expect(() => container.resolve<DocKernel>(DocKernel.symbol).unregisterPlugin(pluginKey)).toThrow(
       'editor.commands.run',
     );
+    input.dispatchEvent(new MouseEvent('mousedown'));
+    expect(onMouseDown).toHaveBeenCalledTimes(1);
+    onMouseDown.mockClear();
     editor.commands.run(RemoveRemovablePluginCommand, void 0);
-    eventContext.listeners.get('mousedown')?.(new MouseEvent('mousedown') as EventWithOffset);
+    input.dispatchEvent(new MouseEvent('mousedown'));
 
     expect(container.resolve<DocKernel>(DocKernel.symbol).getOwnerState(pluginKey)).toBe(void 0);
     expect(sceneGraph.childKeys).not.toContain(`${pluginKey.key}:overlay`);
@@ -4407,7 +4474,7 @@ describe('createDocEditor', () => {
   it('rejects retained Doc input state writes outside the owning command bus', () => {
     let input: DocEditingStatePlugin | null = null;
     let cursor: DocCursorManager | null = null;
-    let history: HistoryPlugin | null = null;
+    let history: DocHistoryPlugin | null = null;
     const retainedHistorySession = new SessionStateRegistry();
     @Injectable()
     class RetainedInputView extends DocView {
@@ -4418,7 +4485,7 @@ describe('createDocEditor', () => {
       public configure(context: DocViewSetupContext): void {
         input = context.container.resolve<DocEditingStatePlugin>(DocEditingStatePlugin.symbol);
         cursor = context.container.resolve<DocCursorManager>(DocCursorManager.symbol);
-        history = context.container.resolve<HistoryPlugin>(HistoryPlugin.symbol);
+        history = context.container.resolve<DocHistoryPlugin>(DocHistoryPlugin.symbol);
         history.registerSessionState(retainedHistorySession);
       }
     }

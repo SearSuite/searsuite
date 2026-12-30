@@ -23,18 +23,11 @@
   "dependencies": {
     "@searsuite/sear-assembly-board": "workspace:*",
     "@searsuite/sear-assembly-commands": "workspace:*",
-    "@searsuite/sear-assembly-config": "workspace:*",
     "@searsuite/sear-assembly-editor-kernel": "workspace:*",
     "@searsuite/sear-assembly-plugin": "workspace:*",
     "@searsuite/sear-domain-board": "workspace:*",
-    "@searsuite/sear-domain-ot": "workspace:*",
-    "@searsuite/sear-domain-state": "workspace:*",
-    "@searsuite/sear-domain-transaction": "workspace:*",
-    "@searsuite/sear-foundation-common": "workspace:*",
     "@searsuite/sear-foundation-di": "workspace:*",
-    "@searsuite/sear-foundation-error": "workspace:*",
-    "@searsuite/sear-foundation-platform": "workspace:*",
-    "@searsuite/sear-foundation-subscription": "workspace:*"
+    "@searsuite/sear-foundation-platform": "workspace:*"
   },
   "exports": {
     ".": {

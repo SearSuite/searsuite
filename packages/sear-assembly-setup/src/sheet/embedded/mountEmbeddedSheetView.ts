@@ -1,10 +1,11 @@
+import { assembleViews } from '../../ViewAssembly';
 import { SheetCellEditScope } from '@searsuite/sear-render';
 import { NavigateSheetTabCommand, SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
-import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, SheetCommandEffectRegistry, type SheetCommandBus, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
+import { SheetCommandEffectRegistry, type SheetCommandBus, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { defaultSheetConfig } from '@searsuite/sear-assembly-config';
-import { EditorLifecycleStack, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
+import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { createEmbeddedSheetKernel, type EmbeddedSheetState, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
 import { readSheetRowSizes, readSheetColumnSizes } from '@searsuite/sear-domain-sheet';
@@ -73,7 +74,7 @@ import { registerSheetGridViews } from '../runtimePlugin/render/registerSheetVie
 import { EmbeddedSheetPointerCapture } from './EmbeddedSheetPointerCapture';
 import { ScopedCursorEngine } from '@searsuite/sear-render-cursor';
 import { DefaultEmbeddedSheetPlugins, DefaultEmbeddedSheetViews, type EmbeddedSheetViewImplementation, type EmbeddedSheetView } from './EmbeddedSheetViewExtensions';
-import { sealSheetViewWrites } from '../sealSheetViewWrites';
+import { sealViewWrites } from '../../sealViewWrites';
 import { mountEmbeddedSheetSelection } from './mountEmbeddedSheetSelection';
 import { defineSheetCommand, LocalActionCommand } from '@searsuite/sear-assembly-commands';
 import { registerSheetScrollCommands } from '../SheetViewportCommands';
@@ -81,17 +82,29 @@ import { CancelCutRangeCommand, SheetClipboardCutSession } from '@searsuite/sear
 import { createSheetClipboardActions } from '../runtimePlugin/clipboard/SheetClipboardActions';
 import { createSheetTextClipboardHandlers } from '../runtimePlugin/clipboard/createSheetTextClipboardHandlers';
 
+/** Services a parent editor provides to a retained embedded Sheet presentation. */
 export interface EmbeddedSheetHost {
+  /** Borrow the parent context for rendering the embedded grid. */
   readonly renderContext: RenderContext;
+  /** Optional projection of the host's selection into Sheet coordinates. */
   readonly selectionProjection?: SheetSelectionProjection;
+  /** Install host-specific commands on the child Sheet bus. */
   readonly registerCommands?: (commands: SheetCommandBus) => void;
+  /** Text shaping service shared with the surrounding document. */
   readonly textShaper: TextShaper;
+  /** Host platform used to schedule work and resolve input services. */
   readonly platform: Platform;
+  /** Request a host repaint for transient selection or gesture changes. */
   readonly requestInteractionRender: () => void;
+  /** Request a host refresh after the child content changes. */
   readonly requestContentRender: () => void;
+  /** Host cursor owner to receive the child surface's scoped cursor claims. */
   readonly cursorPlugin?: CursorPlugin | undefined;
+  /** Host drag service through which the child can capture a gesture. */
   readonly dragPlugin?: DragPlugin | undefined;
+  /** Additional business contributions for this embedded grid. */
   readonly plugins?: readonly EmbeddedSheetPluginContribution[] | undefined;
+  /** Additional view implementations mounted in the child's own container. */
   readonly viewExtensions?: readonly EmbeddedSheetViewImplementation[] | undefined;
 }
 
@@ -278,19 +291,13 @@ function assembleEmbeddedSheetView(
   container.registerInstance(ScrollManager.symbol, editorViewport);
   container.register(CoordinateEngine.symbol, CoordinateEngine, Scope.Singleton);
   const views = new ViewExtensionRegistry<SheetPresentationContext, CellProperties>();
-  container.registerInstance(ViewExtensionRegistry.symbol, views);
-  lifecycle.add(() => views.destroy());
-  views.register(container.resolve<CoordinateEngine>(CoordinateEngine.symbol));
-  const implementations = host.viewExtensions ?? DefaultEmbeddedSheetViews;
-  for (const implementation of implementations) {
-    container.register(implementation.symbol, implementation, Scope.Singleton);
-    implementation.registerServices?.({ container });
-  }
-  for (const implementation of implementations) views.register(container.resolve(implementation.symbol));
+  container.registerBorrowedInstance(ViewExtensionRegistry.symbol, views);
+  const assembly = assembleViews<EmbeddedSheetView, void, void>(
+    container, lifecycle, {}, views, host.viewExtensions ?? DefaultEmbeddedSheetViews, undefined,
+    () => views.register(container.resolve<CoordinateEngine>(CoordinateEngine.symbol)),
+  );
   host.registerCommands?.(commands);
-  registerSheetPluginCommands(views.getAll(), commands);
-  registerSheetPluginQueries(views.getAll(), queries);
-  registerSheetPluginObservations(views.getAll(), observations);
+  assembly.configure(undefined, { commands, queries, observations });
   const owner = container.resolve<SheetCellEditorPlugin>(SheetCellEditorPlugin.symbol);
   const editingView = new SheetCellEditorView(owner, {
     platform: host.platform,
@@ -390,10 +397,9 @@ function assembleEmbeddedSheetView(
   });
   views.forEach((view) => view.initializeView?.(editorRuntime));
   const assertWrite = business.seal();
-  sealSheetContributionWrites(views, assertWrite);
   sealPresentation(assertWrite);
   sealCellExtensionWrites(visuals, assertWrite);
-  sealSheetViewWrites(views, assertWrite);
+  sealViewWrites(views, assertWrite);
   selectionView.enforceRuntimeWriteBoundary(assertWrite);
   editorViewport.enforceCommandBoundary(commands.isExecuting.bind(commands));
 

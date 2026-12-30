@@ -1,3 +1,4 @@
+import { ScopedRegistry } from '@searsuite/sear-foundation-di';
 import { RuntimeCapabilityError, RuntimeCapabilityErrorCode } from './RuntimeCapabilityError';
 
 /** Typed token used to publish an editor-owned runtime service to plugins and hosts. */
@@ -58,7 +59,7 @@ export function createRuntimeCapabilityReader(
 }
 
 /** Editor-local registry shared by Sheet, Doc and Workbook assemblies. */
-export class RuntimeCapabilityRegistry implements RuntimeCapabilityReader {
+export class RuntimeCapabilityRegistry extends ScopedRegistry implements RuntimeCapabilityReader {
   readonly #owner: string;
 
   readonly #entries = new Map<symbol, { capability: RuntimeCapability<unknown>; value: unknown }>();
@@ -66,6 +67,7 @@ export class RuntimeCapabilityRegistry implements RuntimeCapabilityReader {
   #assertWrite: (() => void) | null = null;
 
   public constructor(owner: string = 'editor runtime') {
+    super();
     this.#owner = owner;
   }
 
@@ -94,12 +96,12 @@ export class RuntimeCapabilityRegistry implements RuntimeCapabilityReader {
     this.#entries.set(capability.symbol, { capability, value });
     let disposed = false;
     const registry = this;
-    return function unregisterRuntimeCapability(): void {
+    return this.recordRegistration(function unregisterRuntimeCapability(): void {
       registry.#assertWrite?.();
       if (disposed) return;
       disposed = true;
       registry.#entries.delete(capability.symbol);
-    };
+    });
   }
 
   public get<T>(capability: RuntimeCapability<T>): T | undefined {

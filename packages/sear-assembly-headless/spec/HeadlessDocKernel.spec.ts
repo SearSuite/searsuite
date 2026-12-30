@@ -13,6 +13,7 @@ import {
   InsertDocTableRowsAboveCommand, InsertDocTableRowsBelowCommand, DeleteDocTableRowsCommand,
   InsertDocTableColumnsLeftCommand, InsertDocTableColumnsRightCommand, DeleteDocTableColumnsCommand,
   DocCompositionObservation,
+  DocHistoryStatusObservation,
   DocTableSheetAdapterPlugin,
   ReadDocCompositionQuery,
   ReadDocHistoryStatusQuery,
@@ -60,10 +61,11 @@ import {
   type TableCellSchema,
   type TableSchema,
 } from '@searsuite/sear-domain-doc';
-import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
+import { createTransaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin, type Transaction } from '@searsuite/sear-domain-transaction';
 import { Injectable, type Container } from '@searsuite/sear-foundation-di';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
 import { createHeadlessDocEditor, createHeadlessEditor } from '../src';
+import { createTestChannel } from './createTestChannel';
 import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
 import { UndoSheetCommand, RedoSheetCommand } from '@searsuite/sear-plugin-history';
@@ -881,4 +883,139 @@ test('runs a block-specific contributed command through its owning plugin withou
   } finally {
     editor.destroy();
   }
+});
+
+test('Doc sends the original edit before a synchronous undo from history observation', () => {
+  const channel = createTestChannel('doc.input');
+  const peerChannel = createTestChannel('doc.input');
+  const editor = createHeadlessDocEditor({ documentState: { document: documentOf('hello') }, collaboration: channel });
+  const peer = createHeadlessDocEditor({ documentState: { document: documentOf('hello') }, collaboration: peerChannel });
+  try {
+    const release = editor.observations.subscribe(DocHistoryStatusObservation, ({ canUndo }) => {
+      if (!canUndo) return;
+      release();
+      editor.commands.run(UndoDocCommand, undefined);
+    });
+    editor.commands.run(InsertDocTextCommand, { text: 'X' });
+    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('hello');
+    expect(channel.submitLocal.mock.calls).toEqual([
+      ['doc.input', [{ p: [0, 0, 0], si: 'X' }]],
+      ['doc.input', [{ p: [0, 0, 0], sd: 'X' }]],
+    ]);
+    for (const [owner, operations] of channel.submitLocal.mock.calls) peerChannel.receive(operations, owner);
+    expect(peer.queries.run(ReadDocTextQuery, undefined)).toBe('hello');
+    expect(peerChannel.submitLocal).not.toHaveBeenCalled();
+  } finally {
+    peer.destroy();
+    editor.destroy();
+  }
+});
+
+test('a retained Doc business plugin cannot resubmit an edit through a collaboration hook', () => {
+  const channel = createTestChannel('doc.input');
+  let bridge: ReturnType<DocPluginRuntimeContext['runtime']['plugins']['getAllPlugins']>[number] | undefined;
+  let committed: Transaction | undefined;
+  @Injectable()
+  class Probe extends DocPlugin<null> {
+    public static readonly symbol = Symbol('DocCollaborationProbe');
+    public readonly repaint = false;
+    public readonly reflow = false;
+    public constructor() { super({ key: new PluginKey('DocCollaborationProbe'), state: null }); }
+    public initialize({ runtime }: DocPluginRuntimeContext): void {
+      bridge = runtime.plugins.getAllPlugins().find((plugin) => plugin.key.key.startsWith('DocCollaboration$'));
+    }
+    public registerState() { return { key: this.key, state: null }; }
+    public apply(): null { return null; }
+    public override onTransactionCommitted(edit: Transaction): void {
+      committed = edit;
+      if (!edit.operations.length) return;
+      edit.operations[0]!.p[0] = 99;
+      edit.operations.length = 0;
+      edit.setMeta(TRANSACTION_ORIGIN_META_KEY, TransactionOrigin.Remote);
+    }
+  }
+  const editor = createHeadlessDocEditor({
+    documentState: { document: documentOf('hello') }, collaboration: channel, plugins: [Probe],
+  });
+  try {
+    const authority: boolean[] = [];
+    channel.submitLocal.mockImplementation(() => authority.push(editor.commands.isExecuting()));
+    editor.commands.run(InsertDocTextCommand, { text: 'X' });
+    expect(authority).toEqual([false]);
+    expect(channel.submitLocal).toHaveBeenCalledWith('doc.input', [{ p: [0, 0, 0], si: 'X' }]);
+    expect(bridge).toBeDefined();
+    expect(committed).toBeDefined();
+    bridge!.onTransactionCommitted?.(committed!);
+    expect(channel.submitLocal).toHaveBeenCalledTimes(1);
+    expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Xhello');
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('Doc collaboration is opt-in, rejects unknown owners and does not echo or undo remote input', () => {
+  const standalone = createHeadlessDocEditor({ documentState: { document: documentOf('hello') } });
+  expect(standalone.commands.has('doc.collaboration.receive')).toBe(false);
+  standalone.destroy();
+  const local = createTestChannel('doc.input');
+  const peer = createTestChannel('doc.input');
+  const editor = createHeadlessDocEditor({ documentState: { document: documentOf('hello') }, collaboration: local });
+  const other = createHeadlessDocEditor({ documentState: { document: documentOf('hello') }, collaboration: peer });
+  expect(local.registerContributor).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'doc.input' }));
+  expect(() => local.receive([], 'unknown')).toThrow(/owner/);
+  expect(() => local.receive([{ p: [] }])).toThrow();
+  expect(() => editor.commands.run(defineDocCommand<number>('doc.collaboration.receive'), 1)).toThrow(/pending/);
+  editor.commands.run(InsertDocTextCommand, { text: 'X' });
+  expect(local.submitLocal).toHaveBeenCalledTimes(1);
+  peer.receive(local.submitLocal.mock.calls[0][1]);
+  expect(other.queries.run(ReadDocTextQuery, undefined)).toBe('Xhello');
+  expect(peer.submitLocal).not.toHaveBeenCalled();
+  expect(other.queries.run(ReadDocHistoryStatusQuery, undefined)).toEqual({ canUndo: false, canRedo: false });
+  const cursor = { path: [0, 0], offset: 0 };
+  other.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: cursor, head: cursor }) });
+  other.commands.run(InsertDocTextCommand, { text: 'Y' });
+  local.receive(peer.submitLocal.mock.calls[0][1]);
+  expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('YXhello');
+  editor.commands.run(UndoDocCommand, undefined);
+  expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Yhello');
+  editor.commands.run(RedoDocCommand, undefined);
+  expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('YXhello');
+  expect(local.submitLocal).toHaveBeenCalledTimes(3);
+  editor.destroy();
+  other.destroy();
+  expect(() => local.receive([])).toThrow(/detached/);
+});
+
+test('Doc rebases stored selection offsets for undo, redo and remounted history after remote prefix edits', () => {
+  const channel = createTestChannel('doc.input');
+  const editor = createHeadlessDocEditor({ documentState: { document: documentOf('abc') }, collaboration: channel });
+  const place = (offset: number) => {
+    const point = { path: [0, 0], offset };
+    editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: point, head: point }) });
+  };
+  const selection = () => getPrimaryDocTextRange(editor.queries.run(ReadDocSelectionQuery, undefined))!.head;
+  place(3);
+  editor.commands.run(InsertDocTextCommand, { text: 'd' });
+  const prefix = { p: [0, 0, 0], si: 'X' };
+  channel.receive([prefix]);
+  place(1);
+  editor.commands.run(UndoDocCommand, undefined);
+  expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Xabc');
+  expect(selection()).toEqual({ path: [0, 0], offset: 4 });
+  editor.commands.run(RedoDocCommand, undefined);
+  expect(editor.queries.run(ReadDocTextQuery, undefined)).toBe('Xabcd');
+  expect(selection()).toEqual({ path: [0, 0], offset: 5 });
+  editor.commands.run(UndoDocCommand, undefined);
+  const nextPrefix = { ...prefix, si: 'Y' };
+  channel.receive([nextPrefix]);
+  const documentState = editor.queries.run(ReadDocDocumentQuery, undefined);
+  const sessionState = editor.commands.run(CaptureDocSessionStateCommand, undefined).sessionState;
+  editor.destroy();
+  const restored = createHeadlessDocEditor({ documentState, sessionState });
+  restored.commands.run(RedoDocCommand, undefined);
+  expect(restored.queries.run(ReadDocTextQuery, undefined)).toBe('YXabcd');
+  expect(getPrimaryDocTextRange(restored.queries.run(ReadDocSelectionQuery, undefined))!.head).toEqual({
+    path: [0, 0], offset: 6,
+  });
+  restored.destroy();
 });

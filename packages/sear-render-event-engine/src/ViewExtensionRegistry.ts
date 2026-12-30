@@ -6,7 +6,7 @@ import { type ViewExtension } from './ViewExtension';
 import { ViewExtensionRole } from './ViewExtension';
 import { type EventWithOffsetAndTarget } from './EventEngine';
 import { getViewHandlerName } from './EventNameUtils';
-import { assertSheetContributionWrite } from '@searsuite/sear-assembly-plugin';
+import { assertContributionWrite } from '@searsuite/sear-assembly-plugin';
 
 /** Editor-local presentation registrations, independent of state-owner registration. */
 @Injectable()
@@ -21,14 +21,14 @@ export class ViewExtensionRegistry<
 
   /** Registers one presentation and returns its owned disposer. */
   public register(extension: Extension): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (extension[ViewExtensionRole] !== true)
       throw new SearError('Presentation registration requires a view extension.');
     const key = extension.key.key;
     if (this.#extensions.has(key)) throw new SearError(`View extension ${key} is already registered.`);
     this.#extensions.set(key, extension);
     return () => {
-      assertSheetContributionWrite(this);
+      assertContributionWrite(this);
       if (this.#extensions.get(key) !== extension) return;
       this.unregister(extension.key);
     };
@@ -41,7 +41,7 @@ export class ViewExtensionRegistry<
 
   /** Removes one view together with its owned listeners and retained scene output. */
   public unregister(key: StateOwnerKey): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     const extension = this.#extensions.get(key.key);
     if (!extension) return;
     this.#extensions.delete(key.key);
@@ -87,7 +87,7 @@ export class ViewExtensionRegistry<
 
   /** Releases every presentation, including listeners and renderer registrations. */
   public destroy(): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     const extensions = [...this.#extensions.values()].reverse();
     this.#extensions.clear();
     const errors: unknown[] = [];

@@ -18,6 +18,7 @@ export class HeadlessTextInput extends TextInput {
     this.textHandlers?.onTextInput?.(event);
   }
 
+  /** Deliver a deletion request to the registered text input receiver. */
   public dispatchDelete(): void {
     this.textHandlers?.onDelete?.();
   }

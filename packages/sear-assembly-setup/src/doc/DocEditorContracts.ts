@@ -1,5 +1,5 @@
 import type { TextPresentationAdapters } from '../PresentationInfrastructure';
-import type { PresentationPluginOptions } from '@searsuite/sear-assembly-plugin';
+import type { PresentationPluginOptions, EditorCollaborationChannel } from '@searsuite/sear-assembly-plugin';
 import { type DocEditor } from '@searsuite/sear-assembly-commands';
 import { type DocConfig, type IncrementalRenderPolicyLimitsConfig } from '@searsuite/sear-assembly-config';
 import { type DocPlugin, type DocPluginImplementation } from '@searsuite/sear-assembly-doc';
@@ -60,6 +60,8 @@ export interface DocEditorConfiguration extends PresentationPluginOptions {
   documentState: DocDocumentState;
   /** Optional editor-local state restored during an in-memory remount. */
   sessionState?: DocSessionState;
+  /** Opt into OT synchronization with a host-owned resource channel. */
+  collaboration?: EditorCollaborationChannel;
   /** Raster scale used to initialize and resize the render context. */
   devicePixelRatio?: number;
   /** Default font size applied when measuring and rendering document text. */
@@ -87,6 +89,7 @@ export interface DocEditorConfiguration extends PresentationPluginOptions {
   plugins?: DocPluginImplementation<DocPlugin<unknown>>[];
   /** Presentation extensions selected independently of state plugins. */
   defaultViews?: readonly DocViewImplementation<DocView>[] | false;
+  /** Additional presentation features resolved alongside the selected default views. */
   viewExtensions?: readonly DocViewImplementation<DocView>[];
 }
 

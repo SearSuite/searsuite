@@ -4,6 +4,11 @@ import { ReadDocBlockInteractionQuery } from '@searsuite/sear-assembly-doc';
 import { createHeadlessBoardEditor, createHeadlessDocEditor } from '../src';
 import {
   AddBoardNodeCommand,
+  BoardHistoryStatusObservation,
+  ReadBoardHistoryStatusQuery,
+  UndoBoardCommand,
+  RedoBoardCommand,
+  CaptureBoardSessionStateCommand,
   BoardChangesObservation,
   type BoardChangesEvent,
   BoardDocumentObservation,
@@ -195,4 +200,39 @@ describe('Headless Board composition', () => {
     );
     editor.destroy();
   });
+});
+
+test('Board replays a multi-node edit atomically and preserves subsequent remote geometry', () => {
+  const original = { type: BoardNodeType.Sheet, resourceId: 'sheet', x: 0, y: 0, width: 20, height: 20, zIndex: 0 };
+  const a = { ...original, id: 'a' };
+  const b = { ...original, id: 'b' };
+  const channel = createTestChannel('board.nodes');
+  const editor = createHeadlessBoardEditor({ documentState: { nodes: [a, b] }, collaboration: channel });
+  const events: BoardChangesEvent[] = [];
+  const status = jest.fn();
+  editor.observations.subscribe(BoardHistoryStatusObservation, status);
+  editor.observations.subscribe(BoardChangesObservation, (event) => events.push(event));
+  expect(status).toHaveBeenCalledWith({ canUndo: false, canRedo: false });
+  editor.commands.run(UpdateBoardNodesCommand, [{ id: 'a', geometry: { x: 40 } }, { id: 'b', geometry: { x: 80 } }]);
+  expect(editor.queries.run(ReadBoardHistoryStatusQuery, undefined)).toEqual({ canUndo: true, canRedo: false });
+  channel.receive([createUpdateBoardNodeOTOperation({ ...a, x: 40 }, { y: 15 })]);
+  expect(editor.commands.run(UndoBoardCommand, undefined).result).toBe(true);
+  expect(status).toHaveBeenLastCalledWith({ canUndo: false, canRedo: true });
+  expect(events.map((event) => event.origin)).toEqual([
+    TransactionOrigin.Local, TransactionOrigin.Remote, TransactionOrigin.History,
+  ]);
+  expect(events[2]!.operations).toHaveLength(2);
+  expect(channel.submitLocal).toHaveBeenCalledTimes(2);
+  const documentState = editor.queries.run(ReadBoardDocumentQuery, undefined);
+  expect(documentState.nodes).toEqual([{ ...a, y: 15 }, b]);
+  const sessionState = editor.commands.run(CaptureBoardSessionStateCommand, undefined).result;
+  editor.destroy();
+
+  const restored = createHeadlessBoardEditor({ documentState, sessionState });
+  expect(restored.commands.run(RedoBoardCommand, undefined).result).toBe(true);
+  expect(restored.queries.run(ReadBoardDocumentQuery, undefined).nodes).toEqual([
+    { ...a, x: 40, y: 15 }, { ...b, x: 80 },
+  ]);
+  expect(restored.commands.run(RedoBoardCommand, undefined).result).toBe(false);
+  restored.destroy();
 });

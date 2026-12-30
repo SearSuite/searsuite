@@ -88,7 +88,6 @@ export function createEmbeddedSheetKernel(
     bindSheetKernelDispatch(container, kernel, interactions);
     registerSheetCommitObservations(kernel, observations);
   });
-  kernelLifecycle.start();
   lifecycle.add(() => {
     if (cellEditor.isEditing()) commands.run(CancelCellEditCommand, undefined);
     cellEditor.onEditorDestroy();

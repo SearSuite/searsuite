@@ -4,6 +4,7 @@ export interface PointerCapturePoint {
   readonly shiftKey?: boolean;
   /** Alternate (Option/Alt) modifier at the captured event, when available. */
   readonly altKey?: boolean;
+  /** Captured coordinates in the render root's local view units. */
   readonly view: {
     readonly x: number;
     readonly y: number;
@@ -12,6 +13,8 @@ export interface PointerCapturePoint {
 
 /** Callbacks active for one host-wide pointer capture session. */
 export interface PointerCaptureHandlers {
+  /** Restrict the session to this physical pointer, including touch and pen. */
+  readonly pointerId?: number;
   /** Receives pointer movement while capture is active. */
   readonly onMove?: (event: PointerCapturePoint) => void;
   /** Receives the release that ends the capture session. */
@@ -29,6 +32,9 @@ export abstract class PointerCapture {
   public get supportsCapture(): boolean {
     return true;
   }
+
+  /** Hosts with pointer IDs can offer a cancellable press before compatibility mouse events. */
+  public listenStart?(listener: (point: PointerCapturePoint, pointerId: number) => boolean): () => void;
 
   /** Starts one capture session and returns a disposer for that session. */
   abstract start(handlers: PointerCaptureHandlers): () => void;

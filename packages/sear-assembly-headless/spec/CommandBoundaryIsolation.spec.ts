@@ -155,6 +155,11 @@ it('prepares a Workbook cut from the active Sheet command, rejecting arbitrary b
     expect(validateClear).toHaveBeenCalledTimes(1);
     const bridge = mounted.resolve<SheetClipboardWorkbookBridge>(SheetClipboardWorkbookBridgeSymbol);
     expect(() => bridge.prepareCut(cut.payload.structured!.cutId!, 'one', { start: [1,0], end: [1,0] })).toThrow('mounted source Sheet');
+    const preparation = (id: string) => workbook.commands.getRegisteredCommands().find((item) => item.id === id)!;
+    const cutId = cut.payload.structured!.cutId!;
+    expect(() => workbook.commands.run(preparation('workbook.clipboard.prepareCut'), {
+      cutId, sourceId: 'one', range: source,
+    })).toThrow('No pending clipboard request');
     const history = mounted.resolve<SheetExternalHistory>(SheetExternalHistory.symbol);
     const readSequence = () => (workbook.commands.run(CaptureWorkbookSessionStateCommand, undefined)
       .result.sessionState['workbook.history'] as { sequence: number }).sequence;
@@ -166,6 +171,9 @@ it('prepares a Workbook cut from the active Sheet command, rejecting arbitrary b
     const targetBridge = mounted.resolve<SheetClipboardWorkbookBridge>(SheetClipboardWorkbookBridgeSymbol);
     const input = { payload: cut.payload, target: [0, 0] as const };
     expect(() => targetBridge.prepareMove(cut.payload.structured!.cutId!, 'one', 'two', input)).toThrow('mounted target Sheet');
+    expect(() => workbook.commands.run(preparation('workbook.clipboard.prepareMove'), {
+      cutId, sourceId: 'one', targetId: 'two', paste: input,
+    })).toThrow('No pending clipboard request');
 
     const target = workbook.sheets.getActiveEditor();
     const stalePaste = target.commands.run(PasteRangeCommand, input);

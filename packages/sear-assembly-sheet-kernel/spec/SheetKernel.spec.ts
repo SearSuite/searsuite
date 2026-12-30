@@ -1,6 +1,8 @@
 import { ConfigEngine, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import {
   Plugin,
+  EditorLifecycleStack,
+  businessPluginLifecycle,
   PluginKey,
   PluginManager,
   Pipeline,
@@ -15,7 +17,7 @@ import { SheetDataEngine, SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
-import { SheetKernel, SheetOwnerLifecycle } from '../src';
+import { SheetKernel } from '../src';
 
 class TestOwner<State> extends Plugin<State> {
   readonly #reduce: (state: State, transaction: Transaction) => State | null;
@@ -37,16 +39,15 @@ function fixture(owners: Plugin<any>[] = [], customSteps: PipelineStepExecutor[]
   const platform = new NodePlatform(),
     manager = new PluginManager(platform),
     data = new SheetDataEngine();
-  const config = new ConfigEngine(defaultSheetConfig),
-    lifecycle = new SheetOwnerLifecycle();
+  const config = new ConfigEngine(defaultSheetConfig);
   const steps = new PipelineStepExecutorRegistry();
   customSteps.forEach((step) => steps.register(step));
   const interactions = new SheetInteractionStore(new SheetInteractionReducerRegistry(), platform);
   owners.forEach((owner) => manager.registerPlugin(owner));
-  const kernel = new SheetKernel(manager, data, config, interactions, steps, platform, lifecycle);
+  const kernel = new SheetKernel(manager, data, config, interactions, steps, platform);
   jest.spyOn(platform, 'warn').mockImplementation(() => {});
   kernel.initialize();
-  return { kernel, manager, data, config, lifecycle, platform, interactions };
+  return { kernel, manager, data, config, platform, interactions };
 }
 
 function counter(expose = true) {
@@ -326,31 +327,24 @@ describe('SheetKernel commit and lifecycle ordering', () => {
     expect(() => kernel.executePipeline(pipeline)).toThrow('staging failed');
     expect(order).toEqual(['second', 'first']);
   });
-  it('starts business controllers once and destroys all in reverse order', () => {
-    const { kernel, lifecycle } = fixture(),
-      order: string[] = [];
-    lifecycle.register({
-      start: () => {
-        order.push('start1');
-      },
-      destroy: () => {
-        order.push('destroy1');
-      },
-    });
-    lifecycle.register({
-      start: () => {
-        order.push('start2');
-      },
-      destroy: () => {
-        order.push('destroy2');
-      },
-    });
-    kernel.start();
-    kernel.start();
-    kernel.destroy();
-    kernel.destroy();
+  it('starts business plugins once and destroys all in reverse order', () => {
+    const teardown = new EditorLifecycleStack();
+    const order: string[] = [];
+    const owners = [1, 2].map((index) => ({
+      start() { order.push('start' + index); },
+      onEditorDestroy() { order.push('destroy' + index); },
+    }));
+    const lifecycle = businessPluginLifecycle(teardown, undefined);
+    for (const owner of owners) lifecycle.register(owner);
+    expect(() => lifecycle.start()).toThrow('initialize');
+    lifecycle.initialize();
+    lifecycle.start();
+    lifecycle.start();
+    teardown.dispose();
+    teardown.dispose();
     expect(order).toEqual(['start1', 'start2', 'destroy2', 'destroy1']);
-    expect(() => lifecycle.register({ start() {}, destroy() {} })).toThrow('composition');
+    expect(() => lifecycle.register(owners[0]!)).toThrow('closed');
+    expect(() => teardown.add(() => {})).toThrow('disposed');
   });
   it('reserves destruction for its editor and detaches publication subscribers', () => {
     const { kernel } = fixture(),

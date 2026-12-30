@@ -35,3 +35,5 @@ Workbook transactions carry ordered tab descriptors before and after the commit.
 `HandleWorkbookTabDragCommand` captures a tab source, validates the latest relative destination and clears the gesture on release or cancellation. `MoveWorkbookSheetRelativeCommand` resolves the current order and delegates to `MoveWorkbookSheetCommand`, which owns the persisted reorder.
 
 Cross-Sheet cut and paste is prepared through the mounted source and target Sheets. The target builds its preview with the normal clipboard codec and validation. The Workbook keeps the prepared states private and commits a move once while the target revision is current. The shared history order advances under the owning Workbook or mounted Sheet command.
+
+`WorkbookHistoryPlugin` injects its own `HistoryPlugin`. It keeps structural transactions and declared multi-Sheet content edits separate from each mounted Sheet's undo stack. The Workbook sequence determines which edit the active Sheet should replay next.

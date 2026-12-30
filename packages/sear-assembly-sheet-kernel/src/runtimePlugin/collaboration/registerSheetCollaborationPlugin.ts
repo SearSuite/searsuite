@@ -1,4 +1,4 @@
-import { type PluginManager } from '@searsuite/sear-assembly-plugin';
+import { CollaborationPlugin, registerPluginServices, type PluginManager } from '@searsuite/sear-assembly-plugin';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import {
@@ -7,7 +7,6 @@ import {
   CollaborationChannelBinding,
   SheetCollaborationPlugin,
 } from '@searsuite/sear-plugin-collab';
-import { SheetOwnerLifecycle } from '../../SheetOwnerLifecycle';
 
 import { type SheetRuntimeAdapters } from '../../SheetKernelContracts';
 
@@ -28,8 +27,7 @@ export function registerSheetCollaborationPlugin(
       owner: 'editor',
     });
   }
-  container.register(SheetCollaborationPlugin.symbol, SheetCollaborationPlugin, Scope.Singleton);
+  registerPluginServices(container, [CollaborationPlugin, SheetCollaborationPlugin], 'Sheet');
   const collaboration = container.resolve<SheetCollaborationPlugin>(SheetCollaborationPlugin.symbol);
   manager.registerPlugin(collaboration);
-  container.resolve<SheetOwnerLifecycle>(SheetOwnerLifecycle.symbol).register(collaboration);
 }

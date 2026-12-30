@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@searsuite/sear-foundation-di';
+import { ScopedRegistry, Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 
 import {
@@ -22,7 +22,7 @@ type ObservationListenerScope = <Value>(callback: () => Value) => Value;
 
 /** Editor-local typed observation registry exposed to plugins and third-party hosts. */
 @Injectable()
-export class ObservationRegistry {
+export class ObservationRegistry extends ScopedRegistry {
   readonly #platform: Platform | undefined;
 
   /** DI token for resolving the registry owned by one editor instance. */
@@ -36,6 +36,7 @@ export class ObservationRegistry {
 
   /** Creates a registry that reports isolated host listener failures through the platform. */
   public constructor(@Inject(Platform.symbol) platform?: Platform) {
+    super();
     this.#platform = platform;
   }
 
@@ -92,12 +93,12 @@ export class ObservationRegistry {
     };
     this.#registrations.set(registeredDefinition.id, registration);
     const registry = this;
-    return function unregisterObservation(): void {
+    return this.recordRegistration(function unregisterObservation(): void {
       registry.#assertWrite?.();
       if (registry.#registrations.get(registeredDefinition.id) !== registration) return;
       registry.#disposeRegistration(registration);
       registry.#registrations.delete(registeredDefinition.id);
-    };
+    });
   }
 
   #prepareValue(value: unknown, definition: ObservationDefinition<unknown>): unknown {

@@ -66,10 +66,13 @@ export class BaseFormulaService {
     this.#createGraph = createGraph;
   }
 
-  public mount(snapshot: BaseSnapshot, runtime: BasePluginRuntime): void {
+  public registerCommands(commands: BasePluginRuntime['commands']): void {
+    commands.register(UnregisterBaseFormulaProviderCommand, (id) => this.#providers.unregister(id));
+    commands.register(UnregisterBaseFormulaFunctionCommand, (id) => this.#functions.unregisterRegistration(id));
+  }
+
+  public mount(snapshot: BaseSnapshot): void {
     for (const [id, table] of Object.entries(snapshot.tables)) this.#rebuild(id, table);
-    runtime.commands.register(UnregisterBaseFormulaProviderCommand, (id) => this.#providers.unregister(id));
-    runtime.commands.register(UnregisterBaseFormulaFunctionCommand, (id) => this.#functions.unregisterRegistration(id));
     this.#unsubscribe = this.#functions.subscribe((names) => {
       const changed = createFormulaCallMatcher(names);
       for (const [id, projection] of this.#tables) {

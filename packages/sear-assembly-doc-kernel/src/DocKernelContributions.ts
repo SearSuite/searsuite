@@ -1,18 +1,14 @@
 import {
   DocRuntimeCapability,
   registerDocPluginBlockFlows,
-  registerDocPluginCapabilities,
-  registerDocPluginCommands,
+  DocEditingTransactionMeta,
   registerDocPluginInlineStyles,
   registerDocPluginLineBoxes,
-  registerDocPluginObservations,
-  registerDocPluginQueries,
-  registerDocPluginSessionStates,
-  type DocPlugin,
+  DocPlugin,
   type DocPluginRuntime,
   type DocPluginSetupContext,
 } from '@searsuite/sear-assembly-doc';
-import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { registerPluginContributions, EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { DocCommitObservation } from './DocCommitObservation';
 import { registerDocConfigCommands } from './DocConfigCommands';
@@ -43,11 +39,16 @@ export function registerDocKernelContributions(inputContext: {
   lifecycle.add(registerDocPluginLineBoxes(plugins, runtime.document.lineBoxes));
   lifecycle.add(registerDocPluginBlockFlows(plugins, runtime.document.blockFlows));
   for (const plugin of plugins) plugin.configure?.(setupContext);
-  lifecycle.add(registerDocPluginCommands(manager.getAllPlugins(), commands));
-  registerDocPluginQueries(plugins, queries);
-  registerDocPluginObservations(manager.getAllPlugins(), observations);
-  registerDocPluginSessionStates(manager.getAllPlugins(), session);
-  registerDocPluginCapabilities(manager.getAllPlugins(), extensions);
+  registerPluginContributions(manager.getAllPlugins(), { commands, queries, observations, session, extensions }, {
+    commandScope(plugin, register) {
+      if (!(plugin instanceof DocPlugin)) return register();
+      const impact = Object.freeze({ repaint: plugin.repaint, reflow: plugin.reflow });
+      commands.withResultContribution((result) => {
+        for (const step of result?.pipeline?.steps ?? [])
+          step.transaction?.setMeta(DocEditingTransactionMeta.RenderImpact, impact);
+      }, register);
+    },
+  });
   registerDocDocumentObservation(observations, document);
   registerDocInlineStyleObservation(observations, input, runtime.document.inlineStyles, queries);
   registerDocStateSnapshotCommands(commands, document);

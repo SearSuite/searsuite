@@ -2,13 +2,12 @@ import { type SheetCommitNotification } from '@searsuite/sear-domain-sheet';
 import { type EventWithOffsetAndTarget, type ViewExtension, type ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 
 import { type CellProperties } from '@searsuite/sear-render-registry';
-import { type ScrollManagerState } from '@searsuite/sear-render-scroll';
+import { type RenderInvalidation, type RenderInvalidationPlugin, type ScrollManagerState } from '@searsuite/sear-render-scroll';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { type Tree } from '@searsuite/sear-render-node';
 import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-domain-sheet';
 import { updateSheetContentBoundary } from './SheetContentBoundary';
-import { RenderFrameScheduler, type Platform } from '@searsuite/sear-foundation-platform';
 
 import { overlayDamage, readOverlayBoxes } from './SheetOverlayDamage';
 import { type SearCoreSheet } from './SearCoreSheet';
@@ -18,7 +17,7 @@ export class SheetViewRuntime {
   readonly #core: SearCoreSheet;
   readonly #extensions: ViewExtensionRegistry<SearCoreSheet, CellProperties>;
   #stopScrollReRender: (() => void) | undefined;
-  readonly #frames: RenderFrameScheduler;
+  readonly #frames: RenderInvalidation;
   #scrollPending = false;
   #pointer: { offsetX: number; offsetY: number } | undefined;
   #contentPending = false;
@@ -30,11 +29,11 @@ export class SheetViewRuntime {
   constructor(
     core: SearCoreSheet,
     extensions: ViewExtensionRegistry<SearCoreSheet, CellProperties>,
-    platform: Platform,
+    invalidation: RenderInvalidationPlugin,
   ) {
     this.#core = core;
     this.#extensions = extensions;
-    this.#frames = new RenderFrameScheduler(platform, () => this.#paintFrame());
+    this.#frames = invalidation.register({ key: 'sheet.view', priority: 0, render: () => this.#paintFrame() });
   }
 
   /** Retain only local coordinates, never a host event or a detached scene node. */
@@ -166,7 +165,7 @@ export class SheetViewRuntime {
   /** Releases view-owned subscriptions and pending frames. */
   destroy(): void {
     this.#destroyed = true;
-    this.#frames.destroy();
+    this.#frames.dispose();
     this.#clearPendingFrame();
     this.#stopScrollReRender?.();
     this.#stopScrollReRender = undefined;

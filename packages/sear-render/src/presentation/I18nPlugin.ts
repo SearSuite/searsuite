@@ -6,16 +6,20 @@ type Messages = Readonly<Record<string, string>>;
 
 /** A UI feature contributes messages by language. A host may select the display locale separately. */
 export interface I18nContribution extends PresentationContribution {
+  /** Preferred locale for presentation labels contributed by this editor or host. */
   readonly locale?: string;
+  /** Message catalogs indexed first by locale and then by feature message key. */
   readonly messages?: Readonly<Record<string, Messages>>;
 }
 
 /** Presentation strings only. Formula interpretation and number formats remain business settings. */
 @Injectable()
 export class I18nPlugin extends PresentationPlugin {
+  /** DI token for the editor-local I18nPlugin. */
   public static readonly symbol = Symbol.for('I18nPlugin');
   readonly #entries = new PresentationContributions<I18nContribution>();
 
+  /** Create a display-language registry local to this presentation. */
   public constructor() {
     super(new PluginKey('I18nPlugin'));
   }

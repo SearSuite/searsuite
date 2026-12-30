@@ -2,27 +2,14 @@ import {
   SheetCommandBus,
   SheetCommandEffectRegistry,
   SheetQueryRegistry,
-  registerSheetPluginCommands,
-  registerSheetPluginQueries,
 } from '@searsuite/sear-assembly-commands';
 import {
   type EditorLifecycleStack,
-  type Plugin,
   SheetInteractionStore,
   SearContractViolationError,
 } from '@searsuite/sear-assembly-plugin';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { SheetKernel } from './SheetKernel';
-
-/** Shared command and query contribution registration for all Sheet compositions. */
-export function registerSheetKernelCommandContributions(
-  plugins: readonly Plugin<unknown>[],
-  commands: SheetCommandBus,
-  queries: SheetQueryRegistry,
-): void {
-  registerSheetPluginCommands(plugins, commands);
-  registerSheetPluginQueries(plugins, queries);
-}
 
 /** Shared command dispatch and interaction authority of a mounted Sheet kernel. */
 export function bindSheetKernelDispatch(
@@ -78,7 +65,6 @@ export function createSheetKernelLifecycle(
   extra.afterQueries?.();
   lifecycle.add(() => effects.destroy());
   let initialized = false;
-  let started = false;
   let sealed = false;
   return {
     kernel,
@@ -89,12 +75,6 @@ export function createSheetKernelLifecycle(
       initialized = true;
       prepare();
       kernel.initialize();
-      after?.();
-    },
-    start(after?: () => void): void {
-      if (started) return;
-      started = true;
-      kernel.start();
       after?.();
     },
     seal(): void {

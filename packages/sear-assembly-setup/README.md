@@ -14,7 +14,11 @@ Initialize document state before creating the editor. After creation, mutate thr
 
 Standalone Doc returns the same `DocEditor` business facade as Headless. Focus and explicit redraw use `FocusDocCommand` and `RenderDocCommand`; layout diagnostics use `ReadDocVirtualLayoutQuery` and `DocVirtualLayoutObservation`. Those presentation-only definitions are installed by visual composition. `DocViewRuntime` provides commands, queries, observations and visual services, without exposing the business input owner or plugin manager. Views can contribute their own commands, queries, observations, capabilities and local session restoration.
 
-Add `DocZoomView` to `viewExtensions` to enable local display zoom. Hosts use `SetDocZoomCommand`, `ReadDocZoomQuery` and `DocZoomObservation`; native zoom actions use the same command. Zoom registers its shortcuts with `EditorShortcutScope` so they remain available while an embedded view owns native input. The default range is 50–200% with 10% increments. Zoom recomputes the host-resolved content rectangle from the logical viewport, reflows text, and resizes table viewports while retaining specified cell dimensions. Host resize uses the same logical viewport geometry. A scrolled viewport keeps the reading block at its centre through virtual reflow and height correction within the scroll limits. Pointer and native input coordinates use the shared `CoordinateTransformer`. `DocZoomSessionStateDefinition` restores display scale before viewport position; zoom does not enter document exports, history or collaboration. Controls belong to the host, and the extension is optional.
+Doc installs one surface listener per pointer event. A `DocView` resolves `PointerPlugin` from its container and registers the events it handles with `registerInput`. The adapter subtracts the host offset once. Handlers receive a local position, modifiers, click count and the winning semantic target. A consumed event stops lower-priority handlers. Table size controls take priority over native or embedded tables, followed by text dragging and ordinary selection. Release the registration in `destroyView()`.
+
+Add `DocZoomView` to `viewExtensions` to contribute local display zoom to `ZoomPlugin`. Hosts use `SetDocZoomCommand`, `ReadDocZoomQuery` and `DocZoomObservation`. The view binds `zoom.shortcuts` with `EditorShortcutScope` so gestures remain available while an embedded view owns input. The default range is 50–200% in 10% steps. Zoom and host resize recompute the content rectangle from the logical viewport, reflow text and resize table viewports while retaining specified cell dimensions. A scrolled viewport keeps the reading block at its centre within scroll limits. `DocZoomSessionStateDefinition` restores the scale before restoring the viewport position. Display scale stays local to the presentation.
+
+Sheet registers its own scale policy through `SheetZoomView`. Use `SetSheetZoomCommand`, `ReadSheetZoomQuery` and `SheetZoomObservation` for explicit host controls. A resize command supplies host dimensions. The presentation divides by the current scale once to recover the visible world dimensions.
 
 [API reference](https://searsuite.com/docs/ref/#sear-assembly-setup)
 
@@ -36,7 +40,7 @@ Use `createDocEditor({ adapters, documentState, plugins: [DocTableSheetAdapterPl
 
 Native and Sheet-rendered Doc tables support dragging a selected row or column header to a new insertion boundary. Both use the common `AxisReorderDrag` controller and visual guide. Native tables project measured document grid geometry and use the existing horizontal table viewport and document scroll commands. They dispatch `MoveDocTableRowsCommand` or `MoveDocTableColumnsCommand` against the immutable source. The default embedded composition adds `SheetAxisReorderView` and `SheetHighlightView`. The view binds the standalone `SheetRangeDrag` controller in axis-only mode, including the shared cursor, insertion guide, pointer capture and horizontal edge scrolling. The host registers the standard Sheet move commands through `EmbeddedSheetHost.registerCommands`; the Doc command adapter delegates to the revision-bound `MoveDocTableRowsCommand` or `MoveDocTableColumnsCommand` after the child gesture completes. The owning Doc commits the moved selection and structure together. The remounted projection retains the viewport, and Escape cancels through the embedded view's generic interaction cancellation hook.
 
-The Doc render coordinator uses the same `RenderFrameScheduler` as standalone Sheet. Document transactions synchronously prepare the semantic layout and navigation state; named presentation invalidations and scroll work coalesce with the final scene paint. The embedded Sheet forwards content and interaction requests directly to its owning Doc frame. A second prepared content layout invalidates intermediate raster-copy plans so the final frame always paints against the correct scene. `RenderDocViewportCommand` consumes pending presentation work explicitly when a host needs the rendered surface immediately.
+The Doc render coordinator and standalone Sheet use `RenderInvalidationPlugin` to coalesce invalidations and scroll work. Document transactions prepare semantic layout and navigation state synchronously. The embedded Sheet forwards content and interaction requests to its owning Doc frame. A second prepared content layout invalidates intermediate raster-copy plans so the final frame paints the current scene. Use `RenderDocViewportCommand` to consume pending work when a host needs the surface immediately.
 
 The embedded Sheet table uses the same selection view, editing view and kernel lifecycle as standalone Sheet. Doc supplies the table-local input and overlay host; Sheet computes and paints its selection geometry.
 
@@ -51,7 +55,7 @@ The clipboard stream follows the active input owner. Both native table ranges an
 
 Board business extensions are selected through `plugins`, while `viewExtensions` selects independent `BoardView` implementations using the shared `ViewExtensionRegistry`. Board views can contribute embedded resource factories, configuration, typed commands, queries, observations, capabilities, session adapters, viewport background and overlay painting, transient placement bounds, world-space scene nodes, normalized pointer handlers and keyboard intents. Render-only embedded hosts omit native input subscriptions.
 
-Add the optional `BoardGridView` through `viewExtensions: [BoardGridView]` to draw a world-aligned dot lattice behind all placements. Dot diameter is constant in view units, and the visible lattice follows a power-of-two spacing hierarchy as the camera zoom changes. The grid uses the selected `RenderContext` and paints only the current viewport.
+Add the optional `BoardGridView` through `viewExtensions: [BoardGridView]` to draw a world-aligned dot lattice behind all placements. Dot diameter is constant in view units, and the visible lattice follows a power-of-two spacing hierarchy as the camera zoom changes. The grid retains its visible background and lattice nodes until their geometry or appearance changes.
 
 Add `BoardSelectionView` to `viewExtensions` for local single and multiple placement selection, marquee selection, movement and corner resizing. Dragging a selected placement projects the live geometry without publishing document changes; the release commits all affected placements through `UpdateBoardNodesCommand` in one Board OT transaction. Selection uses four view-sized corner handles around the selected bounds. Multiple selection also displays a one-view-unit outline around each selected placement and their combined bounds. Holding Shift during a corner resize preserves the aspect ratio. Selection is exposed through `ReadBoardSelectionQuery`, `SetBoardSelectionCommand` and `BoardSelectionObservation`. The optional `pointerCapture`, `cursorEngine` and `keyboardRouter` host adapters reuse the shared input and cursor contracts. The selection view releases its capture on cancellation, committed changes and teardown. Geometry and selection remain independent of resource contents.
 
@@ -66,20 +70,28 @@ Block, native-table and table-grid-size pointer gestures enter the owning Doc vi
 
 Workbook forwards `presentationPlugins` to each Sheet mount. Switching tabs releases the previous surface and installs a fresh set of plugins on the selected Sheet.
 
-Sheet, Doc, Board and BaseBook accept the same `presentationPlugins` array of injectable `PresentationPlugin` constructors. The editor initializes each plugin once in its local container and releases it on teardown. Each surface installs ten services in its own DI container before feature plugins initialize. A feature injects the services it needs, registers its own key and priority in `onInitialize`, and returns a cleanup function. The host releases plugins in reverse order.
+Sheet, Doc, Board and BaseBook accept the same `presentationPlugins` array of injectable `PresentationPlugin` constructors. The editor initializes each plugin once in its local container and releases it on teardown. Each surface installs fourteen services in its own DI container before feature plugins initialize. A feature injects the services it needs, registers its own key and priority in `onInitialize`, and returns a cleanup function. The host releases plugins in reverse order.
 
 | Service | Responsibility |
 | --- | --- |
-| [PointerPlugin](../sear-render-cursor/README.md) | Resolve a position to a semantic target. |
+| [PointerPlugin](../sear-render-cursor/README.md) | Resolve a position to a semantic target and route normalized input by priority. |
 | CursorPlugin | Map a target or position to a visual token and apply gesture overrides. |
-| DragPlugin | Own pointer capture, frame scheduling and cancellation for one gesture. |
+| DragPlugin | Own pointer capture, physical pointer identity, frame scheduling and cancellation for one gesture. |
 | [ScrollPlugin](../sear-render-scroll/README.md) | Route input to a matching viewport and pass unconsumed movement to its parent. |
 | [FocusPlugin](../sear-render-input/README.md) | Resolve the active input scope and deliver committed text. |
-| ShortcutPlugin | Match keyboard input against active feature bindings. |
-| ClipboardPlugin | Route copy, cut and paste to the owner of the active selection. |
+| ShortcutPlugin | Match input from the owning editor against active feature bindings. |
+| ClipboardPlugin | Route keyboard and menu operations to the active selection and recheck ownership after asynchronous reads. |
 | [ThemePlugin](../sear-render/README.md) | Resolve feature and host palette values. |
 | I18nPlugin | Resolve UI messages for the presentation locale. |
 | OverlayPlugin | Order transient surfaces, handle dismissal and restore focus. |
+| ViewportPlugin | Share a resize subscription and dispatch the appropriate viewport command. |
+| RenderInvalidationPlugin | Schedule, coalesce, flush and cancel paint work for each view. |
+| ZoomPlugin | Apply the active surface’s limits, anchor policy and shortcut bindings. |
+| ActionPlugin | Expose localized menu metadata and invoke the active command binding. |
+
+All four families use `PluginImplementation` and `registerPluginServices`. Duplicate tokens fail before construction. The presentation binds feature plugin and view tokens together before calling their static `registerServices` hooks. It initializes the injected presentation services before it constructs the selected views. The same assembly configures all views, registers their commands, queries, observations, session adapters and capabilities by phase, then initializes and starts them. The view registry owns teardown. Removing a view releases its contributions, and closing a presentation releases the remaining views once in reverse order. Views can inject `QueryRegistry` to access the queries of their presentation. Read `ReadPresentationActionsQuery` with an optional group name to obtain action metadata. The `history` group exposes `history.undo` and `history.redo` using each editor’s history status and typed commands.
+
+`HistoryPlugin` and `CollaborationPlugin` belong to the business runtime. Headless editors use them without a rendering target. A BaseBook mounted twice shares its document and history while each presentation keeps its own actions and input bindings.
 
 Use typed editor commands for document, selection and viewport changes. Presentation commands own transient visual state. Each embedded Sheet has its own registrations and delegates native capture to the host. A render-only mount keeps local services without attaching interactive listeners. Headless kernels have no dependency on these services or on a browser.
 
@@ -107,3 +119,6 @@ book.destroy();
 Each presentation has an isolated container. Its `BaseBookConnection` exposes only `commands.run`, `queries.run` and `observations.subscribe`. Use `ReadBaseNavigationQuery`, `BaseNavigationObservation`, `SelectBaseTableCommand`, `SelectBaseViewCommand` and `ToggleBaseTableCommand` from `@searsuite/sear-assembly-base` on the book. Run viewport and scroll commands on the presentation.
 
 Supply an injectable subclass of `BaseBookNavigationView` through `views.navigation`. `render(frame)` returns an ordered list of visible `RenderNode` instances. Reuse stable keys and unchanged node instances across frames. The editor-local `ViewportRenderEngine` updates the `SceneGraph`, clips the pane and paints to the borrowed surface. Views and controllers never issue drawing commands. Each mount owns its viewport, scroll position, input listeners and subscriptions. Destroy all mounts before destroying the book. Remounting reads the latest selection and schema.
+
+
+Pass independent `BaseView` constructors through `viewExtensions`. They receive a mount-local command bus, queries, observations and the same restricted book connection as navigation. A view can implement `renderLayer(viewport)` to return its logical clip and nodes. The renderer clears once per frame and draws the layers in depth order. Read `ReadBaseViewportQuery` or subscribe to `BaseViewportObservation` on the mount to track its dimensions and navigation offset.

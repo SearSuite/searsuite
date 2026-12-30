@@ -10,18 +10,31 @@ export interface RenderNodeSemantics {
 export interface RenderPointerEvent {
   /** Normalized button index: zero is the primary pointer button. */
   readonly button?: number;
+  /** Horizontal coordinate in the host's client area when available. */
   readonly clientX?: number;
+  /** Vertical coordinate in the host's client area when available. */
   readonly clientY?: number;
+  /** Horizontal distance from the render surface's origin in view units. */
   readonly offsetX: number;
+  /** Vertical distance from the render surface's origin in view units. */
   readonly offsetY: number;
+  /** Original activation count supplied by the host event. */
   readonly detail?: number;
+  /** Host-provided event target, kept opaque to platform-independent views. */
   readonly target?: unknown;
+  /** Consecutive activations normalized by the host input adapter. */
   readonly clickCount?: number;
+  /** Whether Shift was held during this event. */
   readonly shiftKey?: boolean;
+  /** Whether the system Meta key was held during this event. */
   readonly metaKey?: boolean;
+  /** Whether Control was held during this event. */
   readonly ctrlKey?: boolean;
+  /** Whether Alt or Option was held during this event. */
   readonly altKey?: boolean;
+  /** Suppress the host's default action for a consumed event. */
   preventDefault(): void;
+  /** Prevent delivery of this event to outer host surfaces. */
   stopPropagation(): void;
 }
 
@@ -31,15 +44,21 @@ export type RenderGradient = object;
 /** Opaque pattern handles supplied by a concrete renderer. */
 export type RenderPattern = object;
 
+/** A solid paint string or an opaque renderer-provided gradient or pattern. */
 export type RenderPaint = string | RenderGradient | RenderPattern;
+/** Image handle interpreted by the renderer that owns the target. */
 export type RenderImageSource = unknown;
 
 /** Logical direction of one homogeneous text run. */
 export type RenderTextDirection = 'ltr' | 'rtl';
 
+/** A rectangular sample of the render target's pixels. */
 export interface RenderImageData {
+  /** Red, green, blue and alpha channels grouped by pixel. */
   readonly data: [number, number, number, number][];
+  /** Number of sampled pixel columns. */
   readonly width: number;
+  /** Number of sampled pixel rows. */
   readonly height: number;
 }
 

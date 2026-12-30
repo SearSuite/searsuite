@@ -1,5 +1,4 @@
 import {
-  OTClone,
   type BaseTableOTOperation,
   createBaseTableOTOperations,
   createBaseFieldOTOperations,
@@ -11,7 +10,8 @@ import {
   createBaseLinkOTOperation,
 } from '@searsuite/sear-domain-ot';
 import { baseLinkId, isBaseId } from '@searsuite/sear-domain-base';
-import { createTransaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin } from '@searsuite/sear-domain-transaction';
+import { createTransaction } from '@searsuite/sear-domain-transaction';
+import type { BaseCommandBus } from '@searsuite/sear-assembly-commands';
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
   ChangeBaseTableCommand,
@@ -22,15 +22,16 @@ import {
   SetBaseLinkCommand,
   SetBaseOptionCommand,
   SetBaseValueCommand,
-  BaseDocumentObservation,
-  BaseChangesObservation,
 } from './BaseCommands';
 import type { BaseDocumentPlugin } from './BaseDocumentPlugin';
 import type { BasePluginRuntime } from './BasePlugin';
 
-/** Registers document commands and post-commit observations on the Base owner. */
-export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, host: BasePluginRuntime): void {
-  const { commands, observations } = host;
+/** Register the Base owner's semantic commands against its editor-local bus. */
+export function registerBaseDocumentCommands(
+  owner: BaseDocumentPlugin,
+  commands: BaseCommandBus,
+  host: Pick<BasePluginRuntime, 'commit'>,
+): void {
   const commit = (ops: BaseTableOTOperation[]) => {
     if (ops.length) host.commit(createTransaction(owner.key, ops));
   };
@@ -77,22 +78,5 @@ export function registerBaseDocumentContributions(owner: BaseDocumentPlugin, hos
   commands.register(SetBaseLinkCommand, ({ link, linked }) => {
     if (Object.hasOwn(owner.getState().links, baseLinkId(link)) !== linked)
       commit([createBaseLinkOTOperation(link, linked)]);
-  });
-  observations.register(BaseDocumentObservation, {
-    getSnapshot: () => OTClone(owner.getState()),
-    subscribe: (listener) => host.subscribeOwner(owner.key, () => listener(OTClone(owner.getState()))),
-  });
-  observations.register(BaseChangesObservation, {
-    subscribe: (listener) =>
-      host.subscribeOwner(owner.key, ({ revision, transactions }) => {
-        for (const transaction of transactions) {
-          if (transaction.pluginKey.key !== owner.key.key) continue;
-          listener({
-            revision,
-            origin: transaction.getMeta<TransactionOrigin>(TRANSACTION_ORIGIN_META_KEY) ?? TransactionOrigin.Local,
-            operations: transaction.operations as BaseTableOTOperation[],
-          });
-        }
-      }),
   });
 }

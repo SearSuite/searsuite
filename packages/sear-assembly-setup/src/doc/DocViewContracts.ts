@@ -1,7 +1,7 @@
 import { createDocRegistryRegistrar, DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { DocCursorManager, SearCoreDoc } from '@searsuite/sear-assembly-core';
 import { defineDocRuntimeCapability, DocRuntimeExtensionRegistry } from '@searsuite/sear-assembly-doc';
-import { type SessionStateRegistry } from '@searsuite/sear-assembly-plugin';
+import { type SessionStateRegistry, type PluginImplementation } from '@searsuite/sear-assembly-plugin';
 import { DocLayoutEngine, type DocBlockRenderDebugSnapshot } from '@searsuite/sear-domain-editor';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -24,33 +24,57 @@ export type DocVirtualLayoutRenderPhase = 'initial' | 'realtime';
 
 /** Timing summary reported by virtual document layout instrumentation. */
 export interface DocVirtualLayoutTimingSummary {
+  /** Milliseconds spent preparing the document model. */
   readonly documentModelMs: number;
+  /** Milliseconds spent locating the visible range in the height index. */
   readonly viewportRangeMs: number;
+  /** Milliseconds spent materializing block layouts. */
   readonly materializeBlocksMs: number;
+  /** Milliseconds spent correcting estimates with measured block heights. */
   readonly heightCorrectionMs: number;
+  /** Milliseconds spent updating the cached layout snapshot. */
   readonly snapshotCacheMs: number;
+  /** Milliseconds spent projecting cursor and selection geometry. */
   readonly cursorSelectionMs: number;
+  /** Total elapsed milliseconds for the virtual layout pass. */
   readonly virtualLayoutTotalMs: number;
+  /** Whether render preparation processed the complete layout or the viewport alone. */
   readonly renderPrepareMode?: 'full' | 'viewport';
+  /** Milliseconds spent preparing the renderer after layout, when measured. */
   readonly renderPrepareMs?: number;
 }
 
 /** Virtual layout diagnostics exposed through typed queries and observations. */
 export interface DocVirtualLayoutSummary {
+  /** Whether the measurement belongs to initial loading or an interactive update. */
   readonly renderPhase?: DocVirtualLayoutRenderPhase;
+  /** Elapsed milliseconds for initial loading when recorded. */
   readonly initialLoadMs?: number;
+  /** Whether the pass reused the previous document model. */
   readonly model: 'reused' | 'rebuilt';
+  /** Number of logical blocks represented by the height index. */
   readonly totalBlocks: number;
+  /** First logical block index in the viewport range. */
   readonly rangeStart: number;
+  /** Inclusive end of the viewport range, or minus one for an empty index. */
   readonly rangeEnd: number;
+  /** Logical block containing the cursor, or null when no cursor is present. */
   readonly cursorBlock: number | null;
+  /** Number of blocks projected for this pass, including required off-screen blocks. */
   readonly materializedBlocks: number;
+  /** Compact description of the block indexes materialized for diagnostics. */
   readonly materializedIndexes: string;
+  /** Number of requested blocks whose cached layout was reused. */
   readonly cacheHits: number;
+  /** Number of requested blocks that required new layout work. */
   readonly cacheMisses: number;
+  /** Whether measured heights changed the document's height index. */
   readonly heightIndexUpdated: boolean;
+  /** Estimated total document height after applying measured corrections. */
   readonly documentHeight: number;
+  /** Optional diagnostics from the block renderer. */
   readonly blockRender?: DocBlockRenderDebugSnapshot;
+  /** Elapsed times for individual phases of this layout pass. */
   readonly timings: DocVirtualLayoutTimingSummary;
 }
 
@@ -71,6 +95,7 @@ export interface DocViewRuntime {
   readonly platform: Platform;
   /** Command bus exposed by the document editor instance. */
   readonly commands: DocCommandBus;
+  /** Typed query registry for read-only document projections. */
   readonly queries: DocQueryRegistry;
   /** Typed state and event observations owned by this editor instance. */
   readonly observations: ObservationRegistry;
@@ -180,13 +205,7 @@ export abstract class DocView extends ViewExtensionBase<SearCoreDoc, NodePropert
 }
 
 /** Injectable DocView class accepted by createDocEditor(). */
-export interface DocViewImplementation<TPlugin extends DocView> {
-  new (...args: never[]): TPlugin;
-  /** Dependency injection token for this editor-local implementation. */
-  readonly symbol: symbol;
-  /** Registers editor-local dependencies before this contribution is constructed. */
-  registerServices?(context: DocViewServiceContext): void;
-}
+export type DocViewImplementation<TPlugin extends DocView> = PluginImplementation<TPlugin>;
 
 /** Registers every keyboard binding contributed by document plugins. */
 export function registerDocPluginKeyboardHandlers(

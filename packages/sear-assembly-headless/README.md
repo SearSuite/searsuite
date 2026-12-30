@@ -50,11 +50,18 @@ See the [complete Headless example](https://searsuite.com/docs/quickstart/#headl
 
 `createHeadlessDocEditor({ documentState: { document: [] } })` creates a document business runtime with default semantic plugins, editing, selection, undo/redo, queries, committed observations and session restoration. Its facade exposes commands, queries, observations, services and destroy(). It requires no renderer, layout engine, text shaper, native input or toolbar. Logical composition, selection and history belong to the business runtime. See [Doc kernel](../sear-assembly-doc-kernel/README.md) for a complete example.
 
-Collaboration is optional. Sheet and Workbook hosts register collaboration capabilities and commands only when they explicitly provide a transport. An editor without a transport retains local history and editing; it does not claim a successful network connection.
+## Collaboration and undo
 
+Doc, BaseBook and Board accept an optional `collaboration` channel implementing `EditorCollaborationChannel`. The host owns the channel and can reattach it after `destroy()`. Sheet and Workbook opt in through transport configuration. Without a channel or transport the editor retains local history and skips collaboration setup.
 
-`createHeadlessBoardEditor({ documentState, resourceReader, plugins, sessionState })` creates the Board business kernel directly. Use the commands and queries exported by `sear-assembly-board` to manage placements, extract a detached document snapshot and resolve resource snapshots through the supplied reader. No scene, camera, render context or native input adapter is allocated.
+History belongs to one editor. A committed remote change rebases retained operations without creating a local undo step. Undo and redo publish their own committed operations to peers. Session capture records local stacks separately from the document snapshot.
 
-### BaseBook
+## Board
 
-`createHeadlessBaseBookEditor({ documentState, plugins, collaboration })` creates one BaseBook for all tables and views using Node adapters. A visual host can use `createBaseBook` from `@searsuite/sear-assembly-base-kernel` with its own platform adapter and [attach a presentation](../sear-assembly-setup/README.md#basebook-presentation). Navigation belongs to the local book session. Selecting a view or collapsing a table leaves document snapshots and collaborative operations unchanged.
+`createHeadlessBoardEditor({ documentState, resourceReader, plugins, sessionState, collaboration })` creates the Board business kernel directly. Use the commands and queries exported by `sear-assembly-board` to manage placements, extract a detached document snapshot and resolve resource snapshots through the supplied reader. No scene, camera, render context or native input adapter is allocated.
+
+## BaseBook
+
+`createHeadlessBaseBookEditor({ documentState, plugins, sessionState, collaboration })` creates one BaseBook for all tables and views using Node adapters. A visual host can use `createBaseBook` from `@searsuite/sear-assembly-base-kernel` with its own platform adapter and [attach a presentation](../sear-assembly-setup/README.md#basebook-presentation). Navigation belongs to the local book session. Selecting a view or collapsing a table leaves document snapshots and collaborative operations unchanged.
+
+`UndoBaseCommand` and `RedoBaseCommand` from `@searsuite/sear-assembly-base` return a Boolean `result` indicating whether a history entry was applied. `ReadBaseHistoryStatusQuery` and `BaseHistoryStatusObservation` expose `canUndo` and `canRedo`. Board uses the corresponding `UndoBoardCommand`, `RedoBoardCommand`, `ReadBoardHistoryStatusQuery` and `BoardHistoryStatusObservation` from `@searsuite/sear-assembly-board`.

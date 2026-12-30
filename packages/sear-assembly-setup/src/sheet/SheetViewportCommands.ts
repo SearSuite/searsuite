@@ -6,7 +6,9 @@ import { SheetZoomSessionStateDefinition } from '@searsuite/sear-render';
 
 /** Public programmatic input for an absolute world-space viewport position. */
 export interface SheetScrollToInput {
+  /** Absolute horizontal offset in world coordinates. */
   readonly x: number;
+  /** Absolute vertical offset in world coordinates. */
   readonly y: number;
 }
 
@@ -15,15 +17,20 @@ export type SheetScrollInput = ScrollManagerState;
 
 /** Local viewport position retained while remounting one workbook sheet. */
 export interface SheetViewportSessionState {
+  /** Horizontal offset retained when a workbook sheet unmounts. */
   readonly x: number;
+  /** Vertical offset retained when a workbook sheet unmounts. */
   readonly y: number;
 }
 
 /** Stable session-state identity owned by the Sheet viewport assembly. */
 export const SheetViewportSessionStateDefinition = defineSessionState<SheetViewportSessionState>('sheet.viewport');
 
+/** Move the Sheet viewport to an absolute world-space offset. */
 export const ScrollViewportToCommand = defineSheetCommand<SheetScrollToInput>('view.scrollTo');
+/** Apply a scroll state update delivered by the platform adapter. */
 export const ApplyViewportScrollCommand = defineSheetCommand<SheetScrollInput>('view.scroll');
+/** Change the logical viewport dimensions and optionally its raster density. */
 export const ResizeSheetViewportCommand = defineSheetCommand<{
   readonly width: number;
   readonly height: number;

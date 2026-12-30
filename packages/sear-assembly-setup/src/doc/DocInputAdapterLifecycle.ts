@@ -1,4 +1,4 @@
-import { Platform, PlatformEventName } from '@searsuite/sear-foundation-platform';
+import { Platform } from '@searsuite/sear-foundation-platform';
 import { PointerPlugin } from '@searsuite/sear-render-cursor';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { TextInput } from '@searsuite/sear-render-input';
@@ -59,22 +59,23 @@ export class DocInputAdapterLifecycle {
     if (this.#started) return;
     this.#assertCommandWrite?.();
     this.#started = true;
-    const handlers = this.#inputBindings.createSurfacePointerHandlers();
     this.#disposePointer = addDocSurfacePointerListeners(
       this.#platform,
       this.#viewport.getRoot(),
-      (name, pointer) => {
-        const offset = this.#viewport.readRootViewOffset();
-        const view = { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y };
-        if (name === PlatformEventName.MouseMove || name === PlatformEventName.MouseUp) {
-          this.#pointer.update(view);
-          // Reuse the plugin's immutable sample so hover and cursor see exactly the same geometry.
-          handlers.onPointer(name, pointer, this.#pointer.position ?? view);
-        } else handlers.onPointer(name, pointer, view);
+      () => this.#viewport.readRootViewOffset(),
+      (input) => {
+        const { kind, position } = input;
+        if (kind === 'move' || kind === 'up') {
+          this.#pointer.update(position);
+          // Dispatch with the same sample so hover, cursor and actions share the winning hit.
+          return this.#pointer.dispatchInput({ ...input, position: this.#pointer.position ?? position });
+        }
+        return this.#pointer.dispatchInput(input);
       },
       () => {
+        const position = this.#pointer.position ?? { x: 0, y: 0 };
         this.#pointer.leave();
-        handlers.onLeave();
+        if (this.#pointer.handles('leave')) this.#pointer.dispatchInput({ kind: 'leave', position });
       },
     );
     this.#textInput.startListener();

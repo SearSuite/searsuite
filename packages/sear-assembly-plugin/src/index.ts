@@ -174,6 +174,7 @@ export {
   type PluginTransactionOTContribution,
 } from './Plugin';
 export {
+  registerPluginContributions,
   hasPluginCommandRegistrar,
   hasPluginObservationRegistrar,
   hasPluginQueryRegistrar,
@@ -252,7 +253,7 @@ export type {
   SheetPortableClipboardTransfer,
 } from './SheetClipboardTransfer';
 export { SheetClipboardTransferRegistry } from './SheetClipboardTransferRegistry';
-export { assertSheetContributionWrite, sealSheetContributionWrites } from './SheetContributionWriteBoundary';
+export { assertContributionWrite, sealContributionWrites } from './ContributionWriteBoundary';
 export {
   type SheetFormatRange,
   type SheetFormatTransferContribution,
@@ -280,6 +281,12 @@ export { adoptCommittedPluginState } from './adoptCommittedPluginState';
 export { lockCommittedPluginState } from './lockCommittedPluginState';
 
 export { clonePluginStateForStaging } from './clonePluginStateForStaging';
-export { snapshotPluginPublication, type PluginPublicationSnapshot } from './PluginPublicationSnapshot';
+export { notifyTransactionPlugins, snapshotPluginPublication, type PluginPublicationSnapshot } from './PluginPublicationSnapshot';
 export { PresentationPlugin, type PresentationPluginOptions, installPresentationPlugin, installPresentationPlugins } from './PresentationPlugin';
 export { PresentationContributions, type PresentationContribution } from './PresentationContributions';
+export * from './BusinessPlugin';
+export * from './BusinessServicePlugin';
+export * from './HistoryPlugin';
+export * from './CollaborationPlugin';
+export { registerPluginServices, type PluginImplementation } from './PluginImplementation';
+export { assembleEditor, assembleKernel } from './EditorAssembly';

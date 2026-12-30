@@ -6,7 +6,9 @@ Attaches Sheet, Doc and Board presentation to independent business kernels.
 
 `SheetCommitSnapshot` and `DocCommitSnapshot` expose a publication revision and changed owner identities without exposing mutable plugin instances or state. Read-only empty pipelines do not publish another commit. Document data and local session state remain separate.
 
-`RenderFrameScheduler` from `@searsuite/sear-foundation-platform` owns the single pending presentation callback for a visual editor. Sheet coalesces local view requests, committed body invalidations, retained overlays and viewport scroll into the same host animation frame. The committed business state and required scene geometry remain current throughout the command sequence. Canvas damage accumulates until that frame is painted. Render targets that must be ready synchronously during assembly or viewport resizing explicitly consume pending work; teardown cancels the scheduled callback.
+Sheet and Doc register painting with the editor-local `RenderInvalidationPlugin`. It shares one `RenderFrameScheduler` across owners. Sheet combines view requests, committed body invalidations, retained overlays and viewport scroll in one host frame. Doc prepares its layout and navigation snapshot synchronously, then paints the final projected scene. Host resize and initial assembly can consume pending work immediately. Teardown cancels pending work and releases the owner.
+
+`ViewportPlugin` shares host dimensions with each registered presentation. Doc and Sheet convert those dimensions to logical viewport units using their current scale. `ZoomPlugin` routes scale changes to the feature's typed command and preserves local remount state through the session registry.
 
 Business plugins use neutral state, command, query and observation contracts. They have no Core or rendering dependency. Separate view extensions bind scene generation and native input to the assembled editor. Views that use `SheetPresentationContext` can run in standalone and embedded Sheet assemblies, with input dispatched by their local `ViewExtensionRegistry`. Core coordinates those views but does not add view hooks to the business plugin contract.
 

@@ -5,7 +5,6 @@ import { type Transaction } from '@searsuite/sear-domain-transaction';
 /** Neutral projection identities invalidated by one successful document pipeline. */
 export interface DocProjectionInvalidation {
   readonly projections: readonly PluginKey[];
-  readonly transactions: readonly Transaction[];
 }
 
 /** Internal state publication consumed by business services and independent views. */

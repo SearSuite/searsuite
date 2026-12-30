@@ -18,14 +18,11 @@ import { Platform, PlatformEventName } from '@searsuite/sear-foundation-platform
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
 import { CoordinateTransformer, RenderContext, type CoordinatePoint, type EventWithOffset } from '@searsuite/sear-render-context';
-import { CursorPlugin } from '@searsuite/sear-render-cursor';
-import { DragPlugin } from '@searsuite/sear-render-cursor';
+import { CursorPlugin, DragPlugin, PointerPlugin, type PointerInput } from '@searsuite/sear-render-cursor';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { FrameDirtyTracker, SceneGraph, ViewportOverlayNode, type NodeProperties } from '@searsuite/sear-render-node';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
-import { type DocPointerInput } from '../../DocInteractionRuntime';
 import { ScrollPlugin, scrollUnitSize } from '@searsuite/sear-render-scroll';
-import { addDocPointerStartCapture } from '../../DocRootEventListeners';
 import {
   DocView,
   type DocViewRuntime,
@@ -57,11 +54,10 @@ export class DocSheetTableView extends DocView {
   #scene: SceneGraph<NodeProperties> | undefined;
   #dirty: FrameDirtyTracker | undefined;
   #active: DocSheetTableBlockNode | undefined;
-  #stopPointerStart: (() => void) | undefined;
   #stopPointerEvents: (() => void) | undefined;
   #stopWheel: (() => void) | undefined;
   #hovered: DocSheetTableBlockNode | undefined;
-  #lastPointer: DocPointerInput | undefined;
+  #lastPointer: PointerInput | undefined;
   #hoverPoint: CoordinatePoint | undefined;
   #stopPointerDrag: (() => void) | undefined;
   #releaseInputOwner: (() => void) | undefined;
@@ -122,7 +118,7 @@ export class DocSheetTableView extends DocView {
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     this.#input = input;
     this.#releasePoint = input.registerSelectionPoint((pointer) => {
-      const point = this.#coordinates?.viewToWorld(this.#readViewPoint(runtime, pointer));
+      const point = this.#coordinates?.viewToWorld(pointer.position);
       return point && this.#findTable(point)?.selectionPoint(point);
     });
     const selectionOwner = () => {
@@ -222,18 +218,18 @@ export class DocSheetTableView extends DocView {
     const runtime = this.#runtime;
     if (runtime && runtime.events.engine.inputEnabled === false) return;
     if (!runtime) return;
-    this.#stopPointerStart = addDocPointerStartCapture(runtime.platform, runtime.render.context.getRoot(), (pointer) =>
-      this.#handlePointerStart(runtime, pointer),
-    );
-    this.#stopPointerEvents = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).registerSurfacePointer(
-      (name, pointer, view) => {
-        if (!this.#forwardPointer(name, view, pointer)) {
-          pointer.preventDefault();
-          pointer.stopImmediatePropagation?.();
-        }
+    this.#stopPointerEvents = container.resolve<PointerPlugin>(PointerPlugin.symbol).registerInput({
+      key: this.key.key,
+      priority: 100,
+      kind: ['down', 'move', 'up', 'click', 'dblclick', 'leave'],
+      handle: (pointer) => {
+        if (pointer.kind === 'leave') return this.#leavePointer();
+        if (pointer.kind === 'down') return this.#handlePointerStart(runtime, pointer);
+        const name = pointer.kind === 'move' ? PlatformEventName.MouseMove
+          : pointer.kind === 'up' ? PlatformEventName.MouseUp : pointer.kind;
+        return !this.#forwardPointer(name, pointer.position, pointer);
       },
-      () => this.#leavePointer(),
-    );
+    });
     this.#stopWheel = container.resolve<ScrollPlugin>(ScrollPlugin.symbol).registerHorizontal(this.key.key, 100, (position, delta, unit) => {
       const point = this.#coordinates?.viewToWorld(position);
       const table = point && this.#findTable(point);
@@ -268,7 +264,6 @@ export class DocSheetTableView extends DocView {
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
     this.#stopPointerDrag?.();
-    this.#stopPointerStart?.();
     this.#stopPointerEvents?.();
     this.#stopWheel?.();
     this.#leavePointer();
@@ -277,7 +272,6 @@ export class DocSheetTableView extends DocView {
     this.#releasePoint = undefined;
     this.#input = undefined;
     this.#stopPointerDrag = undefined;
-    this.#stopPointerStart = undefined;
     this.#stopPointerEvents = undefined;
     this.#stopWheel = undefined;
     this.#releaseInputOwner = undefined;
@@ -380,24 +374,16 @@ export class DocSheetTableView extends DocView {
     }
   }
 
-  #handlePointerStart(runtime: DocViewRuntime, pointer: DocPointerInput): void {
-    if (!this.#coordinates || !this.#scene) return;
-    const view = this.#readViewPoint(runtime, pointer);
-    if ((pointer.button ?? 0) !== 0) {
-      if (!this.#forwardPointer(PlatformEventName.MouseDown, view, pointer)) {
-        pointer.preventDefault();
-        pointer.stopImmediatePropagation?.();
-      }
-      return;
-    }
+  #handlePointerStart(runtime: DocViewRuntime, pointer: PointerInput): boolean {
+    if (!this.#coordinates || !this.#scene) return false;
+    const view = pointer.position;
+    if ((pointer.button ?? 0) !== 0) return !this.#forwardPointer(PlatformEventName.MouseDown, view, pointer);
     this.#stopPointerDrag?.();
     this.#stopPointerDrag = undefined;
     const point = this.#coordinates.viewToWorld(view);
     let table = this.#findTable(point);
     const scrollbarDrag = table?.startScrollbarDrag(point);
     if (scrollbarDrag) {
-      pointer.preventDefault();
-      pointer.stopImmediatePropagation?.();
       const stop = runtime.input.drag.start({
         owner: 'doc.sheet.scrollbar',
         onCancel: () => { scrollbarDrag.end(); this.#stopPointerDrag = undefined; },
@@ -405,38 +391,30 @@ export class DocSheetTableView extends DocView {
         onRelease: () => { scrollbarDrag.end(); this.#stopPointerDrag = undefined; },
       });
       this.#stopPointerDrag = () => { stop(); scrollbarDrag.end(); };
-      return;
+      return true;
     }
     const active = this.#getActiveTable();
     const editingHere = active?.isEditing() && active === table && active.containsEditPoint(point);
     if (active?.isEditing() && !editingHere) {
       if (!this.#finishEdit(true)) {
-        pointer.preventDefault();
-        pointer.stopImmediatePropagation?.();
         runtime.input.text.refocus();
-        return;
+        return true;
       }
       table = this.#findTable(point);
     }
     if (!this.#forwardPointer(PlatformEventName.MouseDown, view, pointer)) {
-      pointer.preventDefault();
-      pointer.stopImmediatePropagation?.();
-      return;
+      return true;
     }
     if (editingHere && active) {
-      pointer.preventDefault();
-      pointer.stopImmediatePropagation?.();
       this.#runEdit({ type: 'pointer', input: { type: 'pointerDown', point, clickCount: pointer.clickCount ?? 1 } });
       runtime.input.text.refocus();
       this.#captureDrag(runtime, active, true);
-      return;
+      return true;
     }
     const hit = table?.selectionPoint(point);
     if (!table || !hit || hit.mode !== DocTableSelectionMode.Cells || (pointer.clickCount ?? 1) < 2 ||
-      pointer.shiftKey || pointer.metaKey || pointer.ctrlKey) return;
+      pointer.shiftKey || pointer.metaKey || pointer.ctrlKey) return false;
     // Double click enters the existing lightweight Sheet text editor; ordinary selection uses Doc's gesture owner.
-    pointer.preventDefault();
-    pointer.stopImmediatePropagation?.();
     const selection: DocTableSelection = { id: '', groupId: '', type: DocSelectionType.Table, tablePath: hit.tablePath,
       mode: DocTableSelectionMode.Cells, anchor: { row: hit.row, column: hit.column }, head: { row: hit.row, column: hit.column } };
     runtime.commands.run(SelectDocSelectionGroupCommand, { selections: [selection], anchor: hit, head: hit, mode: DocSelectionUpdateMode.Replace });
@@ -444,7 +422,7 @@ export class DocSheetTableView extends DocView {
     this.#runEdit({ type: 'open', point });
     runtime.input.text.refocus();
     this.#captureDrag(runtime, table, true);
-
+    return true;
   }
 
   #findTable(point: CoordinatePoint): DocSheetTableBlockNode | undefined {
@@ -456,18 +434,13 @@ export class DocSheetTableView extends DocView {
     );
   }
 
-  #readViewPoint(runtime: DocViewRuntime, pointer: DocPointerInput): CoordinatePoint {
-    const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
-    return { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y };
-  }
-
-  #forwardPointer(name: string, view: CoordinatePoint, pointer: DocPointerInput): boolean {
+  #forwardPointer(name: string, view: CoordinatePoint, pointer: PointerInput): boolean {
     this.#hoverPoint = view;
     this.#lastPointer = pointer;
     return this.#dispatchPointer(name, view, pointer);
   }
 
-  #dispatchPointer(name: string, view: CoordinatePoint, pointer: DocPointerInput): boolean {
+  #dispatchPointer(name: string, view: CoordinatePoint, pointer: PointerInput): boolean {
     if (!this.#coordinates) return true;
     const point = this.#coordinates.viewToWorld(view);
     const table = this.#findTable(point);
@@ -475,25 +448,26 @@ export class DocSheetTableView extends DocView {
     this.#hovered = table;
     if (table?.adapter !== previous?.adapter) previous?.leavePointer();
     if (!table) return true;
-    return table.dispatchPointer(name, point, this.#pointerOrigin(pointer), (hostView) => {
+    let consumed = false;
+    const consume = () => { consumed = true; };
+    const propagate = table.dispatchPointer(name, point, this.#pointerOrigin(pointer, consume), (hostView) => {
       const current = this.#scene?.getNodeByNodeKey(table.nodeKey);
       if (!this.#coordinates || !(current instanceof DocSheetTableBlockNode) || current.adapter !== table.adapter) return undefined;
       return current.toSheetPoint(this.#coordinates.viewToWorld(hostView));
     });
+    return propagate && !consumed;
   }
 
-  #pointerOrigin(pointer: DocPointerInput): Omit<EventWithOffset, 'offsetX' | 'offsetY'> {
+  #pointerOrigin(pointer: PointerInput, consume: () => void): Omit<EventWithOffset, 'offsetX' | 'offsetY'> {
     return {
-      clientX: pointer.viewX,
-      clientY: pointer.viewY,
       button: pointer.button ?? 0,
       clickCount: pointer.clickCount ?? 1,
       shiftKey: pointer.shiftKey ?? false,
       altKey: pointer.altKey ?? false,
       ctrlKey: pointer.ctrlKey ?? false,
       metaKey: pointer.metaKey ?? false,
-      preventDefault: () => pointer.preventDefault(),
-      stopPropagation: () => pointer.stopImmediatePropagation?.(),
+      preventDefault: consume,
+      stopPropagation: consume,
     };
   }
 
@@ -525,8 +499,7 @@ export class DocSheetTableView extends DocView {
         promoted = true;
       }
       if (promoted && anchor) {
-        const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
-        const pointer: DocPointerInput = { viewX: view.x + offset.x, viewY: view.y + offset.y, preventDefault() {} };
+        const pointer: PointerInput = { kind: release ? 'up' : 'move', position: view };
         const fallback = runtime.extensions.get(DocViewRuntimeCapability.Interaction);
         const head = this.#input?.resolveSelectionPoint(pointer) ??
           (fallback ? docTextPoint(fallback.resolveCursorFromPointer(pointer)) : undefined);

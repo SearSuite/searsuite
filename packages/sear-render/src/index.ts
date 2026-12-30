@@ -57,7 +57,7 @@ export { getSheetRangePositionRect, type SheetRangePositionContext } from './she
 export { computeViewportRange, type ViewportRange } from './ViewportRange';
 
 export { SheetFocusCellView, SetSheetFocusHighlightCommand, ReadSheetFocusHighlightQuery } from './sheet/focusCell/SheetFocusCellView';
-export { SheetGridPointerView, type SheetPointerPosition } from './sheet/grid/SheetGridPointerView';
+export { SheetGridPointerView, createSheetPointerPosition, type SheetPointerPosition } from './sheet/grid/SheetGridPointerView';
 export {
   type SheetHeaderHighlightMode,
   sheetHeaderHighlightPluginConfig,
@@ -98,7 +98,7 @@ export { SheetCheckboxView, type SheetCheckboxViewOptions } from './sheet/checkb
 
 export { registerSheetCellStyleView } from './sheet/visuals/registerSheetCellStyleView';
 
-export { registerSheetFilterVisuals } from './sheet/visuals/registerSheetFilterVisuals';
+export { registerSheetFilterVisuals, registerSheetFilterTarget, SheetFilterHeaderTargetKey } from './sheet/visuals/registerSheetFilterVisuals';
 
 export {
   SheetDataValidationView,
@@ -138,3 +138,5 @@ export { projectGridBorderLines } from './sheet/border/projectGridBorderLines';
 export * from './presentation/ThemePlugin';
 export * from './presentation/I18nPlugin';
 export * from './presentation/OverlayPlugin';
+export * from './presentation/ActionPlugin';
+export { registerHistoryActions } from './presentation/registerHistoryActions';

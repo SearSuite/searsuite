@@ -10,20 +10,25 @@ import {
   type DocPluginRuntimeContext,
 } from '@searsuite/sear-assembly-doc';
 import {
+  businessPluginLifecycle,
+  CollaborationPlugin,
+  registerCollaborationCommitSource,
+  registerPluginServices,
   EditorLifecycleStack,
   PluginManager,
   SessionStateRegistry,
   SessionStateRestorePhase,
   cloneSessionStateValue,
   createRuntimeCapabilityReader,
-  sealSheetContributionWrites,
+  sealContributionWrites,
 } from '@searsuite/sear-assembly-plugin';
 import { DocNodeRegistry } from '@searsuite/sear-domain-doc';
-import { Scope, type Container } from '@searsuite/sear-foundation-di';
+import { type Container } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { createDocPluginSetupRuntime } from './createDocPluginSetupRuntime';
+import { DocCollaborationPlugin } from './DocCollaborationPlugin';
 import { DefaultDocFeaturePlugins } from './DefaultDocFeaturePlugins';
 import { DocDocumentSessionCoordinator } from './DocDocumentSessionCoordinator';
 import { DocKernel } from './DocKernel';
@@ -58,10 +63,13 @@ export function prepareDocKernel(
     ...(options.defaultPlugins === false ? [] : options.defaultPlugins ?? DefaultDocFeaturePlugins),
     ...(options.plugins ?? []),
   ];
-  for (const implementation of implementations) {
-    container.register(implementation.symbol, implementation, Scope.Singleton);
-    implementation.registerServices?.({ container });
+  if (options.collaboration) {
+    registerCollaborationCommitSource(container, registerPublicationConsumer, 'host');
+    container.registerBorrowedInstance(DocCollaborationPlugin.channel, options.collaboration);
+    registerPluginServices(container, [CollaborationPlugin], 'Doc');
+    implementations.push(DocCollaborationPlugin);
   }
+  registerPluginServices(container, implementations, 'Doc');
   const platform = container.resolve<Platform>(Platform.symbol),
     manager = container.resolve<PluginManager>(PluginManager.symbol),
     input = container.resolve<DocEditingStatePlugin>(DocEditingStatePlugin.symbol),
@@ -74,9 +82,6 @@ export function prepareDocKernel(
     extensions = container.resolve<DocRuntimeExtensionRegistry>(DocRuntimeExtensionRegistry.symbol),
     document = container.resolve<DocDocumentSessionCoordinator>(DocDocumentSessionCoordinator.symbol),
     config = container.resolve<ConfigEngine>(ConfigEngine.symbol);
-  kernel.registerPlugin(input);
-  const plugins = implementations.map((implementation) => container.resolve<DocPlugin<unknown>>(implementation.symbol));
-  for (const plugin of plugins) kernel.registerPlugin(plugin);
   const setupRuntime = createDocPluginSetupRuntime(container);
   const runtime: DocPluginRuntime = { ...setupRuntime, commands };
   const context: DocPluginRuntimeContext = { container, runtime };
@@ -94,9 +99,14 @@ export function prepareDocKernel(
   lifecycle.add(() => effects.destroy());
   lifecycle.add(() => observations.destroy());
   lifecycle.add(() => session.clear(sessionToken));
-  lifecycle.add(() => {
-    for (const plugin of [...plugins].reverse()) plugin.onEditorDestroy?.(context);
+  const pluginLifecycle = businessPluginLifecycle(lifecycle, context);
+  kernel.registerPlugin(input);
+  const plugins = implementations.map((implementation) => {
+    const plugin = container.resolve<DocPlugin<unknown>>(implementation.symbol);
+    pluginLifecycle.register(plugin);
+    return plugin;
   });
+  for (const plugin of plugins) kernel.registerPlugin(plugin);
   registerDocKernelContributions({ container, lifecycle, runtime, plugins });
   commands.bind({
     executePipeline: (pipeline) => kernel.executePipeline(pipeline),
@@ -154,12 +164,12 @@ export function prepareDocKernel(
       session.restorePhase(SessionStateRestorePhase.AfterInitialize);
       session.sealRestoration(sessionToken);
       input.sealSessionRestoration();
-      for (const plugin of plugins) plugin.initialize?.(context);
+      pluginLifecycle.initialize();
     },
     start(): void {
       if (started) return;
       started = true;
-      for (const plugin of plugins) plugin.start?.(context);
+      pluginLifecycle.start();
     },
     seal(): void {
       if (sealed) return;
@@ -179,7 +189,7 @@ export function prepareDocKernel(
         cloneSessionStateValue,
       );
       extensions.enforceWriteBoundary(assertWrite);
-      sealSheetContributionWrites(effects, assertWrite);
+      sealContributionWrites(effects, assertWrite);
       config.enforceCommandBoundary(commands.isExecuting.bind(commands));
     },
   };

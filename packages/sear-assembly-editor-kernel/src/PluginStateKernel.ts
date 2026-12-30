@@ -7,13 +7,15 @@ import {
 } from '@searsuite/sear-assembly-plugin';
 import { type OTOperation } from '@searsuite/sear-domain-ot';
 import { Transaction } from '@searsuite/sear-domain-transaction';
-import { StateKernel } from '@searsuite/sear-domain-state';
+import { StateKernel, type StateKernelCommit } from '@searsuite/sear-domain-state';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 
 /** Atomic publication authority for editors with one registered state per plugin. */
 export interface OwnerPublication {
+  /** Version assigned to the owner at the end of the committed batch. */
   readonly revision: number;
+  /** Detached edits for this owner, in their original commit order. */
   readonly transactions: readonly Transaction<OTOperation>[];
 }
 
@@ -35,8 +37,10 @@ export abstract class PluginStateKernel<Owner extends StateOwner> {
   readonly #commitToken = {};
   readonly #observeCommits: (listener: () => void) => () => void;
   readonly #observeOwners = new Map<string, (listener: (publication: OwnerPublication | null) => void) => () => void>();
-  #teardownToken: object | undefined;
+  readonly #ownerToken: object;
+  #sealed = false;
   #registrationClosed = false;
+  #committed: ((batch: readonly Transaction<OTOperation>[]) => void) | undefined;
 
   readonly #family: string;
   readonly #ownerType: abstract new (...args: never[]) => Owner;
@@ -49,8 +53,10 @@ export abstract class PluginStateKernel<Owner extends StateOwner> {
     plugins: PluginManager,
     commands: CommandAuthority,
     platform: Platform,
+    ownerToken: object,
     actionNames: (operation: OTOperation) => readonly string[],
   ) {
+    this.#ownerToken = ownerToken;
     this.#family = family;
     this.#ownerType = ownerType;
     this.#plugins = plugins;
@@ -114,14 +120,29 @@ export abstract class PluginStateKernel<Owner extends StateOwner> {
   }
 
   /** Freezes the owner inventory before feature contributions initialize. */
-  public closeRegistration(): void {
+  public closeRegistration(committed?: (batch: readonly Transaction<OTOperation>[]) => void): void {
+    if (this.#registrationClosed) throw new SearError(`${this.#family} plugin registration is already closed.`);
+    this.#committed = committed;
     this.#registrationClosed = true;
-    this.#kernel.sealPublicationRegistration();
+  }
+
+  /** Only the assembly may attach raw consumers before startup completes. */
+  public registerPublicationConsumer(
+    listener: (commit: StateKernelCommit<Owner, Transaction<OTOperation>>) => void,
+    ownerToken: object,
+  ): () => void {
+    if (ownerToken !== this.#ownerToken)
+      throw new SearError('Raw publications require the assembly owner.', { family: this.#family });
+    return this.#kernel.registerConsumer(listener);
   }
 
   /** Seals owner transaction metadata at startup. */
-  public seal(assertWrite: () => void, teardownToken: object): void {
-    this.#teardownToken = teardownToken;
+  public seal(assertWrite: () => void, ownerToken: object): void {
+    if (this.#sealed) throw new SearError('Kernel is already sealed.', { family: this.#family });
+    if (ownerToken !== this.#ownerToken)
+      throw new SearError('Kernel sealing requires its editor owner.', { family: this.#family });
+    this.#sealed = true;
+    this.#kernel.sealPublicationRegistration();
     this.#plugins.forEach((plugin) => {
       Plugin.prototype.enforceRuntimeWriteBoundary.call(plugin, assertWrite);
       plugin.sealRuntimeWrites?.();
@@ -140,19 +161,24 @@ export abstract class PluginStateKernel<Owner extends StateOwner> {
     if (!this.#commands.isExecuting()) throw new SearError(`${this.#family} mutations require a command.`);
     const transactions = transaction instanceof Transaction ? [transaction] : transaction;
     const batch = this.#kernel.begin();
-    let changed = false;
     for (const entry of transactions) {
-      if (!this.#plugins.getAllPlugins().some((plugin) => plugin.key.key === entry.pluginKey.key))
+      const target = this.#plugins.getAllPlugins().find((plugin) => plugin.key.key === entry.pluginKey.key);
+      if (!(target instanceof this.#ownerType))
         throw new SearError(`Unknown ${this.#family} transaction owner.`, { owner: entry.pluginKey.key });
-      if (batch.stage(entry)) changed = true;
+      batch.stage(entry, target);
     }
-    if (!changed) return;
+    if (!batch.hasChanges) return;
     const commit = this.#kernel.commit(batch);
+    try {
+      if (commit.transactions.length) this.#committed?.(commit.transactions);
+    } catch (error) {
+      this.#warn(error);
+    }
     this.#commands.runWithoutMutationAuthority(() => {
       for (const [plugin, entries] of commit.changes) {
         for (const entry of entries) {
           try {
-            plugin.onTransactionCommitted?.(cloneSessionStateValue(entry), cloneSessionStateValue(transactions));
+            plugin.onTransactionCommitted?.(cloneSessionStateValue(entry), cloneSessionStateValue(commit.transactions));
           } catch (error) {
             this.#warn(error);
           }
@@ -162,10 +188,12 @@ export abstract class PluginStateKernel<Owner extends StateOwner> {
     this.#kernel.notify(commit);
   }
 
+  /** Listen once per committed batch across all owners. Returns an unsubscribe function. */
   public subscribe(listener: () => void): () => void {
     return this.#observeCommits(listener);
   }
 
+  /** Watch commits for one plugin key. An absent owner produces no notifications. */
   public subscribeOwner(key: PluginKey, listener: (publication: OwnerPublication) => void): () => void {
     const observe = this.#observeOwners.get(key.key);
     if (!observe) return () => {};
@@ -174,9 +202,11 @@ export abstract class PluginStateKernel<Owner extends StateOwner> {
     });
   }
 
+  /** Release committed state and remove plugins using the assembly’s teardown token. */
   public destroy(token?: object): void {
-    if (this.#teardownToken && token !== this.#teardownToken)
+    if (token !== this.#ownerToken)
       throw new SearError(`${this.#family} kernel cleanup requires its editor owner.`);
+    this.#committed = undefined;
     this.#kernel.destroy();
     this.#plugins.clearPlugins(this.#commitToken);
   }

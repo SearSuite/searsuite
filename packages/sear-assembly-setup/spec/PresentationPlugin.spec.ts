@@ -2,15 +2,15 @@ import { createBaseBook } from '@searsuite/sear-assembly-base-kernel';
 import { PluginKey, PresentationPlugin } from '@searsuite/sear-assembly-plugin';
 import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { createBaseSnapshot } from '@searsuite/sear-domain-base';
-import { Inject, Injectable } from '@searsuite/sear-foundation-di';
+import { Inject, Injectable, type Container } from '@searsuite/sear-foundation-di';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
 import { HeadlessOffScreenRenderContext, HeadlessHitRenderContext, HeadlessRenderContext } from '@searsuite/sear-render-context';
-import { ThemePlugin, I18nPlugin, OverlayPlugin } from '@searsuite/sear-render';
-import { HeadlessScroller, ScrollPlugin, ScrollUnit } from '@searsuite/sear-render-scroll';
+import { ReadPresentationActionsQuery, ActionPlugin, ThemePlugin, I18nPlugin, OverlayPlugin } from '@searsuite/sear-render';
+import { ZoomPlugin, ViewportPlugin, RenderInvalidationPlugin, HeadlessScroller, ScrollPlugin, ScrollUnit } from '@searsuite/sear-render-scroll';
 import { DragPlugin, PointerPlugin, CursorPlugin, CursorToken, HeadlessCursorEngine } from '@searsuite/sear-render-cursor';
 import { HeadlessEventRegistrar } from '@searsuite/sear-render-event-engine';
 import { ClipboardPlugin, FocusPlugin, ShortcutPlugin, HeadlessKeyboardRouter, HeadlessPointerCapture, HeadlessTextInput } from '@searsuite/sear-render-input';
-import { BaseBookNavigationView, createBaseBookEditor, createBoardEditor, createDocEditor, createSheetEditor } from '../src';
+import { BaseView, BoardView, DocView, SheetView, BaseBookNavigationView, createBaseBookEditor, createBoardEditor, createDocEditor, createSheetEditor } from '../src';
 import { createSheetEditorHarness } from './support/SheetEditorHarness';
 
 const adapters = {
@@ -52,11 +52,15 @@ function feature() {
       @Inject(I18nPlugin.symbol) i18n: I18nPlugin,
       @Inject(ThemePlugin.symbol) theme: ThemePlugin,
       @Inject(OverlayPlugin.symbol) overlay: OverlayPlugin,
+      @Inject(ViewportPlugin.symbol) viewport: ViewportPlugin,
+      @Inject(RenderInvalidationPlugin.symbol) invalidation: RenderInvalidationPlugin,
+      @Inject(ZoomPlugin.symbol) zoom: ZoomPlugin,
+      @Inject(ActionPlugin.symbol) actions: ActionPlugin,
     ) {
       super(new PluginKey('corner'));
       this.#cursor = cursor;
       this.#scroll = scroll;
-      this.#services = [cursor, pointer, drag, scroll, focus, shortcuts, clipboard, i18n, theme, overlay];
+      this.#services = [cursor, pointer, drag, scroll, focus, shortcuts, clipboard, i18n, theme, overlay, viewport, invalidation, zoom, actions];
     }
     protected onInitialize() {
       services.push(this.#services);
@@ -84,7 +88,7 @@ function feature() {
   return { Corner, release, instances, services, scrolls };
 }
 
-test('the same feature plugin mounts on all four editors and each surface owns ten independent infrastructure plugins', () => {
+test('the same feature plugin mounts on all four editors and each surface owns fourteen independent infrastructure plugins', () => {
   const { Corner, release, instances, services, scrolls } = feature();
   const config = { viewport, adapters, presentationPlugins: [Corner] };
   const book = createBaseBook({ documentState: createBaseSnapshot(), adapters });
@@ -92,7 +96,12 @@ test('the same feature plugin mounts on all four editors and each surface owns t
   const doc = createDocEditor({ ...config, documentState: { document: [] } });
   const board = createBoardEditor({ ...config, documentState: { nodes: [] } });
   const base = createBaseBookEditor({ ...book, ...config, views: { navigation: Navigation } });
-  expect(new Set(services.flat()).size).toBe(40);
+  expect(new Set(services.flat()).size).toBe(56);
+  for (const editor of [doc, sheet, board, base]) {
+    expect(editor.queries.run(ReadPresentationActionsQuery, 'history')).toMatchObject([
+      { key: 'history.undo', enabled: false }, { key: 'history.redo', enabled: false },
+    ]);
+  }
   const input = { position: { x: 10, y: 10 }, deltaX: 1, deltaY: 1, unit: ScrollUnit.Pixel };
   for (const scroll of scrolls) {
     expect(scroll.dispatch(input)).toBe(true);
@@ -114,10 +123,18 @@ test('the same feature plugin mounts on all four editors and each surface owns t
   expect(release).toHaveBeenCalledTimes(4);
 });
 
-test('duplicate plugin installation unwinds previous registrations and allows a clean remount', () => {
+test('preflights duplicate plugins, unwinds an initialization failure and allows a clean remount', () => {
   const { Corner, release } = feature();
   const config = { viewport, adapters, documentState: { nodes: [] } };
-  expect(() => createBoardEditor({ ...config, presentationPlugins: [Corner, Corner] })).toThrow(/already registered/);
+  expect(() => createBoardEditor({ ...config, presentationPlugins: [Corner, Corner] })).toThrow(/Duplicate presentation plugin/);
+  expect(release).not.toHaveBeenCalled();
+  @Injectable()
+  class Broken extends PresentationPlugin {
+    public static readonly symbol = Symbol('broken');
+    public constructor() { super(new PluginKey('broken')); }
+    protected onInitialize(): never { throw new Error('init failed'); }
+  }
+  expect(() => createBoardEditor({ ...config, presentationPlugins: [Corner, Broken] })).toThrow('init failed');
   expect(release).toHaveBeenCalledTimes(1);
   createBoardEditor({ ...config, presentationPlugins: [Corner] }).destroy();
   expect(release).toHaveBeenCalledTimes(2);
@@ -159,8 +176,123 @@ test('render-only mounts keep feature services without instantiating host input 
   const doc = createDocEditor({ ...config, documentState: { document: [] } });
   const board = createBoardEditor({ ...config, documentState: { nodes: [] } });
   const base = createBaseBookEditor({ ...book, ...config, views: { navigation: Navigation } });
-  expect(new Set(services.flat()).size).toBe(40);
+  expect(new Set(services.flat()).size).toBe(56);
   for (const editor of [sheet, doc, board, base, book]) editor.destroy();
   expect(native).not.toHaveBeenCalled();
   expect(release).toHaveBeenCalledTimes(4);
+});
+
+test('every view sees live injected presentation plugins and releases before its dependencies exactly once', () => {
+  const calls: string[] = [];
+  const mounts: object[] = [];
+  let fail = false;
+  @Injectable()
+  class Feature extends PresentationPlugin {
+    public static readonly symbol = Symbol('feature');
+    public constructor() { super(new PluginKey('feature')); }
+    protected onInitialize() {
+      mounts.push(this);
+      calls.push('plugin');
+      return () => calls.push('dispose');
+    }
+  }
+
+  function checkBindings({ container }: { container: Container }) {
+    expect(container.hasBinding(PointerPlugin.symbol)).toBe(true);
+    expect(container.hasBinding(Feature.symbol)).toBe(true);
+    calls.push('services');
+  }
+
+  function checkInjection(plugin: Feature) {
+    expect(plugin).toBe(mounts.at(-1));
+    calls.push('construct');
+  }
+
+  function initialize() {
+    calls.push('initialize');
+    if (fail) throw new Error('view setup failed');
+  }
+
+  @Injectable()
+  class SheetProbe extends SheetView {
+    public static readonly symbol = Symbol('SheetProbe');
+    public static readonly registerServices = checkBindings;
+    public constructor(@Inject(Feature.symbol) plugin: Feature) {
+      super(new PluginKey('SheetProbe'));
+      checkInjection(plugin);
+    }
+    public configure() { calls.push('configure'); }
+    public readonly initialize = initialize;
+    public start() { calls.push('start'); }
+    public destroyView() { calls.push('destroy'); }
+  }
+
+  @Injectable()
+  class DocProbe extends DocView {
+    public static readonly symbol = Symbol('DocProbe');
+    public static readonly registerServices = checkBindings;
+    public constructor(@Inject(Feature.symbol) plugin: Feature) {
+      super(new PluginKey('DocProbe'));
+      checkInjection(plugin);
+    }
+    public configure() { calls.push('configure'); }
+    public readonly initialize = initialize;
+    public start() { calls.push('start'); }
+    public destroyView() { calls.push('destroy'); }
+  }
+
+  @Injectable()
+  class BoardProbe extends BoardView {
+    public static readonly symbol = Symbol('BoardProbe');
+    public static readonly registerServices = checkBindings;
+    public constructor(@Inject(Feature.symbol) plugin: Feature) {
+      super(new PluginKey('BoardProbe'));
+      checkInjection(plugin);
+    }
+    public configure() { calls.push('configure'); }
+    public readonly initialize = initialize;
+    public start() { calls.push('start'); }
+    public destroyView() { calls.push('destroy'); }
+  }
+
+  @Injectable()
+  class BaseProbe extends BaseView {
+    public static readonly symbol = Symbol('BaseProbe');
+    public static readonly registerServices = checkBindings;
+    public constructor(@Inject(Feature.symbol) plugin: Feature) {
+      super(new PluginKey('BaseProbe'));
+      checkInjection(plugin);
+    }
+    public configure() { calls.push('configure'); }
+    public readonly initialize = initialize;
+    public start() { calls.push('start'); }
+    public destroyView() { calls.push('destroy'); }
+  }
+
+  const config = { adapters, viewport, presentationPlugins: [Feature] };
+  const book = createBaseBook({ documentState: createBaseSnapshot(), adapters });
+  const create = [
+    () => createSheetEditorHarness(undefined, { presentationPlugins: [Feature], viewExtensions: [SheetProbe] }).editor,
+    () => createDocEditor({ ...config, documentState: { document: [] }, viewExtensions: [DocProbe] }),
+    () => createBoardEditor({ ...config, documentState: { nodes: [] }, viewExtensions: [BoardProbe] }),
+    () => createBaseBookEditor({ ...book, ...config, views: { navigation: Navigation }, viewExtensions: [BaseProbe] }),
+  ];
+  const setup = ['services', 'plugin', 'construct', 'configure', 'initialize'];
+  try {
+    for (const mount of create) {
+      calls.length = 0;
+      fail = true;
+      expect(mount).toThrow('view setup failed');
+      expect(calls).toEqual([...setup, 'destroy', 'dispose']);
+      calls.length = 0;
+      fail = false;
+      const editor = mount();
+      editor.destroy();
+      editor.destroy();
+      expect(calls).toEqual([...setup, 'start', 'destroy', 'dispose']);
+    }
+    expect(new Set(mounts).size).toBe(8);
+  } finally {
+    book.destroy();
+  }
 });

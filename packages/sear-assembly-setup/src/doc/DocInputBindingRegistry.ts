@@ -8,7 +8,8 @@ import {
   type TextClipboardHandlers,
 } from '@searsuite/sear-render-input';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
-import { type DocKeyboardHandlerScope, type DocPointerInput } from './DocViewCapabilities';
+import { type PointerInput } from '@searsuite/sear-render-cursor';
+import { type DocKeyboardHandlerScope } from './DocViewCapabilities';
 
 /** Native input contributions owned by an embedded presentation. */
 export interface DocEmbeddedInputOwner {
@@ -20,12 +21,7 @@ export interface DocEmbeddedInputOwner {
 }
 
 /** A visual container publishes logical selection points in the outer document. */
-export type DocSelectionPointResolver = (pointer: DocPointerInput) => DocSelectionPoint | undefined;
-
-interface DocSurfacePointerHandlers {
-  readonly onPointer: (name: string, pointer: DocPointerInput, view: CoordinatePoint) => void;
-  readonly onLeave: () => void;
-}
+export type DocSelectionPointResolver = (pointer: PointerInput) => DocSelectionPoint | undefined;
 
 /** Registry that lets multiple document plugins contribute handlers to single-subscription input adapters. */
 @Injectable()
@@ -49,7 +45,6 @@ export class DocInputBindingRegistry {
     this.#clipboard = clipboard;
   }
 
-  readonly #surfacePointers = new Set<DocSurfacePointerHandlers>();
   readonly #selectionPoints = new Set<DocSelectionPointResolver>();
   #isCommandExecuting: (() => boolean) | null = null;
   #isTearingDown: (() => boolean) | null = null;
@@ -114,44 +109,6 @@ export class DocInputBindingRegistry {
     };
   }
 
-  /** Subscribes an embedded viewport to the editor's captured pointer stream. */
-  public registerSurfacePointer(
-    onPointer: DocSurfacePointerHandlers['onPointer'],
-    onLeave: DocSurfacePointerHandlers['onLeave'],
-  ): () => void {
-    this.#assertWritable();
-    const handlers = { onPointer, onLeave };
-    this.#surfacePointers.add(handlers);
-    return () => {
-      if (!this.#surfacePointers.has(handlers)) return;
-      this.#assertWritable(true);
-      this.#surfacePointers.delete(handlers);
-    };
-  }
-
-  /** Preserves capture order and lets a gesture owner stop the remaining contributions. */
-  public createSurfacePointerHandlers(): DocSurfacePointerHandlers {
-    return {
-      onPointer: (name, pointer, view) => {
-        let claimed = false;
-        const event = {
-          ...pointer,
-          stopImmediatePropagation: () => {
-            claimed = true;
-            pointer.stopImmediatePropagation?.();
-          },
-        };
-        for (const handlers of this.#surfacePointers) {
-          handlers.onPointer(name, event, view);
-          if (claimed) break;
-        }
-      },
-      onLeave: () => {
-        for (const handlers of this.#surfacePointers) handlers.onLeave();
-      },
-    };
-  }
-
   /** Registers a container's hit-test projection into the common document selection protocol. */
   public registerSelectionPoint(resolver: DocSelectionPointResolver): () => void {
     this.#assertWritable();
@@ -164,7 +121,7 @@ export class DocInputBindingRegistry {
   }
 
   /** Reads a logical point from a mounted container before falling back to text hit testing. */
-  public resolveSelectionPoint(pointer: DocPointerInput): DocSelectionPoint | undefined {
+  public resolveSelectionPoint(pointer: PointerInput): DocSelectionPoint | undefined {
     for (const resolve of this.#selectionPoints) {
       const point = resolve(pointer);
       if (point) return point;
@@ -188,7 +145,6 @@ export class DocInputBindingRegistry {
     this.#assertWritable(true);
     for (const release of this.#releases) release();
     this.#releases.clear();
-    this.#surfacePointers.clear();
     this.#selectionPoints.clear();
     this.#destroyed = true;
   }

@@ -1,11 +1,11 @@
 import { type SessionStateSnapshot } from '@searsuite/sear-assembly-plugin';
-import { defineCommand } from '@searsuite/sear-foundation-common';
+import { defineCommand, type HistoryStatus } from '@searsuite/sear-foundation-common';
 import { defineQuery } from '@searsuite/sear-assembly-commands';
 import { defineEventObservation, defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { type BoardDocumentState, type BoardNode, type BoardNodeGeometry } from '@searsuite/sear-domain-board';
 
 import { OTClone, type BoardOTOperation } from '@searsuite/sear-domain-ot';
-import { type TransactionOrigin } from '@searsuite/sear-domain-transaction';
+import type { EditorDocumentChange } from '@searsuite/sear-assembly-editor-kernel';
 
 export type AddBoardNodeInput = Omit<BoardNode, 'id'> & { readonly id?: string };
 export type UpdateBoardNodeInput = { readonly id: string; readonly geometry: Partial<BoardNodeGeometry> };
@@ -25,11 +25,7 @@ export const ReadBoardNodeQuery = defineQuery<string, BoardNode | null>('board.n
 export const BoardDocumentObservation = defineStateObservation<BoardDocumentState>('board.document');
 
 /** Incremental placement changes published after a successful Board commit. */
-export interface BoardChangesEvent {
-  readonly revision: number;
-  readonly origin: TransactionOrigin;
-  readonly operations: readonly BoardOTOperation[];
-}
+export type BoardChangesEvent = EditorDocumentChange<BoardOTOperation>;
 
 export const BoardChangesObservation = defineEventObservation<BoardChangesEvent>('board.changes', OTClone);
 
@@ -37,3 +33,9 @@ export const BoardChangesObservation = defineEventObservation<BoardChangesEvent>
 export const CaptureBoardSessionStateCommand = defineCommand<'board', void, SessionStateSnapshot>(
   'board.session.capture',
 );
+
+/** Replays committed owner operations as an atomic Board edit. Empty stacks return false. */
+export const UndoBoardCommand = defineCommand<'board', void, boolean>('board.undo');
+export const RedoBoardCommand = defineCommand<'board', void, boolean>('board.redo');
+export const ReadBoardHistoryStatusQuery = defineQuery<void, HistoryStatus>('board.history.readStatus');
+export const BoardHistoryStatusObservation = defineStateObservation<HistoryStatus>('board.history.status');

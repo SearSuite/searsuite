@@ -15,11 +15,12 @@ import {
   EmbeddedEditorViewSlot,
   RenderContext,
   type RenderViewportSize,
+  snapshotRenderViewport,
   projectViewToWorld,
   type EventWithOffset,
 } from '@searsuite/sear-render-context';
 import { renderSpatialFrame } from '@searsuite/sear-render-engine';
-import { FixBoxNode, type RenderNode, SceneGraph, type Node, type NodeProperties, type Tree } from '@searsuite/sear-render-node';
+import { RetainedRenderLayer, type RenderNode, SceneGraph, type Node, type NodeProperties, type Tree } from '@searsuite/sear-render-node';
 import { type ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { type BoardPresentationExtension, type BoardViewFrame } from './BoardPresentationExtension';
 import { type BoardCamera } from './BoardCamera';
@@ -31,6 +32,7 @@ import { type FrameDirtyTracker } from '@searsuite/sear-render-node';
 export class SearCoreBoard {
   public static readonly symbol = Symbol.for('SearCoreBoard');
   readonly #nodes = new Map<string, BoardRenderNode>();
+  readonly #surface = new RetainedRenderLayer();
   readonly #disposeRemoval: () => void;
   readonly #disposeResourceRemoval: () => void;
   #assertWrite: (() => void) | undefined;
@@ -63,8 +65,8 @@ export class SearCoreBoard {
     this.#context = context;
     this.#embeddedViews = embeddedViews;
     this.#camera = camera;
-    this.#ancestry = ancestry;
-    this.#viewport = viewport;
+    this.#ancestry = Object.freeze(ancestry.map(({ type, resourceId }) => Object.freeze({ type, resourceId })));
+    this.#viewport = snapshotRenderViewport(viewport, 'Board');
     this.#extensions = extensions;
     this.#disposeRemoval = this.#extensions.subscribeRemovals((view) => {
       this.#stage.markRemovePluginNode(`board:view:${view.key.key}`, { markDirty: false });
@@ -200,8 +202,9 @@ export class SearCoreBoard {
   /** Resizes the Board target without changing its camera or document. */
   public resize(viewport: RenderViewportSize): void {
     this.#assertWrite?.();
-    this.#viewport = viewport;
-    this.#context.resize(viewport.width, viewport.height, viewport.rasterScale);
+    const next = snapshotRenderViewport(viewport, 'Board');
+    this.#context.resize(next.width, next.height, next.rasterScale);
+    this.#viewport = next;
     this.#extensions.forEach((view) => view.onResize?.());
   }
 
@@ -218,10 +221,9 @@ export class SearCoreBoard {
       this.#expandSceneBoundary(nodes.map((node) => node.positionRect));
       this.#stage.updateViewportNodes(`board:view:${view.key.key}`, nodes);
     });
-    const background: RenderNode<NodeProperties>[] = [
-      new FixBoxNode<NodeProperties>({ x: 0, y: 0, width: width / zoom, height: height / zoom },
-        { nodeKey: 'board:surface', skipHit: true, strokeInside: true, fill: '#f4f5f7' }),
-    ];
+    const background = [...this.#surface.render(({ box }) => {
+      box('board:surface', 0, 0, width / zoom, height / zoom, '#f4f5f7');
+    })];
     const overlay: RenderNode<NodeProperties>[] = [];
     this.#extensions.forEach((view) => {
       if (view.renderBackground) background.push(...view.renderBackground(frame));
@@ -260,6 +262,7 @@ export class SearCoreBoard {
       throw new SearError('Board view cleanup requires its editor owner.');
     this.#disposeRemoval();
     this.#disposeResourceRemoval();
+    this.#surface.clear();
     this.#stage.dispose();
     for (const node of this.#nodes.values()) node.slot.destroy();
     this.#nodes.clear();

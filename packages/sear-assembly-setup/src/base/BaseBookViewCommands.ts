@@ -1,3 +1,4 @@
+import { defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { defineQuery } from '@searsuite/sear-assembly-commands';
 import { defineCommand } from '@searsuite/sear-foundation-common';
 import type { RenderViewportSize, CoordinatePoint } from '@searsuite/sear-render-context';
@@ -23,3 +24,5 @@ export const HoverBaseNavigationCommand = defineCommand<'baseBookView', Coordina
 export const ClickBaseNavigationCommand = defineCommand<'baseBookView', CoordinatePoint, void>('base.navigation.click');
 /** Reads the current dimensions, scale and scroll position of one mount. */
 export const ReadBaseViewportQuery = defineQuery<void, BaseBookViewport>('base.viewport.read');
+/** Publishes committed logical viewport changes of one presentation. */
+export const BaseViewportObservation = defineStateObservation<BaseBookViewport>('base.viewport');

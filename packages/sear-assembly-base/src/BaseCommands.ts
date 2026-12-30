@@ -1,12 +1,12 @@
 import type { BaseFormulaResult } from './BaseFormulaService';
 import { type SessionStateSnapshot } from '@searsuite/sear-assembly-plugin';
-import { defineCommand } from '@searsuite/sear-foundation-common';
+import { defineCommand, type HistoryStatus } from '@searsuite/sear-foundation-common';
 import { defineQuery } from '@searsuite/sear-assembly-commands';
 import { defineEventObservation, defineStateObservation } from '@searsuite/sear-foundation-subscription';
 import { type BaseSnapshot, type BaseValue, type BaseLink } from '@searsuite/sear-domain-base';
 
 import { OTClone, type BaseTableOTOperation } from '@searsuite/sear-domain-ot';
-import { type TransactionOrigin } from '@searsuite/sear-domain-transaction';
+import type { EditorDocumentChange } from '@searsuite/sear-assembly-editor-kernel';
 import type {
   createBaseTableOTOperations,
   createBaseFieldOTOperations,
@@ -78,14 +78,7 @@ export const ReadBaseDocumentQuery = defineQuery<void, BaseSnapshot>('base.readD
 export const BaseDocumentObservation = defineStateObservation<BaseSnapshot>('base.document');
 
 /** Incremental Base document changes published after a successful Base commit. */
-export interface BaseChangesEvent {
-  /** Revision assigned to the committed change. */
-  readonly revision: number;
-  /** Source of the transaction. */
-  readonly origin: TransactionOrigin;
-  /** Ordered operations producing the new document revision. */
-  readonly operations: readonly BaseTableOTOperation[];
-}
+export type BaseChangesEvent = EditorDocumentChange<BaseTableOTOperation>;
 
 /** Reports committed operations for incremental consumers. */
 export const BaseChangesObservation = defineEventObservation<BaseChangesEvent>('base.changes', OTClone);
@@ -102,3 +95,9 @@ export const UnregisterBaseFormulaFunctionCommand = defineCommand<'base', number
 export const UnregisterBaseFormulaProviderCommand = defineCommand<'base', number, void>(
   'base.formula.provider.unregister',
 );
+
+/** Replays committed owner operations as an atomic Base edit. Empty stacks return false. */
+export const UndoBaseCommand = defineCommand<'base', void, boolean>('base.undo');
+export const RedoBaseCommand = defineCommand<'base', void, boolean>('base.redo');
+export const ReadBaseHistoryStatusQuery = defineQuery<void, HistoryStatus>('base.history.readStatus');
+export const BaseHistoryStatusObservation = defineStateObservation<HistoryStatus>('base.history.status');

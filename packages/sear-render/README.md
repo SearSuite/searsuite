@@ -4,7 +4,7 @@ Composes public rendering contexts, nodes, strategies, and registries.
 
 ## Presentation plugins
 
-The interactive Doc, Sheet, Board and BaseBook editors provide one `ThemePlugin`, `I18nPlugin` and `OverlayPlugin` per presentation. Import these classes from `@searsuite/sear-render`. Inject each service by its static `symbol` into a feature registered through `presentationPlugins`. Register contributions during initialization and return their disposers with the feature's cleanup.
+The interactive Doc, Sheet, Board and BaseBook editors provide one `ActionPlugin`, `ThemePlugin`, `I18nPlugin` and `OverlayPlugin` per presentation. Import these classes from `@searsuite/sear-render`. Inject each service by its static `symbol` into a feature registered through `presentationPlugins`. Register contributions during initialization and return their disposers with the feature's cleanup.
 
 For example, a feature with injected `theme`, `i18n` and `overlays` can register a menu in its `onInitialize` method.
 
@@ -46,3 +46,20 @@ Sheet selection outlines use interior rectangle strokes in both standalone and e
 ## Repository
 
 Repository: [searsuite/packages/sear-render](https://github.com/SearSuite/searsuite/tree/main/packages/sear-render).
+
+## Actions
+
+Inject `ActionPlugin` by its static symbol. A contribution supplies a stable key, priority, label and a handler that dispatches the feature's typed command. Optional predicates determine visibility, availability and checked state. Use localized label functions for controls that must follow locale changes.
+
+```ts
+const release = actions.register({
+  key: 'document.export',
+  group: 'file',
+  priority: 20,
+  label: () => i18n.text('document.export'),
+  enabled: () => queries.run(CanExportQuery, undefined),
+  run: () => { commands.run(ExportDocumentCommand, undefined); },
+});
+```
+
+Use `queries.run(ReadPresentationActionsQuery, 'file')` for public menu metadata. Private symbol actions stay local. Call `actions.invoke('document.export')` from an injected feature to check the current predicates and dispatch. Release the registration during teardown. Newer registrations shadow older entries with the same key until released.

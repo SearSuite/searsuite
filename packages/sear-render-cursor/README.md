@@ -55,3 +55,9 @@ Use `WebCursorEngine` for a browser surface and `HeadlessCursorEngine` for a pre
 ## Repository
 
 Repository: [searsuite/packages/sear-render-cursor](https://github.com/SearSuite/searsuite/tree/main/packages/sear-render-cursor).
+
+## Input routing
+
+Register a target once and use its key in both cursor and input contributions. `pointer.registerInput` accepts a kind or list of kinds, a stable key, priority, optional target key and handler. The first handler returning true consumes the sample. `pointer.refresh()` updates hover and cursor geometry without replaying the gesture. A leave event has no winning target.
+
+For pen and touch gestures, pass the physical `pointerId` to `drag.start`. The adapter ignores unrelated moves and releases. Capture loss and cancellation release the transient cursor and discard the preview. Only the owning pointer’s release commits the operation.

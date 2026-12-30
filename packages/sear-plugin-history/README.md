@@ -1,6 +1,8 @@
 # @searsuite/sear-plugin-history
 
-Provides commit-driven undo and redo for Sheet and Doc editors.
+`SheetHistoryPlugin` contributes Sheet commands, observations and session restoration. It injects the editor-local `HistoryPlugin` from `@searsuite/sear-assembly-plugin`. Sheet supplies transaction inverses, grouped edits, deletion metadata, external Workbook order and editing availability. The shared plugin retains the stacks and publishes status.
+
+`DocHistoryPlugin` lives in `@searsuite/sear-assembly-doc` and uses the same infrastructure with RichDoc operations and document selections.
 
 [API reference](https://searsuite.com/docs/ref/#sear-plugin-history)
 

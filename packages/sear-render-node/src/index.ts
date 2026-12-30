@@ -92,6 +92,7 @@ export { resolveRichTextInsertionFont } from './resolveRichTextInsertionFont';
 
 export { paintGridBorderStroke, type BorderLineSegment } from './GridBorderStroke';
 export { type RenderLayer, drawRenderLayers } from './RenderLayer';
+export { RetainedRenderLayer, type RenderLayerBuilder } from './RetainedRenderLayer';
 export { CircleNode } from './CircleNode';
 export { RectOutlineNode } from './RectOutlineNode';
 export { DotGridNode } from './DotGridNode';

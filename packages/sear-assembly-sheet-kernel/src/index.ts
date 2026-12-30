@@ -43,7 +43,6 @@ export * from './SheetInputValidationCommands';
 export { SheetKernel, type SheetKernelPublication, type SheetOwnerPublication } from './SheetKernel';
 export * from './SheetKernelContracts';
 export * from './SheetKernelContributions';
-export * from './SheetOwnerLifecycle';
 export * from './SheetRangeCommands';
 export * from './SheetSessionStateCommands';
 export * from './SheetStateSnapshotCommands';

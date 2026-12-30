@@ -1,4 +1,6 @@
-import { SheetHistoryKeyboardView } from '@searsuite/sear-render';
+import { HistoryPlugin } from '@searsuite/sear-assembly-plugin';
+import { PresentationCommandBus } from '@searsuite/sear-assembly-commands';
+import { ActionPlugin, I18nPlugin, SheetHistoryKeyboardView } from '@searsuite/sear-render';
 import { type SheetLifecycleContext } from '@searsuite/sear-assembly-core';
 import {
   Pipeline,
@@ -104,13 +106,15 @@ function createHarness(options: { withAdapter?: boolean } = {}): HistoryHarness 
     },
     applyEffect: () => void 0,
   });
-  const history = new SheetHistoryPlugin(plugins, interaction, platform, commands, new NoopSheetExternalHistory());
+  const history = new SheetHistoryPlugin(plugins, interaction, platform, commands, new HistoryPlugin(platform), new NoopSheetExternalHistory());
   history.registerCommands(commands);
   history.registerObservations(observations);
   history.start();
   const shortcuts = new ShortcutPlugin(new FocusPlugin(), keyboard);
   shortcuts.initialize();
-  new SheetHistoryKeyboardView(shortcuts, commands).initializeView();
+  const actions = new ActionPlugin(new PresentationCommandBus(platform));
+  actions.initialize();
+  new SheetHistoryKeyboardView(shortcuts, commands, actions, new I18nPlugin(), history).initializeView();
   return {
     commands,
     observations,
@@ -497,7 +501,7 @@ describe('SheetHistoryPlugin', () => {
       createSheetTransaction(harness.ownerKey, [updateCell(0, 'value', null)]),
     ]);
 
-    harness.history.destroy();
+    harness.history.onEditorDestroy();
     harness.commands.run(edit, void 0);
     dispose();
 

@@ -6,7 +6,7 @@ import {
   type SheetPluginSetupRuntime,
 } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
-import { EditorLifecycleStack, RuntimeCapabilityRegistry, SheetClipboardTransferRegistry, SheetFormatTransferRegistry, SheetRangeMoveRegistry, SheetRangeReorderRegistry, SheetStructureMoveRegistry, cloneSessionStateValue, sealSheetContributionWrites } from '@searsuite/sear-assembly-plugin';
+import { EditorLifecycleStack, RuntimeCapabilityRegistry, SheetClipboardTransferRegistry, SheetFormatTransferRegistry, SheetRangeMoveRegistry, SheetRangeReorderRegistry, SheetStructureMoveRegistry, cloneSessionStateValue, sealContributionWrites } from '@searsuite/sear-assembly-plugin';
 import { CellDisplayTextRegistry } from '@searsuite/sear-domain-cell';
 import {
   CellClipboardCodecRegistry,
@@ -87,7 +87,7 @@ export function sealSheetKernelRuntime(
     container.resolve<SheetStructureMoveRegistry>(SheetStructureMoveRegistry.symbol),
     runtime.interaction.reducers,
     runtime.interaction.pipelineSteps,
-  ].forEach((owner) => sealSheetContributionWrites(owner, assertWrite));
+  ].forEach((owner) => sealContributionWrites(owner, assertWrite));
   const validation = container.resolve<SheetCellInputValidationRegistry>(SheetCellInputValidationRegistry.symbol),
     validationToken = {};
   lifecycle.add(() => validation.beginTeardown(validationToken));

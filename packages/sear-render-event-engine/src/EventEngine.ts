@@ -61,15 +61,10 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
     this.initialize();
   }
 
-  /** Registers built-in strategies and attaches render-context listeners. */
+  /** Prepare hit testing independently from a host choosing to subscribe to render-context events. */
   initialize() {
     this.addStrategy(EventRenderStrategy.symbol, this.eventRenderStrategy);
     this.addStrategy(HitRenderStrategy.symbol, this.hitRenderStrategy);
-
-    // Register events on the underlying renderContext
-    this.registerEventListenersToRenderContext();
-    // Forward events triggered by the underlying renderContext
-    // this.dispatchEventsFromRenderContext();
   }
 
   /** Registers a named render strategy used by event handling. */

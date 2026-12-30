@@ -1,49 +1,38 @@
 type CommandExecutionCallback<T> = () => T;
 type CommandExecutionWarningReporter = (message: string, ...details: unknown[]) => void;
 
-let commandExecutionDepth = 0;
 let activeCommandId: string | null = null;
-let observerEpoch = 0;
-let nextObserverEpoch = 1;
+let activeOwner: symbol | undefined;
 const warnedOperationNames = new Set<string>();
 const warnedSyntheticCommandDefinitions = new Set<string>();
 
-export function runInsideCommandExecution<T>(commandId: string, callback: CommandExecutionCallback<T>): T {
+// Only the innermost synchronous dispatch owns writes. No editor or bus is retained by this module.
+function runInScope<T>(commandId: string | null, owner: symbol | undefined, callback: CommandExecutionCallback<T>): T {
   const previousCommandId = activeCommandId;
-  commandExecutionDepth += 1;
+  const previousOwner = activeOwner;
   activeCommandId = commandId;
+  activeOwner = owner;
   try {
     return callback();
   } finally {
-    commandExecutionDepth -= 1;
+    activeOwner = previousOwner;
     activeCommandId = previousCommandId;
   }
+}
+
+/** An unowned command scope supports diagnostics but grants no editor write authority. */
+export function runInsideCommandExecution<T>(commandId: string, callback: CommandExecutionCallback<T>, owner?: symbol): T {
+  return runInScope(commandId, owner, callback);
 }
 
 /** Runs observers without inheriting the enclosing command's mutation authority. */
 export function runOutsideCommandExecution<T>(callback: CommandExecutionCallback<T>): T {
-  const previousDepth = commandExecutionDepth;
-  const previousCommandId = activeCommandId;
-  const previousObserverEpoch = observerEpoch;
-  commandExecutionDepth = 0;
-  activeCommandId = null;
-  observerEpoch = nextObserverEpoch++;
-  try {
-    return callback();
-  } finally {
-    commandExecutionDepth = previousDepth;
-    activeCommandId = previousCommandId;
-    observerEpoch = previousObserverEpoch;
-  }
+  return runInScope(null, undefined, callback);
 }
 
-/** Identifies the active observer scope so an older command cannot lend it write authority. */
-export function getCommandObserverEpoch(): number {
-  return observerEpoch;
-}
-
-export function isInsideCommandExecution(): boolean {
-  return commandExecutionDepth > 0;
+/** A command bus passes its private owner token when deciding whether a write is allowed. */
+export function isInsideCommandExecution(owner?: symbol): boolean {
+  return activeCommandId !== null && (owner === undefined || owner === activeOwner);
 }
 
 export function getActiveCommandId(): string | null {

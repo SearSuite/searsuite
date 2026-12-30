@@ -34,7 +34,6 @@ import { DataEngine } from '@searsuite/sear-domain-state';
 import { SheetDataEngine } from '@searsuite/sear-domain-sheet';
 import { type SheetRuntimeAdapters } from './SheetKernelContracts';
 import { SheetKernel } from './SheetKernel';
-import { SheetOwnerLifecycle } from './SheetOwnerLifecycle';
 import { SheetFormulaPriority } from './SheetFormulaPriority';
 /** Registers platform and business state services without allocating presentation resources. */
 export function registerSheetBaseServices(
@@ -92,7 +91,6 @@ export function registerSheetBaseServices(
   container.registerInstance(DataEngine.symbol, dataEngine);
   const configEngine = new ConfigEngine(defaultSheetConfig, defaultConfigOverrides);
   container.registerInstance(ConfigEngine.symbol, configEngine);
-  container.register(SheetOwnerLifecycle.symbol, SheetOwnerLifecycle, Scope.Singleton);
   container.register(SheetFormulaPriority.symbol, SheetFormulaPriority, Scope.Singleton);
   const publicationToken = {};
   container.registerFactory(SheetKernel.symbol, () => new SheetKernel(
@@ -102,7 +100,6 @@ export function registerSheetBaseServices(
     container.resolve(SheetInteractionStore.symbol),
     container.resolve(PipelineStepExecutorRegistry.symbol),
     container.resolve(Platform.symbol),
-    container.resolve(SheetOwnerLifecycle.symbol),
     publicationToken,
   ), Scope.Singleton);
   return {

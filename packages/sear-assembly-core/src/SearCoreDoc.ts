@@ -3,13 +3,7 @@ import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { DocNodeRegistry, RichDocNode, type DocCursorPos, type LayoutSnapshot } from '@searsuite/sear-domain-doc';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { PositionRectProps } from '@searsuite/sear-foundation-rect';
-import {
-  EventEngine,
-  getViewHandlerName,
-  ViewExtensionRegistry,
-  type EventWithOffsetAndTarget,
-  type ViewExtension,
-} from '@searsuite/sear-render-event-engine';
+import { EventEngine, ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { BlockManager, NodeProperties, SceneGraph } from '@searsuite/sear-render-node';
 import {
   DocEditorLayout,
@@ -50,7 +44,9 @@ export type DocRenderRequestHandler = (requests: readonly DocRenderRequest[]) =>
 
 /** Runtime layers owned by one SearCoreDoc instance. */
 export interface SearCoreDocRuntimeLayers {
+  /** Optional registry for resolving plugin-defined document nodes. */
   readonly nodes?: DocNodeRegistry;
+  /** Routes typed document edits through the owning kernel. */
   readonly commands: DocCommandBus;
   /** Scene graph used by standalone document rendering. */
   readonly renderStage?: SceneGraph<NodeProperties> | null;
@@ -116,7 +112,6 @@ export class SearCoreDoc {
   #docRenderRequestHandler: DocRenderRequestHandler | null = null;
   readonly #docRenderRequests: DocRenderRequest[] = [];
   #docRenderLayoutState: DocRenderLayoutState | null = null;
-  readonly #pluginEventDisposers = new Map<string, Array<() => void>>();
   #initialized = false;
   #started = false;
   #destroyed = false;
@@ -164,6 +159,7 @@ export class SearCoreDoc {
 
   /** Creates a SearCoreDoc instance. */
   constructor(
+    /** Maintains the document blocks used to project committed content into the view. */
     @Inject(BlockManager.symbol) public blockManager: BlockManager,
     @Inject(DocCursorManager.symbol)
     docCursorManager: DocCursorManager,
@@ -178,8 +174,6 @@ export class SearCoreDoc {
   ) {
     this.#viewExtensions = views;
     this.#viewExtensions.subscribeRemovals((view) => {
-      for (const dispose of this.#pluginEventDisposers.get(view.key.key) ?? []) dispose();
-      this.#pluginEventDisposers.delete(view.key.key);
       this.renderStage?.markRemovePluginNode(view.key.key);
     });
     this.#editorLayout = new DocEditorLayout(
@@ -204,7 +198,7 @@ export class SearCoreDoc {
   public attachPublications(register: (listener: (commit: DocOwnerPublication) => void) => () => void): void {
     if (this.#unsubscribe) throw new SearContractViolationError('Doc presentation is already attached.');
     this.#unsubscribe = register((publication) => {
-      const transactions = publication.effect?.transactions ?? [];
+      const transactions = publication.transactions;
       const requests: DocRenderRequest[] = (publication.effect?.projections ?? []).map((key) => ({
         projectionKey: key,
       }));
@@ -280,6 +274,7 @@ export class SearCoreDoc {
     this.#docRenderRequests.length = 0;
   }
 
+  /** Initialize the kernel and all view contributions before collecting their first render nodes. */
   public initialize(): void {
     if (this.#initialized || this.#destroyed) return;
     this.#initialized = true;
@@ -290,7 +285,6 @@ export class SearCoreDoc {
     });
     this.#viewExtensions.forEach((view) => {
       this.renderStage?.addPluginNode(view.key.key, view.render?.(this) || []);
-      this.#registerViewEvents(view);
     });
   }
 
@@ -320,43 +314,11 @@ export class SearCoreDoc {
     this.#editorLayout.destroy(ownerToken);
     this.#started = false;
     this.#unsubscribe?.();
-    for (const disposers of this.#pluginEventDisposers.values()) for (const dispose of disposers) dispose();
-    this.#pluginEventDisposers.clear();
   }
 
   /** Returns independent document presentation contributions. */
   public getViewExtensions(): ViewExtensionRegistry<SearCoreDoc, NodeProperties> {
     return this.#viewExtensions;
-  }
-
-  #registerViewEvents(plugin: ViewExtension<SearCoreDoc, NodeProperties>): void {
-    const registeredEvents = this.eventEngine?.eventRegistrar.registeredEvents ?? [];
-    const core = this;
-    for (const eventName of registeredEvents) {
-      const handlerName = getViewHandlerName(eventName);
-      const candidate = Reflect.get(plugin, handlerName);
-      if (typeof candidate !== 'function') continue;
-      const handler = candidate as (
-        core: SearCoreDoc,
-        event: EventWithOffsetAndTarget<NodeProperties>,
-      ) => boolean | void;
-      const unregister = this.eventEngine?.registerEvent(
-        eventName,
-        function dispatchDocPluginEvent(event: EventWithOffsetAndTarget<NodeProperties>) {
-          return handler.call(plugin, core, event);
-        },
-      );
-      if (unregister) this.#addPluginEventDisposer(plugin.key.key, unregister);
-    }
-  }
-
-  #addPluginEventDisposer(pluginKey: string, unregister: () => void): void {
-    const disposers = this.#pluginEventDisposers.get(pluginKey);
-    if (disposers) {
-      disposers.push(unregister);
-      return;
-    }
-    this.#pluginEventDisposers.set(pluginKey, [unregister]);
   }
 
   #dispatchDocRenderRequests(requests: readonly DocRenderRequest[]): void {

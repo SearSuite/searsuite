@@ -1,4 +1,4 @@
-import { DocCommandBus, DocCommandEffectRegistry, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { DocCommandBus, DocCommandEffectRegistry, QueryRegistry, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import {
   ConfigEngine,
   defaultDocConfig,
@@ -52,6 +52,7 @@ export function registerDocKernelServices(
   container.register(DocEditingStatePlugin.symbol, DocEditingStatePlugin, Scope.Singleton);
   container.register(DocCommandBus.symbol, DocCommandBus, Scope.Singleton);
   container.register(DocQueryRegistry.symbol, DocQueryRegistry, Scope.Singleton);
+  container.registerBorrowedInstance(QueryRegistry.symbol, container.resolve<DocQueryRegistry>(DocQueryRegistry.symbol));
   container.register(DocCommandEffectRegistry.symbol, DocCommandEffectRegistry, Scope.Singleton);
   container.register(DocDocumentSessionCoordinator.symbol, DocDocumentSessionCoordinator, Scope.Singleton);
   container.registerFactory(

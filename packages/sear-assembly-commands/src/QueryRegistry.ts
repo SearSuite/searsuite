@@ -1,5 +1,5 @@
 import { cloneSessionStateValue, runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
-import { Injectable } from '@searsuite/sear-foundation-di';
+import { ScopedRegistry, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { assertImmutableQueryResult } from './assertImmutableQueryResult';
 import { createQueryReader } from './createQueryReader';
@@ -9,7 +9,7 @@ export type QueryHandler<Input, Result> = (input: Input) => Result;
 
 /** Editor-local registry for typed, side-effect-free queries. */
 @Injectable()
-export class QueryRegistry {
+export class QueryRegistry extends ScopedRegistry {
   public static readonly symbol: symbol = Symbol.for('QueryRegistry');
   readonly #handlers = new Map<
     string,
@@ -42,10 +42,10 @@ export class QueryRegistry {
       handler: handler as QueryHandler<unknown, unknown>,
     };
     this.#handlers.set(id, registration);
-    return () => {
+    return this.recordRegistration(() => {
       this.#assertWrite?.();
       if (this.#handlers.get(id) === registration) this.#handlers.delete(id);
-    };
+    });
   }
 
   public run<Definition extends QueryDefinition<unknown, unknown>>(

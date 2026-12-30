@@ -15,7 +15,9 @@ export type DocViewportScrollInput = ScrollManagerState;
 
 /** Local viewport position retained while remounting one document editor. */
 export interface DocViewportSessionState {
+  /** Horizontal viewport offset retained across document remounts. */
   readonly x: number;
+  /** Vertical viewport offset retained across document remounts. */
   readonly y: number;
 }
 

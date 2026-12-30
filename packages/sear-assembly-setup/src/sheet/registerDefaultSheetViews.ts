@@ -1,5 +1,6 @@
-import { SheetDataValidationView } from '@searsuite/sear-render';
-import { registerSheetFilterVisuals } from '@searsuite/sear-render';
+import { SheetGridPointerView, SheetDataValidationView } from '@searsuite/sear-render';
+import { CursorPlugin, PointerPlugin } from '@searsuite/sear-render-cursor';
+import { registerSheetFilterVisuals, registerSheetFilterTarget } from '@searsuite/sear-render';
 
 import { createBuiltinSheetCellView, SheetCellBorderView } from '@searsuite/sear-render';
 import { SheetRenderCoordinatorManager } from '@searsuite/sear-render-registry';
@@ -14,7 +15,7 @@ import { CellTypeCatalog } from '@searsuite/sear-domain-cell';
 import { CommitCellEditCommand, IsCellEditingQuery } from '@searsuite/sear-plugin-cell-editor';
 import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
 
-import { type Container } from '@searsuite/sear-foundation-di';
+import { type Container, Scope } from '@searsuite/sear-foundation-di';
 import { CoordinateEngine } from '@searsuite/sear-render-coord';
 
 import { SheetDataValidationPlugin } from '@searsuite/sear-plugin-data-validation';
@@ -36,6 +37,10 @@ export function registerDefaultSheetViews(
   renderOnly = false,
 ): void {
   const views = container.resolve<ViewExtensionRegistry<SearCoreSheet, CellProperties>>(ViewExtensionRegistry.symbol);
+  if (!renderOnly) {
+    container.register(SheetGridPointerView.symbol, SheetGridPointerView, Scope.Singleton);
+    views.register(container.resolve<SheetGridPointerView>(SheetGridPointerView.symbol));
+  }
   const validationPlugin = container.resolve<SheetDataValidationPlugin>(SheetDataValidationPlugin.symbol);
   const filterPlugin = container.resolve<SheetFilterPlugin>(SheetFilterPlugin.symbol);
   views.register(
@@ -67,7 +72,10 @@ export function registerDefaultSheetViews(
     container.resolve<SheetCellVisualReaderRegistry>(SheetCellVisualReaderRegistry.symbol),
     filterPlugin,
   );
-  if (!renderOnly) registerSheetInteractionDecorationViews(container);
+  if (!renderOnly) {
+    registerSheetFilterTarget(filterPlugin, container.resolve(PointerPlugin.symbol), container.resolve(CursorPlugin.symbol));
+    registerSheetInteractionDecorationViews(container);
+  }
   registerSheetCheckboxView(container);
   registerSheetDropdownView(container);
 }

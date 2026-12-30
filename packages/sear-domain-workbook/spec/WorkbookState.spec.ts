@@ -46,6 +46,16 @@ function expectWorkbookErrorCode(action: () => void, code: WorkbookErrorCodeValu
 }
 
 describe('WorkbookDocumentState', () => {
+  it('preserves the public WorkbookError name when the constructor is minified', () => {
+    const original = Object.getOwnPropertyDescriptor(WorkbookError, 'name')!;
+    try {
+      Object.defineProperty(WorkbookError, 'name', { ...original, value: 'U' });
+      expect(new WorkbookError(WorkbookErrorCode.workbookEmpty, 'Empty workbook').name).toBe('WorkbookError');
+    } finally {
+      Object.defineProperty(WorkbookError, 'name', original);
+    }
+  });
+
   it('creates normalized document state without local active-sheet state', () => {
     const state = createState();
 

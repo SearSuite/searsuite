@@ -35,7 +35,21 @@ test('grid hit rules share coordinate priority and refresh the stationary Sheet 
   expect(engine.apply).toHaveBeenLastCalledWith(CursorToken.RowSelect);
   grid.onMouseMove(core, event(CellRegion.ColumnHeader));
   expect(engine.apply).toHaveBeenLastCalledWith(CursorToken.ColumnSelect);
-  grid.onMouseLeave();
+  const handle = jest.fn(() => true);
+  const fallback = jest.fn();
+  pointer.registerInput({ key: 'low', kind: 'click', priority: 1, handle: fallback });
+  const remove = pointer.registerInput({ key: 'first', kind: ['click', 'move'], priority: 2, handle });
+  expect(grid.onClick(core, event(CellRegion.Grid))).toBe(false);
+  expect(handle).toHaveBeenCalledWith(expect.objectContaining({
+    kind: 'click', position: expect.objectContaining({ x: 60, y: 30, world: { x: 100, y: 30 } }),
+  }), { key: 'sheet.grid', value: CellRegion.Grid });
+  expect(fallback).not.toHaveBeenCalled();
+  grid.onPointerRefresh(core, event(CellRegion.Grid));
+  expect(handle).toHaveBeenCalledTimes(1);
+  remove();
+  grid.onClick(core, event(CellRegion.Grid));
+  expect(fallback).toHaveBeenCalledTimes(1);
+  grid.onMouseLeave(core, event(CellRegion.Grid));
   expect(engine.apply).toHaveBeenLastCalledWith(CursorToken.Default);
   grid.destroyView();
   expect(pointer.position).toBeUndefined();

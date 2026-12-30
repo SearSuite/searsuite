@@ -7,8 +7,11 @@ import { createShortcutHandler, type ShortcutHandlers } from './ShortcutBindings
 
 /** False declines a shortcut so a lower priority feature or the native host can handle it. */
 export interface ShortcutContribution extends PresentationContribution {
+  /** Required focus owner. Omit to handle shortcuts in the main content. */
   readonly scope?: InputScope;
+  /** Recheck the feature's eligibility immediately before dispatch. */
   readonly when?: () => boolean;
+  /** Return true to consume this event and prevent lower-priority handling. */
   readonly handle: (event: ShortcutEvent) => boolean;
   /** Clean up a held shortcut even if its focus scope has changed since keydown. */
   readonly release?: (event: ShortcutEvent) => void;
@@ -17,11 +20,13 @@ export interface ShortcutContribution extends PresentationContribution {
 /** Routes one host keyboard stream to active features, independent of adapter registration order. */
 @Injectable()
 export class ShortcutPlugin extends PresentationPlugin {
+  /** DI token for the editor-local ShortcutPlugin. */
   public static readonly symbol = Symbol.for('ShortcutPlugin');
   readonly #rules = new PresentationContributions<ShortcutContribution>();
   readonly #focus: FocusPlugin;
   readonly #router: KeyboardRouter | undefined;
 
+  /** Connect the platform keyboard stream to editor-local focus arbitration. */
   public constructor(
     @Inject(FocusPlugin.symbol) focus: FocusPlugin,
     @Inject(KeyboardRouter.symbol, { optional: true }) router?: KeyboardRouter,
@@ -47,10 +52,12 @@ export class ShortcutPlugin extends PresentationPlugin {
     };
   }
 
+  /** Require the editor's write permission for later registrations and removals. */
   public enforceRegistrationBoundary(assertWrite: () => void): void {
     this.#rules.enforceRegistrationBoundary(assertWrite);
   }
 
+  /** Register a shortcut binding and return its cleanup function. */
   public register(contribution: ShortcutContribution): () => void {
     if (this.disposed) throw new SearError('Shortcut plugin has been disposed.');
     if (typeof contribution.handle !== 'function') throw new SearError('A shortcut contribution requires a handler.');
@@ -62,6 +69,7 @@ export class ShortcutPlugin extends PresentationPlugin {
     return this.register({ key, priority, handle: createShortcutHandler(handlers), ...(scope === undefined ? {} : { scope }) });
   }
 
+  /** Offer a key press to eligible bindings or notify all release handlers when a key is released. */
   public dispatch(event: ShortcutEvent): boolean {
     if (this.disposed) return false;
     if (event.release) {

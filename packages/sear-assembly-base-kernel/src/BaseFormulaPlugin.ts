@@ -39,9 +39,13 @@ export class BaseFormulaPlugin extends BasePlugin<null> {
     this.#formulas = formulas;
   }
 
-  public configure({ runtime }: BasePluginRuntimeContext): void {
+  public registerCommands(commands: BasePluginRuntime['commands']): void {
+    this.#formulas.registerCommands(commands);
+  }
+
+  public initialize({ runtime }: BasePluginRuntimeContext): void {
     this.#runtime = runtime;
-    this.#formulas.mount(this.#document.getState(), runtime);
+    this.#formulas.mount(this.#document.getState());
     this.#unsubscribe = runtime.subscribeOwner(this.#document.key, ({ transactions }) => {
       const operations = transactions.flatMap((transaction) => transaction.operations.filter(isBaseTableOTOperation));
       this.#formulas.publish(this.#document.getState(), operations);

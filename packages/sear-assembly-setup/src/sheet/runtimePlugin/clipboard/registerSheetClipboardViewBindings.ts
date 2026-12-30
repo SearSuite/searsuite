@@ -40,25 +40,27 @@ export function registerSheetClipboardViewBindings(container: Container): void {
   let pendingTextCut: Promise<void> | null = null;
   const write = (cut: boolean, isCurrent: () => boolean): void => {
     if (!active) return;
+    let captured: ReturnType<typeof actions.capture> = null;
     try {
-      const captured = actions.capture(cut);
+      captured = actions.capture(cut);
       if (!captured) return;
       const completion = clipboard.write(captured.payload).then(() => {
-        if (isCurrent()) captured.commit?.();
-        else captured.cancel?.();
+        if (isCurrent()) captured?.commit?.();
+        else captured?.cancel?.();
       }).catch((error) => {
-        captured.cancel?.();
+        captured?.cancel?.();
         warn('Clipboard write failed.', error);
       });
       if (captured.commit) pendingTextCut = completion;
     } catch (error) {
+      captured?.cancel?.();
       warn('Clipboard capture failed.', error);
     }
   };
   const shortcuts = {
     onCopy: (isCurrent: () => boolean) => write(false, isCurrent),
     onCut: (isCurrent: () => boolean) => write(true, isCurrent),
-    onPaste: async (valuesOnly: boolean, isCurrent: () => boolean) => {
+    onPaste: async (valuesOnly: boolean, isCurrent: () => boolean, onError?: (error: unknown) => void) => {
       if (!active) return;
       try {
         if (pendingTextCut) {
@@ -67,9 +69,11 @@ export function registerSheetClipboardViewBindings(container: Container): void {
         }
         if (!active || !isCurrent()) return;
         const payload = await clipboard.read();
-        if (active && isCurrent() && payload) await actions.paste(payload, valuesOnly ? SheetPasteMode.Values : SheetPasteMode.All);
+        if (active && isCurrent() && payload)
+          await actions.paste(payload, valuesOnly ? SheetPasteMode.Values : SheetPasteMode.All, isCurrent);
       } catch (error) {
-        warn('Clipboard paste shortcut failed.', error);
+        if (onError) onError(error);
+        else warn('Clipboard paste shortcut failed.', error);
       }
     },
   };

@@ -16,7 +16,9 @@ import {
 import { CursorPlugin, CursorToken, DragPlugin, PointerPlugin, dragThresholdReached, registerPointerTarget } from '@searsuite/sear-render-cursor';
 import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { ShortcutPlugin } from '@searsuite/sear-render-input';
-import { CircleNode, FixBoxNode, RectOutlineNode, type RenderNode, type NodeProperties } from '@searsuite/sear-render-node';
+import {
+  CircleNode, FixBoxNode, RectOutlineNode, RetainedRenderLayer, type RenderNode, type NodeProperties,
+} from '@searsuite/sear-render-node';
 import { type BoardViewRuntime, BoardView, type BoardViewSetupContext } from '../../BoardView';
 import { RenderBoardCommand } from '../../BoardViewCommands';
 import {
@@ -80,6 +82,7 @@ export class BoardSelectionView extends BoardView {
   #gesture: Gesture | undefined;
   #preview = new Map<string, PositionRectProps>();
   #marquee: PositionRectProps | undefined;
+  readonly #overlay = new RetainedRenderLayer();
   #dragged = false;
 
   public constructor(
@@ -212,34 +215,41 @@ export class BoardSelectionView extends BoardView {
   }
 
   public renderOverlay({ camera }: BoardViewFrame): readonly RenderNode<NodeProperties>[] {
-    const nodes = this.#selected.flatMap((id) => {
-      const placement = this.#core.readPlacement(id);
-      return placement ? [placement] : [];
-    });
-    const bounds = boardSelectionBounds(nodes);
     const strokeWidth = 1 / camera.zoom;
     const selectionColor = this.#theme.token('selection.stroke');
     const key = this.key.key;
-    if (this.#marquee) {
-      return [new FixBoxNode<NodeProperties>(this.#marquee, {
-        nodeKey: key + ':marquee', fill: this.#theme.token('selection.fill'), stroke: selectionColor,
-        strokeWidth, skipHit: true, exactStroke: true,
-      })];
-    }
-    if (!bounds) return [];
-    const visuals: RenderNode<NodeProperties>[] = [];
-    if (nodes.length > 1) {
-      visuals.push(new RectOutlineNode(bounds, [...nodes, bounds], {
-        nodeKey: key + ':outline', stroke: selectionColor, strokeWidth,
-      }));
-    }
-    for (const corner of boardResizeCorners) {
-      visuals.push(new CircleNode(bounds.x + corner.x * bounds.width, bounds.y + corner.y * bounds.height,
-        handleRadius / camera.zoom, {
-          nodeKey: `${key}:handle:${corner.x}:${corner.y}`, fill: selectionColor, stroke: this.#theme.token('selection.handle.stroke'), strokeWidth,
-        }));
-    }
-    return visuals;
+    return this.#overlay.render(({ node }) => {
+      const marquee = this.#marquee;
+      if (marquee) {
+        const { x, y, width, height } = marquee;
+        const fill = this.#theme.token('selection.fill');
+        node(key + ':marquee', [x, y, width, height, fill, selectionColor, strokeWidth], (nodeKey) =>
+          new FixBoxNode<NodeProperties>(marquee, {
+            nodeKey, fill, stroke: selectionColor, strokeWidth, skipHit: true, exactStroke: true,
+          }));
+        return;
+      }
+      const nodes = this.#selected.flatMap((id) => {
+        const placement = this.#core.readPlacement(id);
+        return placement ? [placement] : [];
+      });
+      const bounds = boardSelectionBounds(nodes);
+      if (!bounds) return;
+      if (nodes.length > 1) {
+        const inputs = [selectionColor, strokeWidth];
+        for (const rect of nodes) inputs.push(rect.x, rect.y, rect.width, rect.height);
+        node(key + ':outline', inputs, (nodeKey) =>
+          new RectOutlineNode(bounds, [...nodes, bounds], { nodeKey, stroke: selectionColor, strokeWidth }));
+      }
+      const stroke = this.#theme.token('selection.handle.stroke');
+      const radius = handleRadius / camera.zoom;
+      for (const corner of boardResizeCorners) {
+        const x = bounds.x + corner.x * bounds.width;
+        const y = bounds.y + corner.y * bounds.height;
+        node(`${key}:handle:${corner.x}:${corner.y}`, [x, y, radius, selectionColor, stroke, strokeWidth], (nodeKey) =>
+          new CircleNode(x, y, radius, { nodeKey, fill: selectionColor, stroke, strokeWidth }));
+      }
+    });
   }
 
   public onCommit(): void {
@@ -251,6 +261,7 @@ export class BoardSelectionView extends BoardView {
 
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
+    this.#overlay.clear();
     this.#disposeResourceRemoval?.();
     this.#clearGesture();
     this.#rules.dispose();

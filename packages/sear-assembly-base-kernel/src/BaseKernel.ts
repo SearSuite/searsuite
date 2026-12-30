@@ -8,8 +8,8 @@ import { type Platform } from '@searsuite/sear-foundation-platform';
 /** Publishes all Base business owners in one atomic state batch. */
 export class BaseKernel extends PluginStateKernel<BasePlugin<unknown>> {
   public static readonly symbol = Symbol.for('BaseKernel');
-  public constructor(plugins: PluginManager, commands: BaseCommandBus, platform: Platform) {
-    super('Base', BasePlugin, plugins, commands, platform, (operation) =>
+  public constructor(plugins: PluginManager, commands: BaseCommandBus, platform: Platform, ownerToken: object) {
+    super('Base', BasePlugin, plugins, commands, platform, ownerToken, (operation) =>
       isBaseTableOTOperation(operation) ? [operation.action] : [],
     );
   }

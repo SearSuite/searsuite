@@ -1,5 +1,5 @@
 import { type DocNavigationIntent } from '@searsuite/sear-domain-commands';
-import { Plugin, PluginKey } from '@searsuite/sear-assembly-plugin';
+import { Plugin, PluginKey, type PluginDocumentStateContribution } from '@searsuite/sear-assembly-plugin';
 import { LayoutSnapshot, lockLayoutSnapshot } from '@searsuite/sear-domain-doc';
 import { createTransaction, Transaction } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
@@ -136,9 +136,22 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
   /** All document data mutations use the shared RichDoc OT operation family. */
   public override readonly transactionOT = {
     ownerId: 'doc.input',
+    collaborative: true,
     definition: RichDocTransactionOT,
     relations: [RichDocTransactionOTRelation],
   } as const;
+  public override readonly documentState: PluginDocumentStateContribution<DocEditingState, { document: RichDocNode[] }> = {
+    key: 'doc.input',
+    capture: (state) => ({ document: cloneRichDocument(state.pendingDoc) }),
+    codec: {
+      key: 'doc.input',
+      serialize: (state) => (state.document === undefined ? undefined : cloneRichDocument(state.document)),
+      deserialize: (payload) => {
+        if (!Array.isArray(payload)) throw new SearError('Expected a document node array.');
+        return { document: payload.map((node) => this.#nodes.create(node)) };
+      },
+    },
+  };
   readonly #documentListeners = new Set<() => void>();
   readonly #selectionListeners = new Set<() => void>();
   #lastSnapshot: LayoutSnapshot | null = null;

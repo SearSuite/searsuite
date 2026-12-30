@@ -1,12 +1,16 @@
+import { assembleKernel } from '@searsuite/sear-assembly-plugin';
 import {
   type BusinessOptions,
   type BusinessEditor,
-  createBusinessEditor,
   prepareBusinessKernel,
 } from '@searsuite/sear-assembly-editor-kernel';
 import {
   BoardNodesPlugin,
   CaptureBoardSessionStateCommand,
+  UndoBoardCommand,
+  RedoBoardCommand,
+  ReadBoardHistoryStatusQuery,
+  BoardHistoryStatusObservation,
   type BoardPlugin,
   type BoardPluginRuntime,
 } from '@searsuite/sear-assembly-board';
@@ -39,6 +43,12 @@ export function prepareBoardKernel(
       documentKey: BoardNodesPlugin.symbol,
       createDocument: () => new BoardNodesPlugin(options.documentState),
       capture: CaptureBoardSessionStateCommand,
+      history: {
+        undo: UndoBoardCommand,
+        redo: RedoBoardCommand,
+        query: ReadBoardHistoryStatusQuery,
+        observation: BoardHistoryStatusObservation,
+      },
       extend: (runtime) => ({
         ...runtime,
         ...(options.resourceReader ? { resourceReader: options.resourceReader } : {}),
@@ -49,7 +59,7 @@ export function prepareBoardKernel(
 
 /** Creates Board business state independently of all rendering and native input. */
 export function createBoardKernelEditor(options: BoardKernelConfiguration): BoardEditor {
-  return createBusinessEditor(
+  return assembleKernel(
     (container, lifecycle) => prepareBoardKernel(container, lifecycle, options),
     options.onCreated,
   );

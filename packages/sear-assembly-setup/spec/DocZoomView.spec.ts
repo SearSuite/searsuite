@@ -14,7 +14,7 @@ import {
   HeadlessTextInput,
   KeyboardRouter,
 } from '@searsuite/sear-render-input';
-import { ScrollManager } from '@searsuite/sear-render-scroll';
+import { ScrollManager, ZoomPlugin } from '@searsuite/sear-render-scroll';
 import { createDocEditor, type DocSessionState } from '../src/doc/createDocEditor';
 import { DocPointerCoordinateMapper } from '../src/doc/DocPointerCoordinateMapper';
 import { DocViewportEnvironment } from '../src/doc/DocViewportEnvironment';
@@ -81,6 +81,7 @@ function mount(sessionState?: DocSessionState, paragraphCount = 30) {
     cursor: container.resolve<DocCursorManager>(DocCursorManager.symbol),
     viewport: container.resolve<DocViewportEnvironment>(DocViewportEnvironment.symbol),
     scroll: container.resolve<ScrollManager>(ScrollManager.symbol),
+    zoom: container.resolve<ZoomPlugin>(ZoomPlugin.symbol),
     mapper: container.resolve<DocPointerCoordinateMapper>(DocPointerCoordinateMapper.symbol),
     contexts: [RenderContext.symbol, RenderContext.offScreenSymbol, RenderContext.hitSymbol].map((symbol) =>
       container.resolve<RenderContext>(symbol),
@@ -134,9 +135,8 @@ describe('DocZoomView', () => {
       const world = { x: layout.documentRect.x + line.x, y: layout.documentRect.y + line.y };
       const scroll = view.scroll.getState();
       const input = {
-        viewX: 17 + (world.x - scroll.x) * 2,
-        viewY: 29 + (world.y - scroll.y) * 2,
-        preventDefault() {},
+        kind: 'down' as const,
+        position: { x: (world.x - scroll.x) * 2, y: (world.y - scroll.y) * 2 },
       };
       const position = view.mapper.resolveCursorFromPointer(input);
       const expected = view.core.resolveCursorFromPoint(line.x, line.y, layout.layoutCache.snapshot);
@@ -210,6 +210,24 @@ describe('DocZoomView', () => {
     } finally {
       restored.editor.destroy();
     }
+  });
+
+  it('routes injected zoom gestures through the public Doc scale policy and observation', () => {
+    const { editor, zoom } = mount();
+    const committed: number[] = [];
+    const release = editor.observations.subscribe(DocZoomObservation, (scale) => committed.push(scale));
+    try {
+      committed.length = 0;
+      zoom.set(1.254);
+      expect(editor.queries.run(ReadDocZoomQuery, undefined)).toBe(1.25);
+      zoom.stepBy(1);
+      zoom.reset();
+      expect(committed).toEqual([1.25, 1.35, 1]);
+    } finally {
+      release();
+      editor.destroy();
+    }
+    expect(() => zoom.stepBy(1)).not.toThrow();
   });
 
   it('publishes scale changes once and isolates editor instances', () => {

@@ -2,7 +2,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type Operation } from '@searsuite/sear-domain-ot';
 import { type SheetStructureMoveContribution, type SheetStructureMoveContext } from './SheetStructureMoveContribution';
-import { assertSheetContributionWrite } from './SheetContributionWriteBoundary';
+import { assertContributionWrite } from './ContributionWriteBoundary';
 
 /** Editor-local preflight and operation planning for complete-axis structure edits. */
 @Injectable()
@@ -12,7 +12,7 @@ export class SheetStructureMoveRegistry {
 
   /** Registers one contribution with order-independent, idempotent disposal. */
   public register(contribution: SheetStructureMoveContribution): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (this.#contributions.has(contribution.id))
       throw new SearError('Duplicate structure-move contribution.', { id: contribution.id });
     const registered: SheetStructureMoveContribution = Object.freeze({
@@ -24,7 +24,7 @@ export class SheetStructureMoveRegistry {
     });
     this.#contributions.set(registered.id, registered);
     return () => {
-      assertSheetContributionWrite(this);
+      assertContributionWrite(this);
       if (this.#contributions.get(registered.id) === registered) this.#contributions.delete(registered.id);
     };
   }
@@ -42,7 +42,7 @@ export class SheetStructureMoveRegistry {
 
   /** Releases editor-owned contributions. */
   public destroy(): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     this.#contributions.clear();
   }
 }

@@ -1,4 +1,4 @@
-import { ScrollPlugin, ScrollUnit, scrollUnitSize } from '@searsuite/sear-render-scroll';
+import { ZoomPlugin, ScrollPlugin, ScrollUnit, scrollUnitSize } from '@searsuite/sear-render-scroll';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { ShortcutPlugin, type ShortcutEvent } from '@searsuite/sear-render-input';
 import { I18nPlugin } from '@searsuite/sear-render';
@@ -7,7 +7,7 @@ import { PluginKey, PresentationPlugin } from '@searsuite/sear-assembly-plugin';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
 import { CursorPlugin, CursorToken, DragPlugin, PointerPlugin, registerPointerTarget } from '@searsuite/sear-render-cursor';
-import { BoardPanGestureObservation, type BoardPanGestureState, ReadBoardZoomLabelsQuery, BoardPanGesturePhase, HandleBoardPanGestureCommand, PanBoardCameraCommand, ReadBoardCameraQuery, ZoomBoardCameraCommand } from '../../BoardViewCommands';
+import { BoardPanGestureObservation, type BoardPanGestureState, ReadBoardZoomLabelsQuery, BoardPanGesturePhase, HandleBoardPanGestureCommand, PanBoardCameraCommand, ReadBoardCameraQuery } from '../../BoardViewCommands';
 
 interface BoardPanContext {
   readonly commands: BoardCommandBus;
@@ -26,6 +26,7 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
   readonly #i18n: I18nPlugin;
   readonly #pointer: PointerPlugin;
   readonly #scroll: ScrollPlugin;
+  readonly #zoom: ZoomPlugin;
   readonly #drag: DragPlugin;
 
   public constructor(
@@ -36,6 +37,7 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
     @Inject(CursorPlugin.symbol) cursor: CursorPlugin,
     @Inject(PointerPlugin.symbol) pointer: PointerPlugin,
     @Inject(ScrollPlugin.symbol) scroll: ScrollPlugin,
+    @Inject(ZoomPlugin.symbol) zoom: ZoomPlugin,
     @Inject(DragPlugin.symbol) drag: DragPlugin,
   ) {
     super(new PluginKey('BoardPan'));
@@ -46,6 +48,7 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
     this.#cursor = cursor;
     this.#pointer = pointer;
     this.#scroll = scroll;
+    this.#zoom = zoom;
     this.#drag = drag;
   }
 
@@ -68,7 +71,7 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
           if (!input.deltaY) return true;
           const { zoom } = this.#queries.run(ReadBoardCameraQuery, undefined);
           const factor = input.pinchScale ?? Math.exp(-input.deltaY * units * 0.002);
-          commands.run(ZoomBoardCameraCommand, { zoom: zoom * factor, anchor: input.position });
+          this.#zoom.set(zoom * factor, input.position);
         } else {
           commands.run(PanBoardCameraCommand, { x: input.deltaX * units, y: input.deltaY * units });
         }
@@ -109,6 +112,16 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
       token: CursorToken.Grab,
       hit: () => ready || undefined,
     });
+    const releasePress = this.#drag.supportsCapture && this.#pointer.registerInput({
+      key: this.key.key, target: this.key.key, priority: 100, kind: 'down',
+      handle: ({ position, pointerId }) => {
+        if (pointerId === undefined || !this.#drag.supportsCapture) return false;
+        if (!pan) commands.run(HandleBoardPanGestureCommand, {
+          phase: BoardPanGesturePhase.Begin, pointerId, point: position,
+        });
+        return true;
+      },
+    });
     commands.register(HandleBoardPanGestureCommand, (input) => {
       switch (input.phase) {
         case BoardPanGesturePhase.Ready:
@@ -129,7 +142,13 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
             point: { ...input.point },
             release: this.#drag.start({
               owner: this.key.key,
-              capture: false,
+              pointerId: input.pointerId,
+              onMove: ({ view }) => commands.run(HandleBoardPanGestureCommand, {
+                phase: BoardPanGesturePhase.Update, pointerId: input.pointerId, point: view,
+              }),
+              onRelease: () => commands.run(HandleBoardPanGestureCommand, {
+                phase: BoardPanGesturePhase.End, pointerId: input.pointerId,
+              }),
               cursor: { priority: 110, token: CursorToken.Grabbing },
               onCancel: () => commands.run(HandleBoardPanGestureCommand, {
                 phase: BoardPanGesturePhase.Cancel, pointerId: input.pointerId,
@@ -155,6 +174,7 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
     });
     return () => {
       pan?.release();
+      if (releasePress) releasePress();
       unregister();
       unregisterKeys();
       unregisterPan();

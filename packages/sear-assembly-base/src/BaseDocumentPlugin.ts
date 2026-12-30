@@ -15,11 +15,13 @@ import {
 } from '@searsuite/sear-domain-ot';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { type QueryRegistry } from '@searsuite/sear-assembly-commands';
+import type { BaseCommandBus, QueryRegistry } from '@searsuite/sear-assembly-commands';
+import type { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { BaseFieldRegistry } from './BaseFieldRegistry';
 import { registerBaseDocumentQueries } from './registerBaseDocumentQueries';
-import { BasePlugin, type BasePluginRuntimeContext } from './BasePlugin';
-import { registerBaseDocumentContributions } from './registerBaseDocumentContributions';
+import { BasePlugin, type BasePluginRuntime, type BasePluginRuntimeContext } from './BasePlugin';
+import { BaseDocumentObservation, BaseChangesObservation } from './BaseCommands';
+import { registerBaseDocumentCommands } from './registerBaseDocumentCommands';
 
 /** Owns durable Base tables and relationships and their versioned transaction algebra. */
 export class BaseDocumentPlugin extends BasePlugin<BaseSnapshot> {
@@ -41,6 +43,7 @@ export class BaseDocumentPlugin extends BasePlugin<BaseSnapshot> {
     return this.#fields?.lookup ?? defaultBaseFields;
   }
   readonly #fields: BaseFieldRegistry | undefined;
+  #runtime!: BasePluginRuntime;
   public constructor(state: BaseSnapshot, fields?: BaseFieldRegistry) {
     fields?.seal();
     const lookup = fields?.lookup ?? defaultBaseFields;
@@ -58,11 +61,20 @@ export class BaseDocumentPlugin extends BasePlugin<BaseSnapshot> {
   }
 
   public configure({ runtime }: BasePluginRuntimeContext): void {
-    registerBaseDocumentContributions(this, runtime);
+    this.#runtime = runtime;
+  }
+
+  public registerCommands(commands: BaseCommandBus): void {
+    registerBaseDocumentCommands(this, commands, this.#runtime);
   }
 
   public registerQueries(queries: QueryRegistry): void {
     registerBaseDocumentQueries(this, queries, this.#fields);
+  }
+
+  public registerObservations(observations: ObservationRegistry): void {
+    this.registerDocumentObservations(observations, this.#runtime, BaseDocumentObservation, BaseChangesObservation,
+      () => OTClone(this.getState()));
   }
 
   /** Reduces an owner-targeted transaction against detached prospective state. */

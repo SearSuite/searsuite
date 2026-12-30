@@ -1,7 +1,7 @@
 import { ScrollPlugin, scrollUnitSize } from '@searsuite/sear-render-scroll';
 import { ShortcutPlugin } from '@searsuite/sear-render-input';
 import { QueryRegistry } from '@searsuite/sear-assembly-commands';
-import { PluginKey, PresentationPlugin } from '@searsuite/sear-assembly-plugin';
+import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   BaseNavigationObservation,
   ReadBaseNavigationQuery,
@@ -12,7 +12,9 @@ import {
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { CursorPlugin, CursorToken, PointerPlugin, registerPointerTarget, type PointerPosition } from '@searsuite/sear-render-cursor';
-import { ViewportRenderEngine } from '@searsuite/sear-render-engine';
+import type { RenderViewportSize } from '@searsuite/sear-render-context';
+import { BaseView, type BaseViewSetupContext } from '../../BaseView';
+import { PaintBaseCommand } from '../viewport/BaseViewport';
 import { BaseBookConnection } from '../../BaseBookConnection';
 import { BaseBookNavigationView } from './BaseBookNavigationView';
 import { BaseBookViewCommandBus } from '../../BaseBookViewCommandBus';
@@ -21,7 +23,6 @@ import {
   HoverBaseNavigationCommand,
   ReadBaseViewportQuery,
   RenderBaseCommand,
-  ResizeBaseViewportCommand,
   ScrollBaseNavigationCommand,
   type BaseBookViewport,
 } from '../../BaseBookViewCommands';
@@ -35,12 +36,13 @@ import {
 
 /** Owns one mount's geometry and input. Only semantic selection commands cross into the book. */
 @Injectable()
-export class BaseBookNavigationController extends PresentationPlugin<number> {
+export class BaseBookNavigationController extends BaseView {
   public static readonly symbol = Symbol.for('BaseBookNavigationController');
   readonly #book: BaseBookConnection;
   readonly #commands: BaseBookViewCommandBus;
   readonly #queries: QueryRegistry;
-  readonly #renderer: ViewportRenderEngine;
+  #preferredWidth = 0;
+  #release?: () => void;
   readonly #view: BaseBookNavigationView;
   readonly #cursor: CursorPlugin;
   readonly #pointer: PointerPlugin;
@@ -53,7 +55,6 @@ export class BaseBookNavigationController extends PresentationPlugin<number> {
     @Inject(BaseBookConnection.symbol) book: BaseBookConnection,
     @Inject(BaseBookViewCommandBus.symbol) commands: BaseBookViewCommandBus,
     @Inject(QueryRegistry.symbol) queries: QueryRegistry,
-    @Inject(ViewportRenderEngine.symbol) renderer: ViewportRenderEngine,
     @Inject(BaseBookNavigationView.symbol) view: BaseBookNavigationView,
     @Inject(CursorPlugin.symbol) cursor: CursorPlugin,
     @Inject(PointerPlugin.symbol) pointer: PointerPlugin,
@@ -64,7 +65,6 @@ export class BaseBookNavigationController extends PresentationPlugin<number> {
     this.#book = book;
     this.#commands = commands;
     this.#queries = queries;
-    this.#renderer = renderer;
     this.#view = view;
     this.#cursor = cursor;
     this.#pointer = pointer;
@@ -72,47 +72,48 @@ export class BaseBookNavigationController extends PresentationPlugin<number> {
     this.#shortcuts = shortcuts;
   }
 
-  protected onInitialize(preferredWidth: number): () => void {
-    const { commands, queries, observations } = this.#book;
-    const local = this.#commands;
-    const read = () => layoutNavigation(queries.run(ReadBaseNavigationQuery, undefined));
+  public configure({ runtime }: BaseViewSetupContext): void {
+    if (!Number.isFinite(runtime.navigationWidth) || runtime.navigationWidth <= 0)
+      throw new SearError('Invalid BaseBook viewport.', { preferredWidth: runtime.navigationWidth });
+    this.#preferredWidth = runtime.navigationWidth;
+    this.updateViewport(runtime.initialViewport, true);
+  }
+
+  public updateViewport(size: RenderViewportSize, resized: boolean): void {
+    const previous = this.#layout;
+    if (!previous || !resized)
+      this.#layout = layoutNavigation(this.#book.queries.run(ReadBaseNavigationQuery, undefined));
+    const reveal = resized || previous?.tableId !== this.#layout.tableId || previous?.viewId !== this.#layout.viewId;
+    this.#viewport = Object.freeze({
+      ...size,
+      navigationWidth: Math.min(size.width, this.#preferredWidth),
+      scrollTop: navigationOffset(this.#layout, size.height, this.#viewport?.scrollTop ?? 0, reveal),
+    });
+    this.#pointer.refresh();
+  }
+
+  public registerQueries(): void {
     this.#queries.register(ReadBaseViewportQuery, () => this.#viewport);
-    local.register(ResizeBaseViewportCommand, (size) => {
-      if (
-        !size ||
-        ![size.width, size.height, size.rasterScale, preferredWidth].every((v) => Number.isFinite(v) && v > 0)
-      )
-        throw new SearError('Invalid BaseBook viewport.', { size, preferredWidth });
-      const layout = this.#layout ?? read();
-      this.#renderer.resize(size);
-      this.#layout = layout;
-      this.#viewport = {
-        ...size,
-        navigationWidth: Math.min(size.width, preferredWidth),
-        scrollTop: this.#viewport?.scrollTop ?? 0,
-      };
-      this.#refresh(true);
-    });
-    local.register(RenderBaseCommand, () => {
-      const previous = this.#layout;
-      this.#layout = read();
-      this.#refresh(previous.tableId !== this.#layout.tableId || previous.viewId !== this.#layout.viewId);
-    });
+  }
+
+  public registerCommands(): void {
+    const { commands } = this.#book;
+    const local = this.#commands;
     local.register(ScrollBaseNavigationCommand, (delta) => {
       if (!Number.isFinite(delta)) throw new SearError('Invalid navigation scroll.', { delta });
       const { height, scrollTop } = this.#viewport;
       const next = navigationOffset(this.#layout, height, scrollTop + delta, false);
       if (next === scrollTop) return false;
-      this.#viewport = { ...this.#viewport, scrollTop: next };
+      this.#viewport = Object.freeze({ ...this.#viewport, scrollTop: next });
       this.#pointer.refresh();
-      this.#render();
+      local.run(PaintBaseCommand, undefined);
       return true;
     });
     local.register(HoverBaseNavigationCommand, (point) => {
       const previous = this.#hoveredRow();
       if (point.x < 0 || point.y < 0) this.#pointer.leave();
       else this.#pointer.update(point);
-      if (this.#hoveredRow() !== previous) this.#render();
+      if (this.#hoveredRow() !== previous) local.run(PaintBaseCommand, undefined);
     });
     local.register(ClickBaseNavigationCommand, (point) => {
       const target = this.#pointer.hit(point);
@@ -123,6 +124,11 @@ export class BaseBookNavigationController extends PresentationPlugin<number> {
       if (viewId !== undefined) commands.run(SelectBaseViewCommand, { tableId, viewId });
       else commands.run(tableId === this.#layout.tableId ? ToggleBaseTableCommand : SelectBaseTableCommand, { tableId });
     });
+  }
+
+  public initialize(): void {
+    const { commands, observations } = this.#book;
+    const local = this.#commands;
     const unregisterCursor = registerPointerTarget(this.#pointer, this.#cursor, {
       key: this.key.key,
       priority: 10,
@@ -130,6 +136,14 @@ export class BaseBookNavigationController extends PresentationPlugin<number> {
       hit: (point) => {
         const row = this.#hit(point);
         return row >= 0 ? row : undefined;
+      },
+    });
+    const unregisterClick = this.#pointer.registerInput({
+      key: this.key.key, target: this.key.key, kind: 'click', priority: 10,
+      handle: ({ position, button }) => {
+        if (button) return false;
+        local.run(ClickBaseNavigationCommand, position);
+        return true;
       },
     });
     const unregisterScroll = this.#scroll.register({
@@ -168,8 +182,9 @@ export class BaseBookNavigationController extends PresentationPlugin<number> {
     const unsubscribe = observations.subscribe(BaseNavigationObservation, () => {
       if (this.#viewport) local.run(RenderBaseCommand, undefined);
     });
-    return () => {
+    this.#release = () => {
       unsubscribe();
+      unregisterClick();
       unregisterShortcuts();
       unregisterScroll();
       unregisterCursor();
@@ -185,19 +200,15 @@ export class BaseBookNavigationController extends PresentationPlugin<number> {
     return point && this.#viewport ? navigationHit(this.#viewport, this.#layout.rows.length, point.x, point.y) : -1;
   }
 
-  #refresh(reveal: boolean): void {
-    const { height, scrollTop } = this.#viewport;
-    this.#viewport = { ...this.#viewport, scrollTop: navigationOffset(this.#layout, height, scrollTop, reveal) };
-    this.#pointer.refresh();
-    this.#render();
+  public destroyView(): void {
+    this.#release?.();
   }
 
-  #render(): void {
+  public renderLayer() {
     const frame = navigationFrame(this.#layout, this.#viewport, this.#hoveredRow());
-    this.#renderer.render(
-      'base.navigation',
-      { x: 0, y: 0, width: frame.width, height: frame.height },
-      this.#view.render(frame),
-    );
+    return {
+      clip: { x: 0, y: 0, width: frame.width, height: frame.height },
+      nodes: this.#view.render(frame),
+    };
   }
 }

@@ -31,9 +31,13 @@ export interface ShortcutHandlers {
   onUnhandledEscape?: () => boolean;
   /** Cycles the reference at the formula caret through relative and absolute modes. */
   onToggleReference?: () => void;
+  /** Move left, forwarding modifiers for selection and extended navigation. */
   onArrowLeft?: (shiftKey: boolean, metaKey: boolean, altKey?: boolean) => void;
+  /** Move right, forwarding modifiers for selection and extended navigation. */
   onArrowRight?: (shiftKey: boolean, metaKey: boolean, altKey?: boolean) => void;
+  /** Move up, forwarding modifiers for selection and extended navigation. */
   onArrowUp?: (shiftKey: boolean, metaKey: boolean, altKey?: boolean) => void;
+  /** Move down, forwarding modifiers for selection and extended navigation. */
   onArrowDown?: (shiftKey: boolean, metaKey: boolean, altKey?: boolean) => void;
   /** Ctrl/Cmd + A – select all content in the editor. */
   onSelectAll?: () => void;
@@ -53,6 +57,7 @@ export interface ShortcutHandlers {
   onSelectColumn?: () => void;
   /** Hides the selected rows or columns in a sheet host. */
   onHideRows?: () => void;
+  /** Hide the selected columns. */
   onHideColumns?: () => void;
   /** Opens the selected-cell deletion choices. */
   onDeleteCells?: () => void;
@@ -72,6 +77,7 @@ export interface ShortcutHandlers {
   onPaste?: (valuesOnly: boolean) => void;
   /** Ctrl/Cmd + D/R - fill the selection from its top row/left column. */
   onFillDown?: () => void;
+  /** Fill the selected range from its left edge. */
   onFillRight?: () => void;
   /** Ctrl+' copies the formula above the active cell exactly. */
   onCopyFormulaAbove?: () => void;
@@ -83,8 +89,11 @@ export interface ShortcutHandlers {
   onTab?: (shiftKey: boolean) => boolean | void;
   /** Alt/Option + Enter – insert a line break (soft enter) inside the cell. */
   onSoftEnter?: () => void;
+  /** Increase the active viewport's zoom by one step. */
   onZoomIn?: () => void;
+  /** Decrease the active viewport's zoom by one step. */
   onZoomOut?: () => void;
+  /** Restore the active viewport's default zoom. */
   onZoomReset?: () => void;
   /** Ctrl/Cmd + Z - undo the latest sheet mutation. */
   onUndo?: () => void;

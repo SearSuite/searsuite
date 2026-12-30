@@ -1,6 +1,6 @@
 import { commandLifecycleReceipt, type CommandExecutionResult, type PublicCommandResult } from './CommandExecutionResult';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { Inject, Injectable } from '@searsuite/sear-foundation-di';
+import { ScopedRegistry, Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { CommandExecutionPhase, type CommandExecutionEvent } from '@searsuite/sear-foundation-common';
 import { warnIfSyntheticCommandDefinition } from '@searsuite/sear-assembly-plugin';
@@ -36,7 +36,7 @@ export interface SheetCommandEvent extends CommandExecutionEvent {
  * Hosts bind it to one editor instance after the Core has been created.
  */
 @Injectable()
-export class SheetCommandBus {
+export class SheetCommandBus extends ScopedRegistry {
   public static readonly symbol = Symbol.for('SheetCommandBus');
   readonly #runtime: CommandBusRuntime<
     SheetCommandDefinition<unknown, SheetCommandResult>,
@@ -49,6 +49,7 @@ export class SheetCommandBus {
 
   /** Creates the editor-local command bus. */
   constructor(@Inject(Platform.symbol) platform?: Platform) {
+    super();
     this.#warn = (message, ...details) => platform?.warn?.(message, ...details);
     this.#runtime = new CommandBusRuntime('SheetCommandBus', this.#warn, this);
   }
@@ -94,7 +95,7 @@ export class SheetCommandBus {
     definition: Definition,
     factory: SheetCommandFactory<Definition>,
   ): () => void {
-    return this.#runtime.register(definition, factory as (input: unknown) => SheetCommand<SheetCommandResult>);
+    return this.recordRegistration(this.#runtime.register(definition, factory as (input: unknown) => SheetCommand<SheetCommandResult>));
   }
   public subscribe(listener: SheetCommandListener): () => void {
     return this.#runtime.subscribe(listener);

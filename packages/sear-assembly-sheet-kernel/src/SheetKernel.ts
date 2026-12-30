@@ -14,6 +14,7 @@ import {
   SheetInteractionStore,
   adoptCommittedPluginState,
   clonePluginStateForStaging,
+  notifyTransactionPlugins,
   warnIfOutsideCommandExecution,
   type PipelineStep,
   type PipelineStepExecutionContext,
@@ -32,7 +33,6 @@ import { Transaction } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { type SheetCommitSnapshot } from './SheetCommitSnapshot';
-import { SheetOwnerLifecycle } from './SheetOwnerLifecycle';
 import { projectSheetTransaction } from './SheetTransactionProjection';
 
 /** One committed state/effect publication available to independent consumers. */
@@ -57,7 +57,6 @@ export class SheetKernel {
   readonly #observeChanges: (listener: (event: SheetChangesEvent) => void) => () => void;
   readonly #observePublications: (listener: (publication: SheetKernelPublication) => void) => () => void;
   #runWithoutMutationAuthority: <Value>(callback: () => Value) => Value = runOutsideCommandExecution;
-  readonly #ownerLifecycle: SheetOwnerLifecycle;
   readonly #stateCommitToken = {};
   #initialized = false;
   #destroyed = false;
@@ -72,7 +71,6 @@ export class SheetKernel {
     @Inject(SheetInteractionStore.symbol) interactions: SheetInteractionStore,
     @Inject(PipelineStepExecutorRegistry.symbol) steps: PipelineStepExecutorRegistry,
     @Inject(Platform.symbol) platform: Platform,
-    @Inject(SheetOwnerLifecycle.symbol) owners: SheetOwnerLifecycle,
     publicationToken: object = {},
   ) {
     this.#publicationToken = publicationToken;
@@ -82,7 +80,6 @@ export class SheetKernel {
     this.#interactionStore = interactions;
     this.#stepExecutorRegistry = steps;
     this.#platform = platform;
-    this.#ownerLifecycle = owners;
     this.#kernel = new StateKernel(
       {
         forEachOwner: (transaction, visit) => {
@@ -153,10 +150,6 @@ export class SheetKernel {
     this.#processInitialData(owners);
     PluginManager.prototype.enforceWriteBoundary.call(this.pluginManager, this.#stateCommitToken);
   }
-  /** Starts lifecycle-owned business subscriptions. */
-  public start(): void {
-    this.#ownerLifecycle.start();
-  }
   /** Reads metadata from the latest delivered publication. */
   public getCommitSnapshot(): SheetCommitSnapshot {
     return this.#commitSnapshot;
@@ -189,7 +182,6 @@ export class SheetKernel {
     if (this.#teardownToken && token !== this.#teardownToken)
       throw new SearContractViolationError('Sheet kernel destruction requires its editor owner.');
     this.#destroyed = true;
-    this.#ownerLifecycle.destroy();
     this.#kernel.destroy();
   }
   /** Reads the committed state of one owner. */
@@ -297,14 +289,12 @@ export class SheetKernel {
     const postCommitActions: Array<() => void> = [];
     const stagedRollbackActions: Array<() => void> = [];
     const batch = this.#kernel.begin();
-    const committedTransactions: Transaction[] = [];
     const stagedInteractions: SheetInteractionSignal[] = [];
     let stagedInteractionState: Readonly<SheetInteractionState> | null = null;
     const invalidatedProjections = new Set<PluginKey>();
     function executeSheetPipelineTransaction(step: PipelineStep): void {
       if (!step.transaction) return;
       assertCommandBoundary();
-      committedTransactions.push(step.transaction);
       batch.stage(step.transaction);
     }
     function executeSheetPipelineRender(step: PipelineStep): void {
@@ -355,7 +345,7 @@ export class SheetKernel {
         >
       | undefined;
     function assertCommandBoundaryForBatch(): void {
-      if (committedTransactions.length || stagedInteractionState) assertCommandBoundary();
+      if (batch.hasChanges || stagedInteractionState) assertCommandBoundary();
     }
     const explicitSteps = [...pipeline.steps];
     pipeline.steps.length = 0;
@@ -413,15 +403,10 @@ export class SheetKernel {
           this.#warn(`Sheet pipeline ${pipeline.name} post-commit action failed.`, error);
         }
       });
-      committedTransactions.forEach((transaction) => {
-        this.pluginManager.forEach((plugin) => {
-          try {
-            plugin.onTransactionCommitted?.(transaction, committedTransactions, command);
-          } catch (error) {
-            this.#warn('Sheet plugin transaction listener failed.', error);
-          }
-        });
-      });
+      notifyTransactionPlugins(
+        this.pluginManager, commit?.transactions ?? [],
+        (error) => this.#warn('Sheet plugin transaction listener failed.', error), command,
+      );
     } finally {
       // Presentation failures cannot invalidate a successful state commit.
       if (commit) this.#kernel.notify(commit);

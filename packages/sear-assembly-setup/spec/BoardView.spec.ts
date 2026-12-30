@@ -241,6 +241,67 @@ class SampleBoardView extends BoardView {
 }
 
 describe('Board presentation extensions', () => {
+  it('keeps viewport and resource ancestry independent of host writes after assembly and resize', () => {
+    const viewport = { width: 300, height: 200, rasterScale: 1 };
+    const ancestry = [{ type: BoardNodeType.Doc, resourceId: 'parent' }];
+    const mount = jest.fn(() => ({ prepare: jest.fn(), destroy: jest.fn() }));
+    const editor = createBoardEditor({
+      adapters: fixtureAdapters([{ type: BoardNodeType.Doc, mount }]),
+      documentState: { nodes: [] },
+      viewport,
+      ancestry,
+      viewExtensions: [SampleBoardView, FixtureResourceView],
+    });
+    const read = () => editor.queries.run(ReadViewport, undefined).viewport;
+    try {
+      viewport.width = 1;
+      ancestry[0].resourceId = 'child';
+      ancestry.push({ type: BoardNodeType.Doc, resourceId: 'extra' });
+      expect(read()).toEqual({ width: 300, height: 200, rasterScale: 1 });
+      const size = { width: 500, height: 360, rasterScale: 2 };
+      editor.commands.run(ResizeBoardViewportCommand, size);
+      size.height = 42;
+      expect(read()).toEqual({ width: 500, height: 360, rasterScale: 2 });
+      expect(() => editor.commands.run(ResizeBoardViewportCommand, { ...size, width: 0 })).toThrow(/viewport/);
+      expect(read().width).toBe(500);
+      editor.commands.run(AddBoardNodeCommand, {
+        type: BoardNodeType.Doc, resourceId: 'child', x: 0, y: 250, width: 80, height: 50, zIndex: 0,
+      });
+      expect(mount).toHaveBeenCalledWith(expect.objectContaining({
+        ancestry: [
+          { type: BoardNodeType.Doc, resourceId: 'parent' },
+          { type: BoardNodeType.Doc, resourceId: 'child' },
+        ],
+      }));
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('retains the surface across panning and invalidates it only when logical bounds change', () => {
+    const paint = jest.spyOn(FixBoxNode.prototype, 'drawScene');
+    const editor = createBoardEditor({
+      adapters: fixtureAdapters([]),
+      documentState: { nodes: [] },
+      viewport: { width: 300, height: 200, rasterScale: 1 },
+    });
+    const surface = () => paint.mock.instances.at(-1);
+    try {
+      const original = surface();
+      expect(original).toMatchObject({ nodeKey: 'board:surface', width: 300 });
+      editor.commands.run(PanBoardCameraCommand, { x: 12, y: -20 });
+      expect(surface()).toBe(original);
+      editor.commands.run(ResizeBoardViewportCommand, { width: 300, height: 200, rasterScale: 2 });
+      expect(surface()).toBe(original);
+      editor.commands.run(ZoomBoardCameraCommand, { zoom: 2, anchor: { x: 0, y: 0 } });
+      expect(surface()).not.toBe(original);
+      expect(surface()).toMatchObject({ nodeKey: 'board:surface', width: 150, height: 100 });
+    } finally {
+      editor.destroy();
+      paint.mockRestore();
+    }
+  });
+
   it('projects a retained background and dot lattice without acquiring a drawing surface', () => {
     const view = new BoardGridView();
     const camera = { x: -10, y: 5, zoom: 2 };
@@ -251,6 +312,7 @@ describe('Board presentation extensions', () => {
     expect(nodes[1].positionRect).toMatchObject({ width: 160, height: 100 });
     expect(view.renderBackground(frame)).toBe(nodes);
     const next = view.renderBackground({ ...frame, camera: { ...camera, x: 2 } });
+    expect(next[0]).toBe(nodes[0]);
     expect(next[1]).not.toBe(nodes[1]);
     expect(next[1].nodeKey).toBe(nodes[1].nodeKey);
   });
@@ -542,6 +604,42 @@ describe('Board placement interaction composition', () => {
       editor.commands.run(BeginBoardGestureCommand, { view: { x: 350, y: 310 } });
       editor.commands.run(UpdateBoardGestureCommand, { view: { x: 365, y: 330 } });
       expect(spy.mock.results.at(-1)!.value).toEqual([expect.any(FixBoxNode)]);
+    } finally {
+      editor.destroy();
+      spy.mockRestore();
+    }
+  });
+
+  it('retains visible selection controls independently of unrelated placement and camera changes', () => {
+    const spy = jest.spyOn(BoardSelectionView.prototype, 'renderOverlay');
+    const { editor } = setup();
+    const scene = (): readonly RenderNode<NodeProperties>[] => spy.mock.results.at(-1)!.value;
+    try {
+      editor.commands.run(SetBoardSelectionCommand, ['d', 's']);
+      const initial = scene();
+      editor.commands.run(PanBoardCameraCommand, { x: 8, y: 10 });
+      expect(scene()).toBe(initial);
+      editor.commands.run(UpdateBoardNodeCommand, { id: 'd', geometry: { width: 90 } });
+      const changed = scene();
+      expect(changed[0]).not.toBe(initial[0]);
+      for (let i = 1; i < 5; i++) expect(changed[i]).toBe(initial[i]);
+      editor.commands.run(UpdateBoardNodeCommand, { id: 's', geometry: { width: 110 } });
+      expect(scene()[1]).toBe(changed[1]);
+      expect(scene()[2]).not.toBe(changed[2]);
+      editor.commands.run(ZoomBoardCameraCommand, { zoom: 2, anchor: { x: 0, y: 0 } });
+      expect(scene()[1]).not.toBe(changed[1]);
+      expect(scene()[1].width).toBe(6);
+      const selected = scene();
+      editor.commands.run(SetBoardSelectionCommand, []);
+      expect(scene()).toHaveLength(0);
+      editor.commands.run(SetBoardSelectionCommand, ['d', 's']);
+      expect(scene()[1]).not.toBe(selected[1]);
+      editor.commands.run(BeginBoardGestureCommand, { view: { x: 340, y: 310 } });
+      editor.commands.run(UpdateBoardGestureCommand, { view: { x: 370, y: 350 } });
+      const marquee = scene();
+      expect(marquee).toEqual([expect.any(FixBoxNode)]);
+      editor.commands.run(RenderBoardCommand, undefined);
+      expect(scene()).toBe(marquee);
     } finally {
       editor.destroy();
       spy.mockRestore();

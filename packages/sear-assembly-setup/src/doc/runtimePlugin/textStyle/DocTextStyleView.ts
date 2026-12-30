@@ -10,8 +10,6 @@ import {
   ToggleDocUnderlineCommand,
   ToggleDocStrikethroughCommand,
   SplitDocParagraphCommand,
-  UndoDocCommand,
-  RedoDocCommand,
 } from '@searsuite/sear-assembly-doc';
 import { DocView, type DocKeyboardHandlerRegistrationContext, type DocViewSetupContext, type DocViewRuntime } from '../../DocViewContracts';
 import { dispatchTextBlockShortcut } from './dispatchTextBlockShortcut';
@@ -40,8 +38,6 @@ export class DocTextStyleView extends DocView {
       onToggleUnderline: run(ToggleDocUnderlineCommand),
       onToggleStrikethrough: run(ToggleDocStrikethroughCommand),
       onEnter: run(SplitDocParagraphCommand),
-      onUndo: run(UndoDocCommand),
-      onRedo: run(RedoDocCommand),
     });
   }
 }

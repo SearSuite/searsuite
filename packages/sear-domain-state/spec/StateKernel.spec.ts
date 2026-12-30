@@ -38,6 +38,55 @@ function fixture() {
 }
 
 describe('presentation-independent state kernel', () => {
+  it('retains only accepted transactions in staging order across owners and repeated operations', () => {
+    const { kernel, owners, adapter } = fixture();
+    const batch = kernel.begin();
+    const first = { owner: 'b', value: 1 };
+    const second = { owner: 'a', value: 2 };
+    adapter.apply = (owner, state, change) => change.value === 0 ? null : owner.apply(state as { value: number }, change);
+    expect(batch.stage({ owner: 'b', value: 0 })).toBe(false);
+    expect(batch.hasChanges).toBe(false);
+    batch.stage(first);
+    batch.stage(second);
+    batch.stage(first);
+    expect(batch.hasChanges).toBe(true);
+    const commit = kernel.commit(batch);
+    expect(commit.transactions).toEqual([first, second, first]);
+    expect(Object.isFrozen(commit.transactions)).toBe(true);
+    expect(commit.changes.get(owners[1]!)).toEqual([first, first]);
+    kernel.notify(commit);
+  });
+
+  it('emits one transaction even if several state owners apply it', () => {
+    const { kernel, owners, adapter } = fixture();
+    const batch = kernel.begin();
+    adapter.forEachOwner = (_, visit) => owners.forEach(visit);
+    const transaction = { owner: 'a', value: 2 };
+    batch.stage(transaction);
+    const commit = kernel.commit(batch);
+    expect(commit.transactions).toEqual([transaction]);
+    expect(commit.changes.size).toBe(2);
+    kernel.notify(commit);
+  });
+
+  it('publishes projection-only changes without treating them as edits accepted by the target', () => {
+    const { kernel, owners, adapter } = fixture();
+    const target = owners[0]!;
+    const projection = owners[1]!;
+    adapter.forEachOwner = (_, visit) => owners.forEach(visit);
+    adapter.apply = (owner, _state, change) => owner === target ? null : { value: change.value };
+    const transaction = { owner: target.key, value: 2 };
+    const batch = kernel.begin();
+    expect(batch.stage(transaction, target)).toBe(true);
+    expect(batch.hasChanges).toBe(true);
+    const commit = kernel.commit(batch);
+    expect(commit.transactions).toEqual([]);
+    expect(commit.changes.get(projection)).toEqual([transaction]);
+    expect(commit.changes.has(target)).toBe(false);
+    expect(owners.map((owner) => owner.getState().value)).toEqual([0, 2]);
+    kernel.notify(commit);
+  });
+
   it('publishes multiple owners atomically and permits a view to detach and reattach', () => {
     const { kernel, owners, subscribe } = fixture();
     const view = jest.fn(() => expect(owners.map((owner) => owner.getState().value)).toEqual([10, 20]));

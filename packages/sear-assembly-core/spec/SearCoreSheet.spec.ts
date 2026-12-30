@@ -8,7 +8,7 @@ import {
   SheetInteractionStore,
   SheetInteractionReducerRegistry,
 } from '@searsuite/sear-assembly-plugin';
-import { SheetKernel, SheetOwnerLifecycle } from '@searsuite/sear-assembly-sheet-kernel';
+import { SheetKernel } from '@searsuite/sear-assembly-sheet-kernel';
 import { SheetDataEngine, SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { SheetResizePlugin } from '@searsuite/sear-plugin-resize';
@@ -18,6 +18,7 @@ import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { ViewExtensionRegistry, ViewExtensionRole, type ViewExtension } from '@searsuite/sear-render-event-engine';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 import { SearCoreSheet } from '../src';
+import { RenderInvalidationPlugin } from '@searsuite/sear-render-scroll';
 import { SheetViewRuntime } from '../src/SheetViewRuntime';
 
 function fixture() {
@@ -53,7 +54,6 @@ function fixture() {
     new SheetInteractionStore(new SheetInteractionReducerRegistry(), platform),
     new PipelineStepExecutorRegistry(),
     platform,
-    new SheetOwnerLifecycle(),
     publicationToken,
   );
   const stage = { addPluginNode: jest.fn(), positionRectStorage: null };
@@ -74,19 +74,22 @@ function fixture() {
     renderHitOnNextFrame: jest.fn((_node: unknown, _afterFrame?: () => void) => {}),
     getNodeAtViewPoint: jest.fn(),
     eventRegistrar: { registeredEvents: ['mousedown'] },
+    registerEventListenersToRenderContext: jest.fn(),
     registerEvent: jest.fn((_name: string, _listener: (event: unknown) => unknown) => {}),
     destroy: jest.fn(),
   };
   const lifecycle = { start: jest.fn(), destroy: jest.fn() };
   const views = new ViewExtensionRegistry<SearCoreSheet, CellProperties>();
   jest.spyOn(platform, 'warn').mockImplementation(() => {});
+  const invalidation = new RenderInvalidationPlugin(platform);
+  invalidation.initialize();
   const core = new SearCoreSheet(
     stage as never,
     kernel,
     render as never,
     events as never,
     lifecycle as never,
-    platform,
+    invalidation,
     views,
   );
   core.attachPublications((listener) => kernel.registerPublicationConsumer(listener, publicationToken));
@@ -105,6 +108,7 @@ function fixture() {
     data,
     config,
     platform,
+    invalidation,
     frames,
     stage,
     render,
@@ -234,7 +238,7 @@ describe('SearCoreSheet as a visual kernel subscriber', () => {
     Object.assign(f.render.scrollManager, { getState: () => ({ x: 0, y: 0 }) });
     const renderOverlay = jest.fn();
     Object.assign(f.render, { canRestoreOverlay: () => true, renderOverlay });
-    const runtime = new SheetViewRuntime(f.core, f.views, f.platform);
+    const runtime = new SheetViewRuntime(f.core, f.views, f.invalidation);
     const commit = { changedOwners: [selection], projections: [], interactionChanged: false, interactionOnly: true };
     runtime.onCommit({ ...commit, revision: 1 });
     runtime.requestRender([f.view]);

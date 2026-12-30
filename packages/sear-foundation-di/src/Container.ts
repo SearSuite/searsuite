@@ -25,6 +25,7 @@ export class Container {
   /** Registered dependency tokens owned by this container. */
   public readonly types = new Map();
   #singletons = new Map();
+  readonly #owned = new Set<unknown>();
   #bindings = new Map();
   #resolvingStack: (string | symbol)[] = [];
 
@@ -59,11 +60,12 @@ export class Container {
   /** Registers the instance. */
   registerInstance<T>(identifier: Identifier<T>, instance: T): void {
     this.#bindings.set(identifier, { instance, scope: Scope.Singleton });
+    this.#owned.add(instance);
   }
 
   /** Binds a parent-owned instance without acquiring its teardown responsibility. */
   registerBorrowedInstance<T>(identifier: Identifier<T>, instance: T): void {
-    this.#bindings.set(identifier, { instance, scope: Scope.Singleton, owned: false });
+    this.#bindings.set(identifier, { instance, scope: Scope.Singleton });
   }
 
   /** Returns whether a singleton has already been materialized for an identifier. */
@@ -106,6 +108,7 @@ export class Container {
             instance = this.#createInstance(binding.clazz);
           }
           this.#singletons.set(identifier, instance);
+          this.#owned.add(instance);
         } else {
           instance = this.#singletons.get(identifier);
         }
@@ -145,23 +148,18 @@ export class Container {
 
   /** Releases created resources and removes every registration from this container. */
   public reset(): void {
-    const disposed = new Set<unknown>();
-    const candidates = [
-      ...this.#singletons.values(),
-      ...[...this.#bindings.values()].flatMap((binding) =>
-        'instance' in binding && binding.owned !== false ? [binding.instance] : [],
-      ),
-    ];
-    for (const instance of candidates) {
-      if (disposed.has(instance)) continue;
-      disposed.add(instance);
-      if (typeof instance === 'object' && instance !== null) {
-        const candidate = instance as {
-          destroy?: () => void;
-          dispose?: () => void;
-        };
+    const errors: unknown[] = [];
+    // Resolve dependencies before dependants, then release in the opposite order across all token aliases.
+    const instances = [...this.#owned].reverse();
+    this.#owned.clear();
+    for (const instance of instances) {
+      if (typeof instance !== 'object' || instance === null) continue;
+      try {
+        const candidate = instance as { destroy?: () => void; dispose?: () => void };
         if (candidate.dispose) candidate.dispose();
         else candidate.destroy?.();
+      } catch (error) {
+        errors.push(error);
       }
     }
     this.types.clear();
@@ -169,6 +167,7 @@ export class Container {
     this.#bindings.clear();
     this.#resolvingStack = [];
     this.#dependencies.clear();
+    if (errors.length) throw new SearError('Container teardown failed.', { errors }, { cause: errors[0] });
   }
 
   /** @deprecated Use reset() when rebuilding an application or test harness. */

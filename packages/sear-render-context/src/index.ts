@@ -47,6 +47,7 @@ export { HeadlessHitRenderContext } from './headless/HeadlessHitRenderContext';
 export { CoordinateTransformer, type CoordinatePoint } from './CoordinateTransformer';
 export {
   EmbeddedEditorAncestrySymbol,
+  snapshotRenderViewport,
   type EmbeddedEditorReference,
   type EmbeddedEditorView,
   type EmbeddedEditorViewFactory,

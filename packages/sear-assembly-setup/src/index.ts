@@ -338,3 +338,4 @@ export { BaseBookConnection } from './base/BaseBookConnection';
 export type { PresentationAdapters, TextPresentationAdapters } from './PresentationInfrastructure';
 export { BaseBookNavigationView, type BaseBookNavigationFrame, type BaseBookNavigationRow } from './base/runtimePlugin/navigation/BaseBookNavigationView';
 export * from './base/BaseBookViewCommands';
+export { BaseView, type BaseViewImplementation, type BaseViewSetupContext } from './base/BaseView';

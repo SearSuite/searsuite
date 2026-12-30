@@ -6,7 +6,7 @@ import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { defineSheetRuntimeCapability, SheetCommandBus, SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { SearCoreSheet, SheetLifecycleCoordinator } from '@searsuite/sear-assembly-core';
-import { SearFormulaBar, SearToolbar, SessionStateRegistry, type PluginManager } from '@searsuite/sear-assembly-plugin';
+import { SearFormulaBar, SearToolbar, SessionStateRegistry, type PluginManager, type PluginImplementation } from '@searsuite/sear-assembly-plugin';
 import { SheetDataEngine } from '@searsuite/sear-domain-sheet';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
@@ -270,10 +270,4 @@ export abstract class SheetView extends ViewExtensionBase<SearCoreSheet, CellPro
   /** Starts lifecycle-owned subscriptions after initialization succeeds. */
   public start?(context: SheetViewRuntimeContext): void;
 }
-export interface SheetViewImplementation<View extends SheetView = SheetView> {
-  new (...args: never[]): View;
-  /** Dependency injection token for this editor-local implementation. */
-  readonly symbol: symbol;
-  /** Registers editor-local dependencies before this contribution is constructed. */
-  registerServices?(context: SheetViewServiceContext): void;
-}
+export type SheetViewImplementation<View extends SheetView = SheetView> = PluginImplementation<View>;

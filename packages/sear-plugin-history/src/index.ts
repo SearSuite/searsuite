@@ -7,7 +7,6 @@
 export { UndoSheetCommand, RedoSheetCommand } from './SheetHistoryCommands';
 export {
   SheetHistoryPlugin,
-  SheetDeletionHistoryTokenMeta,
   SheetHistorySessionStateDefinition,
   type SheetHistoryEntry,
   type SheetHistorySessionState,

@@ -1,5 +1,5 @@
 import { Injectable } from '@searsuite/sear-foundation-di';
-import { assertSheetContributionWrite } from './SheetContributionWriteBoundary';
+import { assertContributionWrite } from './ContributionWriteBoundary';
 
 import { SearRegistryConflictError } from './errors/SearRegistryConflictError';
 import { type PipelineStep } from './Pipeline';
@@ -36,7 +36,7 @@ export class PipelineStepExecutorRegistry {
 
   /** Registers the value. */
   public register(executor: PipelineStepExecutor): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (this.#executors.has(executor.kind)) {
       throw new SearRegistryConflictError(
         'pipeline step executor',
@@ -51,7 +51,7 @@ export class PipelineStepExecutorRegistry {
     this.#executors.set(registered.kind, registered);
     const registry = this;
     return function unregisterPipelineStepExecutor(): void {
-      assertSheetContributionWrite(registry);
+      assertContributionWrite(registry);
       if (registry.#executors.get(registered.kind) === registered) registry.#executors.delete(registered.kind);
     };
   }

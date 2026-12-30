@@ -1,7 +1,8 @@
+import type { PluginImplementation } from '@searsuite/sear-assembly-plugin';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { type SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
-import { type Container, Scope } from '@searsuite/sear-foundation-di';
+import { Scope } from '@searsuite/sear-foundation-di';
 import { SheetClipboardContribution, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { SheetClipboardCodecSymbol, SheetClipboardPasteModeSymbol, SheetPasteMode } from '@searsuite/sear-plugin-clipboard';
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
@@ -11,18 +12,18 @@ import { DocTableClipboardCodec } from '@searsuite/sear-assembly-doc';
 
 /** A Sheet view that can use the shared presentation context in any host. */
 export interface EmbeddedSheetView extends ViewExtension<SheetPresentationContext, CellProperties> {
+  /** Cancel a pending interaction and report whether it was handled. */
   cancelInteraction?(): boolean;
+  /** Register commands scoped to this embedded Sheet. */
   registerCommands?(commands: SheetCommandBus): void;
+  /** Expose read-only projections of this embedded Sheet view. */
   registerQueries?(queries: SheetQueryRegistry): void;
+  /** Register subscriptions owned by this embedded Sheet view. */
   registerObservations?(observations: ObservationRegistry): void;
 }
 
 /** Editor-local DI implementation for one embedded Sheet view. */
-export interface EmbeddedSheetViewImplementation {
-  new (...args: never[]): EmbeddedSheetView;
-  readonly symbol: symbol;
-  registerServices?(context: { readonly container: Container }): void;
-}
+export type EmbeddedSheetViewImplementation = PluginImplementation<EmbeddedSheetView>;
 
 /** The default optional view contributions installed by the embedded Sheet assembly. */
 export const DefaultEmbeddedSheetViews: readonly EmbeddedSheetViewImplementation[] = Object.freeze([

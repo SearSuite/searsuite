@@ -9,20 +9,24 @@ import { TextInput } from './TextInput';
 
 /** Each owner keeps its own serialization, selection semantics and transactional commands. */
 export interface ClipboardContribution extends PresentationContribution {
+  /** Input owner eligible to receive clipboard requests. Omit for the main content. */
   readonly scope?: InputScope;
+  /** Check whether this feature can handle the current selection. */
   readonly when?: () => boolean;
+  /** Read, write and commit the feature's native clipboard formats. */
   readonly handlers: TextClipboardHandlers;
   /** Check ownership again after asynchronous host I/O before committing an edit. */
   readonly shortcuts?: {
     readonly onCopy?: (isCurrent: () => boolean) => void;
     readonly onCut?: (isCurrent: () => boolean) => void;
-    readonly onPaste?: (valuesOnly: boolean, isCurrent: () => boolean) => void;
+    readonly onPaste?: (valuesOnly: boolean, isCurrent: () => boolean, onError?: (error: unknown) => void) => void;
   };
 }
 
 /** One clipboard dispatch point for native events, keyboard paths and embedded editors. */
 @Injectable()
 export class ClipboardPlugin extends PresentationPlugin {
+  /** DI token for the editor-local ClipboardPlugin. */
   public static readonly symbol = Symbol.for('ClipboardPlugin');
   readonly #entries = new PresentationContributions<ClipboardContribution>();
   readonly #focus: FocusPlugin;
@@ -30,6 +34,7 @@ export class ClipboardPlugin extends PresentationPlugin {
   readonly #input: TextInput | undefined;
   #stop: (() => void) | undefined;
 
+  /** Route native clipboard events and shortcuts through the same focus owner. */
   public constructor(
     @Inject(FocusPlugin.symbol) focus: FocusPlugin,
     @Inject(ShortcutPlugin.symbol) shortcuts: ShortcutPlugin,
@@ -47,9 +52,9 @@ export class ClipboardPlugin extends PresentationPlugin {
       scope: EditorShortcutScope,
       priority: 50,
       handle: createShortcutHandler({
-        onCopy: () => this.#invoke('onCopy'),
-        onCut: () => this.#invoke('onCut'),
-        onPaste: (valuesOnly) => this.#invoke('onPaste', valuesOnly),
+        onCopy: () => this.invoke('copy'),
+        onCut: () => this.invoke('cut'),
+        onPaste: (valuesOnly) => this.invoke('paste', { valuesOnly }),
       }),
     });
     return () => {
@@ -60,10 +65,12 @@ export class ClipboardPlugin extends PresentationPlugin {
     };
   }
 
+  /** Require the editor's write permission for later registrations and removals. */
   public enforceRegistrationBoundary(assertWrite: () => void): void {
     this.#entries.enforceRegistrationBoundary(assertWrite);
   }
 
+  /** Attach clipboard handling for one feature until the returned cleanup runs. */
   public register(entry: ClipboardContribution): () => void {
     if (this.disposed) throw new SearError('Clipboard plugin has been disposed.');
     const remove = this.#entries.register({
@@ -108,13 +115,27 @@ export class ClipboardPlugin extends PresentationPlugin {
       && (entry.when?.() ?? true));
   }
 
-  #invoke(name: 'onCopy' | 'onCut' | 'onPaste', valuesOnly = false): boolean {
+  /** Toolbars and menus use the same scoped actions and stale-operation checks as shortcuts. */
+  public invoke(
+    action: 'copy' | 'cut' | 'paste',
+    options?: { readonly valuesOnly?: boolean; readonly onError?: (error: unknown) => void },
+  ): boolean {
     const owner = this.#current();
     const handlers = owner?.shortcuts;
-    if (!handlers?.[name]) return false;
-    const isCurrent = () => this.#current() === owner;
-    if (name === 'onPaste') handlers.onPaste?.(valuesOnly, isCurrent);
-    else handlers[name]?.(isCurrent);
+    if (!handlers) return false;
+    const isCurrent = () => !this.disposed && this.#current() === owner;
+    if (action === 'paste') {
+      if (!handlers.onPaste) return false;
+      if (options?.onError) {
+        handlers.onPaste(options.valuesOnly ?? false, isCurrent, (error) => {
+          if (isCurrent()) options.onError?.(error);
+        });
+      } else handlers.onPaste(options?.valuesOnly ?? false, isCurrent);
+    } else {
+      const handler = action === 'cut' ? handlers.onCut : handlers.onCopy;
+      if (!handler) return false;
+      handler(isCurrent);
+    }
     return true;
   }
 

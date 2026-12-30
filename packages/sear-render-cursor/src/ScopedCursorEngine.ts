@@ -13,6 +13,7 @@ export class ScopedCursorEngine extends CursorEngine {
   readonly #host: Pick<CursorPlugin, 'claim'> | undefined;
   readonly #priority: number;
 
+  /** Forward this child surface's cursor at the specified host priority. */
   public constructor(host: Pick<CursorPlugin, 'claim'> | undefined, priority: number) {
     super();
     this.#host = host;
@@ -24,12 +25,14 @@ export class ScopedCursorEngine extends CursorEngine {
     this.#present();
   }
 
+  /** Apply the current child cursor when the pointer enters its surface. */
   public activate(): void {
     if (this.#active) return;
     this.#active = true;
     this.#present();
   }
 
+  /** Release the parent's temporary claim when the pointer leaves. */
   public deactivate(): void {
     this.#active = false;
     this.#release?.();

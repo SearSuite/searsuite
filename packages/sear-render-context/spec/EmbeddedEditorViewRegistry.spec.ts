@@ -1,4 +1,16 @@
-import { EmbeddedEditorViewRegistry, HeadlessRenderContext } from '../src';
+import { EmbeddedEditorViewRegistry, HeadlessRenderContext, snapshotRenderViewport } from '../src';
+
+test('viewport snapshots capture only valid logical dimensions and raster density', () => {
+  const host = { width: 300, height: 200, rasterScale: 1.5, mutable: {} };
+  const snapshot = snapshotRenderViewport(host, 'Board');
+  host.width = 400;
+  expect(snapshot).toEqual({ width: 300, height: 200, rasterScale: 1.5 });
+  expect(Object.isFrozen(snapshot)).toBe(true);
+  for (const key of ['width', 'height', 'rasterScale']) {
+    for (const value of [0, -1, NaN, Infinity])
+      expect(() => snapshotRenderViewport({ ...host, [key]: value }, 'Board')).toThrow('Invalid Board viewport');
+  }
+});
 
 describe('EmbeddedEditorViewRegistry', () => {
   it('registers and disposes resource factories independently and rejects duplicate ownership', () => {

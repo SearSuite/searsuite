@@ -26,18 +26,14 @@
     "compile": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@searsuite/sear-assembly-base": "workspace:*",
     "@searsuite/sear-assembly-base-kernel": "workspace:*",
     "@searsuite/sear-assembly-board-kernel": "workspace:*",
     "@searsuite/sear-assembly-commands": "workspace:*",
     "@searsuite/sear-assembly-doc-kernel": "workspace:*",
     "@searsuite/sear-assembly-sheet-kernel": "workspace:*",
     "@searsuite/sear-assembly-workbook-kernel": "workspace:*",
-    "@searsuite/sear-domain-base": "workspace:*",
     "@searsuite/sear-domain-formula-engine": "workspace:*",
     "@searsuite/sear-domain-formula-engine-ts": "workspace:*",
-    "@searsuite/sear-domain-ot": "workspace:*",
-    "@searsuite/sear-domain-transaction": "workspace:*",
     "@searsuite/sear-foundation-di": "workspace:*",
     "@searsuite/sear-foundation-platform": "workspace:*",
     "@searsuite/sear-node-adapters": "workspace:*",

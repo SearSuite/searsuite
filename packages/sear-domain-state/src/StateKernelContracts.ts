@@ -14,6 +14,9 @@ export interface StateKernelAdapter<Owner, Transaction> {
 export interface StateKernelCommit<Owner, Transaction, Effect = never> {
   /** Monotonically increasing revision of successfully published state. */
   readonly revision: number;
+  /** Effective transactions in staging order, excluding targeted edits declined by their owner. */
+  readonly transactions: readonly Transaction[];
+  /** Transactions applied by each reducer, including projection-only changes. */
   readonly changes: ReadonlyMap<Owner, readonly Transaction[]>;
   readonly effect: Effect | undefined;
 }

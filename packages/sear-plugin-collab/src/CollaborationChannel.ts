@@ -120,7 +120,13 @@ export class CollaborationChannel implements CollaborationSession {
       );
     }
     this.#remoteApplier = applier;
-    this.#flushRemoteEffects();
+    try {
+      this.#flushRemoteEffects();
+    } catch (error) {
+      // No disposer has reached the mounting editor yet. Keep the failed delivery queued for a retry.
+      if (this.#remoteApplier === applier) this.#remoteApplier = null;
+      throw error;
+    }
     let attached = true;
     return () => {
       this.#assertWrite?.();
@@ -235,7 +241,7 @@ export class CollaborationChannel implements CollaborationSession {
   #processEffects(effects: readonly CollaborationEngineEffect[]): void {
     effects.forEach((effect) => {
       if (effect.kind === 'send') {
-        this.#requireTransport().send(effect.submission);
+        this.#runWithoutMutationAuthority(() => this.#requireTransport().send(effect.submission));
         return;
       }
       this.#queuedRemoteEffects.push({

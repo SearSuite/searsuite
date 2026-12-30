@@ -1,7 +1,7 @@
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
-import { assertSheetContributionWrite } from '@searsuite/sear-assembly-plugin';
+import { assertContributionWrite } from '@searsuite/sear-assembly-plugin';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { type Point } from '@searsuite/sear-foundation-rect';
@@ -66,7 +66,7 @@ export class SheetHighlightRegistry {
 
   /** Registers the value. */
   public register(provider: SheetHighlightProvider): () => void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     const entry = Object.freeze({ key: provider.key, getHighlights: provider.getHighlights.bind(provider) });
     if (this.#providers.has(entry.key)) {
       throw new SearError(`A sheet highlight provider named "${entry.key}" is already registered.`);
@@ -76,7 +76,7 @@ export class SheetHighlightRegistry {
     this.#notify();
     const registry = this;
     return function unregisterSheetHighlightProvider(): void {
-      assertSheetContributionWrite(registry);
+      assertContributionWrite(registry);
       if (registry.#providers.get(entry.key) !== entry) return;
       registry.#providers.delete(entry.key);
       registry.#enabled.delete(entry.key);
@@ -86,7 +86,7 @@ export class SheetHighlightRegistry {
 
   /** Updates the enabled. */
   public setEnabled(providerKey: string, enabled: boolean): void {
-    assertSheetContributionWrite(this);
+    assertContributionWrite(this);
     if (!this.#providers.has(providerKey) || this.#enabled.get(providerKey) === enabled) return;
     this.#enabled.set(providerKey, enabled);
     this.#notify();

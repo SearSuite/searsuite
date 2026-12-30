@@ -15,6 +15,7 @@ const ReleaseCursorCommand = defineCommand<'presentation', symbol, void>('presen
 /** One output per presentation. PointerPlugin owns the geometry and DragPlugin owns capture. */
 @Injectable()
 export class CursorPlugin<P extends PointerPosition = PointerPosition> extends PresentationPlugin<{ readonly target: unknown }> {
+  /** DI token for the editor-local CursorPlugin. */
   public static readonly symbol = Symbol.for('CursorPlugin');
   readonly #commands: PresentationCommandBus;
   readonly #leases = new Map<symbol, () => void>();
@@ -29,6 +30,7 @@ export class CursorPlugin<P extends PointerPosition = PointerPosition> extends P
   #presented: CursorToken | undefined;
   #mounted = false;
 
+  /** Connect cursor rules to presentation commands, pointer hits and the host cursor engine. */
   public constructor(
     @Inject(PresentationCommandBus.symbol) commands: PresentationCommandBus,
     @Inject(CursorEngine.symbol) engine: CursorEngine,
@@ -76,6 +78,7 @@ export class CursorPlugin<P extends PointerPosition = PointerPosition> extends P
     };
   }
 
+  /** Require the editor's write permission for later registrations and removals. */
   public enforceRegistrationBoundary(assertWrite: () => void): void {
     this.#rules.enforceRegistrationBoundary(assertWrite);
   }

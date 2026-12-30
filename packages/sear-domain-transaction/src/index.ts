@@ -13,6 +13,9 @@ export {};
 /** Metadata key describing where a transaction originated. */
 export const TRANSACTION_ORIGIN_META_KEY = 'transaction:origin';
 
+/** Session-only identity shared by detached commit callbacks and the corresponding history replays. */
+export const TRANSACTION_LINEAGE_META_KEY = 'transaction:lineage';
+
 /** Stable transaction origins observed by cross-cutting runtime features. */
 export enum TransactionOrigin {
   Local = 'local',

@@ -176,7 +176,7 @@ export class DocBlockLayoutRegistry {
       if (!this.hasDocumentUpdates()) return;
       const document = queries.run(ReadDocCommittedStateQuery, undefined).document;
       if (document === this.#previousDocument) return;
-      const operations = (publication.effect?.transactions ?? [])
+      const operations = publication.transactions
         .filter((transaction) => transaction.pluginKey?.key === DocEditingStatePlugin.pluginKey.key)
         .flatMap((transaction) => transaction.operations as RichDocOTOperation[]);
       this.#updateDocument(document, operations);

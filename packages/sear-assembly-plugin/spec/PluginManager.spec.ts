@@ -1,7 +1,7 @@
-import { type Transaction } from '@searsuite/sear-domain-transaction';
+import { createTransaction, TRANSACTION_LINEAGE_META_KEY, type Transaction } from '@searsuite/sear-domain-transaction';
 import { MatrixTransactionOT } from '@searsuite/sear-domain-ot';
 
-import { Plugin, PluginKey, PluginManager, type PluginDocumentStateContribution } from '../src';
+import { notifyTransactionPlugins, Plugin, PluginKey, PluginManager, type PluginDocumentStateContribution } from '../src';
 
 interface MockState {
   value: number;
@@ -218,4 +218,33 @@ describe('PluginManager', () => {
     manager.forEach((p) => visited.push(p));
     expect(visited.length).toBe(2);
   });
+});
+
+it('isolates listener edits while preserving a stable history identity per committed entry', () => {
+  const manager = new PluginManager();
+  const key = new PluginKey('owner');
+  const a = new MockPlugin({ key, state: { value: 0 } });
+  const b = new MockPlugin({ key: new PluginKey('observer'), state: { value: 0 } });
+  const seen: Transaction[] = [];
+  const peer: Transaction[] = [];
+  a.onTransactionCommitted = (entry) => {
+    seen.push(entry);
+    entry.setMeta('observer', true);
+  };
+  b.onTransactionCommitted = (entry) => { peer.push(entry); };
+  manager.registerPlugin(a);
+  manager.registerPlugin(b);
+  const warn = jest.fn();
+  const input = [createTransaction(key), createTransaction(key)];
+  notifyTransactionPlugins(manager, input, warn);
+  const tokens = (entries: Transaction[]) => entries.map((entry) => entry.getMeta(TRANSACTION_LINEAGE_META_KEY));
+  expect(warn).not.toHaveBeenCalled();
+  expect(tokens(seen)).toEqual(tokens(peer));
+  expect(new Set(tokens(peer)).size).toBe(2);
+  expect(peer[0]!.pluginKey).toBe(key);
+  expect(peer[0]!.getMeta('observer')).toBeUndefined();
+  expect(input[0]!.meta).toEqual({});
+  const replay = createTransaction(key, [], peer[0]!.meta);
+  notifyTransactionPlugins(manager, [replay], warn);
+  expect(tokens(peer)[2]).toBe(tokens(peer)[0]);
 });

@@ -1,40 +1,31 @@
 import type { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
-import { PlatformEventName, type Platform } from '@searsuite/sear-foundation-platform';
+import { PlatformEventName } from '@searsuite/sear-foundation-platform';
 import type { RenderContext } from '@searsuite/sear-render-context';
+import type { PointerPlugin } from '@searsuite/sear-render-cursor';
 import type { BaseBookEditor } from './BaseBookEditor';
-import {
-  HoverBaseNavigationCommand,
-  ClickBaseNavigationCommand,
-  ResizeBaseViewportCommand,
-} from './BaseBookViewCommands';
+import { HoverBaseNavigationCommand } from './BaseBookViewCommands';
 
-/** Converts host events to logical presentation commands and owns every listener disposer. */
+/** Project native input once, then route to the highest priority eligible feature. */
 export function bindBaseBookInput(
   { commands }: BaseBookEditor,
   context: RenderContext,
-  platform: Platform,
+  pointer: PointerPlugin,
   lifecycle: EditorLifecycleStack,
 ): void {
-  const root = context.getRoot();
-  lifecycle.add(
-    context.addEventListener(PlatformEventName.Click, ({ button, offsetX, offsetY }) => {
-      if (!button) commands.run(ClickBaseNavigationCommand, { x: offsetX, y: offsetY });
-    }),
-  );
-  lifecycle.add(
-    context.addEventListener(PlatformEventName.MouseMove, ({ offsetX, offsetY }) => {
-      commands.run(HoverBaseNavigationCommand, { x: offsetX, y: offsetY });
-    }),
-  );
-  lifecycle.add(
-    context.addEventListener(PlatformEventName.MouseLeave, () => {
-      commands.run(HoverBaseNavigationCommand, { x: -1, y: -1 });
-    }),
-  );
-  lifecycle.add(
-    platform.observeResize(root, (size) => {
-      if (size.width > 0 && size.height > 0)
-        commands.run(ResizeBaseViewportCommand, { ...size, rasterScale: context.getRasterScale() });
-    }),
-  );
+  for (const [name, kind] of [
+    [PlatformEventName.Click, 'click'], [PlatformEventName.MouseMove, 'move'],
+    [PlatformEventName.MouseLeave, 'leave'], [PlatformEventName.DoubleClick, 'dblclick'],
+    [PlatformEventName.MouseDown, 'down'], [PlatformEventName.MouseUp, 'up'],
+  ] as const) {
+    if (kind !== 'move' && kind !== 'leave' && !pointer.handles(kind)) continue;
+    lifecycle.add(context.addEventListener(name, (event) => {
+      const point = kind === 'leave' ? { x: -1, y: -1 } : { x: event.offsetX, y: event.offsetY };
+      if (kind === 'move' || kind === 'leave') commands.run(HoverBaseNavigationCommand, point);
+      if (pointer.handles(kind)) pointer.dispatchInput({
+        kind, position: kind === 'move' ? pointer.position ?? point : point,
+        button: event.button, clickCount: event.clickCount, shiftKey: event.shiftKey,
+        altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+      });
+    }));
+  }
 }

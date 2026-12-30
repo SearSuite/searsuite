@@ -29,3 +29,9 @@ The returned `DocEditor` contract is owned by `@searsuite/sear-assembly-commands
 Business plugin setup receives neutral configuration, data, queries and observations. Bound commands are available in initialize/start runtime contexts. Logical composition is owned by `DocCompositionPlugin`, with commands, a query and an observation available without native input. Navigation consumes neutral `LayoutSnapshot` data supplied through `UpdateDocNavigationSnapshotCommand`; no layout engine is allocated by this runtime.
 
 Public commit observers receive their own projected data outside command authority. The assembly-owned port closes to new consumers when the editor becomes live.
+
+## History and synchronization
+
+The default `DocHistoryPlugin` adapts document operations and selections to `HistoryPlugin`. Undo and redo run through document commands and become visible only after a successful commit. They use the same RichDoc transaction owner as local editing.
+
+Supply `collaboration` with an `EditorCollaborationChannel` to mount `DocCollaborationPlugin` in either host. The shared `CollaborationPlugin` registers `doc.input` and any opted-in extension owners. It decodes incoming operations and dispatches them through the document command pipeline. A remote edit updates the selection and rebases local history without echoing the edit. Destruction releases the remote applier while retaining the host channel.

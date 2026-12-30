@@ -5,7 +5,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { RenderContext } from '@searsuite/sear-render-context';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
-import { ScrollManager } from '@searsuite/sear-render-scroll';
+import { ScrollManager, ViewportPlugin } from '@searsuite/sear-render-scroll';
 
 import { type DocEditorContentRect, type DocEditorViewport } from './createDocEditor';
 import {
@@ -22,6 +22,7 @@ export class DocViewportEnvironment {
   readonly #configuration: DocEditorRuntimeConfiguration;
   readonly #configEngine: ConfigEngine;
   readonly #platform: Platform;
+  readonly #viewport: ViewportPlugin;
   readonly #renderContext: RenderContext;
   readonly #renderEngine: DocRenderEngine;
   readonly #scrollManager: ScrollManager;
@@ -63,10 +64,13 @@ export class DocViewportEnvironment {
     commands: DocCommandBus,
     @Inject(DocEditorLifecycleState.symbol)
     lifecycle: DocEditorLifecycleState,
+    @Inject(ViewportPlugin.symbol)
+    viewport: ViewportPlugin,
   ) {
     this.#configuration = configuration;
     this.#configEngine = configEngine;
     this.#platform = platform;
+    this.#viewport = viewport;
     this.#renderContext = renderContext;
     this.#renderEngine = renderEngine;
     this.#scrollManager = scrollManager;
@@ -80,7 +84,12 @@ export class DocViewportEnvironment {
   public start(): void {
     if (this.#destroyed) throw new SearError('Doc viewport environment has been destroyed.');
     if (this.#disposeResize) return;
-    this.#disposeResize = this.#platform.observeResize(this.getRoot(), this.#handleResize.bind(this));
+    this.#disposeResize = this.#viewport.register({
+      key: DocViewportEnvironment.symbol,
+      priority: 0,
+      current: () => this.#currentViewport,
+      resize: (size) => this.#handleResize(size),
+    });
   }
 
   /** Stops observing root resize changes and disconnects scroll publishers. */

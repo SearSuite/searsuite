@@ -13,13 +13,10 @@ import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../Do
 import { CoordinateTransformer, type CoordinatePoint } from '@searsuite/sear-render-context';
 import { beginHorizontalScrollbarDrag, HorizontalScrollbarPresentation, horizontalScrollbarHeight, HorizontalScrollbarNode, ViewportOverlayNode } from '@searsuite/sear-render-node';
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
-import { type DocPointerInput } from '../../DocInteractionRuntime';
 import { ScrollPlugin, scrollUnitSize } from '@searsuite/sear-render-scroll';
-import { addDocPointerStartCapture } from '../../DocRootEventListeners';
-import { PlatformEventName } from '@searsuite/sear-foundation-platform';
 import { DocVirtualLayoutStore } from '../../DocVirtualLayoutStore';
 import { DocCaretViewKey, DocContentViewKey, DocSelectionViewKey } from '../../DocViewKeys';
-import { CursorPlugin, PointerPlugin } from '@searsuite/sear-render-cursor';
+import { CursorPlugin, PointerPlugin, type PointerInput } from '@searsuite/sear-render-cursor';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { ConfigEngine, defaultSheetConfig } from '@searsuite/sear-assembly-config';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
@@ -214,7 +211,6 @@ export class DocTableView extends DocView {
   public start({ container }: DocViewSetupContext): void {
     const runtime = this.#runtime;
     if (!runtime || runtime.events.engine.inputEnabled === false || this.#renderer) return;
-    const root = runtime.render.context.getRoot();
     this.#dispose.push(
       container.resolve<ScrollPlugin>(ScrollPlugin.symbol).registerHorizontal(this.key.key, 100, (position, delta, unit) => {
         this.#pointer = position;
@@ -225,22 +221,25 @@ export class DocTableView extends DocView {
         const size = scrollUnitSize(unit, 16, viewport.width * scale);
         return this.#scroll(table.block, viewport.offsetX + delta * size / scale);
       }),
-      addDocPointerStartCapture(runtime.platform, root, (pointer) => {
-        if (!this.#startScrollbarDrag(pointer)) this.#nativeInteraction?.start(pointer);
+      container.resolve<PointerPlugin>(PointerPlugin.symbol).registerInput({
+        key: this.key.key,
+        priority: 100,
+        kind: ['down', 'move', 'leave'],
+        handle: (pointer, hit) => {
+          if (pointer.kind === 'down') {
+            return this.#startScrollbarDrag(pointer) || this.#nativeInteraction?.start(pointer, hit);
+          }
+          if (pointer.kind === 'leave') {
+            this.#pointer = undefined;
+            this.#refreshHover();
+            this.#nativeInteraction?.leave();
+            return;
+          }
+          this.#pointer = pointer.position;
+          this.#refreshHover();
+          this.#nativeInteraction?.move(pointer.position, hit);
+        },
       }),
-      container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).registerSurfacePointer(
-        (name, _pointer, view) => {
-          if (name !== PlatformEventName.MouseMove) return;
-          this.#pointer = view;
-          this.#refreshHover();
-          this.#nativeInteraction?.move(view);
-        },
-        () => {
-          this.#pointer = undefined;
-          this.#refreshHover();
-          this.#nativeInteraction?.leave();
-        },
-      ),
     );
   }
 
@@ -305,12 +304,6 @@ export class DocTableView extends DocView {
     })];
   }
 
-  #viewPoint(pointer: DocPointerInput): CoordinatePoint {
-    const runtime = this.#runtime!;
-    const offset = runtime.platform.readViewOffset(runtime.render.context.getRoot());
-    return { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y };
-  }
-
   #tableAt(point: CoordinatePoint | undefined) {
     const layout = this.#runtime?.layout.core.getDocRenderLayoutState();
     if (!layout || !point) return undefined;
@@ -335,14 +328,12 @@ export class DocTableView extends DocView {
     return true;
   }
 
-  #startScrollbarDrag(pointer: DocPointerInput): boolean {
+  #startScrollbarDrag(pointer: PointerInput): boolean {
     const runtime = this.#runtime;
-    const view = this.#viewPoint(pointer);
+    const view = pointer.position;
     const table = this.#tableAt(this.#coordinates?.viewToWorld(view));
     const viewport = table?.block.horizontalViewport;
     if (!runtime || !table || !viewport || table.y < viewport.contentHeight || (pointer.button ?? 0) !== 0) return false;
-    pointer.preventDefault();
-    pointer.stopImmediatePropagation?.();
     this.#stopDrag?.();
     this.#pointer = view;
     const scrollbar = this.#scrollbar(table.block.id);

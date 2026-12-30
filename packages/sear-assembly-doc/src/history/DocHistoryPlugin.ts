@@ -1,5 +1,6 @@
 import { defineDocQuery, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type HistoryStatus } from '@searsuite/sear-foundation-common';
+import { createDocSelectionChangeMap, createDocSelectionOTStep } from '@searsuite/sear-domain-commands';
 
 import {
   DocCommandBus,
@@ -13,20 +14,21 @@ import {
   PluginKey,
   SessionStateRestorePhase,
   defineSessionState,
-  runOutsideCommandExecution,
+  HistoryPlugin,
+  registerPluginServices,
+  type HistoryOwner,
   type SessionStateRegistry,
 } from '@searsuite/sear-assembly-plugin';
 import { type DocSelectionState, type RichDocNode, cloneDocSelectionState, captureDocSelectionState, createDocTextSelectionState } from '@searsuite/sear-domain-doc';
-import { OTClone, RichDocOT, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
-import { createTransaction, type Transaction } from '@searsuite/sear-domain-transaction';
+import { OTClone, OTTransformPriority, RichDocOT, RichDocTransactionOTRelation, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
+import { createTransaction, type Transaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { Platform } from '@searsuite/sear-foundation-platform';
 import { defineStateObservation, type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { captureDocument, documentsEqual, exportDocument, type DocumentVersion } from '../input/DocDocumentVersion';
 import { DocEditingStatePlugin, DocEditingTransactionMeta } from '../input/DocEditingStatePlugin';
 
-import { DocPlugin, type DocPluginRuntime, type DocPluginRuntimeContext } from '../plugin/DocPluginContracts';
+import { DocPlugin, type DocPluginRuntime, type DocPluginRuntimeContext, type DocPluginServiceContext } from '../plugin/DocPluginContracts';
 
 import { DocSelectionSessionStateDefinition } from '../selection/DocSelectionPlugin';
 
@@ -69,31 +71,30 @@ interface RetainedEntry extends Omit<DocHistoryEntry, 'beforeDocument' | 'afterD
 }
 
 interface HistoryPluginState {
-  undoStack: RetainedEntry[];
-  redoStack: RetainedEntry[];
   lastDocument: DocumentVersion;
   lastSelection: DocSelectionState;
 }
 
 const HistoryActionMeta = 'doc.history.action';
-const MaxHistoryEntries = 100;
 
 /** Tracks committed document snapshots and contributes transaction-safe undo/redo commands. */
 @Injectable()
-export class HistoryPlugin extends DocPlugin<null> {
+export class DocHistoryPlugin extends DocPlugin<null> {
   public readonly repaint = true;
   public readonly reflow = true;
   readonly #input: DocEditingStatePlugin;
-  readonly #platform: Platform | undefined;
+  readonly #plugin: HistoryPlugin;
+  readonly #entries: HistoryOwner<RetainedEntry>;
 
-  /** DI token for resolving HistoryPlugin. */
-  public static readonly symbol = Symbol.for('HistoryPlugin');
+  public static override registerServices({ container }: DocPluginServiceContext): void {
+    registerPluginServices(container, [HistoryPlugin], 'Doc');
+  }
 
-  readonly #listeners = new Set<(status: DocHistoryStatus) => void>();
+  /** DI token for resolving DocHistoryPlugin. */
+  public static readonly symbol = Symbol.for('DocHistoryPlugin');
+
   #runtime: DocPluginRuntime | null = null;
   #history: HistoryPluginState = {
-    undoStack: [],
-    redoStack: [],
     lastDocument: captureDocument([]),
     lastSelection: createDefaultSelection(),
   };
@@ -102,15 +103,15 @@ export class HistoryPlugin extends DocPlugin<null> {
   public constructor(
     @Inject(DocEditingStatePlugin.symbol)
     input: DocEditingStatePlugin,
-    @Inject(Platform.symbol)
-    platform?: Platform,
+    @Inject(HistoryPlugin.symbol) history: HistoryPlugin,
   ) {
     super({
       key: new PluginKey('DocHistory'),
       state: null,
     });
     this.#input = input;
-    this.#platform = platform;
+    this.#plugin = history;
+    this.#entries = history.register<RetainedEntry>('Doc');
   }
 
   public registerCommands(commands: DocCommandBus): void {
@@ -153,7 +154,7 @@ export class HistoryPlugin extends DocPlugin<null> {
   public onEditorDestroy(): void {
     this.assertRuntimeWriteAllowed();
     this.#runtime = null;
-    this.#listeners.clear();
+    this.#entries.dispose();
   }
 
   /** Updates history only after Core has committed the owning document transaction. */
@@ -169,37 +170,54 @@ export class HistoryPlugin extends DocPlugin<null> {
     const state = this.#history;
     const current = this.#captureCurrentState();
 
-    if (action === 'undo') {
-      const entry = state.undoStack.pop();
-      if (entry) state.redoStack.push(entry);
-    } else if (action === 'redo') {
-      const entry = state.redoStack.pop();
-      if (entry) state.undoStack.push(entry);
+    if (transaction.getMeta(TRANSACTION_ORIGIN_META_KEY) === TransactionOrigin.Remote) {
+      const remote = edits.flatMap((edit) => edit.operations) as RichDocOTOperation[];
+      this.#entries.rebase(remote, (entry, other, direction) => {
+        if (!entry.operations?.length) return null;
+        const retained = direction === 'undo' ? RichDocOT.invert([...entry.operations]) : entry.operations;
+        const pair = RichDocTransactionOTRelation.transformPair(retained, other, OTTransformPriority.RIGHT);
+        if (!pair.left.length) return { other: pair.right };
+        const operations = direction === 'undo' ? RichDocOT.invert(pair.left) : pair.left;
+        // On the undo branch the incoming edit is based on the after-state.
+        // The transformed peer edit belongs to the before-state. Redo reverses those roles.
+        const before = this.#rebaseSelection(entry.beforeSelection, entry.beforeDocument,
+          direction === 'undo' ? pair.right : other);
+        const after = this.#rebaseSelection(entry.afterSelection, entry.afterDocument,
+          direction === 'undo' ? other : pair.right);
+        return {
+          entry: {
+            operations,
+            beforeSelection: before.selection,
+            beforeDocument: before.document,
+            afterSelection: after.selection,
+            afterDocument: after.document,
+          },
+          other: pair.right,
+        };
+      });
+    } else if (action === 'undo' || action === 'redo') {
+      this.#entries.complete(action);
     } else if (!documentsEqual(state.lastDocument, current.document)) {
-      state.undoStack.push({
+      this.#entries.record({
         operations: OTClone(edits.flatMap((edit) => edit.operations) as RichDocOTOperation[]),
         beforeDocument: state.lastDocument,
         beforeSelection: cloneDocSelectionState(state.lastSelection),
         afterDocument: current.document,
         afterSelection: cloneDocSelectionState(current.selection),
       });
-      trimHistory(state.undoStack);
-      state.redoStack.length = 0;
     }
 
     state.lastDocument = current.document;
     state.lastSelection = current.selection;
-    this.#emitStatus();
+    this.#entries.publish();
   }
 
   public getStatus(): DocHistoryStatus {
-    const state = this.#history;
-    return { canUndo: state.undoStack.length > 0, canRedo: state.redoStack.length > 0 };
+    return this.#plugin.getStatus();
   }
 
   public subscribe(listener: (status: DocHistoryStatus) => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
+    return this.#plugin.subscribe(listener);
   }
 
   public registerState() {
@@ -210,6 +228,24 @@ export class HistoryPlugin extends DocPlugin<null> {
     return null;
   }
 
+  #rebaseSelection(selection: DocSelectionState, document: DocumentVersion, remote: RichDocOTOperation[]) {
+    if (!remote.length) return { selection, document };
+    const registry = this.#input.selectionRegistry;
+    if (registry.requiresDocumentMapping(selection)) {
+      // Table and draft coordinates need the actual historical grid before and after the peer edit.
+      const mapped = this.#input.apply(
+        { pendingDoc: exportDocument(document), docSelection: selection, preferredX: null },
+        createTransaction(DocEditingStatePlugin.pluginKey, remote),
+      );
+      if (!mapped) throw new SearError('Unable to rebase the retained Doc selection.');
+      return { selection: captureDocSelectionState(mapped.docSelection), document: captureDocument(mapped.pendingDoc) };
+    }
+    // Path and text positions map from the OT steps alone. Avoid materializing every retained document.
+    const current = this.#input.session.pendingDoc;
+    const changes = createDocSelectionChangeMap(createDocSelectionOTStep(remote), current, current);
+    return { selection: registry.map(selection, changes), document };
+  }
+
   #createHistoryCommand(action: 'undo' | 'redo'): DocEditorCommand {
     const plugin = this;
     const id = action === 'undo' ? UndoDocCommand.id : RedoDocCommand.id;
@@ -217,9 +253,7 @@ export class HistoryPlugin extends DocPlugin<null> {
       id,
       execute(_context: DocCommandContext): DocCommandResult {
         const pipeline = new Pipeline(id);
-        const state = plugin.#history;
-        const stack = action === 'undo' ? state.undoStack : state.redoStack;
-        const entry = stack[stack.length - 1];
+        const entry = plugin.#entries.peek(action);
         if (!entry) return { pipeline };
         const document = action === 'undo' ? entry.beforeDocument : entry.afterDocument;
         const selection = action === 'undo' ? entry.beforeSelection : entry.afterSelection;
@@ -231,7 +265,7 @@ export class HistoryPlugin extends DocPlugin<null> {
                 action === 'undo' ? RichDocOT.invert([...operations]) : OTClone([...operations]),
               ).setMeta(DocEditingTransactionMeta.ReplaceSelection, cloneDocSelectionState(selection))
             : plugin.#input.createReplaceDocumentTransaction(exportDocument(document), cloneDocSelectionState(selection));
-        transaction.setMeta(HistoryActionMeta, action);
+        transaction.setMeta(HistoryActionMeta, action).setMeta(TRANSACTION_ORIGIN_META_KEY, TransactionOrigin.History);
         pipeline.addTransaction(id, transaction);
         return { pipeline, effects: [{ type: 'reset-caret-blink' }] };
       },
@@ -239,7 +273,7 @@ export class HistoryPlugin extends DocPlugin<null> {
   }
 
   #captureSessionState(): DocHistorySessionState {
-    const state = this.#history;
+    const state = this.#entries;
     return {
       undoStack: cloneHistoryStack(state.undoStack),
       redoStack: cloneHistoryStack(state.redoStack),
@@ -249,13 +283,12 @@ export class HistoryPlugin extends DocPlugin<null> {
   #restoreSessionState(snapshot: DocHistorySessionState): void {
     if (this.#initialized) throw new SearError('Doc history session restoration is closed for this editor.');
     const current = this.#captureCurrentState();
+    this.#entries.replace(restoreHistoryStack(snapshot.undoStack), restoreHistoryStack(snapshot.redoStack));
     this.#history = {
-      undoStack: restoreHistoryStack(snapshot.undoStack),
-      redoStack: restoreHistoryStack(snapshot.redoStack),
       lastDocument: current.document,
       lastSelection: current.selection,
     };
-    this.#emitStatus();
+    this.#entries.publish();
   }
 
   #captureCurrentState(): { document: DocumentVersion; selection: DocSelectionState } {
@@ -265,27 +298,14 @@ export class HistoryPlugin extends DocPlugin<null> {
     };
   }
 
-  #emitStatus(): void {
-    const status = this.getStatus();
-    runOutsideCommandExecution(() =>
-      this.#listeners.forEach((listener) => {
-        try {
-          listener(status);
-        } catch (error) {
-          this.#platform?.warn('Doc history listener failed.', error);
-        }
-      }),
-    );
-  }
-
   #requireRuntime(): DocPluginRuntime {
-    if (!this.#runtime) throw new SearError('HistoryPlugin is not configured.');
+    if (!this.#runtime) throw new SearError('DocHistoryPlugin is not configured.');
     return this.#runtime;
   }
 }
 
 function restoreHistoryStack(stack: readonly DocHistoryEntry[]): RetainedEntry[] {
-  return stack.slice(-MaxHistoryEntries).map((entry) => ({
+  return stack.map((entry) => ({
     ...(entry.operations ? { operations: OTClone([...entry.operations]) } : {}),
     beforeDocument: captureDocument(entry.beforeDocument),
     beforeSelection: cloneDocSelectionState(entry.beforeSelection),
@@ -303,12 +323,6 @@ function cloneHistoryStack(stack: readonly RetainedEntry[]): DocHistoryEntry[] {
     afterSelection: cloneDocSelectionState(entry.afterSelection),
   }));
 }
-
-function trimHistory(stack: RetainedEntry[]): void {
-  if (stack.length > MaxHistoryEntries) stack.splice(0, stack.length - MaxHistoryEntries);
-}
-
-
 
 function createDefaultSelection(): DocSelectionState {
   return createDocTextSelectionState({ anchor: { path: [0, 0], offset: 0 }, head: { path: [0, 0], offset: 0 } });
