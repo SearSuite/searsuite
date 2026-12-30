@@ -10,10 +10,8 @@ export class HeadlessCursorEngine extends CursorEngine {
 
   /** Attaches this adapter to its host surface. */
   public mount(_target: unknown): void {}
-  /** Applies a transaction to HeadlessCursorEngine state. */
+  /** Accepts a resolved token without native output. */
   public apply(_token: CursorToken): void {}
-  /** Applies a temporary host cursor override. */
-  public override(_token: CursorToken | null): void {}
   /** Detaches this adapter from its host surface. */
   public unmount(): void {}
 }

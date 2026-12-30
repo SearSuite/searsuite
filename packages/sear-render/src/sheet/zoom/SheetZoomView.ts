@@ -4,7 +4,7 @@ import { LocalActionCommand, SheetCommandBus, type SheetQueryRegistry } from '@s
 import { runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { KeyboardRouter } from '@searsuite/sear-render-input';
+import { ShortcutPlugin } from '@searsuite/sear-render-input';
 import {
   PluginKey,
   SessionStateRegistry,
@@ -45,19 +45,24 @@ export class SheetZoomView extends ViewExtensionBase<SearCoreSheet, CellProperti
 
   /** Creates a SheetZoomView instance. */
   constructor(
-    @Inject(KeyboardRouter.symbol) keyboardRouter: KeyboardRouter,
+    @Inject(ShortcutPlugin.symbol) shortcuts: ShortcutPlugin,
     @Inject(SheetCommandBus.symbol) commands?: SheetCommandBus,
     @Inject(Platform.symbol) platform?: Platform,
   ) {
     super(key);
     this.#platform = platform;
     this.#commands = commands ?? null;
-    keyboardRouter.subscribe({
+    this.#unregister = shortcuts.bind(this.key.key, 0, {
       onZoomIn: this.#handleZoomInKey.bind(this),
       onZoomOut: this.#handleZoomOutKey.bind(this),
       onZoomReset: this.#handleZoomResetKey.bind(this),
     });
-    keyboardRouter.startListener();
+  }
+
+  readonly #unregister: () => void;
+
+  public destroyView(): void {
+    this.#unregister();
   }
 
   #handleZoomInKey(): void {

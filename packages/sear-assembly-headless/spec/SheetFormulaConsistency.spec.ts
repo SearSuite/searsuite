@@ -3,6 +3,8 @@ import { createHeadlessEditor } from '../src';
 import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { CellType } from '@searsuite/sear-domain-cell-types';
 import { GetFormulaCellStatusCommand, waitForFormulaIdle } from '@searsuite/sear-plugin-formula';
+import { DeleteDuplicateRowsCommand } from '@searsuite/sear-plugin-duplicate';
+import { RedoSheetCommand, UndoSheetCommand } from '@searsuite/sear-plugin-history';
 import { SortSheetRangeCommand, SheetSortDirection } from '@searsuite/sear-plugin-sort';
 import { MoveSheetRangeCommand } from '@searsuite/sear-plugin-selection';
 import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
@@ -47,6 +49,46 @@ it.each(['=SUM(A1:A3', '=1,2', '==1+1', '=1 1'])(
     }
   },
 );
+
+it('BUG-112 rewrites references outside duplicate columns and restores formulas and results in one undo', async () => {
+  const sheetState = createEmptySheetDocumentState(160, 12);
+  for (const [row, value] of [[154, 'Key'], [155, 'a'], [156, 'a']] as const)
+    sheetState.sheetData.addItem(row, 7, { type: CellType.String, value });
+  sheetState.sheetData.addItem(156, 9, { type: CellType.String, value: '0123' });
+  sheetState.sheetData.addItem(157, 9, { type: CellType.Formula, formula: '=ISTEXT(J157)' });
+  sheetState.sheetData.addItem(157, 10, { type: CellType.Formula, formula: '=J157' });
+  const editor = createHeadlessEditor({ sheetState });
+  const status = (row: number, col: number) => editor.commands.run(GetFormulaCellStatusCommand, { row, col }).status;
+  const restored = async () => {
+    await waitForFormulaIdle(editor.commands);
+    const data = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
+    expect(data.shape[0]).toBe(160);
+    expect(data.getItem(156, 9)?.value).toBe('0123');
+    expect(status(157, 9)).toMatchObject({ formula: '=ISTEXT(J157)', result: true });
+    expect(status(157, 10)).toMatchObject({ formula: '=J157', result: { kind: 'text', value: '0123', numericCoercion: 'allow' } });
+  };
+  const deleted = async () => {
+    await waitForFormulaIdle(editor.commands);
+    expect(status(156, 9)).toMatchObject({ formula: '=ISTEXT(#REF!)', result: false });
+    expect(status(156, 9).circularReference).toBeFalsy();
+    expect(status(156, 10)).toMatchObject({ formula: '=#REF!', errorCode: '#REF!' });
+  };
+  try {
+    await restored();
+    editor.commands.run(DeleteDuplicateRowsCommand, {
+      anchor: [154, 7], focus: [156, 8], columns: [7], headerRow: true,
+    });
+    await deleted();
+    editor.commands.run(UndoSheetCommand, undefined);
+    await restored();
+    editor.commands.run(RedoSheetCommand, undefined);
+    await deleted();
+    editor.commands.run(UndoSheetCommand, undefined);
+    await restored();
+  } finally {
+    editor.destroy();
+  }
+});
 
 it('009-38 uses the calculated numeric key even immediately after loading', () => {
   const sheetState = createEmptySheetDocumentState(10, 5);

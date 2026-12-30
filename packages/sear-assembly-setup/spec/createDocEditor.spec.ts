@@ -1,3 +1,4 @@
+import { DocInputBindingRegistry } from '../src/doc/DocInputBindingRegistry';
 import { createUpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { ReadSheetCellBorderQuery, SheetBorderLineStyle, SheetBorderPreset } from '@searsuite/sear-plugin-cell-border';
 import { getPrimaryDocSelection, isDocTableSelection, DocTableSelectionMode } from '@searsuite/sear-domain-doc';
@@ -9,7 +10,7 @@ import { ReadSheetCellDataQuery } from '@searsuite/sear-domain-sheet';
 import { SheetCommitObservation } from '@searsuite/sear-assembly-sheet-kernel';
 import { ResizeSheetRowsCommand, ResizeSheetColumnsCommand } from '@searsuite/sear-plugin-resize';
 import type { InlineStyleState } from '@searsuite/sear-domain-doc';
-import { CursorEngine, CursorToken } from '@searsuite/sear-render-cursor';
+import { CursorEngine, CursorPlugin, CursorToken, DragPlugin, PointerPlugin } from '@searsuite/sear-render-cursor';
 import { DocSheetTableBlockNode } from '../src/doc/runtimePlugin/table/DocSheetTableBlockNode';
 import {
   CommandExecutionPhase,
@@ -80,6 +81,7 @@ import {
   Plugin,
   PluginKey,
   PluginManager,
+  PresentationPlugin,
   SessionStateRegistry,
   SessionStateRestorePhase,
   defineSessionState,
@@ -143,7 +145,8 @@ import {
   HeadlessTextInput,
   PointerCapture,
   type PointerCaptureHandlers,
-  type KeyboardRouterHandlers,
+  TextInput,
+  ShortcutPlugin,
 } from '@searsuite/sear-render-input';
 import {
   SceneGraph,
@@ -165,7 +168,6 @@ import { DocContentView, DocDebugOverlayView } from '../src/doc/DefaultDocViews'
 import { HandleDocBlockGestureCommand, ReadDocBlockDragSourceQuery, ReadDocBlockGestureQuery, DocBlockGesturePhase } from '../src/doc/runtimePlugin/blockInteraction/DocBlockGestureCommands';
 import { DocBlockSortView } from '../src/doc/runtimePlugin/blockInteraction/DocBlockSortView';
 import { DocCaretState } from '../src/doc/DocCaretState';
-import { DocInputBindingRegistry } from '../src/doc/DocInputBindingRegistry';
 import { DocInputAdapterLifecycle } from '../src/doc/DocInputAdapterLifecycle';
 import { type DocInteractionRuntime } from '../src/doc/DocInteractionRuntime';
 import { DocRenderCoordinator } from '../src/doc/DocRenderCoordinator';
@@ -210,11 +212,12 @@ class MeasuredHeadlessRenderContext extends HeadlessRenderContext {
   }
 }
 
-let capturedDocKeyboardHandlers: KeyboardRouterHandlers | null = null;
+let recordedKeyboard: HeadlessKeyboardRouter | null = null;
 
 class RecordingDocKeyboardRouter extends HeadlessKeyboardRouter {
-  public override subscribe(handlers: KeyboardRouterHandlers): void {
-    capturedDocKeyboardHandlers = handlers;
+  public constructor() {
+    super();
+    recordedKeyboard = this;
   }
 }
 
@@ -421,6 +424,30 @@ function createPluginEchoCommand(): {
 }
 
 
+function createDocPointerPlatform(input: EventTarget, offset = { x: 0, y: 0 }): typeof HeadlessPlatform {
+  @Injectable()
+  class DocPointerPlatform extends HeadlessPlatform {
+    public override readViewOffset(): { x: number; y: number } {
+      return offset;
+    }
+
+    public override addEventListener(
+      _target: unknown, type: string, listener: (event: unknown) => void, options?: PlatformEventListenerOptions,
+    ): () => void {
+      input.addEventListener(type, listener, options);
+      return () => input.removeEventListener(type, listener, options);
+    }
+  }
+  return DocPointerPlatform;
+}
+
+@Injectable()
+class RecordingDocCursorEngine extends CursorEngine {
+  public mount = jest.fn();
+  public apply = jest.fn();
+  public unmount = jest.fn();
+}
+
 function createDefaultDocAdapters(registerEnvironment?: (editorContainer: Container) => void) {
   return {
     eventRegistrar: HeadlessEventRegistrar,
@@ -618,15 +645,64 @@ describe('createDocEditor', () => {
     }
   });
 
-  it.each([false, true])('uses persisted native table sizes with merged cells enabled=%s', (merged) => {
+  it('shares one Doc cursor with an independent presentation plugin and releases its pointer subscription', () => {
     const input = new EventTarget();
+    const disposed = jest.fn();
     @Injectable()
-    class NativeTablePointerPlatform extends HeadlessPlatform {
-      public override addEventListener(_target: unknown, type: string, listener: (event: unknown) => void, options?: PlatformEventListenerOptions): () => void {
-        input.addEventListener(type, listener, options);
-        return () => input.removeEventListener(type, listener, options);
+    class BadgePlugin extends PresentationPlugin {
+      public static readonly symbol = Symbol('BadgePlugin');
+      public constructor(@Inject(CursorPlugin.symbol) private readonly cursor: CursorPlugin) {
+        super(new PluginKey('BadgePlugin'));
+      }
+
+      protected onInitialize(): () => void {
+        const release = this.cursor.register({
+          key: this.key.key, priority: 20, token: CursorToken.Pointer,
+          test: ({ x, y }) => x === 7 && y === 9,
+        });
+        return () => { release(); disposed(); };
       }
     }
+
+    const editor = createDocEditor({
+      documentState: { document: createRichDocument('Alpha') },
+      adapters: {
+        ...createDefaultDocAdapters((value) => { container = value; }),
+        platform: createDocPointerPlatform(input, { x: 57, y: 91 }),
+        cursorEngine: RecordingDocCursorEngine,
+      },
+      presentationPlugins: [BadgePlugin],
+    });
+    const output = container.resolve<RecordingDocCursorEngine>(CursorEngine.symbol);
+    const cursor = container.resolve<CursorPlugin>(CursorPlugin.symbol);
+    const pointer = container.resolve<PointerPlugin>(PointerPlugin.symbol);
+    const move = (clientX: number) => input.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY: 100 }));
+    try {
+      expect(output.mount).toHaveBeenCalledTimes(1);
+      move(64);
+      expect(pointer.position).toEqual({ x: 7, y: 9 });
+      expect(output.apply).toHaveBeenLastCalledWith(CursorToken.Pointer);
+      move(65);
+      expect(output.apply).toHaveBeenLastCalledWith(CursorToken.Text);
+      input.dispatchEvent(new MouseEvent('mouseleave'));
+      expect(pointer.position).toBeUndefined();
+      expect(output.apply).toHaveBeenLastCalledWith(CursorToken.Default);
+      expect(() => cursor.register({
+        key: 'outside', priority: 10, token: CursorToken.Cell, test: () => true,
+      })).toThrow('editor.commands.run');
+      move(64);
+    } finally {
+      editor.destroy();
+    }
+    expect(disposed).toHaveBeenCalledTimes(1);
+    expect(output.unmount).toHaveBeenCalledTimes(1);
+    output.apply.mockClear();
+    move(65);
+    expect(output.apply).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('uses persisted native table sizes with merged cells enabled=%s', (merged) => {
+    const input = new EventTarget();
     let captured: PointerCaptureHandlers | undefined;
     @Injectable()
     class NativeTablePointerCapture extends PointerCapture {
@@ -663,8 +739,9 @@ describe('createDocEditor', () => {
       paragraphs: [],
       document: [table, createRichDocument('AFTER')[0]],
       renderContext: new FontAwareRecordingDocRenderContext(),
-      platform: NativeTablePointerPlatform,
+      platform: createDocPointerPlatform(input),
       pointerCapture: NativeTablePointerCapture,
+      cursorEngine: RecordingDocCursorEngine,
       viewExtensions: [DocZoomView],
     });
     try {
@@ -712,7 +789,7 @@ describe('createDocEditor', () => {
       const firstCell = { path: [0, 0, 0, 0, 0], offset: 0 };
       editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: firstCell, head: firstCell }) });
       expect(readBlock().horizontalViewport?.offsetX).toBe(0);
-      const { onTab } = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).createKeyboardHandlers();
+      const onTab = (shiftKey: boolean) => container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol).dispatch({ key: 'Tab', shiftKey });
       const primarySelection = () => getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined));
       expect(onTab?.(false)).toBe(true);
       const nextCell = { path: [0, 0, 1, 0, 0], offset: 0 };
@@ -786,8 +863,13 @@ describe('createDocEditor', () => {
       // Reveal the first column before testing hover chrome. Row selection expands across merged anchors.
       editor.commands.run(SetDocSelectionCommand, { selection: createDocTextSelectionState({ anchor: firstCell, head: firstCell }) });
       expect(readBlock().horizontalViewport?.offsetX).toBe(0);
+      const pointerCursor = container.resolve<RecordingDocCursorEngine>(CursorEngine.symbol);
+      const hover = (clientX: number, clientY: number, token: CursorToken): void => {
+        input.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY }));
+        expect(pointerCursor.apply).toHaveBeenLastCalledWith(token);
+      };
       const paintStart = renderContext.calls.length;
-      input.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: 35 }));
+      hover(40, 35, CursorToken.Text);
       editor.commands.run(RenderDocViewportCommand, undefined);
       const headerPaint = renderContext.calls.slice(paintStart);
       const stage = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
@@ -803,6 +885,7 @@ describe('createDocEditor', () => {
       expect(headerPaint).toContainEqual({ name: 'rect', args: [119, 0, 1, 24] });
       expect(headerPaint).toContainEqual({ name: 'rect', args: [0, 55, 6, 1] });
       expect(headerPaint).not.toContainEqual({ name: 'strokeRect', args: [0, 0, 120, 24] });
+      hover(3, 35, CursorToken.RowSelect);
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: 3, clientY: 35, cancelable: true }));
       captured?.onRelease({ view: { x: 3, y: 35 } });
       expect((() => {
@@ -818,11 +901,14 @@ describe('createDocEditor', () => {
       const lastRow = merged ? 1 : 0;
       const beginMove = () => input.dispatchEvent(new MouseEvent('mousedown', { clientX: 3, clientY: 35, cancelable: true }));
       const moveEnd = { view: { x: 3, y: 144 } };
+      hover(3, 35, CursorToken.Grab);
       beginMove();
       captured?.onMove?.(moveEnd);
+      expect(pointerCursor.apply).toHaveBeenLastCalledWith(CursorToken.Grabbing);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
-      const escape = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).createKeyboardHandlers().onEscape;
+      const escape = () => container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol).dispatch({ key: 'Escape' });
       expect(escape?.()).toBe(true);
+      expect(pointerCursor.apply).toHaveBeenLastCalledWith(CursorToken.Grab);
       expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined))).toMatchObject({ mode: DocTableSelectionMode.Rows });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       beginMove();
@@ -841,9 +927,12 @@ describe('createDocEditor', () => {
       editor.commands.run(UndoDocCommand, undefined);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       // Drag a column header edge, then verify the Doc-owned attributes and undo.
+      hover(120, 10, CursorToken.ColumnResize);
       input.dispatchEvent(new MouseEvent('mousedown', { clientX: 120, clientY: 10, cancelable: true }));
+      hover(40, 35, CursorToken.ColumnResize);
       captured?.onMove?.({ view: { x: 155, y: 10 } });
       captured?.onRelease({ view: { x: 155, y: 10 } });
+      expect(pointerCursor.apply).toHaveBeenLastCalledWith(CursorToken.Text);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].attrs[DocTableAttribute.ColumnWidths])
         .toMatchObject({ data: [155, 80, 200], indptr: [0, 1, 2] });
       editor.commands.run(UndoDocCommand, undefined);
@@ -942,13 +1031,6 @@ describe('createDocEditor', () => {
 
   it('paints native hover headers with the same Sheet palette, font and triangular corner marker', () => {
     const input = new EventTarget();
-    @Injectable()
-    class HeaderPointerPlatform extends HeadlessPlatform {
-      public override addEventListener(_target: unknown, type: string, listener: (event: unknown) => void, options?: PlatformEventListenerOptions): () => void {
-        input.addEventListener(type, listener, options);
-        return () => input.removeEventListener(type, listener, options);
-      }
-    }
     const table = DocNodeRegistry.create({
       type: DocTableNodeType.Table,
       content: [{
@@ -961,7 +1043,7 @@ describe('createDocEditor', () => {
       contentRect: () => ({ x: 60, y: 0, width: 260, height: 200 }),
       paragraphs: [],
       document: [table],
-      platform: HeaderPointerPlatform,
+      platform: createDocPointerPlatform(input),
     });
     try {
       const start = renderContext.calls.length;
@@ -1065,13 +1147,6 @@ describe('createDocEditor', () => {
 
   it('mounts additional Sheet business and view contributions through DI and the shared client', () => {
     const input = new EventTarget();
-    @Injectable()
-    class TablePointerPlatform extends HeadlessPlatform {
-      public override addEventListener(_target: unknown, type: string, listener: (event: unknown) => void, options?: PlatformEventListenerOptions): () => void {
-        input.addEventListener(type, listener, options);
-        return () => input.removeEventListener(type, listener, options);
-      }
-    }
     let captured: PointerCaptureHandlers | undefined;
     @Injectable()
     class TablePointerCapture extends PointerCapture {
@@ -1106,7 +1181,7 @@ describe('createDocEditor', () => {
       public constructor(
         @Inject(SheetCommandBus.symbol) private readonly commands: SheetCommandBus,
         @Inject(SheetQueryRegistry.symbol) private readonly queries: SheetQueryRegistry,
-        @Inject(PointerCapture.symbol) private readonly capture: PointerCapture,
+        @Inject(DragPlugin.symbol) private readonly drag: DragPlugin,
       ) { super(new PluginKey('ProbeView')); }
       public initializeView(): void { events.push('initialize'); }
       public onMouseEnter(): void { events.push('enter'); }
@@ -1117,7 +1192,7 @@ describe('createDocEditor', () => {
         expect(event.target?.properties).toMatchObject({ region: CellRegion.ColumnHeader, startColIndex: 0 });
         this.commands.run(command, undefined);
         pressed();
-        this.capture.start({ onMove: capturedMove, onRelease: capturedRelease });
+        this.drag.start({ owner: this.key.key, onMove: capturedMove, onRelease: capturedRelease, onCancel() {} });
         core.requestRender(this);
         return false;
       }
@@ -1128,7 +1203,7 @@ describe('createDocEditor', () => {
       public render(): Node<CellProperties>[] {
         return this.queries.run(readPressed, undefined) ? [new FixBoxNode<CellProperties>({ x: 17, y: 18, width: 7, height: 8 }, { fill: '#ff0000', skipHit: true })] : [];
       }
-      public destroyView(): void { this.capture.stop(); destroyed(); }
+      public destroyView(): void { this.drag.cancel(); destroyed(); }
     }
     const table = DocNodeRegistry.create({
       type: DocTableNodeType.Table,
@@ -1140,7 +1215,7 @@ describe('createDocEditor', () => {
       document: [createRichDocument('BEFORE')[0], table, createRichDocument('AFTER')[0]],
       plugins: [DocTableSheetAdapterPlugin],
       viewExtensions: [DocSheetTableView],
-      platform: TablePointerPlatform,
+      platform: createDocPointerPlatform(input),
       pointerCapture: TablePointerCapture,
       registerEnvironment: (di) => {
         di.registerInstance(EmbeddedSheetViewExtensionsSymbol, [...DefaultEmbeddedSheetViews, SheetFocusCellView, ProbeView]);
@@ -1206,23 +1281,6 @@ describe('createDocEditor', () => {
 
   it('translates shared Sheet and Doc cell commands without rebuilding the mounted Sheet', () => {
     const input = new EventTarget();
-    @Injectable()
-    class TablePointerPlatform extends HeadlessPlatform {
-      public override addEventListener(
-        _target: unknown, type: string, listener: (event: unknown) => void, options?: PlatformEventListenerOptions,
-      ): () => void {
-        input.addEventListener(type, listener, options);
-        return () => input.removeEventListener(type, listener, options);
-      }
-    }
-    const cursor = { mount: jest.fn(), apply: jest.fn(), unmount: jest.fn(), override: jest.fn() };
-    @Injectable()
-    class TableCursorEngine extends CursorEngine {
-      public mount = cursor.mount;
-      public apply = cursor.apply;
-      public unmount = cursor.unmount;
-      public override = cursor.override;
-    }
     const cell = (text: string, attrs = {}) => ({
       type: DocTableNodeType.Cell,
       attrs,
@@ -1244,9 +1302,10 @@ describe('createDocEditor', () => {
       document: [table, createRichDocument('AFTER')[0]],
       plugins: [DocTableSheetAdapterPlugin],
       viewExtensions: [DocSheetTableView, DocZoomView],
-      platform: TablePointerPlatform,
-      cursorEngine: TableCursorEngine,
+      platform: createDocPointerPlatform(input),
+      cursorEngine: RecordingDocCursorEngine,
     });
+    const cursor = container.resolve<RecordingDocCursorEngine>(CursorEngine.symbol);
     try {
       expect(editor.commands.has(ReplaceDocTableCellContentsCommand)).toBe(true);
       const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
@@ -1317,12 +1376,12 @@ describe('createDocEditor', () => {
       hover(5, 34, CursorToken.RowSelect);
       hover(215, 34, CursorToken.Cell);
       expect(cursor.mount).toHaveBeenCalledTimes(1);
-      input.dispatchEvent(new MouseEvent('mousemove', { clientX: origin.x + 25, clientY: origin.y + 110 }));
-      expect(cursor.unmount).toHaveBeenCalledTimes(1);
+      hover(25, 110, CursorToken.Text);
       hover(215, 34, CursorToken.Cell);
-      expect(cursor.mount).toHaveBeenCalledTimes(2);
       input.dispatchEvent(new MouseEvent('mouseleave'));
-      expect(cursor.unmount).toHaveBeenCalledTimes(2);
+      expect(cursor.apply).toHaveBeenLastCalledWith(CursorToken.Default);
+      expect(cursor.mount).toHaveBeenCalledTimes(1);
+      expect(cursor.unmount).not.toHaveBeenCalled();
       expect(editor.queries.run(ReadDocSelectionQuery, undefined)).toEqual(docSelection);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       const select = (x: number, y: number, rect: number[]): void => {
@@ -1369,9 +1428,9 @@ describe('createDocEditor', () => {
       });
 
       const bindings = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
-      const keyboard = bindings.createKeyboardHandlers();
-      const nativeText = bindings.createTextHandlers();
-      const typeText = (text: string) => nativeText.onTextInput?.({ kind: TextInputKind.Text, text });
+      const keyboard = container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol);
+      const nativeText = container.resolve<HeadlessTextInput>(TextInput.symbol);
+      const typeText = (text: string) => nativeText.dispatchText({ kind: TextInputKind.Text, text });
       const assertPainted = (text: string, since: number) => {
         editor.commands.run(RenderDocViewportCommand, undefined);
         expect(renderContext.calls.slice(since)).toContainEqual({
@@ -1380,21 +1439,21 @@ describe('createDocEditor', () => {
         });
       };
 
-      expect(keyboard.onTab?.(false)).toBe(false); // A paragraph leaves Tab to native focus traversal.
+      expect(keyboard.dispatch({ key: 'Tab' })).toBe(false); // A paragraph leaves Tab to native focus traversal.
       select(215, 24, [51, 25, 198, 22]);
-      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(keyboard.dispatch({ key: 'Tab' })).toBe(true);
       expect(sheetView.selection.readActiveCell()).toEqual([0, 2]);
-      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(keyboard.dispatch({ key: 'Tab' })).toBe(true);
       expect(sheetView.selection.readActiveCell()).toEqual([0, 2]);
-      expect(keyboard.onTab?.(true)).toBe(true);
+      expect(keyboard.dispatch({ key: 'Tab', shiftKey: true })).toBe(true);
       expect(sheetView.selection.readActiveCell()).toEqual([0, 0]);
       const rectangle = { anchor: { row: 1, column: 0 }, head: { row: 1, column: 1 } };
       sheetView.commands.run(SelectRangeCommand, { anchor: [1, 0], focus: [1, 1] });
-      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(keyboard.dispatch({ key: 'Tab' })).toBe(true);
       expect(sheetView.selection.readActiveCell()).toEqual([1, 0]);
       expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined)))
         .toMatchObject({ ...rectangle, activeCell: { row: 1, column: 0 } });
-      expect(keyboard.onTab?.(true)).toBe(true);
+      expect(keyboard.dispatch({ key: 'Tab', shiftKey: true })).toBe(true);
       expect(sheetView.selection.readActiveCell()).toEqual([1, 1]);
       expect(getPrimaryDocSelection(editor.queries.run(ReadDocSelectionQuery, undefined))).toMatchObject(rectangle);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
@@ -1439,11 +1498,11 @@ describe('createDocEditor', () => {
         { content: [{ content: [{ text: 'TRUE' }] }] },
       ]);
       expectRetained();
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
-      keyboard.onRedo?.();
+      keyboard.dispatch({ key: 'y', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(pasted);
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expectRetained();
 
       // Invalid logical coordinates reject the entire edit, even with valid physical content.
@@ -1465,7 +1524,7 @@ describe('createDocEditor', () => {
       const copiedFormats = clipboard.onCopy!()!.formats;
       const styledRange = { formats: { 'text/plain': copiedFormats['text/plain']!,
         [SHEET_CLIPBOARD_MIME_TYPE]: copiedFormats[SHEET_CLIPBOARD_MIME_TYPE]! } };
-      for (let i = 0; i < 3; i++) keyboard.onUndo?.();
+      for (let i = 0; i < 3; i++) keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       select(165, 60, [151, 49, 98, 22]);
       clipboard.onPaste?.(styledRange);
@@ -1481,15 +1540,15 @@ describe('createDocEditor', () => {
         cellBorders: { data: expect.arrayContaining([expect.objectContaining({ bottom: stroke })]) },
       });
       expectRetained();
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       expect(readStyle()).toEqual(originalStyle);
       expect(readBorder()).toBeNull();
-      keyboard.onRedo?.();
+      keyboard.dispatch({ key: 'y', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(styled);
       expect(readStyle()).toMatchObject({ fill: '#fce8a3', verticalAlign: SheetVerticalAlignment.Bottom });
       expect(readBorder()).toMatchObject({ bottom: stroke });
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expectRetained();
 
       // A paste that reaches a ragged table hole must roll back every changed cell.
@@ -1514,7 +1573,7 @@ describe('createDocEditor', () => {
         { attrs: {}, content: [{ content: [{ text: 'MERGED' }] }] },
         { attrs: {}, content: [{ content: [{ text: '' }] }] },
       ]);
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       expectRetained();
 
@@ -1537,9 +1596,9 @@ describe('createDocEditor', () => {
         { content: [{ content: [{ text: '' }] }] },
         { content: [{ content: [{ text: 'A2' }] }] },
       ]);
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(cleared);
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       expectRetained();
 
@@ -1559,7 +1618,7 @@ describe('createDocEditor', () => {
       }
       // Only the commit writes to the source, including the merged anchor.
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
-      expect(keyboard.onTab?.(false)).toBe(true);
+      expect(keyboard.dispatch({ key: 'Tab' })).toBe(true);
       expect(sheetView.selection.readActiveCell()).toEqual([0, 2]);
       expect(cursor.apply).toHaveBeenLastCalledWith(CursorToken.Cell);
       expectRetained();
@@ -1573,21 +1632,21 @@ describe('createDocEditor', () => {
       editor.commands.run(RenderDocCommand, undefined);
       assertPainted('LOCAL', paintStart);
       paintStart = renderContext.calls.length;
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(before);
       assertPainted('MERGED', paintStart);
       expectRetained();
       paintStart = renderContext.calls.length;
-      keyboard.onRedo?.();
+      keyboard.dispatch({ key: 'y', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(committed);
       assertPainted('LOCAL', paintStart);
       expectRetained();
 
       select(265, 34, [251, 25, 98, 22]);
-      keyboard.onEdit?.();
-      keyboard.onSelectAll?.();
+      keyboard.dispatch({ key: 'F2' });
+      keyboard.dispatch({ key: 'a', ctrlKey: true });
       typeText('DISCARDED');
-      expect(keyboard.onEscape?.()).toBe(true);
+      expect(keyboard.dispatch({ key: 'Escape' })).toBe(true);
       paintStart = renderContext.calls.length;
       editor.commands.run(RenderDocCommand, undefined);
       assertPainted('RIGHT', paintStart);
@@ -1600,7 +1659,7 @@ describe('createDocEditor', () => {
       expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].content[1])
         .toMatchObject({ content: [{ content: [{ text: 'EDITED RIGHT' }] }] });
       typeText('123');
-      keyboard.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[1].content[0])
         .toMatchObject({ content: [{ content: [{ text: '123' }] }] });
 
@@ -1609,13 +1668,13 @@ describe('createDocEditor', () => {
       const raggedBefore = editor.queries.run(ReadDocDocumentQuery, undefined);
       select(265, 60, [251, 49, 98, 22]);
       typeText('NO SOURCE CELL');
-      keyboard.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(raggedBefore);
       expectRetained();
-      keyboard.onEdit?.();
-      keyboard.onSelectAll?.();
+      keyboard.dispatch({ key: 'F2' });
+      keyboard.dispatch({ key: 'a', ctrlKey: true });
       expect(getTableNode().readSelectedEditText()).toBe('');
-      keyboard.onEscape?.();
+      keyboard.dispatch({ key: 'Escape' });
 
       const originalSource = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
       select(265, 34, [251, 25, 98, 22]);
@@ -1626,9 +1685,9 @@ describe('createDocEditor', () => {
       }).applied).toBe(true);
       expectRetained();
       expect(getTableNode().isEditing()).toBe(true);
-      keyboard.onSelectAll?.();
+      keyboard.dispatch({ key: 'a', ctrlKey: true });
       expect(getTableNode().readSelectedEditText()).toBe('PENDING');
-      keyboard.onEscape?.();
+      keyboard.dispatch({ key: 'Escape' });
 
       // Updating the cell being edited cancels the stale draft but retains the Sheet runtime.
       const source = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
@@ -1639,10 +1698,10 @@ describe('createDocEditor', () => {
       }).applied).toBe(true);
       expectRetained();
       expect(getTableNode().isEditing()).toBe(false);
-      keyboard.onEdit?.();
-      keyboard.onSelectAll?.();
+      keyboard.dispatch({ key: 'F2' });
+      keyboard.dispatch({ key: 'a', ctrlKey: true });
       expect(getTableNode().readSelectedEditText()).toBe('NEW SOURCE');
-      keyboard.onEscape?.();
+      keyboard.dispatch({ key: 'Escape' });
 
       const viewportCommands: string[] = [];
       const stopViewportTrace = sheetView.commands.subscribe((event) => {
@@ -1664,17 +1723,17 @@ describe('createDocEditor', () => {
       expect(resized.document[0].content).toEqual(beforeResize.document[0].content);
       expect(getTableNode().positionRect).toMatchObject({ width: 370, height: 88 });
       expectRetained();
-      keyboard.onUndo?.();
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(beforeResize);
       expect(getTableNode().positionRect).toMatchObject({ width: 350, height: 72 });
       expectRetained();
-      keyboard.onRedo?.();
-      keyboard.onRedo?.();
+      keyboard.dispatch({ key: 'y', ctrlKey: true });
+      keyboard.dispatch({ key: 'y', ctrlKey: true });
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(resized);
       expectRetained();
-      keyboard.onUndo?.();
-      keyboard.onUndo?.();
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
+      keyboard.dispatch({ key: 'z', ctrlKey: true });
 
       const staleTable = editor.queries.run(ReadDocCommittedStateQuery, undefined).document[0];
       select(215, 24, [51, 25, 198, 22]);
@@ -1693,13 +1752,14 @@ describe('createDocEditor', () => {
       }).applied).toBe(false);
       expect(editor.queries.run(ReadDocDocumentQuery, undefined)).toEqual(updated);
       select(215, 24, [51, 25, 198, 22]);
-      keyboard.onEdit?.();
-      keyboard.onSelectAll?.();
+      keyboard.dispatch({ key: 'F2' });
+      keyboard.dispatch({ key: 'a', ctrlKey: true });
       expect(bindings.getEmbeddedInputOwner()?.clipboard?.onCopy?.()?.formats['text/plain']).toBe('UPDATED');
-      keyboard.onEscape?.();
+      keyboard.dispatch({ key: 'Escape' });
     } finally {
       editor.destroy();
     }
+    expect(cursor.unmount).toHaveBeenCalledTimes(1);
   });
 
   it('keeps retained Doc plugin teardown under editor ownership', () => {
@@ -1745,7 +1805,7 @@ describe('createDocEditor', () => {
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(function ignoreDocPluginPriorityWarning() {});
     capturedDocResize = null;
     publishDocScroll = null;
-    capturedDocKeyboardHandlers = null;
+    recordedKeyboard = null;
   });
 
   afterEach(() => {
@@ -4024,32 +4084,32 @@ describe('createDocEditor', () => {
       textStyle: { fontFamily: 'Noto Sans' },
     });
 
-    capturedDocKeyboardHandlers?.onUndo?.();
+    recordedKeyboard?.dispatch({ key: 'z', ctrlKey: true });
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({});
-    capturedDocKeyboardHandlers?.onRedo?.();
+    recordedKeyboard?.dispatch({ key: 'y', ctrlKey: true });
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({
       textStyle: { fontFamily: 'Noto Sans' },
     });
 
     editor.commands.run(SelectAllDocCommand, void 0);
-    capturedDocKeyboardHandlers?.onToggleBold?.();
+    recordedKeyboard?.dispatch({ key: 'b', ctrlKey: true });
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({
       textStyle: { fontFamily: 'Noto Sans', bold: true },
     });
-    capturedDocKeyboardHandlers?.onToggleBold?.();
+    recordedKeyboard?.dispatch({ key: 'b', ctrlKey: true });
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({
       textStyle: { fontFamily: 'Noto Sans' },
     });
 
-    capturedDocKeyboardHandlers?.onToggleItalic?.();
-    capturedDocKeyboardHandlers?.onToggleUnderline?.();
-    capturedDocKeyboardHandlers?.onToggleStrikethrough?.();
+    recordedKeyboard?.dispatch({ key: 'i', ctrlKey: true });
+    recordedKeyboard?.dispatch({ key: 'u', ctrlKey: true });
+    recordedKeyboard?.dispatch({ key: 'x', ctrlKey: true, shiftKey: true });
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({
       textStyle: { fontFamily: 'Noto Sans', italic: true, underline: true, strikethrough: true },
     });
-    capturedDocKeyboardHandlers?.onToggleItalic?.();
-    capturedDocKeyboardHandlers?.onToggleUnderline?.();
-    capturedDocKeyboardHandlers?.onToggleStrikethrough?.();
+    recordedKeyboard?.dispatch({ key: 'i', ctrlKey: true });
+    recordedKeyboard?.dispatch({ key: 'u', ctrlKey: true });
+    recordedKeyboard?.dispatch({ key: 'x', ctrlKey: true, shiftKey: true });
     expect(editor.queries.run(ReadDocDocumentQuery, undefined).document[0].content[0].attrs).toEqual({
       textStyle: { fontFamily: 'Noto Sans' },
     });

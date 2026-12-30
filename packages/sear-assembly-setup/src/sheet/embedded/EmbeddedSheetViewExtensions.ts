@@ -5,7 +5,7 @@ import { type Container, Scope } from '@searsuite/sear-foundation-di';
 import { SheetClipboardContribution, type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { SheetClipboardCodecSymbol, SheetClipboardPasteModeSymbol, SheetPasteMode } from '@searsuite/sear-plugin-clipboard';
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
-import { SheetCursorView, SheetHeaderHighlightView, SheetResizeView, SheetHighlightView, SheetAxisReorderView } from '@searsuite/sear-render';
+import { SheetGridPointerView, SheetHeaderHighlightView, SheetResizeView, SheetHighlightView, SheetAxisReorderView } from '@searsuite/sear-render';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 import { DocTableClipboardCodec } from '@searsuite/sear-assembly-doc';
 
@@ -26,7 +26,7 @@ export interface EmbeddedSheetViewImplementation {
 
 /** The default optional view contributions installed by the embedded Sheet assembly. */
 export const DefaultEmbeddedSheetViews: readonly EmbeddedSheetViewImplementation[] = Object.freeze([
-  SheetCursorView,
+  SheetGridPointerView,
   SheetResizeView,
   SheetHeaderHighlightView,
   SheetHighlightView,

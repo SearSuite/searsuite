@@ -188,11 +188,15 @@ describe('HitRenderStrategy', () => {
       return 1;
     });
 
-    strategy.renderOnNextFrame(asNode({ id: 'first' }));
-    strategy.renderOnNextFrame(asNode({ id: 'latest' }));
+    const staleRefresh = jest.fn();
+    const refresh = jest.fn(() => expect(renderImmediate).toHaveBeenCalledTimes(1));
+    strategy.renderOnNextFrame(asNode({ id: 'first' }), staleRefresh);
+    strategy.renderOnNextFrame(asNode({ id: 'latest' }), refresh);
 
     expect(strategy.platformForTest.requestAnimationFrame).toHaveBeenCalledTimes(1);
     frameCallback?.(0);
+    expect(staleRefresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
     expect(renderImmediate).toHaveBeenCalledTimes(1);
     expect(renderImmediate).toHaveBeenCalledWith({ id: 'latest' });
   });
@@ -219,8 +223,10 @@ describe('HitRenderStrategy', () => {
     strategy.platformForTest.requestAnimationFrame = jest.fn(() => 12);
     strategy.platformForTest.cancelAnimationFrame = jest.fn();
 
-    strategy.renderOnNextFrame(asNode({ id: 'latest' }));
+    const refresh = jest.fn();
+    strategy.renderOnNextFrame(asNode({ id: 'latest' }), refresh);
     strategy.flushPendingScrollRender();
+    expect(refresh).toHaveBeenCalledTimes(1);
 
     expect(strategy.platformForTest.cancelAnimationFrame).toHaveBeenCalledWith(12);
     expect(renderImmediate).toHaveBeenCalledWith({ id: 'latest' });

@@ -16,7 +16,6 @@ import {
   SynchronizeCellEditModelCommand,
   type EditorState,
 } from '@searsuite/sear-plugin-cell-editor';
-import { RestartSheetSelectionNavigationCommand } from '../selection/SelectionViewCommands';
 import {
   buildSelectionUpdate,
   resolveReferenceHighlightBounds,
@@ -47,11 +46,12 @@ import { SheetSelectionPlugin, EnsureSelectionVisibleCommand } from '@searsuite/
 import { type DataEngine } from '@searsuite/sear-domain-state';
 
 import { CellProperties, CellRegion, EmptyCell, EmbeddedEditorRenderNode, type SheetRenderCoordinatorManager } from '@searsuite/sear-render-registry';
-import { TextInput, KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
+import { TextInput, ShortcutPlugin, FocusPlugin, type ShortcutHandlers } from '@searsuite/sear-render-input';
 import { TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { HexColor } from '@searsuite/sear-foundation-utils';
 
-import { CursorRegistry, CursorEngine, CursorToken, CursorRuleKind, CursorRulePriority } from '@searsuite/sear-render-cursor';
+import { type CursorPlugin, CursorToken, type DragPlugin, type PointerPlugin, registerPointerTarget } from '@searsuite/sear-render-cursor';
+import { type SheetPointerPosition, SheetPointerTarget } from '../grid/SheetGridPointerView';
 import { RichDocNode, paraText, getDocumentOffset, cloneRichDocument } from '@searsuite/sear-domain-doc';
 import {
   SheetEmbeddedEditor,
@@ -116,7 +116,6 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
   /** True while the user is holding the mouse button and dragging to extend the text selection. */
   #isDragSelecting: boolean = false;
   #disposePointerCapture: (() => void) | null = null;
-  #disposeEditKeyboardHandlers: (() => void) | null = null;
   readonly #embeddedEditor: SheetEmbeddedEditor | undefined;
   #embeddedContext: SheetEmbeddedEditorContext | null = null;
 
@@ -145,6 +144,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
   #editSession: SheetEditSession | null = null;
   readonly #owner: SheetCellEditorPlugin;
   #activeModel: DocEditModel | null = null;
+  #releaseEditCursor: (() => void) | undefined;
   readonly #disposers: (() => void)[] = [];
   public constructor(owner: SheetCellEditorPlugin, options: SheetCellEditorViewOptions | SheetCellEditorViewServices) {
     super(new PluginKey('SheetCellEditorView'));
@@ -158,23 +158,32 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     this.#commands = options.commands;
     this.#referencePickService = options.references;
     this.#blinker = new EditorCursorBlinker(this.#platform, () => this.#requestRerender());
-    if (options.cursors) {
+    if (options.cursor && options.pointer) {
       this.#disposers.push(
-        options.cursors.register({
-          kind: CursorRuleKind.Predicate,
-          priority: CursorRulePriority.High,
-          test: this.#isCellEditorCursorTarget.bind(this),
-          cursor: CursorToken.Text,
+        registerPointerTarget(options.pointer, options.cursor, {
+          key: 'sheet.cellEditor',
+          priority: 60,
+          hit: ({ target }) => target?.isEdit ? true : undefined,
+          token: CursorToken.Text,
         }),
       );
     }
-    if (!this.#native) return;
-    this.#native.textInput.subscribe({
+    if (!this.#native) {
+      if (options.focus) this.#disposers.push(options.focus.register({
+        key: SheetCellEditScope, priority: 100, when: () => this.#isEditing,
+      }));
+      return;
+    }
+    const text = {
       onTextInput: this.#handleEditorTextInput.bind(this),
       onDelete: this.#handleEditorTextDelete.bind(this),
-      onCut: () => this.#owner.readSelectedCellEditText(),
-    });
-    const dispose = this.#native.keyboard.subscribe({
+    };
+    this.#disposers.push(
+      this.#native.focus.registerText('sheet.grid', text),
+      this.#native.focus.register({ key: SheetCellEditScope, priority: 100, when: () => this.#isEditing, text }),
+      this.#native.shortcuts.bind('sheet.editor.edit', 100, this.#editHandlers(), SheetCellEditScope),
+    );
+    const dispose = this.#native.shortcuts.bind('sheet.editor', 20, {
       onUnhandledEscape: () => this.#cancelPendingReferencePick(),
       onEscape: () => !this.#isEditing && this.#cancelPendingReferencePick(),
       onEdit: () =>
@@ -339,15 +348,12 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     this.#activeModel = model;
     if (!model) {
       this.#blinker.stop();
-      this.#disposeEditKeyboardHandlers?.();
-      this.#disposeEditKeyboardHandlers = null;
       this.#endDragSelection(true);
-      this.#native?.cursor.override(null);
+      this.#releaseEditCursor?.();
+      this.#releaseEditCursor = undefined;
       this.#highlighter?.clear();
       this.#lastEditorRect = null;
       this.#lastOverflowLeftX = null;
-      if (this.#commands?.has(RestartSheetSelectionNavigationCommand))
-        this.#commands.run(RestartSheetSelectionNavigationCommand, undefined);
       this.#native?.textInput.refocus();
       return;
     }
@@ -358,19 +364,21 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     this.#embeddedContext = context;
     this.#editSession = this.#embeddedEditor!.createEditSession(context, model);
     this.#native?.textInput.startListener();
-    this.#subscribeEditHandlers();
-    this.#native?.keyboard.startListener();
     this.#blinker.start();
-    this.#native?.cursor.override('text');
+    this.#releaseEditCursor ??= this.#native?.cursor.claim({
+      key: 'sheet.cellEditor.editing',
+      priority: 200,
+      token: CursorToken.Text,
+    });
   }
   public destroyView(): void {
     this.#editSession?.dispose();
     this.#editSession = null;
     this.#blinker.stop();
-    this.#disposeEditKeyboardHandlers?.();
     this.#endDragSelection(true);
     for (const dispose of this.#disposers.splice(0).reverse()) dispose();
-    this.#native?.cursor.override(null);
+    this.#releaseEditCursor?.();
+    this.#releaseEditCursor = undefined;
     this.#core = null;
   }
   public bindCore(core: SheetCellEditorViewRuntime): void {
@@ -388,9 +396,8 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     this.handleDocumentInput({ kind: 'delete' });
   }
 
-  #subscribeEditHandlers(): void {
-    this.#disposeEditKeyboardHandlers?.();
-    const dispose = this.#native?.keyboard.subscribe({
+  #editHandlers(): ShortcutHandlers {
+    return {
       onDelete: this.#handleEditorDeleteKey.bind(this),
       onEnter: this.#handleEditorEnterKey.bind(this),
       onEscape: this.#handleEditorEscapeKey.bind(this),
@@ -404,9 +411,6 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
       onLineEnd: (shiftKey) => this.#handleEditorSuggestionBoundary('end', shiftKey),
       onPage: (direction, shiftKey) => this.#handleEditorSuggestionPage(direction, shiftKey),
       onSelectRow: () => this.handleDocumentInput({ kind: TextInputKind.Text, text: ' ' }),
-      onFillDown: () => {},
-      onFillRight: () => {},
-      onCopyFormulaAbove: () => {},
       onTab: this.navigateTab.bind(this),
       onSelectAll: this.#handleEditorSelectAllKey.bind(this),
       onSoftEnter: this.#handleEditorSoftEnterKey.bind(this),
@@ -417,12 +421,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
         this.handleDocumentInput({ kind: 'keyDown', key: 'x', ctrlKey: true, shiftKey: true }),
       onUndo: () => this.handleDocumentInput({ kind: 'keyDown', key: 'z', ctrlKey: true }),
       onRedo: () => this.handleDocumentInput({ kind: 'keyDown', key: 'z', ctrlKey: true, shiftKey: true }),
-    });
-    this.#disposeEditKeyboardHandlers = typeof dispose === 'function' ? dispose : null;
-  }
-
-  #isCellEditorCursorTarget(properties: CellProperties): boolean {
-    return properties.isEdit === true;
+    };
   }
 
   #getFormulaAssistAnchor(): FormulaInputAssistState['anchor'] {
@@ -644,18 +643,14 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
       }
       // Clicked outside editor: exit edit mode, then select new cell
       const { offsetX, offsetY } = event.origin;
-      const properties = event.target?.properties;
-      const target: CellProperties | null =
-        properties?.type === undefined ? null : { ...properties, type: properties.type };
       const point = { x: offsetX, y: offsetY };
-      const cursor = this.#native!.cursors.resolve(target, {
+      const hit = this.#native!.pointer.hit({
         core: searCore,
-        origin: event.origin,
-        view: this.#coordinates.viewToWorld(point, { x: 0, y: 0 }),
+        ...this.#coordinates.viewToWorld(point, { x: 0, y: 0 }),
         world: this.#coordinates.viewToWorld(point),
-        target,
+        target: event.target?.properties ?? null,
       });
-      const isResizeHandle = cursor === CursorToken.RowResize || cursor === CursorToken.ColumnResize;
+      const isResizeHandle = hit?.key === SheetPointerTarget.Resize;
       const selectionUpdate = isResizeHandle
         ? null
         : buildSelectionUpdate(searCore, event, SheetCellEditorPlugin.pluginKey);
@@ -669,8 +664,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
         CommitCellEditCommand,
         selectionUpdate ? { ...input, nextSelection: selectionUpdate } : input,
       );
-      if (!this.#isEditing) this.#commands!.run(RestartSheetSelectionNavigationCommand, undefined);
-      else {
+      if (this.#isEditing) {
         event.origin.preventDefault();
         this.#native?.textInput.refocus();
       }
@@ -755,7 +749,9 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     const core = this.#resolveCore();
     this.#isDragSelecting = true;
     this.#disposePointerCapture?.();
-    this.#disposePointerCapture = this.#native!.pointer.start({
+    this.#disposePointerCapture = this.#native!.drag.start({
+      owner: 'sheet.editorSelection',
+      onCancel: () => this.#runCellEditorCommand(core, EndCellEditorDragSelectionCommand, { disposeCapture: false }),
       onRelease: () => this.#runCellEditorCommand(core, EndCellEditorDragSelectionCommand, { disposeCapture: false }),
     });
   }
@@ -1068,7 +1064,9 @@ export interface SheetCellEditorViewServices {
   readonly commands: SheetCommandBus;
   readonly references?: FormulaReferencePickService | undefined;
   /** Cursor rules contributed by the cell editing presentation. */
-  readonly cursors?: CursorRegistry;
+  readonly cursor?: CursorPlugin<SheetPointerPosition>;
+  readonly focus?: FocusPlugin;
+  readonly pointer?: PointerPlugin<SheetPointerPosition>;
 }
 
 /** Native standalone Sheet input and event services. */
@@ -1078,8 +1076,12 @@ export interface SheetCellEditorViewOptions extends SheetCellEditorViewServices 
   /** Lets the selection presentation consume a fill gesture before cell editing. */
   readonly onFillHandleDoubleClick: (event: EventWithOffsetAndTarget<CellProperties>) => boolean;
   readonly textInput: TextInput;
-  readonly keyboard: KeyboardRouter;
-  readonly pointer: PointerCapture;
-  readonly cursors: CursorRegistry;
-  readonly cursor: CursorEngine;
+  readonly shortcuts: ShortcutPlugin;
+  readonly focus: FocusPlugin;
+  readonly pointer: PointerPlugin<SheetPointerPosition>;
+  readonly drag: DragPlugin;
+  readonly cursor: CursorPlugin<SheetPointerPosition>;
 }
+
+/** Focus domain for native Sheet cell editing. */
+export const SheetCellEditScope = Symbol('sheet.cellEdit');

@@ -1,3 +1,4 @@
+import { SheetCellEditScope } from '@searsuite/sear-render';
 import { NavigateSheetTabCommand, SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { registerSheetPluginCommands, registerSheetPluginQueries, registerSheetPluginObservations, SheetCommandEffectRegistry, type SheetCommandBus, type SheetCommandClient, type SheetPlugin } from '@searsuite/sear-assembly-commands';
@@ -32,13 +33,16 @@ import {
   SheetCellMergeRender,
   SheetGridView,
   SheetSelectionView,
+  ThemePlugin,
   type SheetGridRenderContext,
 } from '@searsuite/sear-render';
 import { CoordinateTransformer, RenderContext, type CoordinatePoint, type EventWithOffset } from '@searsuite/sear-render-context';
 import { CoordinateEngine } from '@searsuite/sear-render-coord';
-import { CursorEngine, CursorRegistry } from '@searsuite/sear-render-cursor';
+import { CursorPlugin, DragPlugin, PointerPlugin } from '@searsuite/sear-render-cursor';
+import { type SheetPointerPosition } from '@searsuite/sear-render';
+import { registerPresentationInfrastructure } from '../../PresentationInfrastructure';
 import { ViewExtensionRegistry, type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
-import { KeyboardRouter, PointerCapture } from '@searsuite/sear-render-input';
+import { ClipboardPlugin, FocusPlugin } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
   type RenderLayer,
@@ -85,8 +89,8 @@ export interface EmbeddedSheetHost {
   readonly platform: Platform;
   readonly requestInteractionRender: () => void;
   readonly requestContentRender: () => void;
-  readonly cursorEngine?: CursorEngine | undefined;
-  readonly pointerCapture?: PointerCapture | undefined;
+  readonly cursorPlugin?: CursorPlugin | undefined;
+  readonly dragPlugin?: DragPlugin | undefined;
   readonly plugins?: readonly EmbeddedSheetPluginContribution[] | undefined;
   readonly viewExtensions?: readonly EmbeddedSheetViewImplementation[] | undefined;
 }
@@ -194,6 +198,12 @@ function assembleEmbeddedSheetView(
       borderWidthInViewUnits: true,
     }),
   }));
+  const capture = new EmbeddedSheetPointerCapture(host.dragPlugin);
+  const cursorScope = new ScopedCursorEngine(host.cursorPlugin, 100);
+  const sealPresentation = registerPresentationInfrastructure(container, lifecycle, host.renderContext.getRenderTarget(), {
+    adapters: {},
+    embedded: { cursor: cursorScope, capture },
+  });
   registerSheetGridViews(container);
   const grid = container.resolve<SheetGridView>(SheetGridView.symbol);
   const merges = container.resolve<SheetCellMergeRender>(SheetCellMergeRender.symbol);
@@ -256,25 +266,16 @@ function assembleEmbeddedSheetView(
   };
   const selectionView = new SheetSelectionView(
     container.resolve(SheetSelectionPlugin.symbol), container.resolve(SheetCellMergePlugin.symbol),
-    undefined, undefined, undefined, undefined, undefined, undefined, undefined, commands, queries,
+    undefined, undefined, undefined, undefined, container.resolve(DragPlugin.symbol), undefined, undefined, commands, queries,
+    container.resolve(ThemePlugin.symbol),
   );
   container.registerInstance(SheetSelectionView.symbol, selectionView);
   lifecycle.add(() => selectionView.destroyView());
   selectionView.registerCommands(commands);
   selectionView.registerEffects(container.resolve(SheetCommandEffectRegistry.symbol));
   selectionView.initializeView(editorRuntime);
-  for (const { key, config } of selectionView.registerConfig()) configEngine.registerConfig(key, config);
-  const cursors = new CursorRegistry(host.platform);
-  container.registerInstance(CursorRegistry.symbol, cursors);
-  const capture = new EmbeddedSheetPointerCapture(host.pointerCapture);
-  container.registerInstance(PointerCapture.symbol, capture);
-  lifecycle.add(() => capture.stop());
-  const cursor = new ScopedCursorEngine(host.cursorEngine);
-  container.registerInstance(CursorEngine.symbol, cursor);
-  lifecycle.add(() => cursor.unmount());
   container.registerInstance(CoordinateTransformer.symbol, coordinates);
   container.registerInstance(ScrollManager.symbol, editorViewport);
-  container.registerInstance(KeyboardRouter.symbol, undefined);
   container.register(CoordinateEngine.symbol, CoordinateEngine, Scope.Singleton);
   const views = new ViewExtensionRegistry<SheetPresentationContext, CellProperties>();
   container.registerInstance(ViewExtensionRegistry.symbol, views);
@@ -296,7 +297,9 @@ function assembleEmbeddedSheetView(
     coordinates,
     embeddedEditor: container.resolve<SheetEmbeddedEditor>(SheetEmbeddedEditor.symbol),
     textShaper: host.textShaper,
-    cursors,
+    cursor: container.resolve<CursorPlugin<SheetPointerPosition>>(CursorPlugin.symbol),
+    pointer: container.resolve<PointerPlugin<SheetPointerPosition>>(PointerPlugin.symbol),
+    focus: container.resolve<FocusPlugin>(FocusPlugin.symbol),
     commands,
   });
   container.registerInstance(SheetCellEditorView.symbol, editingView);
@@ -365,7 +368,11 @@ function assembleEmbeddedSheetView(
   let clipboardActive = true;
   lifecycle.add(() => { clipboardActive = false; });
   const clipboardActions = createSheetClipboardActions(commands, queries, editing.input, () => clipboardActive);
-  const clipboard = createSheetTextClipboardHandlers(clipboardActions, host.platform, host.requestInteractionRender);
+  const native = createSheetTextClipboardHandlers(clipboardActions, host.platform, host.requestInteractionRender);
+  const clipboardPlugin = container.resolve<ClipboardPlugin>(ClipboardPlugin.symbol);
+  lifecycle.add(clipboardPlugin.register({ key: 'sheet.grid', priority: 10, handlers: native }));
+  lifecycle.add(clipboardPlugin.register({ key: 'sheet.edit', scope: SheetCellEditScope, priority: 100, handlers: native }));
+  const clipboard = clipboardPlugin.input;
   const cutSession = container.resolve<SheetClipboardCutSession>(SheetClipboardCutSession.symbol);
 
   cellEditor.initialize({
@@ -384,7 +391,7 @@ function assembleEmbeddedSheetView(
   views.forEach((view) => view.initializeView?.(editorRuntime));
   const assertWrite = business.seal();
   sealSheetContributionWrites(views, assertWrite);
-  sealSheetContributionWrites(cursors, assertWrite);
+  sealPresentation(assertWrite);
   sealCellExtensionWrites(visuals, assertWrite);
   sealSheetViewWrites(views, assertWrite);
   selectionView.enforceRuntimeWriteBoundary(assertWrite);
@@ -455,7 +462,7 @@ function assembleEmbeddedSheetView(
     try {
       views.dispatchInput('mouseLeave', editorRuntime, event);
     } finally {
-      cursor.deactivate();
+      cursorScope.deactivate();
     }
   }
   lifecycle.add(leavePointer);
@@ -570,7 +577,7 @@ function assembleEmbeddedSheetView(
       const entered = !lastPointer;
       lastPointer = event;
       if (entered) {
-        cursor.activate();
+        cursorScope.activate();
         if (!views.dispatchInput('mouseEnter', editorRuntime, event)) return false;
       }
       return views.dispatchInput(name, editorRuntime, event);

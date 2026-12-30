@@ -23,7 +23,7 @@ import {
 import { TRANSACTION_ORIGIN_META_KEY, type Transaction, TransactionOrigin } from '@searsuite/sear-domain-transaction';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
-import { KeyboardRouter, type KeyboardRouterHandlers } from '@searsuite/sear-render-input';
+import { HeadlessKeyboardRouter, FocusPlugin, ShortcutPlugin } from '@searsuite/sear-render-input';
 
 import {
   NoopSheetExternalHistory,
@@ -35,14 +35,7 @@ import {
   type SheetHistorySessionState,
 } from '../src';
 
-class TestKeyboardRouter extends KeyboardRouter {
-  public handlers: KeyboardRouterHandlers = {};
-  public startListener(): void {}
-  public stopListener(): void {}
-  public subscribe(handlers: KeyboardRouterHandlers): void {
-    this.handlers = { ...this.handlers, ...handlers };
-  }
-}
+class TestKeyboardRouter extends HeadlessKeyboardRouter {}
 
 class MatrixOwnerPlugin extends Plugin<null> {
   public readonly warnOnDuplicateDepth = false;
@@ -115,7 +108,9 @@ function createHarness(options: { withAdapter?: boolean } = {}): HistoryHarness 
   history.registerCommands(commands);
   history.registerObservations(observations);
   history.start();
-  new SheetHistoryKeyboardView(keyboard, commands).initializeView();
+  const shortcuts = new ShortcutPlugin(new FocusPlugin(), keyboard);
+  shortcuts.initialize();
+  new SheetHistoryKeyboardView(shortcuts, commands).initializeView();
   return {
     commands,
     observations,
@@ -437,13 +432,13 @@ describe('SheetHistoryPlugin', () => {
     expect(second.history.getStatus().canUndo).toBe(false);
     first.setEditing(true);
     expect(first.history.getStatus().canUndo).toBe(false);
-    first.keyboard.handlers.onUndo?.();
+    first.keyboard.dispatch({ key: 'z', ctrlKey: true });
     expect(first.history.getStatus()).toEqual({ canUndo: false, canRedo: false });
     first.setEditing(false);
     expect(first.history.getStatus().canUndo).toBe(true);
-    first.keyboard.handlers.onUndo?.();
+    first.keyboard.dispatch({ key: 'z', ctrlKey: true });
     expect(first.history.getStatus()).toEqual({ canUndo: false, canRedo: true });
-    first.keyboard.handlers.onRedo?.();
+    first.keyboard.dispatch({ key: 'y', ctrlKey: true });
     expect(first.history.getStatus()).toEqual({ canUndo: true, canRedo: false });
   });
 

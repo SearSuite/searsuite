@@ -38,13 +38,8 @@ import {
 import { isResizeColOperation, isResizeRowOperation } from '@searsuite/sear-domain-ot';
 
 import { CoordinateEngine } from '@searsuite/sear-render-coord';
-import {
-  CursorEngine,
-  CursorRegistry,
-  CursorToken,
-  type CursorPosition,
-  type PositionCursorRule,
-} from '@searsuite/sear-render-cursor';
+import { CursorPlugin, CursorToken, PointerPlugin, DragPlugin, registerPointerTarget } from '@searsuite/sear-render-cursor';
+import { type SheetPointerPosition, SheetPointerTarget } from '../grid/SheetGridPointerView';
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 
 import { createFontDescriptor, TextShaper } from '@searsuite/sear-render-metrics';
@@ -58,7 +53,7 @@ import {
 } from './SheetResizeCommands';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { Transaction } from '@searsuite/sear-domain-transaction';
-import { KeyboardRouter, PointerCapture, type PointerCapturePoint } from '@searsuite/sear-render-input';
+import { ShortcutPlugin, type PointerCapturePoint } from '@searsuite/sear-render-input';
 import { TriangleNode } from './TriangleNode';
 
 interface CellDisplayTextReader {
@@ -92,12 +87,6 @@ function readSheetDataAxisCount(sheetData: SheetMatrix, axis: 0 | 1): number {
 
 const cellDisplayTextRegistrySymbol = Symbol.for('CellDisplayTextRegistry');
 
-const ResizeCursorRuleKey = {
-  HiddenMarker: Symbol('SheetResizePlugin.hidden-marker'),
-  RowHandle: Symbol('SheetResizePlugin.row-handle'),
-  ColumnHandle: Symbol('SheetResizePlugin.column-handle'),
-} as const;
-
 interface ResizeDragState {
   isDragging: boolean;
   dragTarget: DragTarget | null;
@@ -111,20 +100,20 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
   public static readonly symbol = Symbol.for('SheetResizeView');
   readonly #stateOwner: SheetResizePlugin;
   readonly #coordEngine: CoordinateEngine;
-  readonly #cursorEngine: CursorEngine;
+  readonly #pointer: PointerPlugin<SheetPointerPosition>;
   readonly #textShaper: TextShaper;
   readonly #displayTextRegistry: CellDisplayTextReader;
-  readonly #pointerCapture: PointerCapture;
+  readonly #drag: DragPlugin;
   readonly #commands: SheetCommandBus | undefined;
   readonly #platform: Platform | undefined;
   readonly #selectionOwner: SheetSelectionPlugin | undefined;
   readonly #embeddedEditor: SheetEmbeddedEditor | undefined;
-  readonly #keyboardRouter: KeyboardRouter | undefined;
+  readonly #shortcuts: ShortcutPlugin | undefined;
   /** @inheritdoc */
   public depth: number = 100;
 
   readonly #MARKER_STROKE = 'rgba(56, 110, 246, 0.9)';
-  readonly #unregisterCursorPositionRules: (() => void)[];
+  readonly #unregisterCursor: () => void;
   #disposeKeyboard: (() => void) | undefined;
   #shouldConsumeNextDoubleClick = false;
   #commandCore: SheetPresentationContext | null = null;
@@ -143,40 +132,56 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     @Inject(SheetResizePlugin.symbol) stateOwner: SheetResizePlugin,
     @Inject(CoordinateEngine.symbol)
     coordEngine: CoordinateEngine,
-    @Inject(CursorEngine.symbol)
-    cursorEngine: CursorEngine,
+    @Inject(CursorPlugin.symbol) cursor: CursorPlugin<SheetPointerPosition>,
     @Inject(TextShaper.symbol)
     textShaper: TextShaper,
     @Inject(cellDisplayTextRegistrySymbol)
     displayTextRegistry: CellDisplayTextReader,
-    @Inject(PointerCapture.symbol)
-    pointerCapture: PointerCapture,
+    @Inject(DragPlugin.symbol) drag: DragPlugin,
+    @Inject(PointerPlugin.symbol) pointer: PointerPlugin<SheetPointerPosition>,
     @Inject(SheetCommandBus.symbol)
     commands?: SheetCommandBus,
     @Inject(Platform.symbol)
     platform?: Platform,
-    @Inject(CursorRegistry.symbol)
-    cursorRegistry?: CursorRegistry,
     @Inject(SheetSelectionPlugin.symbol)
     selectionOwner?: SheetSelectionPlugin,
     @Inject(SheetEmbeddedEditor.symbol)
     embeddedEditor?: SheetEmbeddedEditor,
-    @Inject(KeyboardRouter.symbol)
-    keyboardRouter?: KeyboardRouter,
+    @Inject(ShortcutPlugin.symbol)
+    shortcuts?: ShortcutPlugin,
   ) {
     super(new PluginKey('SheetResizeView'));
     this.#stateOwner = stateOwner;
     this.#coordEngine = coordEngine;
-    this.#cursorEngine = cursorEngine;
+    this.#pointer = pointer;
     this.#textShaper = textShaper;
     this.#displayTextRegistry = displayTextRegistry;
-    this.#pointerCapture = pointerCapture;
+    this.#drag = drag;
     this.#commands = commands;
     this.#platform = platform;
     this.#selectionOwner = selectionOwner;
     this.#embeddedEditor = embeddedEditor;
-    this.#keyboardRouter = keyboardRouter;
-    this.#unregisterCursorPositionRules = this.#registerCursorPositionRules(cursorRegistry);
+    this.#shortcuts = shortcuts;
+    const project = (p: SheetPointerPosition): ResizePointer => ({
+      world: p.world, view: p, region: p.target?.region,
+    });
+    const unhide = registerPointerTarget(pointer, cursor, {
+      key: SheetPointerTarget.Unhide,
+      priority: 101,
+      hit: (p) => p.core && p.world
+        ? detectHiddenMarkerClick(p.core, project(p), this.#stateOwner.getState().dimensions) ?? undefined
+        : undefined,
+      token: CursorToken.Pointer,
+    });
+    const resize = registerPointerTarget(pointer, cursor, {
+      key: SheetPointerTarget.Resize,
+      priority: 100,
+      hit: (p) => p.core && p.world
+        ? detectResizeHandle(p.core, project(p), this.#stateOwner.getState().dimensions) ?? undefined
+        : undefined,
+      token: (handle) => handle.type === ResizeAxis.Row ? CursorToken.RowResize : CursorToken.ColumnResize,
+    });
+    this.#unregisterCursor = () => { resize(); unhide(); };
   }
 
   /** Registers the commands. */
@@ -186,7 +191,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     }
     this.#registeredCommandBus = commands;
     registerSheetResizeDragCommands(commands, this);
-    const dispose = this.#keyboardRouter?.subscribe({
+    const dispose = this.#shortcuts?.bind('sheet.resize', 30, {
       onHideRows: () => this.#hideSelectedAxis('row'),
       onHideColumns: () => this.#hideSelectedAxis('column'),
     });
@@ -198,8 +203,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
     this.#disposeKeyboard?.();
-    for (const unregister of this.#unregisterCursorPositionRules.splice(0).reverse()) unregister();
-    if (this.#dragState.isDragging) this.#cursorEngine.override(null);
+    this.#unregisterCursor();
   }
 
   #hideSelectedAxis(axis: 'row' | 'column'): void {
@@ -225,6 +229,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
       dragStartWorld: { x: input.world.x, y: input.world.y },
       currentWorld: { x: input.world.x, y: input.world.y },
     };
+    this.#startResizePointerCapture(this.#commandCore);
   }
 
   /** Applies a command-owned resize drag move to local interaction state. */
@@ -237,6 +242,8 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
   /** Clears command-owned resize drag state. */
   public endResizeDrag(): void {
     this.#assertDragCommand();
+    this.#disposePointerCapture?.();
+    this.#disposePointerCapture = null;
     this.#dragState = {
       isDragging: false,
       dragTarget: null,
@@ -283,10 +290,6 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
       this.#runCommand(searCore, UpdateSheetResizeDragCommand, { world: { x: world.x, y: world.y } });
       return false;
     }
-
-    // Cursor presentation is resolved by SheetCursorView from the position
-    // rules registered in this constructor. Keeping this plugin out of the
-    // normal apply path makes cursor precedence independent of plugin order.
   }
 
   /** @inheritdoc */
@@ -294,23 +297,20 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     const pointer = getResizePointer(this.#coordEngine, _event);
     const { world } = pointer;
 
-    const unhideIndex = detectHiddenMarkerClick(searCore, pointer, this.#stateOwner.getState().dimensions);
-    if (unhideIndex !== null) {
+    const hit = this.#pointer.hit({ ...pointer.view, world, core: searCore, target: _event.target?.properties ?? null });
+    if (hit?.key === SheetPointerTarget.Unhide) {
+      const unhideIndex = hit.value as NonNullable<ReturnType<typeof detectHiddenMarkerClick>>;
       this.#dispatchUnhide(searCore, unhideIndex.type, unhideIndex.index);
       return false;
     }
 
-    const handle = detectResizeHandle(searCore, pointer, this.#stateOwner.getState().dimensions);
-
-    if (handle) {
+    if (hit?.key === SheetPointerTarget.Resize) {
+      const handle = hit.value as NonNullable<ReturnType<typeof detectResizeHandle>>;
       if ((_event.clickCount ?? 0) >= 2) {
         this.#dispatchAutoFit(searCore, handle);
         this.#shouldConsumeNextDoubleClick = true;
         return false;
       }
-
-      const cursor: CursorToken = handle.type === ResizeAxis.Row ? CursorToken.RowResize : CursorToken.ColumnResize;
-      this.#cursorEngine.override(cursor);
 
       const selectedIndices = getSelectedIndices(
         searCore,
@@ -339,7 +339,6 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
         initialSizes: Array.from(initialSizes, ([index, size]) => ({ index, size })),
         world: { x: world.x, y: world.y },
       });
-      this.#startResizePointerCapture(searCore);
       return false;
     }
   }
@@ -394,11 +393,23 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     this.#runCommand(searCore, type === ResizeAxis.Row ? UnhideSheetRowsCommand : UnhideSheetColumnsCommand, { index });
   }
 
-  #startResizePointerCapture(searCore: SheetPresentationContext): void {
+  #startResizePointerCapture(searCore: SheetPresentationContext | null): void {
     this.#disposePointerCapture?.();
-    this.#disposePointerCapture = this.#pointerCapture.start({
-      onMove: (capturedEvent) => this.#updateCapturedResizeDrag(searCore, capturedEvent),
-      onRelease: (capturedEvent) => this.#finishResizeDrag(searCore, this.#getCapturedWorld(capturedEvent)),
+    this.#disposePointerCapture = this.#drag.start({
+      owner: this.key.key,
+      cursor: {
+        priority: 300,
+        token: this.#dragState.dragTarget?.type === ResizeAxis.Row ? CursorToken.RowResize : CursorToken.ColumnResize,
+      },
+      capture: !!searCore,
+      onCancel: () => {
+        if (searCore) this.#finishResizeDrag(searCore, null);
+        else this.#registeredCommandBus?.run(EndSheetResizeDragCommand, undefined);
+      },
+      onMove: (capturedEvent) => { if (searCore) this.#updateCapturedResizeDrag(searCore, capturedEvent); },
+      onRelease: (capturedEvent) => {
+        if (searCore) this.#finishResizeDrag(searCore, this.#getCapturedWorld(capturedEvent));
+      },
     });
   }
 
@@ -420,83 +431,13 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     this.#disposePointerCapture?.();
     this.#disposePointerCapture = null;
 
-    if (state.isDragging && state.dragTarget && state.dragStartWorld && currentWorld) {
-      this.#dispatchResize(searCore, state.dragTarget, state.dragStartWorld, currentWorld);
-      this.#cursorEngine.override(null);
+    try {
+      if (state.isDragging && state.dragTarget && state.dragStartWorld && currentWorld) {
+        this.#dispatchResize(searCore, state.dragTarget, state.dragStartWorld, currentWorld);
+      }
+    } finally {
+      this.#runCommand(searCore, EndSheetResizeDragCommand, void 0);
     }
-
-    this.#runCommand(searCore, EndSheetResizeDragCommand, void 0);
-  }
-
-  /** Converts a registry pointer context into the mixed-coordinate resize pointer representation. */
-  #toResizePointer(position: {
-    world: { x: number; y: number };
-    view: { x: number; y: number };
-    target: CellProperties | null;
-  }): ResizePointer {
-    return {
-      world: position.world,
-      view: position.view,
-      region: position.target?.region,
-    };
-  }
-
-  /** Registers all resize-owned position rules through the central cursor registry. */
-  #registerCursorPositionRules(cursorRegistry?: CursorRegistry): (() => void)[] {
-    if (!cursorRegistry) return [];
-    return [
-      cursorRegistry.registerPosition({
-        key: ResizeCursorRuleKey.HiddenMarker,
-        layer: 102,
-        cursor: CursorToken.Pointer,
-        test: this.#isHiddenMarkerCursorTarget.bind(this),
-      }),
-      this.#registerResizeHandleCursorRule(
-        cursorRegistry,
-        ResizeCursorRuleKey.RowHandle,
-        ResizeAxis.Row,
-        CursorToken.RowResize,
-      ),
-      this.#registerResizeHandleCursorRule(
-        cursorRegistry,
-        ResizeCursorRuleKey.ColumnHandle,
-        ResizeAxis.Column,
-        CursorToken.ColumnResize,
-      ),
-    ];
-  }
-
-  /** Registers one axis-specific resize-handle rule using shared coordinate matching. */
-  #registerResizeHandleCursorRule(
-    cursorRegistry: CursorRegistry,
-    key: PositionCursorRule['key'],
-    axis: ResizeAxis,
-    cursor: CursorToken,
-  ): () => void {
-    const resizePlugin = this;
-    return cursorRegistry.registerPosition({
-      key,
-      layer: 101,
-      cursor,
-      test: function isResizeHandleCursorTarget(position): boolean {
-        return resizePlugin.#getResizeHandleAtPosition(position)?.type === axis;
-      },
-    });
-  }
-
-  #isHiddenMarkerCursorTarget(position: CursorPosition): boolean {
-    return (
-      detectHiddenMarkerClick(
-        position.core,
-        this.#toResizePointer(position),
-        this.#stateOwner.getState().dimensions,
-      ) !== null
-    );
-  }
-
-  /** Resolves a resize handle from the cursor registry's shared pointer context. */
-  #getResizeHandleAtPosition(position: CursorPosition): DragTarget | null {
-    return detectResizeHandle(position.core, this.#toResizePointer(position), this.#stateOwner.getState().dimensions);
   }
 
   #dispatchAutoFit(searCore: SheetPresentationContext, handle: DragTarget): void {

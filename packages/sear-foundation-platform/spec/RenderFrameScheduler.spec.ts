@@ -1,15 +1,12 @@
-import { type PlatformFrameRequestCallback } from '@searsuite/sear-foundation-platform';
-import { NodePlatform } from '@searsuite/sear-node-adapters';
-import { RenderFrameScheduler } from '../src';
+import { type Platform, type PlatformFrameRequestCallback, RenderFrameScheduler } from '../src';
 
 function fixture() {
-  const platform = new NodePlatform();
   const callbacks: PlatformFrameRequestCallback[] = [];
-  jest.spyOn(platform, 'requestAnimationFrame').mockImplementation((callback) => {
-    callbacks.push(callback);
-    return callbacks.length;
-  });
-  jest.spyOn(platform, 'cancelAnimationFrame').mockImplementation(() => {});
+  const platform = {
+    requestAnimationFrame: (callback: PlatformFrameRequestCallback) => callbacks.push(callback),
+    cancelAnimationFrame: jest.fn(),
+    warn: jest.fn(),
+  } as unknown as Platform;
   const render = jest.fn();
   return { platform, callbacks, render, scheduler: new RenderFrameScheduler(platform, render) };
 }

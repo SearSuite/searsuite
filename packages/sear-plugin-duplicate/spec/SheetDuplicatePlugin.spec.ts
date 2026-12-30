@@ -13,7 +13,9 @@ import { CellClipboardCodecRegistry, CellType } from '@searsuite/sear-domain-cel
 import { SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
 import { extractRichText } from '@searsuite/sear-domain-cell-types';
 import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
-import { HighlightDuplicateRowsCommand } from '../src';
+import { SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
+import { createUpdateCellOTOperation } from '@searsuite/sear-domain-ot';
+import { DeleteDuplicateRowsCommand, HighlightDuplicateRowsCommand } from '../src';
 
 function createDataSource(
   sheetData: SheetMatrix,
@@ -46,6 +48,7 @@ describe('SheetDuplicatePlugin commands', () => {
       { duplicates },
       new SheetDataPlugin({ sheetData: matrix }),
       new CellClipboardCodecRegistry(),
+      new SheetStructureMoveRegistry(),
       (_row, column, cell) => String(cell?.value ?? (column === 1 ? 2 : '')),
     );
     const commands = new SheetCommandBus();
@@ -77,7 +80,7 @@ describe('SheetDuplicatePlugin commands', () => {
     duplicates.addItem(1, 1, '#ffe8e6');
     owner.getState().sheetData.addItem(0, 0, { type: CellType.String, value: 'same' });
     owner.getState().sheetData.addItem(1, 1, { type: CellType.String, value: 'same' });
-    const plugin = new SheetDuplicatePlugin({ duplicates }, owner, new CellClipboardCodecRegistry());
+    const plugin = new SheetDuplicatePlugin({ duplicates }, owner, new CellClipboardCodecRegistry(), new SheetStructureMoveRegistry());
     const registry = new SheetCellStyleRegistry();
     plugin.registerCellStyles(registry);
     registry.register({ id: 'base-fill', properties: ['fill'], read: () => ({ fill: '#ffcc00' }) });
@@ -95,7 +98,7 @@ describe('SheetDuplicatePlugin commands', () => {
     const owner = new SheetDataPlugin({ sheetData });
     const duplicates = new DuplicateMatrix(void 0, [4, 1]);
     for (let row = 0; row < 4; row += 1) duplicates.addItem(row, 0, '#ffe8e6');
-    const plugin = new SheetDuplicatePlugin({ duplicates }, owner, new CellClipboardCodecRegistry());
+    const plugin = new SheetDuplicatePlugin({ duplicates }, owner, new CellClipboardCodecRegistry(), new SheetStructureMoveRegistry());
     const registry = new SheetCellStyleRegistry();
     plugin.registerCellStyles(registry);
     expect(registry.read(0, 0)).toEqual({ fill: '#ffe8e6' });
@@ -119,6 +122,7 @@ describe('SheetDuplicatePlugin commands', () => {
       { duplicates: new DuplicateMatrix(void 0, [2, 1]) },
       owner,
       new CellClipboardCodecRegistry(),
+      new SheetStructureMoveRegistry(),
     );
     const commands = new SheetCommandBus();
     commands.bind({ executePipeline: () => {}, applyEffect: () => {} });
@@ -252,6 +256,45 @@ describe('SheetDuplicatePlugin commands', () => {
     expect(operations[0].p).toEqual([0, 0]);
     expect(operations[0].uc.value).toBeNull();
     expect(operations[0].uc.prev).toBe('#ffe8e6');
+  });
+
+  it('plans non-contiguous row deletions once and validates them before committing any operation', () => {
+    const data = new SheetMatrix(undefined, [6, 2]);
+    for (const [row, value] of ['a', 'b', 'a', 'c', 'b', 'd'].entries())
+      data.addItem(row, 0, { type: CellType.String, value });
+    const structure = new SheetStructureMoveRegistry();
+    const validate = jest.fn();
+    const rewrite = createUpdateCellOTOperation([3, 1], { type: CellType.Number, value: 10 }, null);
+    structure.register({
+      id: 'test.rows',
+      validate,
+      transformOperations: ({ operations }) => [...operations, rewrite],
+    });
+    const plugin = new SheetDuplicatePlugin(
+      { duplicates: new DuplicateMatrix(undefined, [6, 2]) },
+      new SheetDataPlugin({ sheetData: data }),
+      new CellClipboardCodecRegistry(),
+      structure,
+    );
+    const commands = new SheetCommandBus();
+    const executePipeline = jest.fn();
+    commands.bind({ executePipeline, applyEffect: () => {} });
+    plugin.registerCommands(commands);
+    const run = () => commands.run(DeleteDuplicateRowsCommand, { anchor: [0, 0], focus: [5, 0] });
+    const block = structure.register({ id: 'test.block', validate: () => { throw Error('blocked'); } });
+    expect(run).toThrow('blocked');
+    expect(executePipeline).not.toHaveBeenCalled();
+    block();
+    validate.mockClear();
+    const result = run();
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(validate).toHaveBeenCalledWith({
+      target: SheetDataPlugin.pluginKey,
+      operations: [expect.objectContaining({ p: [4] }), expect.objectContaining({ p: [2] })],
+    });
+    expect(result.execution.operationCount).toBe(3);
+    expect(executePipeline).toHaveBeenCalledTimes(1);
+    expect(executePipeline.mock.calls[0][0].steps[0].transaction.operations.at(-1)).toEqual(rewrite);
   });
 
   it('creates row-delete operations for duplicate rows using the requested keep mode', () => {

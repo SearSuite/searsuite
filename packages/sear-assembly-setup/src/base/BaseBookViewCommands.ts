@@ -6,7 +6,7 @@ import type { RenderViewportSize, CoordinatePoint } from '@searsuite/sear-render
 export interface BaseBookViewport extends RenderViewportSize {
   /** Pane width after clamping to the available surface. */
   readonly navigationWidth: number;
-  /** Logical distance scrolled below the fixed navigation header. */
+  /** Logical scroll offset from the top of the navigation list. */
   readonly scrollTop: number;
 }
 /** Updates the logical bounds and raster scale of this mount. */

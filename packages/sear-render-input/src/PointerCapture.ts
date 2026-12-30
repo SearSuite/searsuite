@@ -25,6 +25,11 @@ export abstract class PointerCapture {
   /** DI token for resolving the pointer capture adapter. */
   public static readonly symbol: symbol = Symbol.for('PointerCapture');
 
+  /** Whether this adapter delivers movement and release events outside the render root. */
+  public get supportsCapture(): boolean {
+    return true;
+  }
+
   /** Starts one capture session and returns a disposer for that session. */
   abstract start(handlers: PointerCaptureHandlers): () => void;
 

@@ -5,6 +5,8 @@
  */
 
 export { ScrollManager } from './ScrollManager';
+export { ScrollGestureAdapter } from './ScrollGestureAdapter';
+export { ScrollPlugin, ScrollUnit, scrollUnitSize, type ScrollIntent, type ScrollRegion } from './ScrollPlugin';
 export { RubberBandConfigError } from './RubberBandConfigError';
 export {
   RubberBandController,

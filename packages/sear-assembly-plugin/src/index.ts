@@ -281,3 +281,5 @@ export { lockCommittedPluginState } from './lockCommittedPluginState';
 
 export { clonePluginStateForStaging } from './clonePluginStateForStaging';
 export { snapshotPluginPublication, type PluginPublicationSnapshot } from './PluginPublicationSnapshot';
+export { PresentationPlugin, type PresentationPluginOptions, installPresentationPlugin, installPresentationPlugins } from './PresentationPlugin';
+export { PresentationContributions, type PresentationContribution } from './PresentationContributions';

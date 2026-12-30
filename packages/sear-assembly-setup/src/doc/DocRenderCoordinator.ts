@@ -1,7 +1,6 @@
 import { type ViewExtension } from '@searsuite/sear-render-event-engine';
 import {
   SearCoreDoc,
-  RenderFrameScheduler,
   type DocRenderLayoutState,
   type DocRenderOperation,
   type DocRenderRequest,
@@ -12,10 +11,11 @@ import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-comman
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { Platform } from '@searsuite/sear-foundation-platform';
+import { Platform, RenderFrameScheduler } from '@searsuite/sear-foundation-platform';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
+import { PointerPlugin } from '@searsuite/sear-render-cursor';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { TextInput } from '@searsuite/sear-render-input';
 import { SceneGraph, type RichTextRenderNodeProperties } from '@searsuite/sear-render-node';
@@ -63,6 +63,7 @@ export class DocRenderCoordinator {
   readonly #commands: DocCommandBus;
   readonly #incrementalRenderPolicy: IncrementalRenderPolicy;
   readonly #coordinates: CoordinateTransformer;
+  readonly #pointer: PointerPlugin;
   readonly #inputBindings: DocInputBindingRegistry;
   readonly #queries: DocQueryRegistry;
 
@@ -148,6 +149,8 @@ export class DocRenderCoordinator {
     incrementalRenderPolicy: IncrementalRenderPolicy,
     @Inject(CoordinateTransformer.symbol)
     coordinates: CoordinateTransformer,
+    @Inject(PointerPlugin.symbol)
+    pointer: PointerPlugin,
     @Inject(DocInputBindingRegistry.symbol)
     inputBindings: DocInputBindingRegistry,
     @Inject(DocQueryRegistry.symbol)
@@ -168,6 +171,7 @@ export class DocRenderCoordinator {
     this.#commands = commands;
     this.#incrementalRenderPolicy = incrementalRenderPolicy;
     this.#coordinates = coordinates;
+    this.#pointer = pointer;
     this.#inputBindings = inputBindings;
     this.#queries = queries;
     this.#frames = new RenderFrameScheduler(platform, () => {
@@ -224,6 +228,7 @@ export class DocRenderCoordinator {
     this.#paintPending = false;
     this.#contentPrepared = false;
     this.#recordPaintedFrame = undefined;
+    this.#pointer.refresh();
     this.#renderEngine.render(this.#sceneGraph);
     recordPaintedFrame?.();
     this.#searCoreDoc.eventEngine?.renderHitOnNextFrame(this.#sceneGraph);

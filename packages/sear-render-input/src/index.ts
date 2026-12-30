@@ -12,7 +12,11 @@ export { type TextInputHandlers } from './TextInputEvent';
 
 export { HeadlessTextInput } from './headless/HeadlessTextInput';
 
-export { KeyboardRouter, type KeyboardRouterHandlers } from './KeyboardRouter';
+export { KeyboardRouter, type ShortcutEvent, type ShortcutReceiver } from './KeyboardRouter';
+export { FocusPlugin, EditorShortcutScope, type FocusContribution, type InputScope } from './FocusPlugin';
+export { ShortcutPlugin, type ShortcutContribution } from './ShortcutPlugin';
+export { createShortcutHandler, type ShortcutHandlers } from './ShortcutBindings';
+export { ClipboardPlugin, type ClipboardContribution } from './ClipboardPlugin';
 export { HeadlessKeyboardRouter } from './headless/HeadlessKeyboardRouter';
 
 export { PointerCapture, type PointerCaptureHandlers, type PointerCapturePoint } from './PointerCapture';

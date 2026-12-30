@@ -153,7 +153,9 @@ const second = createEmptySheetDocumentState(1000, 26);
 second.sheetData.addItem(0, 0, { type: "string", value: "Second Sheet" });
 second.sheetData.addItem(1, 0, { type: "formula", formula: "=Sheet1!A2*3" });
 
+const bottomBar = new WebBottomBar(new WebPlatform());
 const workbook = createWorkbookEditor({
+  presentationPlugins: [bottomBar.createShortcutPlugin()],
   plugins: [WorkbookFormulaPlugin],
   documentState: createWorkbookDocumentState({
     id: "my-workbook",
@@ -186,7 +188,6 @@ const unsubscribe = workbook.observations.subscribe(
   mountSheetChrome
 );
 
-const bottomBar = new WebBottomBar(new WebPlatform());
 bottomBar.mount(bottomBarElement, {
   workbook: {
     editor: workbook,

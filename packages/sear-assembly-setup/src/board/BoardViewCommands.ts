@@ -15,10 +15,26 @@ export const ZoomBoardCameraCommand = defineCommand<
 export const ResizeBoardViewportCommand = defineCommand<'board', BoardViewport, void>('board.viewport.resize');
 export const RenderBoardCommand = defineCommand<'board', void, void>('board.render');
 export const ReadBoardCameraQuery = defineQuery<void, BoardCameraState>('board.camera.read');
+/** Localized accessibility labels for the zoom controls of this presentation. */
+export const ReadBoardZoomLabelsQuery = defineQuery<void, {
+  readonly zoomIn: string;
+  readonly zoomOut: string;
+}>('board.camera.readZoomLabels');
 export const BoardCameraObservation = defineStateObservation<BoardCameraState>('board.camera');
+
+/** The browser uses this state to release capture when panning ends without a pointerup. */
+export interface BoardPanGestureState {
+  readonly ready: boolean;
+  readonly pointerId?: number;
+}
+export const BoardPanGestureObservation = defineStateObservation<BoardPanGestureState>('board.camera.panGesture');
 
 /** Camera pan gesture lifecycle. */
 export enum BoardPanGesturePhase {
+  /** Enables panning while the pan modifier is held. */
+  Ready = 'ready',
+  /** Leaves pan mode after the modifier is released. */
+  Idle = 'idle',
   /** Captures the starting pointer without moving the camera. */
   Begin = 'begin',
   /** Pans by the difference from the previous pointer position. */
@@ -30,6 +46,7 @@ export enum BoardPanGesturePhase {
 }
 /** Pointer input for a captured camera pan. */
 export type BoardPanGestureInput =
+  | { readonly phase: BoardPanGesturePhase.Ready | BoardPanGesturePhase.Idle }
   | { readonly phase: BoardPanGesturePhase.Begin | BoardPanGesturePhase.Update; readonly pointerId: number; readonly point: CoordinatePoint }
   | { readonly phase: BoardPanGesturePhase.End | BoardPanGesturePhase.Cancel; readonly pointerId: number };
 /** Captures a pan anchor and translates subsequent pointer positions into camera pan commands. */

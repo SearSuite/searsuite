@@ -192,7 +192,7 @@ export class SearCoreSheet implements SheetPresentationContext {
   #registerViewEvents(): void {
     for (const eventName of this.eventEngine.eventRegistrar.registeredEvents) {
       this.eventEngine.registerEvent<EventWithOffsetAndTarget<CellProperties>>(eventName, (event) =>
-        this.#views.dispatchInput(eventName, this, event),
+        this.#view.dispatchInput(eventName, event),
       );
     }
   }

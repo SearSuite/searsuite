@@ -50,7 +50,6 @@ export {
   type SearCoreDocRuntimeLayers,
 } from './SearCoreDoc';
 export { SearCoreSheet } from './SearCoreSheet';
-export { RenderFrameScheduler } from './RenderFrameScheduler';
 export type { SheetPresentationContext } from './SheetPresentationContext';
 
 export { ConsolePipelineLogger } from './ConsolePipelineLogger';

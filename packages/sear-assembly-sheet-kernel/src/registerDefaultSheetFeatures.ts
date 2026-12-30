@@ -33,7 +33,7 @@ import {
 } from '@searsuite/sear-domain-formula-engine';
 import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 
-import { SheetRangeReorderRegistry, type PluginManager } from '@searsuite/sear-assembly-plugin';
+import { SheetRangeReorderRegistry, SheetStructureMoveRegistry, type PluginManager } from '@searsuite/sear-assembly-plugin';
 import {
   CSRMatrix,
 } from '@searsuite/sear-domain-matrix';
@@ -303,6 +303,7 @@ export function registerDefaultSheetFeatures(
     { duplicates: state.duplicates },
     sheetDataPlugin,
     container.resolve<CellClipboardCodecRegistry>(CellClipboardCodecRegistry.symbol),
+    container.resolve<SheetStructureMoveRegistry>(SheetStructureMoveRegistry.symbol),
     (row, column, cell) => {
       const format = readSheetCellFormats(dataEngine)?.getItem(row, column);
       const locale = container

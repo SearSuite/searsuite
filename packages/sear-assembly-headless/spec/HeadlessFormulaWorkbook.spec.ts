@@ -13,7 +13,7 @@ import {
   WorkbookStructureMoveError,
   WorkbookFormulaPlugin,
 } from '@searsuite/sear-assembly-workbook-kernel';
-import { MoveRowsCommand, InsertRowCommand, DeleteRowCommand } from '@searsuite/sear-assembly-commands';
+import { MoveRowsCommand, InsertRowCommand, DeleteRowCommand, DeleteColumnCommand } from '@searsuite/sear-assembly-commands';
 import { UndoSheetCommand, RedoSheetCommand } from '@searsuite/sear-plugin-history';
 import { createWorkbookDocumentState, WorkbookError } from '@searsuite/sear-domain-workbook';
 import { FormulaCalculationTraceObservation, GetFormulaCellStatusCommand, waitForFormulaIdle } from '@searsuite/sear-plugin-formula';
@@ -129,6 +129,45 @@ describe('headless formula and workbook runtime', () => {
       } finally { restored.destroy(); }
     } finally { workbook.destroy(); }
   });
+
+  it.each([DeleteRowCommand, DeleteColumnCommand])(
+    'BUG-941 restores cross-sheet references after $id, redo and a second undo across remounts',
+    async (deletion) => {
+      const formula = "='公式示例'!A1";
+      const workbook = createHeadlessWorkbookEditor({
+        plugins: [WorkbookFormulaPlugin],
+        documentState: createWorkbookDocumentState<SheetDocumentState>({
+          id: 'bugs-941',
+          sheets: [{ id: 'source', name: '公式示例' }, { id: 'target', name: 'Sheet1' }],
+          sheetStates: {
+            source: createSheetState([[0, 0, { type: CellType.Number, value: 10 }]]),
+            target: createSheetState([[0, 0, { type: CellType.Formula, formula }]]),
+          },
+        }),
+      });
+      const checkTarget = async (deleted: boolean) => {
+        await workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+        const editor = workbook.sheets.getActiveEditor();
+        await waitForFormulaIdle(editor.commands);
+        const cell = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 0);
+        expect(cell?.formula).toBe(deleted ? '=#REF!' : formula);
+        expect(formulaStatus(editor, 0, 0).result).toEqual(deleted ? { kind: 'error', code: '#REF!' } : 10);
+        await workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'source' });
+      };
+      try {
+        await checkTarget(false);
+        workbook.sheets.getActiveEditor().commands.run(deletion, { index: 0 });
+        workbook.sheets.getActiveEditor().commands.run(UndoSheetCommand, undefined);
+        await checkTarget(false);
+        workbook.sheets.getActiveEditor().commands.run(RedoSheetCommand, undefined);
+        await checkTarget(true);
+        workbook.sheets.getActiveEditor().commands.run(UndoSheetCommand, undefined);
+        await checkTarget(false);
+      } finally {
+        workbook.destroy();
+      }
+    },
+  );
 
   it('BUGS-19 rewrites references when their source sheet is removed', async () => {
     const workbook = createHeadlessWorkbookEditor({ plugins: [WorkbookFormulaPlugin], documentState: createWorkbookDocumentState<SheetDocumentState>({

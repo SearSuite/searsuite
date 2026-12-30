@@ -9,6 +9,7 @@ import {
   defineSessionState,
   Pipeline,
   PluginKey,
+  PresentationPlugin,
   readSessionState,
   runInsideCommandExecution,
   SessionStateRegistry,
@@ -206,6 +207,26 @@ class ConfiguredSheetPlugin extends SheetPlugin<null> {
 }
 
 describe('createWorkbookEditor', () => {
+  it('forwards shared presentation plugins to every mounted Sheet without registering a business owner', () => {
+    class Feature extends PresentationPlugin {
+      static readonly symbol = Symbol('feature');
+      constructor() { super(new PluginKey('feature')); }
+      protected onInitialize() {}
+    }
+    const factory = jest.fn(createFakeFactory().factory);
+    const editor = createWorkbookEditor({
+      documentState: createWorkbook(), adapters, sheetEditorFactory: factory, presentationPlugins: [Feature],
+    });
+    editor.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'sheet-2' });
+    editor.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'sheet-1' });
+    expect(factory.mock.calls.map(([input]) => input.sheetId)).toEqual(['sheet-1', 'sheet-2', 'sheet-1']);
+    for (const [{ configuration }] of factory.mock.calls) {
+      expect(configuration.presentationPlugins).toEqual([Feature]);
+      expect(configuration.plugins ?? []).not.toContain(Feature);
+    }
+    editor.destroy();
+  });
+
   it('guards retained workbook session storage and detaches sheet session values', () => {
     const store = new WorkbookSessionStore(createWorkbook());
     const lifecycleToken = {};

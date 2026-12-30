@@ -1,5 +1,5 @@
 import { type SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
-import { SheetRangeMoveRegistry, SheetRangeReorderRegistry } from '@searsuite/sear-assembly-plugin';
+import { SheetRangeMoveRegistry, SheetRangeReorderRegistry, type SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
 import {
   createMatrixRangeMoveOperations,
   createMatrixRangeReorderOperations,
@@ -64,6 +64,7 @@ export class SheetDuplicatePlugin extends Plugin<SheetDuplicatePluginState> {
   }
 
   readonly #sheetData: SheetDataPlugin;
+  readonly #structure: SheetStructureMoveRegistry;
   readonly #cellCodecs: CellClipboardCodecRegistry;
   readonly #readDisplayText: ((row: number, column: number, cell: CellMatrixElement | null) => string) | undefined;
 
@@ -124,12 +125,14 @@ export class SheetDuplicatePlugin extends Plugin<SheetDuplicatePluginState> {
     state: SheetDuplicatePluginState,
     sheetData: SheetDataPlugin,
     cellCodecs: CellClipboardCodecRegistry,
+    structure: SheetStructureMoveRegistry,
     readDisplayText?: (row: number, column: number, cell: CellMatrixElement | null) => string,
     displayedValueChanges?: SheetDisplayedValueChanges,
   ) {
     super({ key: pluginKey, state });
     this.#sheetData = sheetData;
     this.#cellCodecs = cellCodecs;
+    this.#structure = structure;
     this.#readDisplayText = readDisplayText;
     displayedValueChanges?.subscribe(() => {
       this.#highlightRevision += 1;
@@ -152,7 +155,7 @@ export class SheetDuplicatePlugin extends Plugin<SheetDuplicatePluginState> {
         return plugin.#readDisplayText?.(row, column, cell) ?? (cell ? plugin.#cellCodecs.toPlainText(cell) : '');
       },
       readDuplicateHighlight: (row, column) => plugin.getState().duplicates.getItem(row, column),
-    });
+    }, this.#structure);
   }
 
   #getVisibleHighlights(): Set<string> {

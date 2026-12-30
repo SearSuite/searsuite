@@ -18,13 +18,14 @@ import { Platform, PlatformEventName } from '@searsuite/sear-foundation-platform
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { type SheetCellEditorPointerInput } from '@searsuite/sear-render';
 import { CoordinateTransformer, RenderContext, type CoordinatePoint, type EventWithOffset } from '@searsuite/sear-render-context';
-import { CursorEngine } from '@searsuite/sear-render-cursor';
-import { PointerCapture } from '@searsuite/sear-render-input';
+import { CursorPlugin } from '@searsuite/sear-render-cursor';
+import { DragPlugin } from '@searsuite/sear-render-cursor';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { FrameDirtyTracker, SceneGraph, ViewportOverlayNode, type NodeProperties } from '@searsuite/sear-render-node';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { type DocPointerInput } from '../../DocInteractionRuntime';
-import { addDocEmbeddedPointerListeners, addDocEmbeddedWheelListener, addDocPointerStartCapture } from '../../DocRootEventListeners';
+import { ScrollPlugin, scrollUnitSize } from '@searsuite/sear-render-scroll';
+import { addDocPointerStartCapture } from '../../DocRootEventListeners';
 import {
   DocView,
   type DocViewRuntime,
@@ -82,8 +83,8 @@ export class DocSheetTableView extends DocView {
           renderContext: container.resolve(RenderContext.symbol),
           platform: container.resolve(Platform.symbol),
           textShaper: container.resolve(TextShaper.symbol),
-          cursorEngine: container.hasBinding(CursorEngine.symbol) ? container.resolve(CursorEngine.symbol) : undefined,
-          pointerCapture: container.resolve(PointerCapture.symbol),
+          cursorPlugin: container.resolve(CursorPlugin.symbol),
+          dragPlugin: container.resolve(DragPlugin.symbol),
           plugins: container.hasBinding(EmbeddedSheetPluginsSymbol)
             ? container.resolve<readonly EmbeddedSheetPluginContribution[]>(EmbeddedSheetPluginsSymbol) : undefined,
           viewExtensions: container.hasBinding(EmbeddedSheetViewExtensionsSymbol)
@@ -217,27 +218,28 @@ export class DocSheetTableView extends DocView {
     }));
   }
 
-  public start(): void {
+  public start({ container }: DocViewSetupContext): void {
     const runtime = this.#runtime;
     if (runtime && runtime.events.engine.inputEnabled === false) return;
     if (!runtime) return;
     this.#stopPointerStart = addDocPointerStartCapture(runtime.platform, runtime.render.context.getRoot(), (pointer) =>
       this.#handlePointerStart(runtime, pointer),
     );
-    this.#stopPointerEvents = addDocEmbeddedPointerListeners(
-      runtime.platform,
-      runtime.render.context.getRoot(),
-      (name, pointer) => {
-        if (!this.#forwardPointer(name, this.#readViewPoint(runtime, pointer), pointer)) {
+    this.#stopPointerEvents = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol).registerSurfacePointer(
+      (name, pointer, view) => {
+        if (!this.#forwardPointer(name, view, pointer)) {
           pointer.preventDefault();
           pointer.stopImmediatePropagation?.();
         }
       },
       () => this.#leavePointer(),
     );
-    this.#stopWheel = addDocEmbeddedWheelListener(runtime.platform, runtime.render.context.getRoot(), (pointer, delta) => {
-      const point = this.#coordinates?.viewToWorld(this.#readViewPoint(runtime, pointer));
-      return point ? this.#findTable(point)?.scrollHorizontally(delta) ?? false : false;
+    this.#stopWheel = container.resolve<ScrollPlugin>(ScrollPlugin.symbol).registerHorizontal(this.key.key, 100, (position, delta, unit) => {
+      const point = this.#coordinates?.viewToWorld(position);
+      const table = point && this.#findTable(point);
+      if (!table) return false;
+      const size = scrollUnitSize(unit, 16, table.width * runtime.render.context.getViewScale());
+      return table.scrollHorizontally(delta * size);
     });
   }
 
@@ -396,7 +398,9 @@ export class DocSheetTableView extends DocView {
     if (scrollbarDrag) {
       pointer.preventDefault();
       pointer.stopImmediatePropagation?.();
-      const stop = runtime.input.pointer.start({
+      const stop = runtime.input.drag.start({
+        owner: 'doc.sheet.scrollbar',
+        onCancel: () => { scrollbarDrag.end(); this.#stopPointerDrag = undefined; },
         onMove: ({ view: next }) => { if (this.#coordinates) scrollbarDrag.move(this.#coordinates.viewToWorld(next)); },
         onRelease: () => { scrollbarDrag.end(); this.#stopPointerDrag = undefined; },
       });
@@ -529,7 +533,9 @@ export class DocSheetTableView extends DocView {
         if (head) runtime.commands.run(UpdateDocSelectionGestureCommand, { anchor, head, mode: DocSelectionUpdateMode.Extend });
       } else this.#runEdit({ type: 'pointer', input: { type: release ? 'pointerUp' : 'pointerMove', point } });
     };
-    this.#stopPointerDrag = runtime.input.pointer.start({
+    this.#stopPointerDrag = runtime.input.drag.start({
+      owner: 'doc.sheet.editorSelection',
+      onCancel: () => { this.#stopPointerDrag = undefined; },
       onMove: ({ view }) => extend(view, false),
       onRelease: ({ view }) => { this.#stopPointerDrag = undefined; extend(view, true); },
     });

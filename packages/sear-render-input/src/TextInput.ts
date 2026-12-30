@@ -1,6 +1,7 @@
 import { type TextClipboardHandlers } from './TextClipboardHandlers';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Input } from './Input';
+import { InputReceiver } from './InputReceiver';
 import { type TextInputHandlers } from './TextInputEvent';
 import { TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-commands';
 
@@ -24,14 +25,25 @@ export class TextInput extends Input {
   stopListener(): void {
     throw new SearError('TextInput.stopListener must be implemented by concrete input adapters.');
   }
-  /** Subscribes to state changes and returns an idempotent disposer. */
-  subscribe(_handlers: TextInputHandlers): void {
-    throw new SearError('TextInput.subscribe must be implemented by concrete input adapters.');
+  readonly #text = new InputReceiver<TextInputHandlers>();
+  readonly #clipboard = new InputReceiver<TextClipboardHandlers>();
+
+  /** Subscribes to text input and composition for the active presentation. */
+  public subscribe(handlers: TextInputHandlers): () => void {
+    return this.#text.subscribe(handlers);
   }
-  /** Subscribes to optional host-native clipboard events and releases this contribution on teardown. */
-  subscribeClipboard(_handlers: TextClipboardHandlers): () => void {
-    return () => {};
+  /** Receives optional native clipboard events on a separate channel. */
+  public subscribeClipboard(handlers: TextClipboardHandlers): () => void {
+    return this.#clipboard.subscribe(handlers);
   }
+
+  protected get textHandlers(): TextInputHandlers | undefined {
+    return this.#text.current;
+  }
+  protected get clipboardHandlers(): TextClipboardHandlers | undefined {
+    return this.#clipboard.current;
+  }
+
   /** Indicates that the host can request a native clipboard copy from a command. */
   public readonly supportsProgrammaticCopy: boolean = false;
   /** Invokes the same copy path as the host's native clipboard event. */

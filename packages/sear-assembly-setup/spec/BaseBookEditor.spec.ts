@@ -1,3 +1,4 @@
+import { HeadlessKeyboardRouter } from '@searsuite/sear-render-input';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { createBaseSnapshot } from '@searsuite/sear-domain-base';
 import { BaseKernel, createBaseBook } from '@searsuite/sear-assembly-base-kernel';
@@ -9,6 +10,7 @@ import {
 } from '@searsuite/sear-assembly-base';
 import { LabelNode } from '@searsuite/sear-render-node';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
+import { CursorToken, HeadlessCursorEngine } from '@searsuite/sear-render-cursor';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
 import {
   BaseBookConnection,
@@ -68,7 +70,7 @@ function mountOptions({ commands, queries, observations }: BaseBookConnection, c
 test('the whole table row selects another table or toggles the active table', () => {
   const book = fixture();
   const editor = createBaseBookEditor(mountOptions(book));
-  const click = (x: number) => editor.commands.run(ClickBaseNavigationCommand, { x, y: 156 });
+  const click = (x: number) => editor.commands.run(ClickBaseNavigationCommand, { x, y: 112 });
   const read = () => book.queries.run(ReadBaseNavigationQuery, undefined);
   try {
     click(20);
@@ -83,6 +85,42 @@ test('the whole table row selects another table or toggles the active table', ()
     editor.destroy();
     book.destroy();
   }
+});
+
+test('navigation resolves the same pointer against table, viewport and scroll changes', () => {
+  const book = fixture();
+  const options = mountOptions(book);
+  const apply = jest.fn();
+  const unmount = jest.fn();
+  @Injectable()
+  class Adapter extends HeadlessCursorEngine {
+    public override apply = apply;
+    public override unmount = unmount;
+  }
+  const editor = createBaseBookEditor({ ...options, adapters: { ...options.adapters, cursorEngine: Adapter } });
+  try {
+    editor.commands.run(HoverBaseNavigationCommand, { x: 100, y: 176 });
+    expect(apply).toHaveBeenLastCalledWith(CursorToken.Pointer);
+    expect(options.frames.at(-1)?.rows[5].hovered).toBe(true);
+    book.commands.run(ToggleBaseTableCommand, { tableId: 'a' });
+    expect(apply).toHaveBeenLastCalledWith(CursorToken.Default);
+    book.commands.run(ToggleBaseTableCommand, { tableId: 'a' });
+    expect(apply).toHaveBeenLastCalledWith(CursorToken.Pointer);
+    editor.commands.run(ResizeBaseViewportCommand, { ...viewport, width: 100 });
+    expect(apply).toHaveBeenLastCalledWith(CursorToken.Default);
+    editor.commands.run(ResizeBaseViewportCommand, { ...viewport, height: 96 });
+    editor.commands.run(HoverBaseNavigationCommand, { x: 80, y: 16 });
+    editor.commands.run(ScrollBaseNavigationCommand, 96);
+    expect(options.frames.at(-1)?.rows[0]).toMatchObject({ tableId: 'b', hovered: true });
+    expect(apply).toHaveBeenLastCalledWith(CursorToken.Pointer);
+    editor.commands.run(HoverBaseNavigationCommand, { x: -1, y: -1 });
+    expect(apply).toHaveBeenLastCalledWith(CursorToken.Default);
+    expect(options.frames.at(-1)?.rows.some((row) => row.hovered)).toBe(false);
+  } finally {
+    editor.destroy();
+    book.destroy();
+  }
+  expect(unmount).toHaveBeenCalledTimes(1);
 });
 
 test('only three bound methods enter view DI, even when the host passes full registries', () => {
@@ -115,12 +153,12 @@ test('only three bound methods enter view DI, even when the host passes full reg
     views: { navigation: Navigation },
   });
   expect(frames).toHaveLength(1);
-  editor.commands.run(HoverBaseNavigationCommand, { x: 80, y: 124 });
+  editor.commands.run(HoverBaseNavigationCommand, { x: 80, y: 80 });
   expect(frames.at(-1)?.rows[2].hovered).toBe(true);
-  editor.commands.run(ClickBaseNavigationCommand, { x: 80, y: 124 });
+  editor.commands.run(ClickBaseNavigationCommand, { x: 80, y: 80 });
   expect(book.queries.run(ReadBaseNavigationQuery, undefined).viewId).toBe('board');
   expect(frames.at(-1)?.rows[2].selected).toBe(true);
-  editor.commands.run(ClickBaseNavigationCommand, { x: 20, y: 60 });
+  editor.commands.run(ClickBaseNavigationCommand, { x: 20, y: 16 });
   expect(frames.at(-1)?.rows[0]).toMatchObject({ selected: true, expanded: false });
   const count = frames.length;
   editor.destroy();
@@ -144,8 +182,8 @@ test('two presentations share selection but never share geometry or command regi
   first.commands.run(ScrollBaseNavigationCommand, 64);
   expect(read(first).scrollTop).toBe(64);
   expect(read(second)).toMatchObject({ scrollTop: 0, navigationWidth: 180 });
-  second.commands.run(ClickBaseNavigationCommand, { x: 90, y: 220 });
-  expect(read(first).scrollTop).toBe(128);
+  second.commands.run(ClickBaseNavigationCommand, { x: 90, y: 176 });
+  expect(read(first).scrollTop).toBe(84);
   expect(book.queries.run(ReadBaseNavigationQuery, undefined)).toMatchObject({ tableId: 'b', viewId: 'board' });
   expect(book.commands.getRegisteredCommandIds()).toEqual(ids);
   expect(book.queries.has(ReadBaseViewportQuery)).toBe(false);
@@ -185,7 +223,7 @@ test('partial setup removes input and observation listeners and allows remount o
   expect(() => editor.commands.run(ScrollBaseNavigationCommand, NaN)).toThrow(/scroll/);
   expect(read()).toMatchObject(viewport);
   editor.commands.run(ResizeBaseViewportCommand, { ...viewport, width: 120, height: 100 });
-  expect(read()).toMatchObject({ navigationWidth: 120, scrollTop: 136 });
+  expect(read()).toMatchObject({ navigationWidth: 120, scrollTop: 92 });
   editor.destroy();
   book.destroy();
 });
@@ -268,4 +306,32 @@ test('a failed initial scene releases nodes and subscriptions without disposing 
   book.commands.run(ToggleBaseTableCommand, { tableId: 'a' });
   expect(render).toHaveBeenCalledTimes(1);
   book.destroy();
+});
+
+test('navigation owns unmodified arrow keys and releases its keyboard on teardown', () => {
+  const book = fixture();
+  const options = mountOptions(book);
+  let keyboard!: HeadlessKeyboardRouter;
+  @Injectable()
+  class NavigationKeyboard extends HeadlessKeyboardRouter {
+    public constructor() {
+      super();
+      keyboard = this;
+    }
+  }
+  const editor = createBaseBookEditor({ ...options, adapters: { ...options.adapters, keyboardRouter: NavigationKeyboard } });
+  const current = () => book.queries.run(ReadBaseNavigationQuery, undefined);
+  try {
+    expect(keyboard.dispatch({ key: 'ArrowDown', ctrlKey: true })).toBe(false);
+    expect(keyboard.dispatch({ key: 'ArrowDown' })).toBe(true);
+    expect(current()).toMatchObject({ tableId: 'a', viewId: 'board' });
+    expect(keyboard.dispatch({ key: 'ArrowDown' })).toBe(true);
+    expect(current()).toMatchObject({ tableId: 'b', viewId: 'all' });
+    expect(keyboard.dispatch({ key: 'ArrowUp' })).toBe(true);
+    expect(current()).toMatchObject({ tableId: 'a', viewId: 'board' });
+  } finally {
+    editor.destroy();
+    book.destroy();
+  }
+  expect(keyboard.dispatch({ key: 'ArrowDown' })).toBe(false);
 });

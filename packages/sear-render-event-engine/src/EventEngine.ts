@@ -119,9 +119,9 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
   }
 
   /** Coalesces scroll-driven hit refreshes to at most one per animation frame. */
-  renderHitOnNextFrame(node: Node<NodeTypeProperties>) {
+  renderHitOnNextFrame(node: Node<NodeTypeProperties>, afterFrame?: () => void) {
     if (!this.#inputEnabled) return;
-    this.hitRenderStrategy.renderOnNextFrame(node);
+    this.hitRenderStrategy.renderOnNextFrame(node, afterFrame);
     this.#cachedStageNode = node;
   }
 
@@ -151,14 +151,14 @@ export class EventEngine<NodeTypeProperties extends NodeProperties> extends Even
     });
   }
 
-  /** Resolves a screen point through the same hit layer used by pointer events. */
-  public getNodeAtViewPoint(x: number, y: number): Node<NodeTypeProperties> | null {
+  /** Freshly rendered frames can skip the stale-layer retry when a point hits blank space. */
+  public getNodeAtViewPoint(x: number, y: number, retryOnMiss = true): Node<NodeTypeProperties> | null {
     const strategy = this.getStrategy(HitRenderStrategy.symbol) as HitRenderStrategy<NodeTypeProperties> | undefined;
     if (!strategy) throw new SearError('Hit render strategy not found');
     strategy.flushPendingScrollRender();
     const hitPoint = this.#coordinates.viewToRaster({ x, y });
     let targets = strategy.getNodeByCoordinates(this.stageNode, hitPoint.x, hitPoint.y);
-    if (!targets.length && this.#cachedStageNode) {
+    if (retryOnMiss && !targets.length && this.#cachedStageNode) {
       strategy.renderImmediate(this.#cachedStageNode);
       targets = strategy.getNodeByCoordinates(this.stageNode, hitPoint.x, hitPoint.y);
     }

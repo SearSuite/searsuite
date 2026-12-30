@@ -17,15 +17,16 @@ import {
 } from '@searsuite/sear-assembly-plugin';
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
 import { CoordinateEngine } from '@searsuite/sear-render-coord';
-import { CursorEngine, CursorRegistry, CursorToken } from '@searsuite/sear-render-cursor';
-import { PointerCapture, KeyboardRouter, type PointerCapturePoint } from '@searsuite/sear-render-input';
+import { CursorPlugin, CursorToken, PointerPlugin, DragPlugin, dragEdgeDelta, registerPointerTarget } from '@searsuite/sear-render-cursor';
+import { type SheetPointerPosition, SheetPointerTarget } from '../grid/SheetGridPointerView';
+import { ShortcutPlugin, type PointerCapturePoint } from '@searsuite/sear-render-input';
 import { ReadSheetCellDataQuery, readSheetRowSizes, readSheetColumnSizes } from '@searsuite/sear-domain-sheet';
-import { CellRegion, CellRenderType, type CellProperties } from '@searsuite/sear-render-registry';
+import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry';
 import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { SheetHighlightRegistry } from '../highlight/SheetHighlightRegistry';
 import { SheetDragAxis } from '@searsuite/sear-plugin-selection';
 import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
-import { AxisReorderDrag, axisDragEdgeScrollDelta } from './AxisReorderDrag';
+import { AxisReorderDrag } from './AxisReorderDrag';
 import { commitAxisDrag } from '@searsuite/sear-plugin-selection';
 import { createAxisDragHighlight } from './SheetAxisDragView';
 import { MoveSheetRangeCommand } from '@searsuite/sear-plugin-selection';
@@ -57,10 +58,10 @@ export enum SheetRangeDragScope {
 export class SheetRangeDrag {
   readonly #queries: SheetQueryRegistry;
   readonly #coordinates: CoordinateEngine;
-  readonly #pointer: PointerCapture;
-  readonly #keyboard: KeyboardRouter | undefined;
-  readonly #cursorRules: CursorRegistry;
-  readonly #cursor: CursorEngine;
+  readonly #pointer: PointerPlugin<SheetPointerPosition>;
+  readonly #drag: DragPlugin;
+  readonly #keyboard: ShortcutPlugin | undefined;
+  readonly #cursor: CursorPlugin<SheetPointerPosition>;
   readonly #highlights: SheetHighlightRegistry;
   readonly #platform: Platform;
   readonly #interactions: SheetInteractionStore;
@@ -76,7 +77,6 @@ export class SheetRangeDrag {
   readonly #axisDrag: AxisReorderDrag<undefined>;
   #disposeCapture: (() => void) | null = null;
   #disposers: (() => void)[] = [];
-  #frame: number | null = null;
   #generation = 0;
   #suppressDoubleClick = false;
   #destroyed = false;
@@ -89,10 +89,10 @@ export class SheetRangeDrag {
     @Inject(SheetCommandBus.symbol) commands: SheetCommandBus,
     @Inject(SheetQueryRegistry.symbol) queries: SheetQueryRegistry,
     @Inject(CoordinateEngine.symbol) coordinates: CoordinateEngine,
-    @Inject(PointerCapture.symbol) pointer: PointerCapture,
-    @Inject(KeyboardRouter.symbol) keyboard: KeyboardRouter | undefined,
-    @Inject(CursorRegistry.symbol) cursorRules: CursorRegistry,
-    @Inject(CursorEngine.symbol) cursor: CursorEngine,
+    @Inject(PointerPlugin.symbol) pointer: PointerPlugin<SheetPointerPosition>,
+    @Inject(DragPlugin.symbol) drag: DragPlugin,
+    @Inject(ShortcutPlugin.symbol) keyboard: ShortcutPlugin | undefined,
+    @Inject(CursorPlugin.symbol) cursor: CursorPlugin<SheetPointerPosition>,
     @Inject(SheetHighlightRegistry.symbol) highlights: SheetHighlightRegistry,
     @Inject(Platform.symbol) platform: Platform,
     @Inject(SheetInteractionStore.symbol) interactions: SheetInteractionStore,
@@ -104,8 +104,8 @@ export class SheetRangeDrag {
     this.#queries = queries;
     this.#coordinates = coordinates;
     this.#pointer = pointer;
+    this.#drag = drag;
     this.#keyboard = keyboard;
-    this.#cursorRules = cursorRules;
     this.#cursor = cursor;
     this.#highlights = highlights;
     this.#platform = platform;
@@ -116,7 +116,9 @@ export class SheetRangeDrag {
     this.#ownerData = ownerData;
     this.#commands = commands;
     this.#axisDrag = new AxisReorderDrag({
-      platform, pointer,
+      drag,
+      owner: 'sheet.axis.reorder',
+      cursor: { priority: 300, token: CursorToken.Grabbing },
       project: (_context, axis, point) => {
         const geometry = this.#geometry();
         if (!geometry || !this.#core) return undefined;
@@ -135,7 +137,6 @@ export class SheetRangeDrag {
         const { x, y } = scroll.getState();
         scroll.scrollTo(x + (axis === SheetDragAxis.Column ? delta : 0), y + (axis === SheetDragAxis.Row ? delta : 0));
       },
-      setDragging: (active) => this.#cursor.override(active ? CursorToken.Grabbing : null),
       invalidate: () => this.#highlights.invalidate(),
       commit: (_context, destination) => commitAxisDrag(this.#commands, destination),
       onError: (error) => { void this.#reportAxisError(error); },
@@ -190,6 +191,7 @@ export class SheetRangeDrag {
   #escape = (): boolean => {
     if (this.#destroyed) return false;
     const handled = this.isActive();
+    if (!handled) return false;
     this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Cancel });
     return handled;
   };
@@ -202,21 +204,23 @@ export class SheetRangeDrag {
     this.#core = core;
     this.#readSelection = readSelection;
     this.#disposers.push(
-      this.#cursorRules.registerPosition({
-        key: 'sheet.selection.fill-handle',
-        layer: 95,
-        cursor: CursorToken.FillHandle,
-        test: ({ world, view, target }) => target?.region === CellRegion.Grid && this.#hitsFillHandle(world, view),
+      registerPointerTarget(this.#pointer, this.#cursor, {
+        key: SheetPointerTarget.Fill,
+        priority: 95,
+        token: CursorToken.FillHandle,
+        hit: (p) => (p.world && p.target?.region === CellRegion.Grid && this.#hitsFillHandle(p.world, p)) || undefined,
       }),
     );
     this.#disposers.push(
-      this.#cursorRules.registerPosition({
-        key: 'sheet.selection.move',
-        layer: 90,
-        cursor: CursorToken.Grab,
-        test: ({ world, view, target }) =>
-          (target?.region === CellRegion.Grid && this.#hitsBorder(world, view)) ||
-          this.#hitsSelectedHeader(world, view, target?.region),
+      registerPointerTarget(this.#pointer, this.#cursor, {
+        key: SheetPointerTarget.Move,
+        priority: 90,
+        token: CursorToken.Grab,
+        hit: (p) => {
+          if (!p.world) return undefined;
+          return (p.target?.region === CellRegion.Grid && this.#hitsBorder(p.world, p)) ||
+            this.#hitsSelectedHeader(p.world, p, p.target?.region) || undefined;
+        },
       }),
     );
     this.#disposers.push(
@@ -254,7 +258,7 @@ export class SheetRangeDrag {
         },
       }),
     );
-    this.#keyboard?.subscribe({ onEscape: this.#escape });
+    if (this.#keyboard) this.#disposers.push(this.#keyboard.bind('sheet.rangeDrag', 200, { onEscape: this.#escape }));
     this.#disposers.push(
       this.#commands.subscribe((event) => {
         if ((event.result?.execution.operationCount ?? 0) > 0) {
@@ -281,35 +285,20 @@ export class SheetRangeDrag {
     const world = this.#coordinates.screenToWorld(offsetX, offsetY);
     const view = this.#coordinates.screenToView(offsetX, offsetY);
     const target = event.target.properties;
-    if (target.region === CellRegion.Grid) {
-      if (this.#hitsFillHandle(world, view)) {
-        if ((event.clickCount ?? event.origin.detail ?? 0) >= 2) {
-          this.onFillHandleDoubleClick(event);
-          this.#suppressDoubleClick = true;
-          return true;
-        }
-        this.#commands.run(HandleSheetRangeDragCommand, {
-          action: SheetRangeDragAction.FillBegin,
-          point: { view: { x: offsetX, y: offsetY } },
-        });
+    const hit = this.#pointer.hit({ core: this.#core, world, ...view, target });
+    if (hit?.key === SheetPointerTarget.Fill) {
+      if ((event.clickCount ?? event.origin.detail ?? 0) >= 2) {
+        this.onFillHandleDoubleClick(event);
+        this.#suppressDoubleClick = true;
         return true;
       }
-      if (!this.#hitsBorder(world, view)) return false;
-    } else {
-      if (!this.#hitsSelectedHeader(world, view, target.region)) return false;
-      // Higher-layer handle rules keep resize and hidden-marker gestures available.
-      const properties: CellProperties = { ...target, type: target.type ?? CellRenderType.Affix };
-      if (
-        this.#cursorRules.resolve(properties, {
-          core: this.#core,
-          origin: event.origin,
-          world,
-          view,
-          target: properties,
-        }) !== CursorToken.Grab
-      )
-        return false;
+      this.#commands.run(HandleSheetRangeDragCommand, {
+        action: SheetRangeDragAction.FillBegin,
+        point: { view: { x: offsetX, y: offsetY } },
+      });
+      return true;
     }
+    if (hit?.key !== SheetPointerTarget.Move) return false;
     this.#commands.run(HandleSheetRangeDragCommand, {
       action: SheetRangeDragAction.Begin,
       point: { view: { x: offsetX, y: offsetY } },
@@ -372,7 +361,6 @@ export class SheetRangeDrag {
       end: [...selection.getPoint(1)] as [number, number],
     };
     this.#cancel();
-    this.#keyboard?.subscribe({ onEscape: this.#escape });
     const axis = this.#selectedAxis();
     if (axis !== null && !fill) {
       this.#axisDrag.start(undefined, axis, source, point);
@@ -388,8 +376,10 @@ export class SheetRangeDrag {
       fillDirection: null,
       analysis: fill ? null : this.#queries.run(AnalyzeSheetRangeMove, { source, target: source.start }),
     };
-    this.#cursor.override(fill ? CursorToken.FillHandle : CursorToken.Grabbing);
-    this.#disposeCapture = this.#pointer.start({
+    this.#disposeCapture = this.#drag.start({
+      owner: 'sheet.selection.drag',
+      onFrame: () => this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Tick }),
+      cursor: { priority: 300, token: fill ? CursorToken.FillHandle : CursorToken.Grabbing },
       onMove: (point) =>
         this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Update, point }),
       onCancel: () => { this.cancelInteraction(); },
@@ -398,7 +388,7 @@ export class SheetRangeDrag {
       },
     });
     this.#highlights.invalidate();
-    this.#scheduleScroll();
+    this.#drag.requestFrame('sheet.selection.drag');
   }
 
   #geometry() {
@@ -553,7 +543,8 @@ export class SheetRangeDrag {
     if (!refresh && session.target[0] === target[0] && session.target[1] === target[1]) return;
     session.target = target;
     session.analysis = this.#queries.run(AnalyzeSheetRangeMove, { source: session.source, target });
-    this.#cursor.override(
+    this.#drag.setCursor(
+      'sheet.selection.drag',
       session.analysis.status === SheetRangeMoveStatus.Blocked ? CursorToken.NotAllowed : CursorToken.Grabbing,
     );
     this.#highlights.invalidate();
@@ -569,13 +560,6 @@ export class SheetRangeDrag {
     );
   }
 
-  #scheduleScroll(): void {
-    this.#frame = this.#platform.requestAnimationFrame(() => {
-      this.#frame = null;
-      if (!this.#destroyed) this.#commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Tick });
-    });
-  }
-
   #advanceScroll(): void {
     const session = this.#session;
     const geometry = this.#geometry();
@@ -587,16 +571,16 @@ export class SheetRangeDrag {
     const dx =
       session.mode === 'fill' && session.fillDirection !== 'column'
         ? 0
-        : axisDragEdgeScrollDelta(view.x, geometry.x, width);
+        : dragEdgeDelta(view.x, geometry.x, width);
     const dy =
       (session.mode === 'fill' && session.fillDirection === null) || session.fillDirection === 'column'
         ? 0
-        : axisDragEdgeScrollDelta(view.y, geometry.y, height);
+        : dragEdgeDelta(view.y, geometry.y, height);
     if (dx || dy) {
       scroll.scrollTo(state.x + dx, state.y + dy);
       this.#update(session.pointer);
     }
-    this.#scheduleScroll();
+    this.#drag.requestFrame('sheet.selection.drag');
   }
 
   async #finish(point: PointerCapturePoint): Promise<void> {
@@ -685,10 +669,7 @@ export class SheetRangeDrag {
   #clearGesture(): void {
     this.#disposeCapture?.();
     this.#disposeCapture = null;
-    if (this.#frame !== null) this.#platform.cancelAnimationFrame(this.#frame);
-    this.#frame = null;
     this.#session = null;
-    this.#cursor.override(null);
     this.#highlights.invalidate();
   }
 

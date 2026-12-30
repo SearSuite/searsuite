@@ -175,7 +175,7 @@ describe('cell editing state and commands', () => {
       open(h, true);
       h.editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'one\ntwo\nthree' });
       const before = h.editor.commands.run(ExportSheetStateCommand, undefined).sheetState.rowSizes.getItem(0, 1);
-      h.keyboard.handlers.onEnter?.(false, false);
+      h.keyboard.dispatch({ key: 'Enter' });
       let state = h.editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
       expect(state.rowSizes.getItem(0, 1)).toBeGreaterThan(before!);
       expect(state.sheetData.getItem(1, 1)?.value).toBeDefined();

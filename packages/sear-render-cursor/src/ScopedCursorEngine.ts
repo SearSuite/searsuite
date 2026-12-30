@@ -1,59 +1,57 @@
 import { CursorEngine } from './CursorEngine';
-import { type CursorToken } from './CursorToken';
+import type { CursorPlugin } from './CursorPlugin';
+import type { CursorToken } from './CursorToken';
 
-/** Scopes cursor presentation on a shared host surface to one hovered presentation. */
+/** Forwards the active embedded presentation's winning token to the owning surface as a single claim. */
 export class ScopedCursorEngine extends CursorEngine {
-  #target: unknown;
+  readonly #key = Symbol('embedded-cursor');
   #mounted = false;
   #active = false;
-  #presenting = false;
   #token: CursorToken | undefined;
-  #override: CursorToken | null = null;
+  #release: (() => void) | undefined;
 
-  public constructor(private readonly host: CursorEngine | undefined) {
+  readonly #host: Pick<CursorPlugin, 'claim'> | undefined;
+  readonly #priority: number;
+
+  public constructor(host: Pick<CursorPlugin, 'claim'> | undefined, priority: number) {
     super();
+    this.#host = host;
+    this.#priority = priority;
   }
 
-  public mount(target: unknown): void {
-    this.#target = target;
+  public mount(_target: unknown): void {
     this.#mounted = true;
     this.#present();
   }
 
   public activate(): void {
+    if (this.#active) return;
     this.#active = true;
     this.#present();
   }
 
   public deactivate(): void {
     this.#active = false;
-    if (this.#presenting) this.host?.unmount();
-    this.#presenting = false;
+    this.#release?.();
+    this.#release = undefined;
   }
 
   public apply(token: CursorToken): void {
+    if (token === this.#token) return;
     this.#token = token;
-    if (this.#presenting) this.host?.apply(token);
-  }
-
-  public override(token: CursorToken | null): void {
-    this.#override = token;
-    if (this.#presenting) this.host?.override(token);
+    this.#present();
   }
 
   public unmount(): void {
     this.deactivate();
     this.#mounted = false;
-    this.#target = undefined;
     this.#token = undefined;
-    this.#override = null;
   }
 
   #present(): void {
-    if (!this.#active || !this.#mounted || this.#presenting || !this.host) return;
-    this.host.mount(this.#target);
-    this.#presenting = true;
-    if (this.#token !== undefined) this.host.apply(this.#token);
-    if (this.#override !== null) this.host.override(this.#override);
+    if (!this.#active || !this.#mounted || this.#token === undefined || !this.#host) return;
+    const previous = this.#release;
+    this.#release = this.#host.claim({ key: this.#key, priority: this.#priority, token: this.#token });
+    previous?.();
   }
 }

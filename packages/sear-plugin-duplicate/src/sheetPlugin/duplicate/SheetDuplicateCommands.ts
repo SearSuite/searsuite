@@ -1,14 +1,14 @@
 import {
+  createDeleteRowOperations,
   createSheetTransaction,
   defineSheetCommand,
   SheetCommandBus,
   TransactionPipelineCommand,
   type SheetRangeInput,
 } from '@searsuite/sear-assembly-commands';
-import { type PluginKey } from '@searsuite/sear-assembly-plugin';
+import { type PluginKey, type SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
 import { type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
 import {
-  createDeleteRowOTOperation,
   createUpdateCellOTOperation,
   type DeleteRowOTOperation,
   type UpdateCellOTOperation,
@@ -69,6 +69,7 @@ export interface SheetDuplicateCommandDataSource extends SheetCommandRangeDimens
 export function registerSheetDuplicateCommands(
   commands: SheetCommandBus,
   dataSource: SheetDuplicateCommandDataSource,
+  structure: SheetStructureMoveRegistry,
 ): void {
   commands.register(
     HighlightDuplicateRowsCommand,
@@ -88,11 +89,13 @@ export function registerSheetDuplicateCommands(
   );
   commands.register(
     DeleteDuplicateRowsCommand,
-    (input) =>
-      new TransactionPipelineCommand(
-        DeleteDuplicateRowsCommand.id,
-        createSheetTransaction(dataSource.sheetDataTarget, createDeleteDuplicateRowsOperations(input, dataSource)),
-      ),
+    (input) => {
+      const target = dataSource.sheetDataTarget;
+      const operations = createDeleteDuplicateRowsOperations(input, dataSource);
+      // Plan all non-contiguous deletions against one snapshot so dependent rewrites undo together.
+      const planned = structure.plan({ target, operations });
+      return new TransactionPipelineCommand(DeleteDuplicateRowsCommand.id, createSheetTransaction(target, planned));
+    },
   );
 }
 
@@ -129,15 +132,19 @@ export function createClearDuplicateHighlightOperations(
   return operations;
 }
 
-/** Creates sheet-data operations that clear duplicate row contents in the selected range. */
+/** Builds invertible whole-row deletions from the selected comparison range. */
 export function createDeleteDuplicateRowsOperations(
   input: SheetDuplicateDeleteInput,
   dataSource: SheetDuplicateCommandDataSource,
 ): DeleteRowOTOperation<CellMatrixElement>[] {
   const duplicateRows = findRowsToDelete(input, dataSource);
+  const rows = {
+    getRowCount: () => dataSource.getRowCount(),
+    readRow: (index: number) => readDenseRow(dataSource, index),
+  };
   return [...duplicateRows]
     .sort((left, right) => right - left)
-    .map((row) => createDeleteRowOTOperation([row], readDenseRow(dataSource, row)));
+    .flatMap((index) => createDeleteRowOperations({ index }, rows));
 }
 
 function findDuplicateCells(

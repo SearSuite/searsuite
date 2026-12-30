@@ -1,4 +1,6 @@
-import { AddBoardNodeCommand, ApplyBoardOperationsCommand, BoardChangesObservation, ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
+import { AddBoardNodeCommand, BoardChangesObservation, ReadBoardDocumentQuery } from '@searsuite/sear-assembly-board';
+import { ReadBaseDocumentQuery } from '@searsuite/sear-assembly-base';
+import { createBaseSnapshot } from '@searsuite/sear-domain-base';
 import { BoardNodeType } from '@searsuite/sear-domain-board';
 import { BoardTransactionOT, createBuiltinTransactionOTRegistry, createUpdateBoardNodeOTOperation } from '@searsuite/sear-domain-ot';
 import { InsertDocTextCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
@@ -11,6 +13,7 @@ import {
   createHeadlessWorkbookEditor,
   createHeadlessDocEditor,
   createHeadlessBoardEditor,
+  createHeadlessBaseBookEditor,
 } from '@searsuite/sear-assembly-headless';
 import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { SheetPlugin, ReadSheetCellStyleQuery } from '@searsuite/sear-assembly-commands';
@@ -89,7 +92,24 @@ Injectable()(ExternalStylePlugin);
   } finally {
     doc.destroy();
   }
-  const board = createHeadlessBoardEditor({ documentState: { nodes: [] } });
+  const base = createHeadlessBaseBookEditor({ documentState: createBaseSnapshot() });
+  try {
+    assert.deepEqual(base.queries.run(ReadBaseDocumentQuery, undefined), createBaseSnapshot());
+  } finally {
+    base.destroy();
+  }
+  let receive;
+  const board = createHeadlessBoardEditor({
+    documentState: { nodes: [] },
+    collaboration: {
+      registerContributor() {},
+      submitLocal() {},
+      attachRemoteApplier(apply) {
+        receive = apply;
+        return () => { receive = undefined; };
+      },
+    },
+  });
   try {
     board.commands.run(AddBoardNodeCommand, {
       type: BoardNodeType.Doc, resourceId: 'external-doc', x: -20, y: 0, width: 200, height: 120, zIndex: 0,
@@ -101,15 +121,16 @@ Injectable()(ExternalStylePlugin);
     const payload = registry.encode(BoardTransactionOT, operations);
     const events = [];
     board.observations.subscribe(BoardChangesObservation, (event) => events.push(event));
-    board.commands.run(ApplyBoardOperationsCommand, registry.decode('sear.board', 1, payload));
+    receive({ ownerId: 'board.nodes', serverRevision: 1, operations: registry.decode('sear.board', 1, payload) });
     assert.equal(board.queries.run(ReadBoardDocumentQuery, undefined).nodes[0].x, -50);
-    board.commands.run(ApplyBoardOperationsCommand, registry.invert(BoardTransactionOT, operations));
+    receive({ ownerId: 'board.nodes', serverRevision: 2, operations: registry.invert(BoardTransactionOT, operations) });
     assert.equal(board.queries.run(ReadBoardDocumentQuery, undefined).nodes[0].x, -20);
     assert.deepEqual(events.map((event) => event.origin), ['remote', 'remote']);
     registry.destroy();
   } finally {
     board.destroy();
   }
+  assert.equal(receive, undefined);
   const presentation = Object.keys(require.cache).filter((path) =>
     /[\\/]sear-(?:render(?:-|[\\/])|domain-editor[\\/]|assembly-(?:core|setup|sheet-doc|workbook)[\\/]|sheet-editor-contract[\\/])/.test(
       path,
@@ -117,7 +138,7 @@ Injectable()(ExternalStylePlugin);
   );
   assert.deepEqual(presentation, [], 'Headless must not load presentation packages');
   console.log(
-    'Packed Headless runtime passed: plugin styles, formulas, commits, undo, Workbook, Doc and Board; no presentation loaded.',
+    'Packed Headless verified plugin styles, formulas, commits, undo, Workbook, Doc, Board and BaseBook without presentation dependencies.',
   );
 })().catch((error) => {
   console.error(error);

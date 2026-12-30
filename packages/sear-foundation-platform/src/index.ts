@@ -28,6 +28,7 @@
  * unsupported. The document state does not change merely because a host performs this effect.
  */
 
+export { RenderFrameScheduler } from './RenderFrameScheduler';
 export { Platform } from './Platform';
 export {
   PlatformEventName,

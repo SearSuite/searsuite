@@ -23,7 +23,6 @@ import { SheetFilterPlugin } from '@searsuite/sear-plugin-filter';
 
 import { type CellProperties } from '@searsuite/sear-render-registry';
 
-import { type SheetEditorAdapters } from './SheetEditorContracts';
 
 import { registerSheetInteractionViews } from './runtimePlugin/interaction/registerSheetInteractionViews';
 import { registerSheetInteractionDecorationViews } from './runtimePlugin/postFormulaInteraction/registerSheetInteractionDecorationViews';
@@ -34,7 +33,6 @@ import { registerSheetClipboardViewBindings } from './runtimePlugin/clipboard/re
 /** Attaches the selected built-in presentations to existing business state owners. */
 export function registerDefaultSheetViews(
   container: Container,
-  adapters: SheetEditorAdapters,
   renderOnly = false,
 ): void {
   const views = container.resolve<ViewExtensionRegistry<SearCoreSheet, CellProperties>>(ViewExtensionRegistry.symbol);
@@ -57,7 +55,7 @@ export function registerDefaultSheetViews(
   views.register(new SheetCellBorderView());
   views.register(container.resolve<CoordinateEngine>(CoordinateEngine.symbol));
   registerSheetViews(container);
-  registerSheetInteractionViews(container, adapters, renderOnly);
+  registerSheetInteractionViews(container, renderOnly);
   if (!renderOnly) registerSheetClipboardViewBindings(container);
   views.register(
     createBuiltinSheetCellView(

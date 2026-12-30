@@ -5,6 +5,9 @@ import {
   BoardSelectionView,
   BoardResizeCorner,
   BoardSelectionObservation,
+  BoardPanGesturePhase,
+  BoardPanGestureObservation,
+  HandleBoardPanGestureCommand,
   ReadBoardSelectionQuery,
   BeginBoardGestureCommand,
   UpdateBoardGestureCommand,
@@ -28,6 +31,9 @@ import {
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { Inject, Injectable, type Container } from '@searsuite/sear-foundation-di';
 import { type EmbeddedEditorViewFactory, type EventWithOffset } from '@searsuite/sear-render-context';
+import { ShortcutPlugin } from '@searsuite/sear-render-input';
+import { CursorEngine, CursorPlugin, CursorToken, DragPlugin } from '@searsuite/sear-render-cursor';
+import { BoardPanPlugin } from '../src/board/runtimePlugin/pan/BoardPanPlugin';
 import { type BoardViewFrame, type SearCoreBoard } from '@searsuite/sear-assembly-core';
 import { defineCommand } from '@searsuite/sear-foundation-common';
 import { ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
@@ -256,7 +262,7 @@ describe('Board presentation extensions', () => {
     const dot = jest.spyOn(context, 'moveTo');
     let clickListener: ((event: EventWithOffset) => void) | undefined;
     const dispose = jest.fn();
-    jest.spyOn(context, 'addEventListener').mockImplementation((name, listener) => {
+    const inputs = jest.spyOn(context, 'addEventListener').mockImplementation((name, listener) => {
       if (name === 'click') clickListener = listener;
       return dispose;
     });
@@ -269,6 +275,7 @@ describe('Board presentation extensions', () => {
     expect(dot).not.toHaveBeenCalled();
     expect(plain.queries.has(ReadViewport)).toBe(false);
     plain.destroy();
+    expect(dispose).toHaveBeenCalledTimes(2);
     const editor = createBoardEditor({ ...options, viewExtensions: [BoardGridView, SampleBoardView] });
     expect(lifecycleCalls).toEqual(['configure', 'initializeView', 'start']);
     expect(fill).toHaveBeenCalledWith('#bfc2c6');
@@ -302,7 +309,7 @@ describe('Board presentation extensions', () => {
     expect(stopPropagation).toHaveBeenCalledTimes(1);
     editor.destroy();
     editor.destroy();
-    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(dispose).toHaveBeenCalledTimes(inputs.mock.calls.length);
     expect(lifecycleCalls).toEqual(['configure', 'initializeView', 'start', 'resize', 'commit', 'destroy']);
   });
 });
@@ -424,6 +431,103 @@ describe('Board placement interaction composition', () => {
     });
     return { editor, render, container };
   }
+
+  it('ends a held pan through shortcuts without cancelling an unrelated surface or drag owner', () => {
+    const first = setup();
+    const second = setup();
+    try {
+      const keys = first.container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol);
+      const other = second.container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol);
+      const drag = first.container.resolve<DragPlugin>(DragPlugin.symbol);
+      const state = () => first.editor.observations.getSnapshot(BoardPanGestureObservation);
+      expect(keys.dispatch({ key: ' ', code: 'Space' })).toBe(true);
+      first.editor.commands.run(HandleBoardPanGestureCommand, {
+        phase: BoardPanGesturePhase.Begin, pointerId: 8, point: { x: 40, y: 40 },
+      });
+      other.dispatch({ key: '', release: 'blur' });
+      expect(state()).toEqual({ ready: true, pointerId: 8 });
+      expect(keys.dispatch({ key: 'a', release: 'keyup' })).toBe(false);
+      expect(drag.owner).toBe(first.container.resolve<BoardPanPlugin>(BoardPanPlugin.symbol).key.key);
+      const cancel = jest.fn();
+      const release = drag.start({ owner: 'resource', onCancel: cancel });
+      expect(state()).toEqual({ ready: true });
+      keys.dispatch({ key: '', release: 'blur' });
+      expect(state()).toEqual({ ready: false });
+      expect(cancel).not.toHaveBeenCalled();
+      expect(drag.owner).toBe('resource');
+      release();
+    } finally {
+      first.editor.destroy();
+      second.editor.destroy();
+    }
+  });
+
+  it('moves a placement from local events when the host supplies no native capture', () => {
+    const context = new HeadlessRenderContext();
+    const inputs = jest.spyOn(context, 'addEventListener');
+    const { editor, container } = setup(undefined, context);
+    const drag = container.resolve<DragPlugin>(DragPlugin.symbol);
+    const emit = (name: string, offsetX: number, offsetY: number) =>
+      inputs.mock.calls.find(([kind]) => kind === name)![1]({
+        offsetX, offsetY, button: 0, preventDefault: jest.fn(), stopPropagation: jest.fn(),
+      } as EventWithOffset);
+    try {
+      expect(drag.supportsCapture).toBe(false);
+      emit('mousedown', 40, 40);
+      expect(drag.owner).toBeDefined();
+      emit('mousemove', 80, 70);
+      expect(editor.queries.run(ReadBoardDocumentQuery, undefined).nodes[0]).toMatchObject({ x: 20, y: 30 });
+      emit('mouseup', 80, 70);
+      expect(editor.queries.run(ReadBoardDocumentQuery, undefined).nodes[0]).toMatchObject({ x: 60, y: 60 });
+      expect(drag.owner).toBeUndefined();
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('arbitrates placement, corner and pan cursors on stationary and captured pointers', () => {
+    const context = new HeadlessRenderContext();
+    const inputs = jest.spyOn(context, 'addEventListener');
+    const { editor, container } = setup(undefined, context);
+    const cursor = container.resolve<CursorPlugin>(CursorPlugin.symbol);
+    const engine = container.resolve<CursorEngine>(CursorEngine.symbol);
+    const apply = jest.spyOn(engine, 'apply');
+    const unmount = jest.spyOn(engine, 'unmount');
+    const move = inputs.mock.calls.find(([name]) => name === 'mousemove')![1];
+    const leave = inputs.mock.calls.find(([name]) => name === 'mouseleave')![1];
+    try {
+      expect(() => cursor.register({ key: 'late', priority: 1, test: () => true, token: CursorToken.Copy }))
+        .toThrow(/command/);
+      move({ offsetX: 21, offsetY: 31 } as EventWithOffset);
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.Move);
+      editor.commands.run(SetBoardSelectionCommand, ['d']);
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.DiagonalResizeNWSE);
+      editor.commands.run(PanBoardCameraCommand, { x: 300, y: 0 });
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.Default);
+      editor.commands.run(PanBoardCameraCommand, { x: -300, y: 0 });
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.DiagonalResizeNWSE);
+      editor.commands.run(HandleBoardPanGestureCommand, { phase: BoardPanGesturePhase.Ready });
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.Grab);
+      editor.commands.run(HandleBoardPanGestureCommand, {
+        phase: BoardPanGesturePhase.Begin, pointerId: 1, point: { x: 20, y: 30 },
+      });
+      leave({} as EventWithOffset);
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.Grabbing);
+      editor.commands.run(HandleBoardPanGestureCommand, { phase: BoardPanGesturePhase.Cancel, pointerId: 1 });
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.Default);
+      editor.commands.run(HandleBoardPanGestureCommand, { phase: BoardPanGesturePhase.Idle });
+      move({ offsetX: 120, offsetY: 30 } as EventWithOffset);
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.DiagonalResizeNESW);
+      editor.commands.run(BeginBoardGestureCommand, { view: { x: 120, y: 30 }, corner: BoardResizeCorner.TopRight });
+      leave({} as EventWithOffset);
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.DiagonalResizeNESW);
+      editor.commands.run(CancelBoardGestureCommand, undefined);
+      expect(apply).toHaveBeenLastCalledWith(CursorToken.Default);
+    } finally {
+      editor.destroy();
+    }
+    expect(unmount).toHaveBeenCalledTimes(1);
+  });
 
   it('keeps marquee, selection and controls out of the spatial hit tree', () => {
     const spy = jest.spyOn(BoardSelectionView.prototype, 'renderOverlay');

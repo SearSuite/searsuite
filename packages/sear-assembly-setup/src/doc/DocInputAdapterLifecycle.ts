@@ -1,22 +1,26 @@
+import { Platform, PlatformEventName } from '@searsuite/sear-foundation-platform';
+import { PointerPlugin } from '@searsuite/sear-render-cursor';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
+import { TextInput } from '@searsuite/sear-render-input';
 import { SearError } from '@searsuite/sear-foundation-error';
 
 import { DocInputBindingRegistry } from './DocInputBindingRegistry';
+import { addDocSurfacePointerListeners } from './DocRootEventListeners';
+import { DocViewportEnvironment } from './DocViewportEnvironment';
 
-/** Owns standalone document text-input and keyboard adapter subscriptions. */
+/** Owns standalone document text and pointer adapter subscriptions. */
 @Injectable()
 export class DocInputAdapterLifecycle {
   readonly #textInput: TextInput;
-  readonly #keyboardRouter: KeyboardRouter;
-  readonly #pointerCapture: PointerCapture;
   readonly #inputBindings: DocInputBindingRegistry;
+  readonly #platform: Platform;
+  readonly #viewport: DocViewportEnvironment;
+  readonly #pointer: PointerPlugin;
 
   /** DI token for resolving the document input adapter lifecycle. */
   public static readonly symbol = Symbol.for('DocInputAdapterLifecycle');
 
-  #disposeKeyboardBindings: (() => void) | undefined;
-  #disposeKeyboardAdapter: (() => void) | undefined;
+  #disposePointer: (() => void) | undefined;
   #started = false;
   #destroyed = false;
   #assertCommandWrite: (() => void) | undefined;
@@ -33,35 +37,47 @@ export class DocInputAdapterLifecycle {
   public constructor(
     @Inject(TextInput.symbol)
     textInput: TextInput,
-    @Inject(KeyboardRouter.symbol)
-    keyboardRouter: KeyboardRouter,
-    @Inject(PointerCapture.symbol)
-    pointerCapture: PointerCapture,
     @Inject(DocInputBindingRegistry.symbol)
     inputBindings: DocInputBindingRegistry,
+    @Inject(Platform.symbol)
+    platform: Platform,
+    @Inject(DocViewportEnvironment.symbol)
+    viewport: DocViewportEnvironment,
+    @Inject(PointerPlugin.symbol)
+    pointer: PointerPlugin,
   ) {
     this.#textInput = textInput;
-    this.#keyboardRouter = keyboardRouter;
-    this.#pointerCapture = pointerCapture;
     this.#inputBindings = inputBindings;
+    this.#platform = platform;
+    this.#viewport = viewport;
+    this.#pointer = pointer;
   }
 
-  /** Starts text and keyboard adapter subscriptions/listeners. */
+  /** Starts the native input subscriptions. */
   public start(): void {
     if (this.#destroyed) throw new SearError('Doc input lifecycle has been destroyed.');
     if (this.#started) return;
     this.#assertCommandWrite?.();
     this.#started = true;
-    this.#textInput.subscribe(this.#inputBindings.createTextHandlers());
-    const refreshKeyboardBindings = () => {
-      this.#disposeKeyboardAdapter?.();
-      this.#disposeKeyboardAdapter =
-        this.#keyboardRouter.subscribe(this.#inputBindings.createKeyboardHandlers()) ?? undefined;
-    };
-    this.#disposeKeyboardBindings = this.#inputBindings.observeKeyboardBindings(refreshKeyboardBindings);
-    refreshKeyboardBindings();
+    const handlers = this.#inputBindings.createSurfacePointerHandlers();
+    this.#disposePointer = addDocSurfacePointerListeners(
+      this.#platform,
+      this.#viewport.getRoot(),
+      (name, pointer) => {
+        const offset = this.#viewport.readRootViewOffset();
+        const view = { x: pointer.viewX - offset.x, y: pointer.viewY - offset.y };
+        if (name === PlatformEventName.MouseMove || name === PlatformEventName.MouseUp) {
+          this.#pointer.update(view);
+          // Reuse the plugin's immutable sample so hover and cursor see exactly the same geometry.
+          handlers.onPointer(name, pointer, this.#pointer.position ?? view);
+        } else handlers.onPointer(name, pointer, view);
+      },
+      () => {
+        this.#pointer.leave();
+        handlers.onLeave();
+      },
+    );
     this.#textInput.startListener();
-    this.#keyboardRouter.startListener();
   }
 
   /** Releases input adapter listeners and binding state. */
@@ -73,13 +89,9 @@ export class DocInputAdapterLifecycle {
     this.#destroyed = true;
     if (!this.#started) return;
     this.#started = false;
+    this.#disposePointer?.();
+    this.#disposePointer = undefined;
     this.#textInput.stopListener();
-    this.#pointerCapture.stop();
-    this.#keyboardRouter.stopListener();
-    this.#disposeKeyboardBindings?.();
-    this.#disposeKeyboardAdapter?.();
-    this.#disposeKeyboardBindings = undefined;
-    this.#disposeKeyboardAdapter = undefined;
     this.#inputBindings.clear();
   }
 }

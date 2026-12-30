@@ -17,15 +17,13 @@ export interface BaseBookNavigationRow {
 
 /** Visible slice of the pane with the same logical geometry used for hit testing. */
 export interface BaseBookNavigationFrame {
-  /** Height reserved for the fixed title. */
-  readonly header: number;
   /** Height of each table or view row. */
   readonly line: number;
   /** Horizontal inset of the interactive row area. */
   readonly padding: number;
   /** Clipped width available to the navigation pane. */
   readonly width: number;
-  /** Vertical extent including the header. */
+  /** Height available to navigation rows. */
   readonly height: number;
   /** Rows intersecting the viewport, including partially visible rows. */
   readonly rows: readonly (BaseBookNavigationRow & {

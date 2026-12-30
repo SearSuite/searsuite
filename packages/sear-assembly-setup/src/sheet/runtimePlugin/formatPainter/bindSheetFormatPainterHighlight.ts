@@ -1,5 +1,5 @@
-import { type CursorEngine, CursorToken } from '@searsuite/sear-render-cursor';
-import { type SheetHighlightRegistry } from '@searsuite/sear-render';
+import { type CursorPlugin, CursorToken } from '@searsuite/sear-render-cursor';
+import { type SheetPointerPosition, type SheetHighlightRegistry } from '@searsuite/sear-render';
 import { FormatPainterObservation } from '@searsuite/sear-plugin-format-painter';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 
@@ -7,8 +7,9 @@ import { type ObservationRegistry } from '@searsuite/sear-foundation-subscriptio
 export function bindSheetFormatPainterHighlight(
   highlights: SheetHighlightRegistry,
   observations: ObservationRegistry,
-  cursor: CursorEngine,
+  cursor: CursorPlugin<SheetPointerPosition>,
 ): () => void {
+  let releaseCursor: (() => void) | undefined;
   let source = observations.getSnapshot(FormatPainterObservation).source;
   const unregister = highlights.register({
     key: 'sheet.formatPainter.source',
@@ -19,12 +20,17 @@ export function bindSheetFormatPainterHighlight(
   });
   const unsubscribe = observations.subscribe(FormatPainterObservation, (state) => {
     source = state.source;
-    cursor.override(state.mode ? CursorToken.Copy : null);
+    if (state.mode) {
+      releaseCursor ??= cursor.claim({ key: 'sheet.formatPainter', priority: 150, token: CursorToken.Copy });
+    } else {
+      releaseCursor?.();
+      releaseCursor = undefined;
+    }
     highlights.invalidate();
   });
   return () => {
     unsubscribe();
-    cursor.override(null);
+    releaseCursor?.();
     unregister();
   };
 }

@@ -22,8 +22,8 @@ export const SORT: FormulaFunction = {
     if (isFormulaError(order)) return order;
     const byColumn = booleanArg(args[3], context);
     if (isFormulaError(byColumn)) return byColumn;
-    const rowVector = !byColumn && matrix.length === 1 && matrix[0]!.length > 1;
-    const sortable = byColumn || rowVector ? transpose(matrix) : matrix;
+    const sortColumns = byColumn || (context.arrayFormulaMode !== 'legacy' && matrix.length === 1 && matrix[0]!.length > 1);
+    const sortable = sortColumns ? transpose(matrix) : matrix;
     const column = Math.trunc(index);
     if (column < 1 || column > sortable[0]!.length || ![1, -1].includes(order))
       return lookupValueError();
@@ -33,6 +33,6 @@ export const SORT: FormulaFunction = {
       const categoryDifference = sortCategory(left) - sortCategory(right);
       return (categoryDifference || compareSortValues(left, right)) * order;
     });
-    return byColumn || rowVector ? transpose(sorted) : sorted;
+    return sortColumns ? transpose(sorted) : sorted;
   },
 };

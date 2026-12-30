@@ -312,6 +312,26 @@ describe('lookup and reference formulas', () => {
     expect(evaluate(`=ERROR.TYPE(${expression})`)).toBe(14);
   });
 
+  it('keeps legacy DROP count and reference errors separate from dynamic empty arrays', () => {
+    const legacy = createContext({ arrayFormulaMode: 'legacy' });
+    const dynamic = createContext({ arrayFormulaMode: 'dynamic' });
+    const empty = { kind: 'error', code: FormulaErrorCode.Calculation };
+    for (const formula of [
+      '=DROP({1,2;3,4},3)',
+      '=DROP({1,2;3,4},-2.675)',
+      '=DROP({1,2;3,4},0,2.5)',
+      '=DROP(A1:A2,2)',
+      '=DROP(5,1)',
+    ]) {
+      expect(evaluate(formula, legacy)).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
+      expect(evaluate(formula, dynamic)).toEqual(empty);
+    }
+    for (const context of [legacy, dynamic]) {
+      expect(evaluate('=DROP({1,2;3,4},2)', context)).toEqual(empty);
+      expect(evaluate('=DROP({1,2;3,4},1)', context)).toEqual([[3, 4]]);
+    }
+  });
+
   it('wraps vectors with truncated positive counts and requested padding', () => {
     expect(evaluate('=WRAPCOLS({1,2,3},2.8752,0)')).toEqual([
       [1, 3],
@@ -702,6 +722,15 @@ describe('lookup and reference formulas', () => {
     expect(evaluate('=EXPAND(IF(TRUE,A1,0),2,2,0)', createContext({ getCellValue: () => '' })))
       .toEqual([[null, 0], [0, 0]]);
     expect(evaluate('=EXPAND("x",2,2,0)')).toEqual([['x', 0], [0, 0]]);
+  });
+
+  it('keeps a single row in its original order for legacy SORT unless column sorting is requested', () => {
+    const getCellValue = (_row: number, col: number) => [3, 1, 2][col]!;
+    const legacy = createContext({ getCellValue, arrayFormulaMode: 'legacy' });
+    const dynamic = createContext({ getCellValue, arrayFormulaMode: 'dynamic' });
+    expect(evaluate('=SORT(A1:C1)', legacy)).toEqual([[3, 1, 2]]);
+    expect(evaluate('=SORT(A1:C1,1,1,TRUE)', legacy)).toEqual([[1, 2, 3]]);
+    expect(evaluate('=SORT(A1:C1)', dynamic)).toEqual([[1, 2, 3]]);
   });
 
   it('truncates SORT column indices and keeps number rows before boolean rows', () => {

@@ -19,6 +19,7 @@ export function createDocSelectionClipboard(runtime: DocViewRuntime, currentOwne
   const capture = () => runtime.commands.has(CaptureDocClipboardSelectionCommand)
     ? runtime.commands.run(CaptureDocClipboardSelectionCommand, undefined).capture : null;
   return {
+    accepts: () => true,
     onCopy: () => capture()?.data ?? null,
     onCut: () => {
       if (!runtime.commands.has(CutDocSelectionCommand)) return null;
@@ -60,16 +61,7 @@ export class DocClipboardView extends DocView {
     this.#runtime = runtime;
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     const selection = createDocSelectionClipboard(runtime, () => input.getEmbeddedInputOwner());
-    const handlers = () => {
-      const owner = input.getEmbeddedInputOwner();
-      return owner ? owner.clipboard : selection;
-    };
-    this.#dispose = runtime.input.text.subscribeClipboard({
-      onCopy: () => handlers()?.onCopy?.() ?? null,
-      onCut: () => handlers()?.onCut?.() ?? null,
-      capturePasteFormat: () => handlers()?.capturePasteFormat?.(),
-      onPaste: (data) => handlers()?.onPaste?.(data),
-    });
+    this.#dispose = runtime.input.clipboard.register({ key: this.key.key, priority: 10, handlers: selection });
   }
   public registerCommands(commands: DocCommandBus): void {
     const runtime = this.#runtime;

@@ -1,11 +1,12 @@
 import { QueryRegistry } from '@searsuite/sear-assembly-commands';
-import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { EditorLifecycleStack, installPresentationPlugin, installPresentationPlugins } from '@searsuite/sear-assembly-plugin';
 import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { RenderContext } from '@searsuite/sear-render-context';
 import { ViewportRenderEngine } from '@searsuite/sear-render-engine';
 import { registerSceneGraph } from '../registerSceneGraph';
+import { registerPresentationInfrastructure } from '../PresentationInfrastructure';
 import { BaseBookConnection } from './BaseBookConnection';
 import type { BaseBookEditorConfiguration, BaseBookEditor } from './BaseBookEditor';
 import { BaseBookNavigationController } from './runtimePlugin/navigation/BaseBookNavigationController';
@@ -22,10 +23,7 @@ export function createBaseBookEditor(options: BaseBookEditorConfiguration): Base
   const container = new Container();
   const lifecycle = new EditorLifecycleStack();
   let disposing = false;
-  lifecycle.add(() => {
-    disposing = true;
-    container.reset();
-  });
+  lifecycle.add(() => container.reset());
   try {
     container.register(Platform.symbol, options.adapters.platform, Scope.Singleton);
     const platform = container.resolve<Platform>(Platform.symbol);
@@ -37,16 +35,21 @@ export function createBaseBookEditor(options: BaseBookEditorConfiguration): Base
     container.register(BaseBookViewCommandBus.symbol, BaseBookViewCommandBus, Scope.Singleton);
     container.register(QueryRegistry.symbol, QueryRegistry, Scope.Singleton);
     container.register(BaseBookNavigationView.symbol, options.views.navigation, Scope.Singleton);
-    container.register(BaseBookNavigationController.symbol, BaseBookNavigationController, Scope.Singleton);
+    options.adapters.registerEnvironment?.(container);
+    const sealPresentation = registerPresentationInfrastructure(container, lifecycle, context.getRoot(), options);
 
     const commands = container.resolve<BaseBookViewCommandBus>(BaseBookViewCommandBus.symbol);
     const queries = container.resolve<QueryRegistry>(QueryRegistry.symbol);
-    const navigation = container.resolve<BaseBookNavigationController>(BaseBookNavigationController.symbol);
-    lifecycle.add(navigation.register(options.navigationWidth ?? 240));
+    installPresentationPlugin(container, BaseBookNavigationController, options.navigationWidth ?? 240, lifecycle);
+    installPresentationPlugins(container, lifecycle, options);
+    lifecycle.add(() => { disposing = true; });
     const assertRegistration = () => {
       if (!disposing) throw new SearError('BaseBook presentation registration is closed.', { scope: 'baseBookView' });
     };
     commands.enforceRegistrationBoundary(assertRegistration);
+    sealPresentation(() => {
+      if (!commands.isExecuting()) assertRegistration();
+    });
     queries.enforceWriteBoundary(assertRegistration);
     const editor: BaseBookEditor = Object.freeze({
       commands: Object.freeze({ run: commands.run.bind(commands) }),

@@ -249,31 +249,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
       );
     }
 
-    // Error propagation.
-    if (isFormulaError(operand)) return operand;
-
-    switch (op) {
-      case '-': {
-        const n = this.#numericOperand(operand, context);
-        if (isFormulaError(n)) return n;
-        return n === 0 ? 0 : -n;
-      }
-      case '+': {
-        const n = this.#numericOperand(operand, context);
-        if (isFormulaError(n)) return n;
-        return n;
-      }
-      case '%': {
-        const n = this.#numericOperand(operand, context);
-        if (isFormulaError(n)) return n;
-        return n / 100;
-      }
-      case 'NOT':
-        if (typeof operand === 'boolean') return !operand;
-        return createFormulaError(FormulaErrorCode.Value);
-      default:
-        return createFormulaError(FormulaErrorCode.Value);
-    }
+    return this.#applyScalarUnary(op, operand, context);
   }
 
   /**
@@ -606,6 +582,7 @@ export class FormulaEvaluator implements IFormulaEvaluator {
     if (isFormulaError(operand)) return operand;
     if (op === 'NOT') return typeof operand === 'boolean' ? !operand : createFormulaError(FormulaErrorCode.Value);
     if (op === '@') return operand;
+    if (op !== '-' && op !== '+' && op !== '%') return createFormulaError(FormulaErrorCode.Value);
     const n = this.#numericOperand(operand, context);
     if (isFormulaError(n)) return n;
     if (op === '-') return n === 0 ? 0 : -n;

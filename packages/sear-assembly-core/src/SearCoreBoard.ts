@@ -9,6 +9,7 @@ import { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type HexColor } from '@searsuite/sear-foundation-utils';
 import {
+  type CoordinatePoint,
   type EmbeddedEditorReference,
   EmbeddedEditorViewRegistry,
   EmbeddedEditorViewSlot,
@@ -158,26 +159,32 @@ export class SearCoreBoard {
     return placement && { ...placement };
   }
 
-  /** Resolves the placement associated with a hit-tested scene target. */
-  public readPlacementTarget(target: Node<NodeProperties> | null): BoardNode | undefined {
-    return target instanceof BoardRenderNode ? { ...target.node } : undefined;
-  }
-
   /** Queries rendered placements in a world-space region, in drawing order. */
   public queryPlacements(bounds: PositionRectProps): readonly BoardNode[] {
     const region = new PositionRect<HexColor>(bounds.x, bounds.y, bounds.width, bounds.height);
     return this.#stage.query(region).flatMap((node) => (node instanceof BoardRenderNode ? [{ ...node.node }] : []));
   }
 
-  /** Dispatches normalized pointer events in view registration order. */
-  public dispatchInput(name: string, origin: EventWithOffset): void {
+  /** Uses the same topmost hit as pointer events, without copying placement data. */
+  public placementIdAt(view: CoordinatePoint): string | undefined {
+    const target = this.#hitTarget(view);
+    return target instanceof BoardRenderNode ? target.node.id : undefined;
+  }
+
+  #hitTarget(view: CoordinatePoint): Node<NodeProperties> | null {
     const camera = this.#camera.read();
-    const point = projectViewToWorld({ x: origin.offsetX, y: origin.offsetY }, camera, camera.zoom);
-    const target =
+    const point = projectViewToWorld(view, camera, camera.zoom);
+    return (
       this.#stage
         .query(new PositionRect(point.x, point.y, 0, 0))
         .filter((node) => !node.properties.skipHit)
-        .at(-1) ?? null;
+        .at(-1) ?? null
+    );
+  }
+
+  /** Dispatches normalized pointer events in view registration order. */
+  public dispatchInput(name: string, origin: EventWithOffset): void {
+    const target = this.#hitTarget({ x: origin.offsetX, y: origin.offsetY });
     if (
       !this.#extensions.dispatchInput(name, this, {
         origin,

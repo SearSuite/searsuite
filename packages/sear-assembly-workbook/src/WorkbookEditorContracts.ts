@@ -12,7 +12,8 @@ export interface WorkbookSheetEditorFactoryInput {
 export type WorkbookSheetEditorFactory = (input: WorkbookSheetEditorFactoryInput) => SheetEditor;
 /** Visual Workbook composition layered on the neutral Workbook runtime. */
 export interface WorkbookEditorConfiguration
-  extends Omit<WorkbookRuntimeConfiguration, 'adapters' | 'sheetClientFactory'> {
+  extends Omit<WorkbookRuntimeConfiguration, 'adapters' | 'sheetClientFactory'>,
+    Pick<SheetEditorConfiguration, 'presentationPlugins'> {
   readonly adapters: SheetEditorAdapters;
   readonly viewport?: { readonly width: number; readonly height: number };
   readonly sheetViews?: SheetEditorConfiguration['viewExtensions'];

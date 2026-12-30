@@ -56,7 +56,11 @@ export class DocTextDragView extends DocView {
           if (!runtime.queries.run(ReadDocTextDragQuery, undefined).active) return;
           this.#claim(pointer);
           this.#disposePointer?.();
-          this.#disposePointer = runtime.input.pointer.start({ onRelease: () => this.#cancel() });
+          this.#disposePointer = runtime.input.drag.start({
+            owner: this.key.key,
+            onRelease: () => this.#cancel(),
+            onCancel: () => this.#cancel(),
+          });
           runtime.input.text.refocus();
         },
         onMove: (pointer) => {

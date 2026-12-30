@@ -145,14 +145,14 @@ export function createInsertColumnOperations(
 }
 
 /** Creates RowDelete operations from public command input, ordered from bottom to top. */
-export function createDeleteRowOperations(
+export function createDeleteRowOperations<Cell = unknown>(
   input: SheetDeleteRowsInput,
-  dataSource: Pick<SheetStructureCommandDataSource, 'getRowCount' | 'readRow'>,
-): DeleteRowOTOperation<unknown>[] {
+  dataSource: Pick<SheetStructureCommandDataSource<Cell>, 'getRowCount' | 'readRow'>,
+): DeleteRowOTOperation<Cell>[] {
   const index = normalizeIndex(input.index, 'row delete index');
   const count = normalizeCount(input.count);
   assertRangeWithinBounds(index, count, dataSource.getRowCount(), 'row delete');
-  const operations: DeleteRowOTOperation<unknown>[] = [];
+  const operations: DeleteRowOTOperation<Cell>[] = [];
   for (let row = index + count - 1; row >= index; row--) {
     operations.push(createDeleteRowOTOperation([row], dataSource.readRow(row)));
   }

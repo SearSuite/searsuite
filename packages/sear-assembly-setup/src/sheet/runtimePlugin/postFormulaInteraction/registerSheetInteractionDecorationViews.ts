@@ -13,7 +13,7 @@ import { SheetHeaderHighlightView } from '@searsuite/sear-render';
 
 import { SheetHighlightView } from '@searsuite/sear-render';
 import { SheetZoomView } from '@searsuite/sear-render';
-import { SheetCursorView } from '@searsuite/sear-render';
+import { SheetGridPointerView } from '@searsuite/sear-render';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 
 /** Registers interaction plugins that must start after formula services are available. */
@@ -23,8 +23,8 @@ export function registerSheetInteractionDecorationViews(container: Container): v
   views.register(container.resolve<SheetFormulaHyperlinkView>(SheetFormulaHyperlinkView.symbol));
   container.register(SheetHistoryKeyboardView.symbol, SheetHistoryKeyboardView, Scope.Singleton);
   views.register(container.resolve<SheetHistoryKeyboardView>(SheetHistoryKeyboardView.symbol));
-  container.register(SheetCursorView.symbol, SheetCursorView, Scope.Singleton);
-  views.register(container.resolve<SheetCursorView>(SheetCursorView.symbol));
+  container.register(SheetGridPointerView.symbol, SheetGridPointerView, Scope.Singleton);
+  views.register(container.resolve<SheetGridPointerView>(SheetGridPointerView.symbol));
   container.register(SheetResizeView.symbol, SheetResizeView, Scope.Singleton);
   const resizeView = container.resolve<SheetResizeView>(SheetResizeView.symbol);
   const formulaResults = container.resolve<IFormulaResultProvider>(IFormulaResultProvider.symbol);

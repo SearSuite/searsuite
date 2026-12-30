@@ -1,21 +1,13 @@
 /**
- * Portable cursor policies with Web and headless host adapters.
+ * Coordinate-based cursor rules and presentation adapters shared by interactive editors.
  *
  * @packageDocumentation
  */
-
 export { CursorToken } from './CursorToken';
 export { CursorEngine } from './CursorEngine';
 export { ScopedCursorEngine } from './ScopedCursorEngine';
 export { HeadlessCursorEngine } from './headless/HeadlessCursorEngine';
-export {
-  CursorRuleKind,
-  CursorRulePriority,
-  type CursorPosition,
-  type CursorRule,
-  type RegionCursorRule,
-  type TypeCursorRule,
-  type PredicateCursorRule,
-  type PositionCursorRule,
-} from './CursorRule';
-export { CursorRegistry } from './CursorRegistry';
+export type { CursorClaim, CursorRule } from './CursorRule';
+export { CursorPlugin, registerPointerTarget } from './CursorPlugin';
+export { PointerPlugin, type PointerHit, type PointerPosition, type PointerTarget } from './PointerPlugin';
+export { DragPlugin, dragEdgeDelta, dragThresholdReached, type DragSession } from './DragPlugin';

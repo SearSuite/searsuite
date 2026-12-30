@@ -1,9 +1,10 @@
+import type { TextPresentationAdapters } from '../PresentationInfrastructure';
+import type { PresentationPluginOptions } from '@searsuite/sear-assembly-plugin';
 import { type SheetEditor } from '@searsuite/sear-assembly-commands';
 import { type SheetDocumentState, type SheetSessionState } from '@searsuite/sear-assembly-sheet-state';
 import { type FileDownload } from '@searsuite/sear-foundation-platform';
 import { type SheetViewImplementation } from './SheetViewContracts';
 
-import { type Container } from '@searsuite/sear-foundation-di';
 import {
   type Platform,
   WebServiceClient,
@@ -19,11 +20,9 @@ import { type SheetPlugin, type SheetPluginImplementation } from '@searsuite/sea
 import { type SearFormulaBar, type SearToolbar } from '@searsuite/sear-assembly-plugin';
 import { type SheetClipboard } from '@searsuite/sear-plugin-clipboard';
 import { type RenderContext } from '@searsuite/sear-render-context';
-import { type CursorEngine } from '@searsuite/sear-render-cursor';
 import { type EventRegistrar } from '@searsuite/sear-render-event-engine';
-import { type KeyboardRouter, type PointerCapture, type TextInput } from '@searsuite/sear-render-input';
 import { type TextShaper } from '@searsuite/sear-render-metrics';
-import { type Scroller, type ScrollPublisher } from '@searsuite/sear-render-scroll';
+import { type Scroller } from '@searsuite/sear-render-scroll';
 import { type SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 
 import { type IFunctionRegistry } from '@searsuite/sear-domain-formula-engine';
@@ -32,7 +31,7 @@ import { type IFunctionRegistry } from '@searsuite/sear-domain-formula-engine';
 export type InjectableImplementation<T> = new (...args: never[]) => T;
 
 /** Platform-specific services required to assemble the default sheet editor. */
-export interface SheetEditorAdapters {
+export interface SheetEditorAdapters extends TextPresentationAdapters {
   platform: InjectableImplementation<Platform>;
   createRenderContexts(): {
     renderContext: RenderContext;
@@ -41,12 +40,8 @@ export interface SheetEditorAdapters {
   };
   /** Creates an editor-local text shaper; omission uses render-context measurements. */
   createTextShaper?(renderContext: RenderContext): TextShaper;
-  scroller: InjectableImplementation<Scroller & { getPublisher(): ScrollPublisher }>;
+  scroller: InjectableImplementation<Scroller>;
   eventRegistrar: InjectableImplementation<EventRegistrar>;
-  textInput: InjectableImplementation<TextInput>;
-  keyboardRouter: InjectableImplementation<KeyboardRouter>;
-  pointerCapture: InjectableImplementation<PointerCapture>;
-  cursorEngine: InjectableImplementation<CursorEngine>;
   collabTransport?: InjectableImplementation<CollabTransport>;
   /** Optional host toolbar; omit it when the host has no toolbar surface. */
   toolbar?: InjectableImplementation<SearToolbar>;
@@ -67,7 +62,6 @@ export interface SheetEditorAdapters {
   /** Creates the function catalog owned by this editor or its parent workbook. */
   createFunctionRegistry?(): IFunctionRegistry;
   clipboard?: InjectableImplementation<SheetClipboard>;
-  registerEnvironment?(container: Container): void;
 }
 
 /**
@@ -77,7 +71,7 @@ export interface SheetEditorAdapters {
  * services and render contexts. Optional plugins extend the default feature
  * set, while `sessionState` restores editor-local values after a remount.
  */
-export interface SheetEditorConfiguration {
+export interface SheetEditorConfiguration extends PresentationPluginOptions {
   /** Mounts drawing views without native editing and selection interactions. */
   renderOnly?: boolean;
   /** Raster density of the initial presentation target. */

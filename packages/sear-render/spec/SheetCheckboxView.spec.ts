@@ -9,7 +9,7 @@ import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters'
 import { createTransaction } from '@searsuite/sear-domain-transaction';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
-import { CursorRegistry } from '@searsuite/sear-render-cursor';
+import { mountPointerPlugins } from './mountPointerPlugins';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { type CellProperties } from '@searsuite/sear-render-registry';
@@ -200,9 +200,11 @@ it('routes glyph pointer input through commands and does not intercept unrelated
     target: { properties: { semanticOwner: CheckboxCellType, startRowIndex: 0, startColIndex: 0 } },
     origin: { button: 0, preventDefault: jest.fn() },
   } as unknown as EventWithOffsetAndTarget<CellProperties>;
+  const { pointer, cursor } = mountPointerPlugins();
   const view = new SheetCheckboxView({
     commands: h.commands,
-    cursor: new CursorRegistry(),
+    pointer,
+    cursor,
     coordinator: { registerCell: () => () => {}, registerStoredValueValidator: () => () => {} } as never,
     types: { registerRenderer: () => () => {} } as never,
     beforeToggle: () => true,

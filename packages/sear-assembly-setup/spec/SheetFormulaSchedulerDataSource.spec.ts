@@ -257,11 +257,45 @@ describe('SheetFormulaSchedulerDataSource', () => {
     ]);
   });
 
+  it('coerces only empty scalar references in legacy formula cells on a mixed-mode sheet', () => {
+    const dataEngine = new SheetDataEngine();
+    const platform = createPlatform();
+    const sheetData = new SheetMatrix(void 0, [3, 4]);
+    const formula = { type: CellType.Formula, formula: '=IFERROR(A1,1)' } as const;
+    sheetData.addItem(1, 0, { ...formula, formulaEvaluationMode: 'legacy' });
+    sheetData.addItem(1, 1, formula);
+    sheetData.addItem(0, 1, { type: CellType.String, value: '' });
+    sheetData.addItem(0, 2, { type: CellType.Formula, formula: '=A1' });
+    registerSheetData(dataEngine, sheetData);
+    const results = new FormulaResultStore(new CellFormulaValueConverterRegistry(platform));
+    results.set(cellKey(0, 2), null);
+    const context = new SheetFormulaSchedulerDataSource(
+      dataEngine,
+      formulaPriority(dataEngine, new ScrollManager(20, 20)),
+      platform,
+    ).createEvalContext(results);
+    const legacy = context.forFormulaCell!({ row: 1, col: 0 });
+    const dynamic = context.forFormulaCell!({ row: 1, col: 1 });
+    expect(legacy.getCellValue(0, 0)).toBe(0);
+    expect(dynamic.getCellValue(0, 0)).toBeNull();
+    expect(context.getCellValue(0, 0)).toBeNull();
+    const emptyText = { kind: 'text', numericCoercion: 'allow', value: '' };
+    expect(legacy.getCellValue(0, 1)).toEqual(emptyText);
+    expect(legacy.getCellValue(0, 2)).toBeNull();
+    expect([...legacy.iterateRange(0, 0, 0, 1)]).toEqual([null, emptyText]);
+    expect(legacy.metadata?.readCell({ row: 0, col: 0 })).toMatchObject({ source: 'empty', value: null });
+    const evaluator = new FormulaEvaluator(new FunctionRegistry(), new AggregationCache());
+    const parsed = new FormulaParser().parse(formula.formula);
+    expect(evaluator.evaluate(parsed, legacy)).toBe(0);
+    expect(evaluator.evaluate(parsed, dynamic)).toBeNull();
+  });
+
   it('exposes projected spill values to references, ranges, and CELL metadata', () => {
     const dataEngine = new SheetDataEngine();
     const platform = createPlatform();
     const sheetData = new SheetMatrix(void 0, [3, 3]);
     sheetData.addItem(0, 0, { type: CellType.Formula, formula: '=SEQUENCE(2,2)' });
+    sheetData.addItem(2, 0, { type: CellType.Formula, formula: '=B1', formulaEvaluationMode: 'legacy' });
     registerSheetData(dataEngine, sheetData);
     const results = new FormulaResultStore(new CellFormulaValueConverterRegistry(platform));
     results.setFormulaResult(
@@ -283,6 +317,7 @@ describe('SheetFormulaSchedulerDataSource', () => {
 
     expect(context.getCellValue(0, 0)).toBe(1);
     expect(context.getCellValue(0, 1)).toBe(2);
+    expect(context.forFormulaCell!({ row: 2, col: 0 }).getCellValue(0, 1)).toBe(2);
     expect([...context.iterateRange(0, 1, 1, 1)]).toEqual([2, 4]);
     expect([...context.iterateRangeCells!(0, 1, 1, 1)].map(({ value, source }) => [value, source])).toEqual([
       [2, 'value'],
@@ -369,6 +404,27 @@ describe('SheetFormulaSchedulerDataSource', () => {
     );
 
     expect(dataSource.getViewportFormulaKeys([cellKey(0, 0)])).toEqual(new Set());
+  });
+
+  it('keeps an early formula subscription until the host attaches and honors teardown on either side of binding', () => {
+    const engine = new SheetDataEngine();
+    const scroll = new ScrollManager(15, 15);
+    const container = new Container();
+    const priority = new SheetFormulaPriority();
+    container.registerInstance(DataEngine.symbol, engine);
+    container.registerInstance(SheetFormulaPriority.symbol, priority);
+    const source = new SheetFormulaSchedulerDataSource(engine, priority, createPlatform());
+    const cancelled = jest.fn();
+    const active = jest.fn();
+    source.onViewportChanged(cancelled)();
+    const release = source.onViewportChanged(active);
+    bindSheetFormulaPriority(container, scroll);
+    scroll.scrollTo(1, 1);
+    expect(cancelled).not.toHaveBeenCalled();
+    expect(active).toHaveBeenCalledTimes(1);
+    release();
+    scroll.scrollTo(2, 2);
+    expect(active).toHaveBeenCalledTimes(1);
   });
 
   it('delegates viewport-change subscriptions to ScrollManager', () => {

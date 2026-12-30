@@ -13,7 +13,6 @@ import {
   HeadlessKeyboardRouter,
   HeadlessTextInput,
   HeadlessPointerCapture,
-  type KeyboardRouterHandlers,
 } from '@searsuite/sear-render-input';
 import { HeadlessScroller } from '@searsuite/sear-render-scroll';
 import { HeadlessCursorEngine } from '@searsuite/sear-render-cursor';
@@ -25,10 +24,6 @@ import { createSheetEditor, type SheetEditorConfiguration } from '../../src';
 
 @Injectable()
 class TestKeyboard extends HeadlessKeyboardRouter {
-  public handlers: KeyboardRouterHandlers = {};
-  public override subscribe(handlers: KeyboardRouterHandlers): void {
-    Object.assign(this.handlers, handlers);
-  }
 }
 
 /** Uses real commands, state, and views with host I/O supplied by headless adapters. */

@@ -5,8 +5,4 @@ export interface TextInputHandlers {
   onTextInput?: (event: TextInputEvent) => void;
   /** Receives a clipboard cut as deletion of the current selection. */
   onDelete?: () => void;
-  /** Supplies selected text for a host-native cut event. */
-  onCut?: () => string | null;
-  /** Returns true when a host handles a native paste as a committed grid operation. */
-  onPaste?: (text: string) => boolean;
 }

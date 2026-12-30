@@ -3,7 +3,8 @@ import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { type CellTypeCatalog } from '@searsuite/sear-domain-cell';
 import { CheckboxCellType, ToggleCheckboxesCommand } from '@searsuite/sear-plugin-checkbox';
 import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
-import { CursorRuleKind, CursorRulePriority, CursorToken, type CursorRegistry } from '@searsuite/sear-render-cursor';
+import { CursorToken, type CursorPlugin, type PointerPlugin, registerPointerTarget } from '@searsuite/sear-render-cursor';
+import { type SheetPointerPosition } from '../grid/SheetGridPointerView';
 import { ViewExtensionBase, type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import {
   defineCellRenderer,
@@ -15,7 +16,8 @@ import { CheckboxCell } from './CheckboxCell';
 /** View-only services for checkbox glyphs and pointer activation. */
 export interface SheetCheckboxViewOptions {
   readonly commands: SheetCommandBus;
-  readonly cursor: CursorRegistry;
+  readonly pointer: PointerPlugin<SheetPointerPosition>;
+  readonly cursor: CursorPlugin<SheetPointerPosition>;
   readonly coordinator: SheetRenderCoordinatorManager;
   readonly types: CellTypeCatalog;
   beforeToggle(): boolean;
@@ -32,12 +34,11 @@ export class SheetCheckboxView extends ViewExtensionBase<unknown, CellProperties
     this.#options = options;
     try {
       this.#disposers.push(
-        options.cursor.register({
-          kind: CursorRuleKind.Predicate,
+        registerPointerTarget(options.pointer, options.cursor, {
           key: 'sheet.checkbox',
-          priority: CursorRulePriority.High,
-          test: (properties) => properties.semanticOwner === CheckboxCellType,
-          cursor: CursorToken.Pointer,
+          priority: 50,
+          hit: ({ target }) => target?.semanticOwner === CheckboxCellType ? target : undefined,
+          token: CursorToken.Pointer,
         }),
       );
       this.#disposers.push(

@@ -11,7 +11,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { DocView, type DocKeyboardHandlerRegistrationContext, type DocViewSetupContext } from '../../DocViewContracts';
 import { DocLayoutProjectionKey } from '../../DocViewKeys';
-import { DocKeyboardHandlerScope } from '../../DocViewCapabilities';
+import { EditorShortcutScope } from '@searsuite/sear-render-input';
 import { DocViewportEnvironment } from '../../DocViewportEnvironment';
 import {
   DocZoomObservation,
@@ -106,7 +106,7 @@ export class DocZoomView extends DocView {
         onZoomOut: () => change(-docZoomConfig.step),
         onZoomReset: () => void commands.run(SetDocZoomCommand, 1),
       },
-      DocKeyboardHandlerScope.Editor,
+      { scope: EditorShortcutScope, priority: 300 },
     );
   }
 

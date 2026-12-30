@@ -1,3 +1,4 @@
+import { ThemePlugin } from '../src/presentation/ThemePlugin';
 import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
 import { SheetRowSizesFieldKey, SheetColumnSizesFieldKey } from '@searsuite/sear-domain-sheet';
 import { PositionRect, Rect, type Point } from '@searsuite/sear-foundation-rect';
@@ -29,6 +30,7 @@ function renderSelection(active: Point, start: Point, end: Point, merge?: Rect) 
     {} as never,
     {} as never,
     {} as never,
+    new ThemePlugin(),
   );
   const sizes = (step: number, count: number) => ({
     shape: [1, count],
@@ -44,7 +46,6 @@ function renderSelection(active: Point, start: Point, end: Point, merge?: Rect) 
         readDataViewField: (_namespace: string, key: string) =>
           key === SheetRowSizesFieldKey ? rows : key === SheetColumnSizesFieldKey ? columns : null,
       }),
-      configEngine: { getConfig: () => view.registerConfig()[0].config },
       renderEngine: {
         scrollManager: { getState: () => ({ x: 0, y: 0 }), getShape: () => [800, 600] },
         renderCoordinatorManager: {

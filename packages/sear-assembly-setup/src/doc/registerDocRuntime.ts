@@ -2,12 +2,12 @@ import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { PluginManager } from '@searsuite/sear-assembly-plugin';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
 import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
-import { CursorEngine } from '@searsuite/sear-render-cursor';
+import { registerPresentationInfrastructure, registerViewportScroll } from '../PresentationInfrastructure';
 import { DocRenderEngine, RenderEngine } from '@searsuite/sear-render-engine';
 import { EventEngine, EventRegistrar } from '@searsuite/sear-render-event-engine';
-import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
+import type { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { type NodeProperties } from '@searsuite/sear-render-node';
-import { Scroller, ScrollManager, type ScrollPublisher } from '@searsuite/sear-render-scroll';
+import type { ScrollManager } from '@searsuite/sear-render-scroll';
 import {
   DirtyRenderStrategy,
   EventRenderStrategy,
@@ -33,6 +33,8 @@ export interface DocRuntime {
     readonly offScreen: RenderContext;
     readonly hit: RenderContext;
   };
+  /** Closes infrastructure registration after the last feature starts. */
+  readonly sealPresentation: (assertWrite: () => void) => void;
   /** Scroll manager coordinating document viewport state. */
   readonly scrollManager: ScrollManager;
   /** Document render engine populated with the shared Sheet-like strategy chain. */
@@ -50,6 +52,8 @@ export function registerDocRuntime(
   container: Container,
   adapters: DocEditorAdapters,
   viewport: DocEditorViewport,
+  lifecycle: EditorLifecycleStack,
+  renderOnly = false,
 ): DocRuntime {
   const configEngine = container.resolve<ConfigEngine>(ConfigEngine.symbol);
   const defaultConfig = configEngine.getDefaultConfig();
@@ -74,20 +78,9 @@ export function registerDocRuntime(
   );
   container.registerInstance(RenderContext.offScreenSymbol, offScreenRenderContext);
   container.registerInstance(RenderContext.hitSymbol, hitRenderContext);
-  const scrollManager = new ScrollManager(viewport.width, viewport.height);
-  if (adapters.scroller) {
-    container.register(Scroller.symbol, adapters.scroller, Scope.Singleton);
-    const scroller = container.resolve<Scroller & { getPublisher(): ScrollPublisher }>(Scroller.symbol);
-    scrollManager.addPublisher(scroller.getPublisher());
-  }
-  container.registerInstance(ScrollManager.symbol, scrollManager);
+  const sealPresentation = registerPresentationInfrastructure(container, lifecycle, renderContext.getRoot(), { adapters, renderOnly });
+  const { scrollManager } = registerViewportScroll(container, viewport, adapters.scroller, renderOnly);
   container.register(CoordinateTransformer.symbol, CoordinateTransformer, Scope.Singleton);
-  container.register(TextInput.symbol, adapters.textInput, Scope.Singleton);
-  container.register(KeyboardRouter.symbol, adapters.keyboardRouter, Scope.Singleton);
-  container.register(PointerCapture.symbol, adapters.pointerCapture, Scope.Singleton);
-  if (adapters.cursorEngine && !container.hasBinding(CursorEngine.symbol)) {
-    container.register(CursorEngine.symbol, adapters.cursorEngine, Scope.Singleton);
-  }
   container.register(RenderStrategyManager.symbol, RenderStrategyManager, Scope.Singleton);
   container.register(RasterCopyExecutor.symbol, RasterCopyExecutor, Scope.Singleton);
   container.register(IncrementalRenderPolicy.symbol, IncrementalRenderPolicy, Scope.Singleton);
@@ -111,6 +104,7 @@ export function registerDocRuntime(
   const eventRegistrar = container.resolve<EventRegistrar>(EventRegistrar.symbol);
 
   return {
+    sealPresentation,
     renderContexts: {
       main: renderContext,
       offScreen: offScreenRenderContext,

@@ -1,20 +1,20 @@
 import { type DocSelectionPoint } from '@searsuite/sear-domain-doc';
-import { Injectable } from '@searsuite/sear-foundation-di';
+import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
-  type KeyboardRouterHandlers,
+  type ShortcutHandlers,
+  FocusPlugin, ShortcutPlugin, ClipboardPlugin,
   type TextInputHandlers,
   type TextClipboardHandlers,
 } from '@searsuite/sear-render-input';
-import { type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
-import { DocKeyboardHandlerScope, type DocPointerInput } from './DocViewCapabilities';
+import { type DocKeyboardHandlerScope, type DocPointerInput } from './DocViewCapabilities';
 
 /** Native input contributions owned by an embedded presentation. */
 export interface DocEmbeddedInputOwner {
   readonly isActive: () => boolean;
   readonly text?: TextInputHandlers;
-  readonly keyboard?: KeyboardRouterHandlers;
+  readonly keyboard?: ShortcutHandlers;
   readonly clipboard?: TextClipboardHandlers;
   readonly getCaret?: () => CoordinatePoint | undefined;
 }
@@ -22,16 +22,34 @@ export interface DocEmbeddedInputOwner {
 /** A visual container publishes logical selection points in the outer document. */
 export type DocSelectionPointResolver = (pointer: DocPointerInput) => DocSelectionPoint | undefined;
 
+interface DocSurfacePointerHandlers {
+  readonly onPointer: (name: string, pointer: DocPointerInput, view: CoordinatePoint) => void;
+  readonly onLeave: () => void;
+}
+
 /** Registry that lets multiple document plugins contribute handlers to single-subscription input adapters. */
 @Injectable()
 export class DocInputBindingRegistry {
   /** DI token for resolving the input binding registry. */
   public static readonly symbol = Symbol.for('DocInputBindingRegistry');
 
-  readonly #textHandlers = new Set<TextInputHandlers>();
-  readonly #keyboardHandlers = new Map<KeyboardRouterHandlers, DocKeyboardHandlerScope>();
-  readonly #keyboardChanges = new Set<() => void>();
-  readonly #embeddedInputOwners = new Set<DocEmbeddedInputOwner>();
+  readonly #owners = new Map<string | symbol, DocEmbeddedInputOwner>();
+  readonly #releases = new Set<() => void>();
+  readonly #focus: FocusPlugin;
+  readonly #shortcuts: ShortcutPlugin;
+  readonly #clipboard: ClipboardPlugin;
+
+  public constructor(
+    @Inject(FocusPlugin.symbol) focus: FocusPlugin,
+    @Inject(ShortcutPlugin.symbol) shortcuts: ShortcutPlugin,
+    @Inject(ClipboardPlugin.symbol) clipboard: ClipboardPlugin,
+  ) {
+    this.#focus = focus;
+    this.#shortcuts = shortcuts;
+    this.#clipboard = clipboard;
+  }
+
+  readonly #surfacePointers = new Set<DocSurfacePointerHandlers>();
   readonly #selectionPoints = new Set<DocSelectionPointResolver>();
   #isCommandExecuting: (() => boolean) | null = null;
   #isTearingDown: (() => boolean) | null = null;
@@ -52,42 +70,85 @@ export class DocInputBindingRegistry {
     }
   }
 
-  /** Adds text-input handlers and returns a disposer. */
+  /** Bind a document text or composition feature to the main content scope. */
   public registerTextHandlers(handlers: TextInputHandlers): () => void {
     this.#assertWritable();
-    const registered = Object.freeze({ ...handlers });
-    this.#textHandlers.add(registered);
-    return this.#unregisterTextHandlers.bind(this, registered);
+    return this.#track(this.#focus.registerText(Symbol('doc.text'), handlers));
   }
 
-  /** Adds keyboard-action handlers and returns a disposer. */
+  /** Document-specific intents share the common shortcut priority and scope rules. */
   public registerKeyboardHandlers(
-    handlers: KeyboardRouterHandlers,
-    scope = DocKeyboardHandlerScope.FocusedContent,
+    handlers: ShortcutHandlers,
+    { priority, scope }: DocKeyboardHandlerScope = { priority: 10 },
   ): () => void {
     this.#assertWritable();
-    const registered = Object.freeze({ ...handlers });
-    this.#keyboardHandlers.set(registered, scope);
-    this.#publishKeyboardChanges();
-    return this.#unregisterKeyboardHandlers.bind(this, registered);
+    return this.#track(this.#shortcuts.bind(Symbol('doc.keys'), priority, handlers, scope));
   }
 
-  /** Lets an embedded view claim native input and contribute its own handlers. */
+  /** Couple the projected caret, clipboard and commands to one embedded focus contribution. */
   public registerEmbeddedInputOwner(owner: DocEmbeddedInputOwner): () => void {
     this.#assertWritable();
-    const registered = Object.freeze({
-      ...owner,
-      text: Object.freeze({ ...owner.text }),
-      keyboard: Object.freeze({ ...owner.keyboard }),
-      clipboard: Object.freeze({ ...owner.clipboard }),
+    const key = Symbol('doc.embedded');
+    const releases = [this.#focus.register({ key, priority: 100, when: owner.isActive, ...(owner.text ? { text: owner.text } : {}) })];
+    try {
+      if (owner.keyboard) releases.push(this.#shortcuts.bind(key, 100, owner.keyboard, key));
+      if (owner.clipboard) releases.push(this.#clipboard.register({ key, priority: 100, scope: key, handlers: owner.clipboard }));
+      this.#owners.set(key, Object.freeze({ ...owner }));
+    } catch (error) {
+      releases.reverse().forEach((release) => release());
+      throw error;
+    }
+    return this.#track(() => {
+      this.#owners.delete(key);
+      releases.reverse().forEach((release) => release());
     });
-    this.#embeddedInputOwners.add(registered);
-    this.#publishKeyboardChanges();
+  }
+
+  #track(release: () => void): () => void {
+    this.#releases.add(release);
     return () => {
-      if (!this.#embeddedInputOwners.has(registered)) return;
+      if (!this.#releases.has(release)) return;
       this.#assertWritable(true);
-      this.#embeddedInputOwners.delete(registered);
-      this.#publishKeyboardChanges();
+      release();
+      this.#releases.delete(release);
+    };
+  }
+
+  /** Subscribes an embedded viewport to the editor's captured pointer stream. */
+  public registerSurfacePointer(
+    onPointer: DocSurfacePointerHandlers['onPointer'],
+    onLeave: DocSurfacePointerHandlers['onLeave'],
+  ): () => void {
+    this.#assertWritable();
+    const handlers = { onPointer, onLeave };
+    this.#surfacePointers.add(handlers);
+    return () => {
+      if (!this.#surfacePointers.has(handlers)) return;
+      this.#assertWritable(true);
+      this.#surfacePointers.delete(handlers);
+    };
+  }
+
+  /** Preserves capture order and lets a gesture owner stop the remaining contributions. */
+  public createSurfacePointerHandlers(): DocSurfacePointerHandlers {
+    return {
+      onPointer: (name, pointer, view) => {
+        let claimed = false;
+        const event = {
+          ...pointer,
+          stopImmediatePropagation: () => {
+            claimed = true;
+            pointer.stopImmediatePropagation?.();
+          },
+        };
+        for (const handlers of this.#surfacePointers) {
+          handlers.onPointer(name, event, view);
+          if (claimed) break;
+        }
+      },
+      onLeave: () => {
+        for (const handlers of this.#surfacePointers) handlers.onLeave();
+      },
     };
   }
 
@@ -113,8 +174,8 @@ export class DocInputBindingRegistry {
 
   /** Returns the active embedded input contribution, if any. */
   public getEmbeddedInputOwner(): DocEmbeddedInputOwner | undefined {
-    for (const owner of this.#embeddedInputOwners) if (owner.isActive()) return owner;
-    return undefined;
+    const active = this.#focus.active;
+    return active === undefined ? undefined : this.#owners.get(active);
   }
 
   /** Reports whether native input belongs to an embedded view. */
@@ -122,99 +183,13 @@ export class DocInputBindingRegistry {
     return this.getEmbeddedInputOwner() !== undefined;
   }
 
-  /** Creates the composed text handlers passed to the host text adapter. */
-  public createTextHandlers(): TextInputHandlers {
-    return {
-      onTextInput: this.#dispatchTextInput.bind(this),
-      onDelete: this.#dispatchTextDelete.bind(this),
-    };
-  }
-
-  /** Creates the composed keyboard handlers passed to the host keyboard adapter. */
-  public createKeyboardHandlers(): KeyboardRouterHandlers {
-    const handlers: KeyboardRouterHandlers = {};
-    const contributions = [
-      ...this.#keyboardHandlers.keys(),
-      ...[...this.#embeddedInputOwners].map((owner) => owner.keyboard ?? {}),
-    ];
-    for (const registered of contributions) {
-      for (const key of Object.keys(registered)) {
-        if (Reflect.get(handlers, key) || typeof Reflect.get(registered, key) !== 'function') continue;
-        Reflect.set(handlers, key, (...args: unknown[]) => {
-          const owner = this.getEmbeddedInputOwner();
-          const dispatch = (scope: DocKeyboardHandlerScope): boolean | undefined => {
-            const results = [...this.#keyboardHandlers]
-              .filter(([contribution, registeredScope]) => registeredScope === scope && typeof Reflect.get(contribution, key) === 'function')
-              .map(([contribution]) => Reflect.apply(Reflect.get(contribution, key), contribution, args));
-            if (results.some((result) => result === true)) return true;
-            return results.every((result) => result === false) ? false : undefined;
-          };
-          // Editor-wide interactions have first refusal, including transient gesture cancellation.
-          const editorResult = dispatch(DocKeyboardHandlerScope.Editor);
-          if (editorResult !== false) return editorResult;
-          if (owner) {
-            const callback: unknown = Reflect.get(owner.keyboard ?? {}, key);
-            return typeof callback === 'function' ? Reflect.apply(callback, owner.keyboard, args) : false;
-          }
-          return dispatch(DocKeyboardHandlerScope.FocusedContent);
-        });
-      }
-    }
-    return handlers;
-  }
-
-  /** Observes the supported keyboard action set, including later extension registration and removal. */
-  public observeKeyboardBindings(listener: () => void): () => void {
-    this.#keyboardChanges.add(listener);
-    return () => {
-      this.#keyboardChanges.delete(listener);
-    };
-  }
-
-  #publishKeyboardChanges(): void {
-    for (const listener of this.#keyboardChanges) listener();
-  }
-
-  /** Removes every registered handler. */
+  /** Releases all document contributions without detaching another feature's shared adapter. */
   public clear(): void {
     this.#assertWritable(true);
-    this.#textHandlers.clear();
-    this.#keyboardHandlers.clear();
-    this.#embeddedInputOwners.clear();
+    for (const release of this.#releases) release();
+    this.#releases.clear();
+    this.#surfacePointers.clear();
     this.#selectionPoints.clear();
-    this.#publishKeyboardChanges();
-    this.#keyboardChanges.clear();
     this.#destroyed = true;
-  }
-
-  #unregisterTextHandlers(handlers: TextInputHandlers): void {
-    if (!this.#textHandlers.has(handlers)) return;
-    this.#assertWritable(true);
-    this.#textHandlers.delete(handlers);
-  }
-
-  #unregisterKeyboardHandlers(handlers: KeyboardRouterHandlers): void {
-    if (!this.#keyboardHandlers.has(handlers)) return;
-    this.#assertWritable(true);
-    this.#keyboardHandlers.delete(handlers);
-    this.#publishKeyboardChanges();
-  }
-
-  #dispatchTextInput(event: TextInputEvent): void {
-    const owner = this.getEmbeddedInputOwner();
-    if (owner) {
-      owner.text?.onTextInput?.(event);
-      return;
-    }
-    for (const handler of this.#textHandlers) handler.onTextInput?.(event);
-  }
-
-  #dispatchTextDelete(): void {
-    const owner = this.getEmbeddedInputOwner();
-    if (owner) {
-      owner.text?.onDelete?.();
-      return;
-    }
-    for (const handler of this.#textHandlers) handler.onDelete?.();
   }
 }

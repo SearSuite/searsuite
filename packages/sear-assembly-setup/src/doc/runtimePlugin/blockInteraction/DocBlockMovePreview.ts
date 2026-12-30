@@ -1,7 +1,7 @@
 import { defineDocQuery, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { type CoordinatePoint } from '@searsuite/sear-render-context';
-import { axisDragEdgeScrollDelta } from '@searsuite/sear-render';
+import { dragEdgeDelta } from '@searsuite/sear-render-cursor';
 import { type DocBlockGesturePoint } from './DocBlockGestureCommands';
 
 const noOffset: Readonly<CoordinatePoint> = Object.freeze({ x: 0, y: 0 });
@@ -12,7 +12,7 @@ export function isDocBlockPointerInsideViewport({ point: { x, y }, width, height
 
 /** Reuses the editor's axis-drag edge band and scroll increment in view units. */
 export function docBlockDragEdgeScrollDelta(pointer: DocBlockGesturePoint): number {
-  return isDocBlockPointerInsideViewport(pointer) ? axisDragEdgeScrollDelta(pointer.point.y, 0, pointer.height) : 0;
+  return isDocBlockPointerInsideViewport(pointer) ? dragEdgeDelta(pointer.point.y, 0, pointer.height) : 0;
 }
 
 /** Positions sampled from the drag and its neighboring block transitions. */

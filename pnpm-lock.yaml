@@ -519,6 +519,9 @@ importers:
 
   packages/sear-assembly-headless:
     dependencies:
+      '@searsuite/sear-assembly-base':
+        specifier: workspace:*
+        version: link:../sear-assembly-base
       '@searsuite/sear-assembly-base-kernel':
         specifier: workspace:*
         version: link:../sear-assembly-base-kernel
@@ -2647,24 +2650,27 @@ importers:
 
   packages/sear-render-cursor:
     dependencies:
-      '@searsuite/sear-assembly-core':
+      '@searsuite/sear-foundation-common':
         specifier: workspace:*
-        version: link:../sear-assembly-core
+        version: link:../sear-foundation-common
+      '@searsuite/sear-assembly-commands':
+        specifier: workspace:*
+        version: link:../sear-assembly-commands
+      '@searsuite/sear-render-input':
+        specifier: workspace:*
+        version: link:../sear-render-input
       '@searsuite/sear-assembly-plugin':
         specifier: workspace:*
         version: link:../sear-assembly-plugin
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di
+      '@searsuite/sear-foundation-error':
+        specifier: workspace:*
+        version: link:../sear-foundation-error
       '@searsuite/sear-foundation-platform':
         specifier: workspace:*
         version: link:../sear-foundation-platform
-      '@searsuite/sear-render-event-engine':
-        specifier: workspace:*
-        version: link:../sear-render-event-engine
-      '@searsuite/sear-render-registry':
-        specifier: workspace:*
-        version: link:../sear-render-registry
 
   packages/sear-render-engine:
     dependencies:
@@ -2746,6 +2752,9 @@ importers:
 
   packages/sear-render-input:
     dependencies:
+      '@searsuite/sear-assembly-plugin':
+        specifier: workspace:*
+        version: link:../sear-assembly-plugin
       '@searsuite/sear-domain-commands':
         specifier: workspace:*
         version: link:../sear-domain-commands
@@ -2854,9 +2863,9 @@ importers:
 
   packages/sear-render-scroll:
     dependencies:
-      '@searsuite/sear-assembly-config':
+      '@searsuite/sear-assembly-plugin':
         specifier: workspace:*
-        version: link:../sear-assembly-config
+        version: link:../sear-assembly-plugin
       '@searsuite/sear-foundation-di':
         specifier: workspace:*
         version: link:../sear-foundation-di

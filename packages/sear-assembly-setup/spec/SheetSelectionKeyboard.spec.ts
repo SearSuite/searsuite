@@ -16,7 +16,6 @@ import {
   HeadlessKeyboardRouter,
   HeadlessTextInput,
   HeadlessPointerCapture,
-  type KeyboardRouterHandlers,
 } from '@searsuite/sear-render-input';
 import { HeadlessCursorEngine } from '@searsuite/sear-render-cursor';
 import { HeadlessCollabTransport } from '@searsuite/sear-plugin-collab';
@@ -30,7 +29,6 @@ import {
   GetActiveCell,
   SheetSelectionPlugin,
 } from '@searsuite/sear-plugin-selection';
-import { RestartSheetSelectionNavigationCommand } from '@searsuite/sear-render';
 import { HandleSheetSelectionPointerCommand } from '@searsuite/sear-render';
 import { HandleSheetRangeDragCommand, SheetRangeDragAction } from '@searsuite/sear-render';
 import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-domain-sheet';
@@ -56,16 +54,12 @@ import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
 @Injectable()
 class TestKeyboardRouter extends HeadlessKeyboardRouter {
   public static current: TestKeyboardRouter | null = null;
-  public handlers: KeyboardRouterHandlers = {};
 
   public constructor() {
     super();
     TestKeyboardRouter.current = this;
   }
 
-  public override subscribe(handlers: KeyboardRouterHandlers): void {
-    Object.assign(this.handlers, handlers);
-  }
 }
 
 function createEditor(
@@ -132,7 +126,7 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, core } = createEditor();
     try {
       const keyboard = TestKeyboardRouter.current!;
-      expect(keyboard.handlers.onEscape?.()).toBe(false);
+      expect(keyboard.dispatch({ key: 'Escape' })).toBe(false);
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
       const config = core.configEngine.getDefaultConfig();
       const x =
@@ -143,8 +137,8 @@ describe('Sheet selection keyboard regression', () => {
         action: SheetRangeDragAction.FillBegin,
         point: { view: { x, y } },
       });
-      expect(keyboard.handlers.onEscape?.()).toBe(true);
-      expect(keyboard.handlers.onEscape?.()).toBe(false);
+      expect(keyboard.dispatch({ key: 'Escape' })).toBe(true);
+      expect(keyboard.dispatch({ key: 'Escape' })).toBe(false);
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(1, 1)?.value).toBe(
         'keep',
       );
@@ -206,15 +200,15 @@ describe('Sheet selection keyboard regression', () => {
       });
       expect(readSheetRowSizes(core.getDataEngine())?.getItem(0, 14)).toBe(0);
       editor.commands.run(SelectRangeCommand, { anchor: [13, 1], focus: [13, 1] });
-      keyboard.handlers.onArrowDown?.(false, false);
+      keyboard.dispatch({ key: 'ArrowDown' });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([16, 1]);
-      keyboard.handlers.onArrowUp?.(false, false);
+      keyboard.dispatch({ key: 'ArrowUp' });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([13, 1]);
-      keyboard.handlers.onArrowDown?.(true, false);
+      keyboard.dispatch({ key: 'ArrowDown', shiftKey: true });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [13, 1], end: [16, 1] });
       editor.commands.run(SelectRangeCommand, { anchor: [13, 1], focus: [13, 1] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'Zoe' });
-      keyboard.handlers.onEnter?.(false, false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([16, 1]);
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(14, 1)?.value).toBe(
         'Bob',
@@ -230,7 +224,7 @@ describe('Sheet selection keyboard regression', () => {
     jest.spyOn(platform, 'currentDateTime').mockReturnValue(fixed);
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
-      expect(keyboard.handlers.onInsertCurrentDate?.()).toBe(true);
+      expect(keyboard.dispatch({ key: ';', ctrlKey: true })).toBe(true);
       const date = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 0);
       expect(date?.type).toBe('number');
       expect(date?.value).toBe((Date.UTC(2026, 10, 8) - Date.UTC(1899, 11, 31)) / 86_400_000 + 1);
@@ -240,7 +234,7 @@ describe('Sheet selection keyboard regression', () => {
       expect(readSheetCellFormats(core.getDataEngine())?.getItem(0, 0)).toBeNull();
 
       editor.commands.run(SelectRangeCommand, { anchor: [0, 2], focus: [0, 2] });
-      expect(keyboard.handlers.onInsertCurrentTime?.()).toBe(true);
+      expect(keyboard.dispatch({ key: ';', metaKey: true })).toBe(true);
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 2)?.value).toBe(
         (14 * 3600 + 23 * 60 + 45) / 86_400,
       );
@@ -262,7 +256,7 @@ describe('Sheet selection keyboard regression', () => {
       const editNodes = cellEditor.render(core).filter((node) => node.properties.isEdit);
       expect(editNodes.length).toBeGreaterThan(0);
       expect(editNodes.every((node) => node.sticky && node.top === 24 && node.y === 24)).toBe(true);
-      keyboard.handlers.onEnter?.(false, false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(9, 1)?.value).toBe(
         'FIXED',
       );
@@ -281,7 +275,7 @@ describe('Sheet selection keyboard regression', () => {
       const unsubscribe = editor.commands.subscribe((event) => {
         if (event.phase === 'started') commands.push(event.id);
       });
-      keyboard.handlers.onArrowDown?.(false, false);
+      keyboard.dispatch({ key: 'ArrowDown' });
       unsubscribe();
       expect(commands).toContain('sheet.selection.navigate');
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([10, 1]);
@@ -302,7 +296,7 @@ describe('Sheet selection keyboard regression', () => {
       editor.commands.run(SelectRangeCommand, { anchor: [2, 1], focus: [2, 1] });
       editor.commands.run(ScrollViewportToCommand, { x: 0, y: 500 });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'freeze-check' });
-      keyboard.handlers.onEnter?.(false, false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(2, 1)?.value).toBe(
         'freeze-check',
       );
@@ -320,7 +314,7 @@ describe('Sheet selection keyboard regression', () => {
     });
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [0, 1], focus: [1, 1] });
-      keyboard.handlers.onFillDown?.();
+      keyboard.dispatch({ key: 'd', ctrlKey: true });
       let data = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
       expect(data.getItem(1, 1)?.value).toBe('hello');
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 1], end: [1, 1] });
@@ -329,7 +323,7 @@ describe('Sheet selection keyboard regression', () => {
       expect(data.getItem(1, 1)?.value).toBe('keep');
 
       editor.commands.run(SelectRangeCommand, { anchor: [2, 1], focus: [2, 2] });
-      keyboard.handlers.onFillRight?.();
+      keyboard.dispatch({ key: 'r', ctrlKey: true });
       data = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
       expect(data.getItem(2, 2)?.value).toBe('world');
       editor.commands.run(UndoSheetCommand, undefined);
@@ -375,7 +369,7 @@ describe('Sheet selection keyboard regression', () => {
     });
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onCopyFormulaAbove?.();
+      keyboard.dispatch({ key: "'", ctrlKey: true });
       let cells = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
       expect(cells.getItem(1, 1)?.formula).toBe('=A1');
       editor.commands.run(UndoSheetCommand, undefined);
@@ -403,12 +397,9 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, core, selection } = createEditor();
     const phases: string[] = [];
     const rangeCommands: string[] = [];
-    const navigationCommands: string[] = [];
     editor.commands.subscribe((event) => {
       if (event.id === HandleSheetSelectionPointerCommand.id) phases.push(event.phase);
       if (event.id === SelectRangeCommand.id && event.phase === 'completed') rangeCommands.push(event.id);
-      if (event.id === RestartSheetSelectionNavigationCommand.id && event.phase === 'completed')
-        navigationCommands.push(event.id);
     });
     const pointer = (row: number, column: number) =>
       ({
@@ -441,9 +432,7 @@ describe('Sheet selection keyboard regression', () => {
       expect(() => selection.initializeView({} as never)).toThrow('editor.commands.run');
       selection.onMouseMove(core, pointer(1, 1));
       selection.onMouseUp(core, pointer(1, 1));
-      editor.commands.run(RestartSheetSelectionNavigationCommand, undefined);
       expect(rangeCommands).toHaveLength(1);
-      expect(navigationCommands).toEqual([RestartSheetSelectionNavigationCommand.id]);
       expect(() =>
         core.pluginManager
           .getAllPlugins()
@@ -461,7 +450,7 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, keyboard } = createEditor();
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onDelete?.();
+      keyboard.dispatch({ key: 'Delete' });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(1, 1)).toBeNull();
       editor.commands.run(UndoSheetCommand, undefined);
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(1, 1)?.value).toBe(
@@ -476,7 +465,7 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, keyboard } = createEditor();
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onSelectAll?.();
+      keyboard.dispatch({ key: 'a', ctrlKey: true });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 0], end: [2, 2] });
     } finally {
       editor.destroy();
@@ -539,9 +528,9 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, keyboard } = createEditor();
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onEdit?.();
+      keyboard.dispatch({ key: 'F2' });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'x' });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(1, 1)?.value).toBe(
         'keepx',
       );
@@ -556,11 +545,11 @@ describe('Sheet selection keyboard regression', () => {
     });
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [0, 1], focus: [0, 1] });
-      keyboard.handlers.onEdit?.();
-      keyboard.handlers.onArrowLeft?.(false, false);
-      keyboard.handlers.onArrowLeft?.(false, false);
+      keyboard.dispatch({ key: 'F2' });
+      keyboard.dispatch({ key: 'ArrowLeft' });
+      keyboard.dispatch({ key: 'ArrowLeft' });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'X' });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 1)?.value).toBe(
         'aX👩‍💻b',
       );
@@ -573,9 +562,9 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, keyboard } = createEditor();
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onEdit?.();
+      keyboard.dispatch({ key: 'F2' });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'x' });
-      keyboard.handlers.onEnter?.(true);
+      keyboard.dispatch({ key: 'Enter', shiftKey: true });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(1, 1)?.value).toBe(
         'keepx',
       );
@@ -596,11 +585,11 @@ describe('Sheet selection keyboard regression', () => {
         [0, 0],
       ];
       for (const position of positions) {
-        keyboard.handlers.onTab?.(false);
+        keyboard.dispatch({ key: 'Tab' });
         expect(editor.queries.run(GetActiveCell, undefined)).toEqual(position);
         expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 0], end: [1, 1] });
       }
-      keyboard.handlers.onTab?.(true);
+      keyboard.dispatch({ key: 'Tab', shiftKey: true });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([1, 1]);
     } finally {
       editor.destroy();
@@ -613,9 +602,9 @@ describe('Sheet selection keyboard regression', () => {
       editor.commands.run(ToggleMergeCellsCommand, { anchor: [0, 0], focus: [0, 1] });
       editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 0], end: [0, 1] });
-      keyboard.handlers.onTab?.(false);
+      keyboard.dispatch({ key: 'Tab' });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([0, 2]);
-      keyboard.handlers.onTab?.(true);
+      keyboard.dispatch({ key: 'Tab', shiftKey: true });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 0], end: [0, 1] });
     } finally {
       editor.destroy();
@@ -627,7 +616,7 @@ describe('Sheet selection keyboard regression', () => {
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [1, 1] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'same' });
-      keyboard.handlers.onEnter?.(false, true);
+      keyboard.dispatch({ key: 'Enter', ctrlKey: true });
       const data = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
       for (let row = 0; row <= 1; row += 1) {
         for (let col = 0; col <= 1; col += 1) expect(data.getItem(row, col)?.value).toBe('same');
@@ -648,7 +637,7 @@ describe('Sheet selection keyboard regression', () => {
       editor.commands.run(ToggleMergeCellsCommand, { anchor: [2, 0], focus: [2, 1] });
       editor.commands.run(SelectRangeCommand, { anchor: [1, 0], focus: [2, 1] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'REPEAT' });
-      keyboard.handlers.onEnter?.(false, true);
+      keyboard.dispatch({ key: 'Enter', ctrlKey: true });
       const data = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
       expect(data.getItem(1, 0)?.value).toBe('REPEAT');
       expect(data.getItem(1, 1)?.value).toBe('REPEAT');
@@ -683,7 +672,7 @@ describe('Sheet selection keyboard regression', () => {
       selection.onMouseUp(core, {} as never);
       expect(editor.queries.run(GetSelections, undefined)).toHaveLength(2);
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'multi' });
-      keyboard.handlers.onEnter?.(false, true);
+      keyboard.dispatch({ key: 'Enter', ctrlKey: true });
       const values = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
       expect(values.getItem(1, 1)?.value).toBe('multi');
       expect(values.getItem(1, 2)).toBeNull();
@@ -701,9 +690,9 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, keyboard } = createEditor();
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [2, 2], focus: [2, 2] });
-      keyboard.handlers.onHome?.(false, false);
+      keyboard.dispatch({ key: 'Home' });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([2, 0]);
-      keyboard.handlers.onHome?.(true, false);
+      keyboard.dispatch({ key: 'Home', ctrlKey: true });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([0, 0]);
     } finally {
       editor.destroy();
@@ -718,16 +707,16 @@ describe('Sheet selection keyboard regression', () => {
     });
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onArrowDown?.(false, true);
+      keyboard.dispatch({ key: 'ArrowDown', ctrlKey: true });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([3, 1]);
       editor.commands.run(SelectRangeCommand, { anchor: [5, 1], focus: [5, 1] });
-      keyboard.handlers.onArrowDown?.(false, true);
+      keyboard.dispatch({ key: 'ArrowDown', ctrlKey: true });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([6, 1]);
       editor.commands.run(SelectRangeCommand, { anchor: [3, 1], focus: [3, 1] });
-      keyboard.handlers.onArrowUp?.(false, true);
+      keyboard.dispatch({ key: 'ArrowUp', ctrlKey: true });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([1, 1]);
       editor.commands.run(SelectRangeCommand, { anchor: [6, 1], focus: [6, 1] });
-      keyboard.handlers.onArrowDown?.(false, true);
+      keyboard.dispatch({ key: 'ArrowDown', ctrlKey: true });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([7, 1]);
     } finally {
       editor.destroy();
@@ -741,7 +730,7 @@ describe('Sheet selection keyboard regression', () => {
     });
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
-      keyboard.handlers.onEnd?.(false);
+      keyboard.dispatch({ key: 'End', ctrlKey: true });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([8, 5]);
     } finally {
       editor.destroy();
@@ -753,10 +742,10 @@ describe('Sheet selection keyboard regression', () => {
     try {
       editor.commands.run(ResizeSheetViewportCommand, { width: 180, height: 120 });
       editor.commands.run(SelectRangeCommand, { anchor: [20, 1], focus: [20, 1] });
-      keyboard.handlers.onPage?.(1, false);
+      keyboard.dispatch({ key: 'PageDown' });
       const afterDown = editor.queries.run(GetActiveCell, undefined)![0];
       expect(afterDown).toBeGreaterThan(20);
-      keyboard.handlers.onPage?.(-1, false);
+      keyboard.dispatch({ key: 'PageUp' });
       expect(editor.queries.run(GetActiveCell, undefined)?.[0]).toBeLessThan(afterDown);
     } finally {
       editor.destroy();
@@ -770,11 +759,11 @@ describe('Sheet selection keyboard regression', () => {
     });
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [2, 1], focus: [2, 1] });
-      keyboard.handlers.onEnd?.(true);
+      keyboard.dispatch({ key: 'End', ctrlKey: true, shiftKey: true });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [2, 1], end: [8, 5] });
       expect(editor.queries.run(GetSelectionNavigation, undefined)).toEqual({ origin: [2, 1], cursor: [8, 5] });
       editor.commands.run(SelectRangeCommand, { anchor: [8, 5], focus: [8, 5] });
-      keyboard.handlers.onHome?.(true, true);
+      keyboard.dispatch({ key: 'Home', ctrlKey: true, shiftKey: true });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 0], end: [8, 5] });
       expect(editor.queries.run(GetSelectionNavigation, undefined)).toEqual({ origin: [8, 5], cursor: [0, 0] });
     } finally {
@@ -787,15 +776,15 @@ describe('Sheet selection keyboard regression', () => {
     try {
       editor.commands.run(ResizeSheetViewportCommand, { width: 180, height: 120 });
       editor.commands.run(SelectRangeCommand, { anchor: [20, 1], focus: [20, 1] });
-      keyboard.handlers.onPage?.(1, true);
+      keyboard.dispatch({ key: 'PageDown', shiftKey: true });
       const afterDown = editor.queries.run(GetSelection, undefined)!;
       expect(afterDown.start).toEqual([20, 1]);
       expect(afterDown.end[0]).toBeGreaterThan(20);
-      keyboard.handlers.onPage?.(-1, true);
+      keyboard.dispatch({ key: 'PageUp', shiftKey: true });
       expect(editor.queries.run(GetSelectionNavigation, undefined).origin).toEqual([20, 1]);
       expect(editor.queries.run(GetSelectionNavigation, undefined).cursor![0]).toBeLessThan(afterDown.end[0]);
       editor.commands.run(SelectRangeCommand, { anchor: [20, 1], focus: [20, 1] });
-      keyboard.handlers.onHome?.(false, true);
+      keyboard.dispatch({ key: 'Home', shiftKey: true });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [20, 0], end: [20, 1] });
     } finally {
       editor.destroy();
@@ -840,7 +829,7 @@ describe('Sheet selection keyboard regression', () => {
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: input });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       const state = editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
       expect(state.sheetData.getItem(0, 0)?.value).toBe(value);
       expect(state.cellFormats.getItem(0, 0)?.kind ?? null).toBe(formatKind);
@@ -854,10 +843,10 @@ describe('Sheet selection keyboard regression', () => {
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'TRUE' });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       editor.commands.run(SelectRangeCommand, { anchor: [0, 1], focus: [0, 1] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: '=ISLOGICAL(A1)' });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       await waitForFormulaIdle(editor.commands);
       expect(editor.commands.run(GetFormulaCellStatusCommand, { row: 0, col: 1 }).status.result).toBe(true);
     } finally {
@@ -871,14 +860,14 @@ describe('Sheet selection keyboard regression', () => {
       editor.commands.run(ResizeSheetViewportCommand, { width: 180, height: 72 });
       editor.commands.run(SelectRangeCommand, { anchor: [2, 1], focus: [2, 1] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'EDGE_B' });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([3, 1]);
       expect(core.renderEngine.scrollManager.getState().y).toBeGreaterThan(0);
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(2, 1)?.value).toBe(
         'EDGE_B',
       );
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'EDGE_C' });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       const state = editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
       expect(state.sheetData.getItem(2, 1)?.value).toBe('EDGE_B');
       expect(state.sheetData.getItem(3, 1)?.value).toBe('EDGE_C');
@@ -892,13 +881,13 @@ describe('Sheet selection keyboard regression', () => {
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 2], focus: [1, 2] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'EDGE_A' });
-      keyboard.handlers.onTab?.(false);
+      keyboard.dispatch({ key: 'Tab' });
       expect(editor.queries.run(GetActiveCell, undefined)).toEqual([1, 3]);
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(1, 2)?.value).toBe(
         'EDGE_A',
       );
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'EDGE_B' });
-      keyboard.handlers.onTab?.(false);
+      keyboard.dispatch({ key: 'Tab' });
       const state = editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
       expect(state.sheetData.getItem(1, 2)?.value).toBe('EDGE_A');
       expect(state.sheetData.getItem(1, 3)?.value).toBe('EDGE_B');
@@ -913,7 +902,7 @@ describe('Sheet selection keyboard regression', () => {
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [2, 0], focus: [2, 0] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'alpha' });
-      keyboard.handlers.onEnter?.(false);
+      keyboard.dispatch({ key: 'Enter' });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.rowSizes.shape[1]).toBe(4);
       editor.commands.run(UndoSheetCommand, undefined);
       let state = editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
@@ -926,7 +915,7 @@ describe('Sheet selection keyboard regression', () => {
 
       editor.commands.run(SelectRangeCommand, { anchor: [1, 2], focus: [1, 2] });
       editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'corner' });
-      keyboard.handlers.onTab?.(false);
+      keyboard.dispatch({ key: 'Tab' });
       expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.columnSizes.shape[1]).toBe(4);
       editor.commands.run(UndoSheetCommand, undefined);
       state = editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
@@ -1208,7 +1197,7 @@ describe('Sheet selection keyboard regression', () => {
         { start: [1, 1], end: [1, 1] },
         { start: [3, 3], end: [3, 3] },
       ]);
-      keyboard.handlers.onDelete?.();
+      keyboard.dispatch({ key: 'Delete' });
       const cleared = editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData;
       expect(cleared.getItem(1, 1)).toBeNull();
       expect(cleared.getItem(3, 3)).toBeNull();
@@ -1227,10 +1216,10 @@ describe('Sheet selection keyboard regression', () => {
     const { editor, keyboard } = createEditor();
     try {
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onSelectRow?.();
+      keyboard.dispatch({ key: ' ', shiftKey: true, code: 'Space' });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [1, 0], end: [1, 2] });
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
-      keyboard.handlers.onSelectColumn?.();
+      keyboard.dispatch({ key: ' ', ctrlKey: true, code: 'Space' });
       expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 1], end: [2, 1] });
     } finally {
       editor.destroy();

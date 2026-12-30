@@ -1,14 +1,11 @@
-import * as ownerApi0 from '@searsuite/sear-render';
-import * as moduleExports from '../src/index';
+import { PresentationPlugin } from '@searsuite/sear-assembly-plugin';
+import { CursorEngine, PointerPlugin, DragPlugin, CursorPlugin, CursorToken, HeadlessCursorEngine, ScopedCursorEngine } from '../src';
 
-describe('@searsuite/sear-render-cursor public API', () => {
-  it('exports all cursor engine types and registry', () => {
-    expect(moduleExports.CursorToken).toBeDefined();
-    expect(moduleExports.CursorEngine).toBeDefined();
-    expect(moduleExports.HeadlessCursorEngine).toBeDefined();
-    expect(moduleExports.CursorRuleKind).toBeDefined();
-    expect(moduleExports.CursorRulePriority).toBeDefined();
-    expect(moduleExports.CursorRegistry).toBeDefined();
-    expect(ownerApi0.SheetCursorView).toBeDefined();
-  });
+it('exposes interaction plugins and portable output adapters', () => {
+  expect(DragPlugin.prototype).toBeInstanceOf(PresentationPlugin);
+  expect(PointerPlugin.prototype).toBeInstanceOf(PresentationPlugin);
+  expect(CursorPlugin.prototype).toBeInstanceOf(PresentationPlugin);
+  expect(HeadlessCursorEngine.prototype).toBeInstanceOf(CursorEngine);
+  expect(ScopedCursorEngine.prototype).toBeInstanceOf(CursorEngine);
+  expect(CursorToken.Pointer).toBe('pointer');
 });

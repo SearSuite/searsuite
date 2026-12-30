@@ -1,5 +1,5 @@
-import { type Platform } from '@searsuite/sear-foundation-platform';
-import { type PointerCapture, type PointerCapturePoint } from '@searsuite/sear-render-input';
+import { dragEdgeDelta, type DragPlugin, type DragSession } from '@searsuite/sear-render-cursor';
+import { type PointerCapturePoint } from '@searsuite/sear-render-input';
 import { type SheetMoveRange } from '@searsuite/sear-assembly-plugin';
 import { type SheetAxisDragDestination, type SheetDragAxis } from '@searsuite/sear-plugin-selection';
 import { type AxisInsertionGeometry, resolveAxisInsertionBoundary } from './resolveAxisInsertionBoundary';
@@ -28,11 +28,11 @@ export interface AxisReorderProjection {
 
 /** Connects shared gesture mechanics to the renderer and the owning editor's mutation boundary. */
 export interface AxisReorderDragHost<Context> {
-  readonly platform: Platform;
-  readonly pointer: PointerCapture;
+  readonly owner: string;
+  readonly drag: DragPlugin;
+  readonly cursor: NonNullable<DragSession['cursor']>;
   project(context: Context, axis: SheetDragAxis, point: PointerCapturePoint): AxisReorderProjection | undefined;
   scrollBy(context: Context, axis: SheetDragAxis, delta: number): void;
-  setDragging(active: boolean): void;
   invalidate(): void;
   commit(context: Context, destination: SheetAxisDragDestination): void | Promise<void>;
   onError(error: unknown): void;
@@ -46,16 +46,10 @@ interface AxisReorderSession<Context> {
   pointer: PointerCapturePoint;
 }
 
-/** Returns the logical edge-scroll increment for one captured pointer position. */
-export function axisDragEdgeScrollDelta(value: number, start: number, end: number): number {
-  return value < start + 24 ? -12 : value > end - 24 ? 12 : 0;
-}
-
 /** Shares pointer capture, insertion preview, edge scrolling and cancellation for axis reordering. */
 export class AxisReorderDrag<Context> {
   #session: AxisReorderSession<Context> | undefined;
   #stopCapture: (() => void) | undefined;
-  #frame: number | undefined;
   #destroyed = false;
 
   public constructor(private readonly host: AxisReorderDragHost<Context>) {}
@@ -71,17 +65,19 @@ export class AxisReorderDrag<Context> {
     this.cancel();
     const session = { context, destination: { source, axis, before: source.start[axis] }, pointer: { ...point, view: { ...point.view } } };
     this.#session = session;
-    this.host.setDragging(true);
     const dispatch = (input: AxisReorderDragInput) => {
       if (this.#session === session) this.#dispatch(input);
     };
-    this.#stopCapture = this.host.pointer.start({
+    this.#stopCapture = this.host.drag.start({
+      owner: this.host.owner,
+      cursor: this.host.cursor,
+      onFrame: () => dispatch({ action: AxisReorderDragAction.Tick }),
       onMove: (point) => dispatch({ action: AxisReorderDragAction.Update, point }),
       onRelease: (point) => dispatch({ action: AxisReorderDragAction.Release, point }),
       onCancel: () => dispatch({ action: AxisReorderDragAction.Cancel }),
     });
     this.host.invalidate();
-    this.#schedule();
+    this.host.drag.requestFrame(this.host.owner);
   }
 
   /** Applies host-routed local input. A release is the only phase that can commit a move. */
@@ -119,9 +115,6 @@ export class AxisReorderDrag<Context> {
     this.#session = undefined;
     this.#stopCapture?.();
     this.#stopCapture = undefined;
-    if (this.#frame !== undefined) this.host.platform.cancelAnimationFrame(this.#frame);
-    this.#frame = undefined;
-    this.host.setDragging(false);
     if (invalidate) this.host.invalidate();
     return true;
   }
@@ -161,16 +154,6 @@ export class AxisReorderDrag<Context> {
     }
   }
 
-  #schedule(): void {
-    const session = this.#session;
-    if (!session) return;
-    this.#frame = this.host.platform.requestAnimationFrame(() => {
-      if (this.#session !== session) return;
-      this.#frame = undefined;
-      this.#dispatch({ action: AxisReorderDragAction.Tick });
-    });
-  }
-
   #tick(): void {
     const session = this.#session;
     if (!session) return;
@@ -180,11 +163,11 @@ export class AxisReorderDrag<Context> {
       this.cancel();
       return;
     }
-    const delta = axisDragEdgeScrollDelta(projection.viewportCoordinate, projection.viewportStart, projection.viewportEnd);
+    const delta = dragEdgeDelta(projection.viewportCoordinate, projection.viewportStart, projection.viewportEnd);
     if (delta) {
       this.host.scrollBy(context, destination.axis, delta);
       this.#update(pointer, true);
     }
-    this.#schedule();
+    this.host.drag.requestFrame(this.host.owner);
   }
 }

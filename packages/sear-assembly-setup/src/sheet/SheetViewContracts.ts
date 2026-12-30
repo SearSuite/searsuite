@@ -20,10 +20,11 @@ import {
 } from '@searsuite/sear-plugin-formula';
 import { CoordinateTransformer, RenderContext } from '@searsuite/sear-render-context';
 import { CoordinateEngine } from '@searsuite/sear-render-coord';
-import { CursorEngine, CursorRegistry } from '@searsuite/sear-render-cursor';
+import { type SheetPointerPosition } from '@searsuite/sear-render';
+import { CursorPlugin, DragPlugin, PointerPlugin } from '@searsuite/sear-render-cursor';
 import { SheetRenderEngine } from '@searsuite/sear-render-engine';
 import { EventEngine, EventRegistrar } from '@searsuite/sear-render-event-engine';
-import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
+import { ShortcutPlugin, FocusPlugin, ClipboardPlugin, TextInput } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
   DirtyTree,
@@ -72,10 +73,12 @@ export interface SheetViewSetupRuntime extends Omit<SheetPluginSetupRuntime, 'fo
   };
   readonly input: {
     readonly text: TextInput;
-    readonly keyboard: KeyboardRouter;
-    readonly pointer: PointerCapture;
-    readonly cursor: CursorEngine;
-    readonly cursorRules: CursorRegistry;
+    readonly shortcuts: ShortcutPlugin;
+    readonly focus: FocusPlugin;
+    readonly clipboard: ClipboardPlugin;
+    readonly drag: DragPlugin;
+    readonly pointer: PointerPlugin<SheetPointerPosition>;
+    readonly cursor: CursorPlugin<SheetPointerPosition>;
   };
   readonly scroll: {
     readonly manager: ScrollManager;
@@ -190,10 +193,12 @@ export function createSheetViewSetupRuntime(options: SheetViewRuntimeOptions): S
   };
   const input = {
     text: container.resolve<TextInput>(TextInput.symbol),
-    keyboard: container.resolve<KeyboardRouter>(KeyboardRouter.symbol),
-    pointer: container.resolve<PointerCapture>(PointerCapture.symbol),
-    cursor: container.resolve<CursorEngine>(CursorEngine.symbol),
-    cursorRules: container.resolve<CursorRegistry>(CursorRegistry.symbol),
+    shortcuts: container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol),
+    focus: container.resolve<FocusPlugin>(FocusPlugin.symbol),
+    clipboard: container.resolve<ClipboardPlugin>(ClipboardPlugin.symbol),
+    drag: container.resolve<DragPlugin>(DragPlugin.symbol),
+    pointer: container.resolve<PointerPlugin<SheetPointerPosition>>(PointerPlugin.symbol),
+    cursor: container.resolve<CursorPlugin<SheetPointerPosition>>(CursorPlugin.symbol),
   };
   const scroll = {
     manager: options.scrollManager,

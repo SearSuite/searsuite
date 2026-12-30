@@ -5,6 +5,7 @@ import {
   type FormulaFunction,
 } from '@searsuite/sear-domain-formula-engine';
 import { matrixArg, numberArg, lookupValueError } from './lookupHelpers';
+
 /** DROP removes rows and columns. Example: =DROP(A1:C3,1) removes the first row. */
 export const DROP: FormulaFunction = {
   name: 'DROP',
@@ -19,12 +20,20 @@ export const DROP: FormulaFunction = {
       return Array.isArray(matrix) ? lookupValueError() : matrix;
     const rowCount = Math.trunc(rows);
     const columnCount = Math.trunc(columns);
-    if (Math.abs(rowCount) >= matrix.length || Math.abs(columnCount) >= (matrix[0]?.length ?? 0))
+    const width = matrix[0]?.length ?? 0;
+    if (Math.abs(rowCount) >= matrix.length || Math.abs(columnCount) >= width) {
+      // Legacy DROP distinguishes exact exhaustion of an array from an invalid count or reference.
+      if (context.arrayFormulaMode === 'legacy') {
+        const source = args[0];
+        if (source.kind !== 'value' || !Array.isArray(source.value) ||
+          Math.abs(rows) > matrix.length || Math.abs(columns) > width) return lookupValueError();
+      }
       return createFormulaError(FormulaErrorCode.Calculation);
+    }
     const startRow = rowCount >= 0 ? rowCount : 0;
     const endRow = rowCount < 0 ? matrix.length + rowCount : matrix.length;
     const startCol = columnCount >= 0 ? columnCount : 0;
-    const endCol = columnCount < 0 ? (matrix[0]?.length ?? 0) + columnCount : matrix[0]?.length ?? 0;
+    const endCol = columnCount < 0 ? width + columnCount : width;
     return matrix.slice(startRow, endRow).map((row) => row.slice(startCol, endCol));
   },
 };

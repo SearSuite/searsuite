@@ -335,5 +335,6 @@ export { ReadRenderedDocTableCellAlignmentQuery } from './doc/runtimePlugin/tabl
 export { createBaseBookEditor } from './base/createBaseBookEditor';
 export type { BaseBookEditor, BaseBookEditorConfiguration } from './base/BaseBookEditor';
 export { BaseBookConnection } from './base/BaseBookConnection';
+export type { PresentationAdapters, TextPresentationAdapters } from './PresentationInfrastructure';
 export { BaseBookNavigationView, type BaseBookNavigationFrame, type BaseBookNavigationRow } from './base/runtimePlugin/navigation/BaseBookNavigationView';
 export * from './base/BaseBookViewCommands';

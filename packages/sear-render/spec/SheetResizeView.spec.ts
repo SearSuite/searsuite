@@ -42,7 +42,8 @@ import { SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { SheetDataFieldNamespace, SheetDataMatrixFieldKey } from '@searsuite/sear-domain-sheet';
 import { SheetHorizontalAlignmentFieldKey } from '@searsuite/sear-plugin-alignment';
-import { CursorRegistry, CursorToken } from '@searsuite/sear-render-cursor';
+import { CursorToken } from '@searsuite/sear-render-cursor';
+import { mountPointerPlugins } from './mountPointerPlugins';
 import { HeadlessPointerCapture, PointerCapture, type PointerCaptureHandlers } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 
@@ -240,7 +241,7 @@ function createResizeDataEngine({
   };
 }
 
-let cursor = { apply: jest.fn(), override: jest.fn() };
+let cursor = { mount: jest.fn(), apply: jest.fn(), unmount: jest.fn() };
 let displayText = { getDisplayText: jest.fn(() => 'cell') };
 let coordinates: ReturnType<typeof createCoordinates>;
 let commandBus: SheetCommandBus | null;
@@ -261,11 +262,12 @@ function createPlugin(
   measureLines = jest.fn(() => ({ width: 10, height: 8 })),
   commands: SheetCommandBus | null = createResizeTestCommandBus(),
   platform?: { warn: jest.Mock },
-  cursorRegistry?: CursorRegistry,
+  service?: ReturnType<typeof mountPointerPlugins>,
   pointerCapture: PointerCapture = new HeadlessPointerCapture(),
 ): SheetResizeView {
   coordinates = createCoordinates();
-  cursor = { apply: jest.fn(), override: jest.fn() };
+  cursor = { mount: jest.fn(), apply: jest.fn(), unmount: jest.fn() };
+  const { pointer, cursor: cursors, drag } = service ?? mountPointerPlugins({ engine: cursor, capture: pointerCapture });
   commandBus = commands;
   const textShaper = {
     shape: jest.fn(() => {
@@ -280,13 +282,13 @@ function createPlugin(
   const plugin = new SheetResizeView(
     owner,
     coordinates as never,
-    cursor as never,
+    cursors,
     textShaper as never,
     displayText,
-    pointerCapture,
+    drag,
+    pointer,
     commands ?? void 0,
     platform as never,
-    cursorRegistry,
     { readSelectionState: () => (currentCore as any)?.getDataEngine?.()?.getDataType(SheetSelectionPlugin.pluginKey) } as never,
   );
   if (commands) plugin.registerCommands(commands);
@@ -953,7 +955,6 @@ describe('SheetResizePlugin', () => {
       onMouseMove(core: object, event: object): boolean | void;
       detectHiddenMarkerClick: jest.Mock;
       detectResizeHandle: jest.Mock;
-      cursorEngine: { apply: jest.Mock };
     };
     jest.spyOn(geometry, 'detectHiddenMarkerClick').mockReturnValue(null);
     jest.spyOn(geometry, 'detectResizeHandle').mockImplementation(jest.fn(() => ({ type: 'row' })) as never);
@@ -969,20 +970,12 @@ describe('SheetResizePlugin', () => {
   });
 
   it('registers coordinate rules for hidden markers and row/column resize boundaries', () => {
-    const registry = new CursorRegistry();
-    const plugin = createPlugin(
-      jest.fn(() => ({ width: 10, height: 8 })),
-      createResizeTestCommandBus(),
-      void 0,
-      registry,
-    ) as unknown as {
-      detectHiddenMarkerClick: jest.Mock;
-      detectResizeHandle: jest.Mock;
-    };
+    const service = mountPointerPlugins();
+    const registry = service.cursor;
+    createPlugin(void 0, void 0, void 0, service);
     const position = {
       core: {} as never,
-      origin: { offsetX: 10, offsetY: 20 } as MouseEvent,
-      view: { x: 10, y: 20 },
+      x: 10, y: 20,
       world: { x: 110, y: 120 },
       target: null,
     };
@@ -991,17 +984,17 @@ describe('SheetResizePlugin', () => {
       .spyOn(geometry, 'detectHiddenMarkerClick')
       .mockImplementation(jest.fn(() => ({ type: 'row', index: 0 })) as never);
     jest.spyOn(geometry, 'detectResizeHandle').mockImplementation(jest.fn(() => ({ type: 'row' })) as never);
-    expect(registry.resolve(null, position)).toBe(CursorToken.Pointer);
+    expect(registry.resolve(position)).toBe(CursorToken.Pointer);
 
     jest.spyOn(geometry, 'detectHiddenMarkerClick').mockReturnValue(null);
     jest.spyOn(geometry, 'detectResizeHandle').mockImplementation(jest.fn(() => ({ type: 'row' })) as never);
-    expect(registry.resolve(null, position)).toBe(CursorToken.RowResize);
+    expect(registry.resolve(position)).toBe(CursorToken.RowResize);
 
     jest.spyOn(geometry, 'detectResizeHandle').mockImplementation(jest.fn(() => ({ type: 'col' })) as never);
-    expect(registry.resolve(null, position)).toBe(CursorToken.ColumnResize);
+    expect(registry.resolve(position)).toBe(CursorToken.ColumnResize);
 
     jest.spyOn(geometry, 'detectResizeHandle').mockReturnValue(null);
-    expect(registry.resolve(null, { ...position, target: { type: 'cell', region: 'grid' } as never })).toBe(
+    expect(registry.resolve({ ...position, target: { type: 'cell', region: 'grid' } as never })).toBe(
       CursorToken.Default,
     );
   });
@@ -1011,7 +1004,6 @@ describe('SheetResizePlugin', () => {
       onMouseMove(core: object, event: object): boolean | void;
       detectHiddenMarkerClick: jest.Mock;
       detectResizeHandle: jest.Mock;
-      cursorEngine: { apply: jest.Mock };
     };
     jest.spyOn(geometry, 'detectHiddenMarkerClick').mockReturnValue(null);
     jest.spyOn(geometry, 'detectResizeHandle').mockReturnValue(null);
@@ -1053,6 +1045,8 @@ describe('SheetResizePlugin', () => {
     );
     const event = { origin: { offsetX: 1, offsetY: 24 } };
 
+    expect(cursor.apply).toHaveBeenLastCalledWith(CursorToken.Default);
+    cursor.apply.mockClear();
     expect(plugin.onMouseMove(core, event)).toBe(void 0);
     expect(cursor.apply).not.toHaveBeenCalled();
     expect(plugin.onMouseDown(core, event)).toBe(false);
@@ -1066,7 +1060,6 @@ describe('SheetResizePlugin', () => {
       onMouseUp(core: object, event: object): void;
       detectResizeHandle: jest.Mock;
       getSelectedIndices: jest.Mock;
-      cursorEngine: { override: jest.Mock };
       getState(): {
         isDragging: boolean;
         dragTarget: { initialSizes: Map<number, number> } | null;
@@ -1108,7 +1101,7 @@ describe('SheetResizePlugin', () => {
         [1, 10],
       ]),
     );
-    expect(cursor.override).toHaveBeenCalledWith('row-resize');
+    expect(cursor.apply).toHaveBeenCalledWith('row-resize');
 
     expect(plugin.onMouseMove(core, { origin: { offsetX: 3, offsetY: 8 } })).toBe(false);
     expect(plugin.getResizeState().currentWorld).toEqual({ x: 13, y: 28 });
@@ -1117,7 +1110,7 @@ describe('SheetResizePlugin', () => {
     plugin.onMouseUp(core, { origin: { offsetX: 4, offsetY: 10 } });
 
     expect(appliedTransactions).toHaveLength(1);
-    expect(cursor.override).toHaveBeenLastCalledWith(null);
+    expect(cursor.apply).toHaveBeenLastCalledWith(CursorToken.Default);
     expect(markDirty).not.toHaveBeenCalled();
     expect(plugin.dirtyRect(core as never, appliedTransactions[0])).toEqual(
       expect.objectContaining({ x: 5, y: 7, width: 200, height: 100 }),
@@ -1557,7 +1550,6 @@ describe('SheetResizePlugin', () => {
       detectResizeHandle: jest.Mock;
       getSelectedIndices: jest.Mock;
       getResizeState(): { dragTarget: { initialSizes: Map<number, number> } | null };
-      cursorEngine: { override: jest.Mock };
     };
 
     jest.spyOn(geometry, 'detectHiddenMarkerClick').mockReturnValue(null);
@@ -1585,7 +1577,7 @@ describe('SheetResizePlugin', () => {
 
     jest.spyOn(geometry, 'getSelectedIndices').mockReturnValue([2, 3]);
     expect(plugin.onMouseDown(core, { origin: { offsetX: 1, offsetY: 1 } })).toBe(false);
-    expect(cursor.override).toHaveBeenCalledWith('col-resize');
+    expect(cursor.apply).toHaveBeenCalledWith('col-resize');
     expect(plugin.getResizeState().dragTarget?.initialSizes).toEqual(
       new Map([
         [2, 15],
@@ -1655,7 +1647,6 @@ describe('SheetResizePlugin', () => {
       detectHiddenMarkerClick: jest.Mock;
       detectResizeHandle: jest.Mock;
       dispatchAutoFit: jest.Mock;
-      cursorEngine: { override: jest.Mock };
       getResizeState(): { isDragging: boolean };
       onDblClick(core: object, event: object): boolean | void;
     };
@@ -1667,7 +1658,7 @@ describe('SheetResizePlugin', () => {
 
     expect(plugin.onMouseDown(core, { origin: { offsetX: 1, offsetY: 2 }, clickCount: 2 })).toBe(false);
     expect(hitTest).toHaveBeenCalled();
-    expect(cursor.override).not.toHaveBeenCalled();
+    expect(cursor.apply).not.toHaveBeenCalled();
     expect(plugin.getResizeState().isDragging).toBe(false);
 
     jest.mocked(geometry.detectResizeHandle).mockReturnValue(null);

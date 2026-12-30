@@ -59,9 +59,11 @@ describe('FormulaEvaluator', () => {
     return evaluator.evaluate(ast, context);
   }
 
-  it('BUGS-01 evaluates chained powers from right to left', () => {
-    expect(evaluate('=2^3^2')).toBe(512);
+  it('BUG-1182 evaluates chained powers from left to right unless parentheses group the right side', () => {
+    expect(evaluate('=2^3^2')).toBe(64);
     expect(evaluate('=(2^3)^2')).toBe(64);
+    expect(evaluate('=2^(3^2)')).toBe(512);
+    expect(evaluate('=2*2^3^2+1')).toBe(129);
   });
 
   it('returns #NUM! for an overflowing numeric literal', () => {
@@ -98,6 +100,14 @@ describe('FormulaEvaluator', () => {
     expect(evaluate('="1e2"+0')).toBe(100);
   });
 
+  it('BUGS-22 applies implicit intersection to scalar references without numeric coercion', () => {
+    expect(evaluate('=@A1', { '0,0': 5 })).toBe(5);
+    expect(evaluate('=@A1', { '0,0': 'text' })).toBe('text');
+    expect(evaluate('=@A1', { '0,0': false })).toBe(false);
+    expect(evaluate('=@A1:A2', { '0,0': 5, '1,0': 7 })).toBe(5);
+    expect(evaluate('=@#REF!')).toMatchObject({ code: FormulaErrorCode.Reference });
+  });
+
   it('BUGS-33 compares arithmetic results at spreadsheet precision without rounding returned values', () => {
     expect(evaluate('=0.1+0.2=0.3')).toBe(true);
     expect(evaluate('=0.1+0.2')).toBe(0.30000000000000004);
@@ -127,6 +137,35 @@ describe('FormulaEvaluator', () => {
     expect(at('=OFFSET(A1,1,1,4.8754)')).toEqual({ kind: 'error', code: FormulaErrorCode.Value });
     expect(at('=OFFSET(A1,1,1,45000)')).toBe(23);
     expect(at('=ROWS(OFFSET(A1,1,1,4.8754))')).toBe(4);
+  });
+
+  it('BUG-1020/1049 displays blank OFFSET targets as zero while preserving nested blanks', () => {
+    const cells: Record<string, FormulaValue> = { '0,0': 1 };
+    const context: EvalContext = {
+      ...createMockContext({}),
+      getCellValue: (row, col) => cells[`${row},${col}`] ?? null,
+      metadata: {
+        readCell: (reference) => {
+          const value = cells[`${reference.row},${reference.col}`];
+          return { reference, source: value === undefined ? 'empty' : 'value', value: value ?? null };
+        },
+      },
+    };
+    const at = (row: number, formula: string) => evaluator.evaluateBatch([
+      { key: cellKey(row, 10), ast: parser.parse(formula) },
+    ], context)[0]?.value;
+    expect(at(89, '=OFFSET(A1,1,1,IF(TRUE,A1,0))')).toBe(0);
+    cells['0,0'] = 20;
+    expect(at(9, '=OFFSET(A1,1,1,A1)')).toBe(0);
+    expect(at(10, '=ROWS(OFFSET(A1,1,1,A1))')).toBe(20);
+    expect(at(11, '=ISBLANK(OFFSET(A1,1,1))')).toBe(true);
+    expect(at(11, '=IFERROR(OFFSET(A1,1,1),1)')).toBeNull();
+    cells['1,1'] = 0;
+    expect(at(11, '=ISBLANK(OFFSET(A1,1,1))')).toBe(false);
+    cells['9,1'] = false;
+    expect(at(9, '=OFFSET(A1,1,1,A1)')).toBe(false);
+    cells['9,1'] = '';
+    expect(at(9, '=OFFSET(A1,1,1,A1)')).toBe('');
   });
 
   describe('literals', () => {

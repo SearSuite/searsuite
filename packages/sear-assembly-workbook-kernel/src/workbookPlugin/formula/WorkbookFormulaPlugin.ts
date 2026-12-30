@@ -2,6 +2,7 @@ import { registerFormulaEngineDefaults } from '@searsuite/sear-domain-formula-en
 import { createFormulaCallMatcher } from '@searsuite/sear-domain-formula-engine';
 import { createDefaultSheetFormulaValueConverters } from '@searsuite/sear-assembly-sheet-kernel';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
+import { SheetDeletionHistoryTokenMeta } from '@searsuite/sear-plugin-history';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { type SheetRangeMoveContext, type SheetStructureMoveContext } from '@searsuite/sear-assembly-plugin';
 import {
@@ -93,8 +94,6 @@ import { WorkbookFormulaObjectsMetadataKey } from '../../WorkbookFormulaObjects'
 import { type WorkbookCommandBus } from '../../WorkbookCommandBus';
 
 /** Workbook-level formula coordinator and cross-sheet dependency owner. */
-const StructureEditTokenMeta = 'workbook.formula.structureEditToken';
-
 @Injectable()
 export class WorkbookFormulaPlugin extends WorkbookPlugin {
   public static readonly symbol = Symbol.for('WorkbookFormulaPlugin');
@@ -106,7 +105,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
   #functions: IFunctionRegistry | null = null;
   readonly #formulas = new Map<WorkbookCellKey, CompiledWorkbookFormula>();
   readonly #structureRestores = new Map<
-    string,
+    symbol,
     Map<
       WorkbookCellKey,
       {
@@ -439,24 +438,23 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     this.#observedSheetTransactionCount += 1;
     const structureChanges = matrixOperationsToStructureChanges(transaction.operations);
     structureChanges.forEach(assertSupportedStructureChange);
-    const token = transaction.getMeta<string>(StructureEditTokenMeta);
+    const token = transaction.getMeta<symbol>(SheetDeletionHistoryTokenMeta);
     const origin = transaction.getMeta<TransactionOrigin>(TRANSACTION_ORIGIN_META_KEY);
     const isHistory = origin === TransactionOrigin.History;
     const isDelete = structureChanges.some((change) => getStructureChangeKind(change) === StructureChangeKind.Delete);
     const isInsert = structureChanges.some((change) => getStructureChangeKind(change) === StructureChangeKind.Insert);
     const beforeDelete =
-      !token && origin !== TransactionOrigin.Remote && !isHistory && isDelete ? new Map(this.#formulas) : null;
+      token && origin !== TransactionOrigin.Remote && !isHistory && isDelete ? new Map(this.#formulas) : null;
     const restore = token && isHistory && isInsert ? this.#structureRestores.get(token) : undefined;
     const beforeUndo = restore ? new Map(this.#formulas) : null;
     const redoRestore = token && isHistory && isDelete ? this.#structureRestores.get(token) : undefined;
     const beforeRedo = redoRestore ? new Map(this.#formulas) : null;
-    if (beforeDelete) transaction.setMeta(StructureEditTokenMeta, `${sheetId}:${this.#observedSheetTransactionCount}`);
     if (structureChanges.length > 0) this.#applyStructureChanges(sheetId, structureChanges);
     const changedCells = readChangedCells(sheetId, transaction.operations);
     this.#graph.markDirty(changedCells);
     this.#updateCommittedFormulaCells(sheetId, transaction.operations);
     this.#indexInsertedFormulaCells(sheetId, transaction.operations);
-    if (beforeDelete) this.#recordCrossSheetStructureRestore(sheetId, transaction, beforeDelete);
+    if (token && beforeDelete) this.#recordCrossSheetStructureRestore(sheetId, token, beforeDelete);
     if (restore && beforeUndo) this.#restoreCrossSheetFormulas(restore, beforeUndo);
     if (redoRestore && beforeRedo) this.#refreshCrossSheetRestoreAfterRedo(redoRestore, beforeRedo);
     this.recalculateDirtyFormulas();
@@ -467,11 +465,9 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
 
   #recordCrossSheetStructureRestore(
     changedSheetId: WorkbookSheetId,
-    transaction: Transaction,
+    token: symbol,
     beforeDelete: ReadonlyMap<WorkbookCellKey, CompiledWorkbookFormula>,
   ): void {
-    const token = transaction.getMeta<string>(StructureEditTokenMeta);
-    if (!token) return;
     const entries = new Map<WorkbookCellKey, { before: CompiledWorkbookFormula; after: CompiledWorkbookFormula }>();
     beforeDelete.forEach((before, key) => {
       if (parseWorkbookCellKey(key).sheetId === changedSheetId) return;

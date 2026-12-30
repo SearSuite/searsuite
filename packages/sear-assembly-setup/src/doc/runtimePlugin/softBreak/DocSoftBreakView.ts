@@ -26,6 +26,6 @@ export class DocSoftBreakView extends DocView {
     const insert = () => {
       if (commands.has(InsertDocSoftBreakCommand)) commands.run(InsertDocSoftBreakCommand, undefined);
     };
-    bindings.registerKeyboardHandlers({ onSoftEnter: insert, onTextLineBreak: insert });
+    bindings.registerKeyboardHandlers({ onSoftEnter: insert, onTextLineBreak: insert }, { priority: 20 });
   }
 }

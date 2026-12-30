@@ -71,7 +71,8 @@ function fixture() {
   const events = {
     render: jest.fn(),
     renderImmediate: jest.fn(),
-    renderHitOnNextFrame: jest.fn(),
+    renderHitOnNextFrame: jest.fn((_node: unknown, _afterFrame?: () => void) => {}),
+    getNodeAtViewPoint: jest.fn(),
     eventRegistrar: { registeredEvents: ['mousedown'] },
     registerEvent: jest.fn((_name: string, _listener: (event: unknown) => unknown) => {}),
     destroy: jest.fn(),
@@ -265,6 +266,38 @@ describe('SearCoreSheet as a visual kernel subscriber', () => {
     expect(f.events.renderHitOnNextFrame).toHaveBeenCalledTimes(1);
     expect(f.platform.warn).not.toHaveBeenCalled();
     expect(f.stage.addPluginNode).toHaveBeenLastCalledWith(f.owner.key.key, [], { markDirty: false });
+  });
+  it('refreshes the last pointer only after a new viewport hit frame, without replaying a drag', () => {
+    const f = fixture();
+    f.events.eventRegistrar.registeredEvents = ['mouseMove', 'mouseLeave'];
+    const onPointerRefresh = jest.fn();
+    const onMouseMove = jest.fn();
+    Object.assign(f.view, { onPointerRefresh, onMouseMove });
+    f.core.start();
+    const move = f.events.registerEvent.mock.calls[0][1];
+    const leave = f.events.registerEvent.mock.calls[1][1];
+    move({ origin: { offsetX: 101, offsetY: 31 }, target: null });
+    scroll(f);
+    f.frames[0]!(0);
+    expect(onPointerRefresh).not.toHaveBeenCalled();
+    const target = { properties: { region: 'grid' } };
+    f.events.getNodeAtViewPoint.mockReturnValue(target);
+    f.events.renderHitOnNextFrame.mock.calls[0][1]!();
+    expect(f.events.getNodeAtViewPoint).toHaveBeenCalledWith(101, 31, false);
+    expect(onPointerRefresh).toHaveBeenCalledWith(f.core, {
+      origin: expect.objectContaining({ offsetX: 101, offsetY: 31 }),
+      target,
+    });
+    expect(onMouseMove).toHaveBeenCalledTimes(1);
+    scroll(f);
+    f.frames[1]!(0);
+    leave({ origin: { offsetX: 1000, offsetY: 750 }, target: null });
+    f.events.renderHitOnNextFrame.mock.calls[1][1]!();
+    expect(onPointerRefresh).toHaveBeenCalledTimes(1);
+    expect(f.events.getNodeAtViewPoint).toHaveBeenCalledTimes(1);
+    scroll(f);
+    f.frames[2]!(0);
+    expect(f.events.renderHitOnNextFrame.mock.calls[2][1]).toBeUndefined();
   });
   it('repaints regenerated cells when another command has consumed the scroll delta', () => {
     const f = fixture();

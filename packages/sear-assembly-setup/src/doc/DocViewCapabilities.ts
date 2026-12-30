@@ -2,7 +2,7 @@ import { type DocTableGridGeometry } from './runtimePlugin/table/DocTableViewPro
 import { type DocBlockLayout } from '@searsuite/sear-domain-editor';
 import { type DocCompositionManager } from '@searsuite/sear-assembly-core';
 import { type DocCursorPos, type DocTableSelection, type ReadonlyDocNodeSchema } from '@searsuite/sear-domain-doc';
-import { type KeyboardRouterHandlers, type TextInputHandlers } from '@searsuite/sear-render-input';
+import { type ShortcutContribution, type ShortcutHandlers, type TextInputHandlers } from '@searsuite/sear-render-input';
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { defineDocRuntimeCapability } from '@searsuite/sear-assembly-doc';
 
@@ -12,16 +12,13 @@ export interface DocCaretStateCapability {
   reset(): void;
 }
 
-/** Determines whether a shortcut belongs to focused content or has first refusal across the editor. */
-export enum DocKeyboardHandlerScope {
-  FocusedContent = 'focusedContent',
-  Editor = 'editor',
-}
+/** Document actions use the shared focus scope and shortcut priority contract. */
+export type DocKeyboardHandlerScope = Pick<ShortcutContribution, 'priority' | 'scope'>;
 
 /** Input-binding capability consumed by document plugins. */
 export interface DocInputBindingRegistryCapability {
   registerTextHandlers(handlers: TextInputHandlers): () => void;
-  registerKeyboardHandlers(handlers: KeyboardRouterHandlers, scope?: DocKeyboardHandlerScope): () => void;
+  registerKeyboardHandlers(handlers: ShortcutHandlers, options?: DocKeyboardHandlerScope): () => void;
 }
 
 /** Pointer input used by document interaction plugins. */

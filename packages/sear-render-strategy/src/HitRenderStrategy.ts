@@ -31,6 +31,7 @@ export class HitRenderStrategy<NodeTypeProperties extends NodeProperties> extend
   /** Coalesces scroll-driven hit redraws to one per animation frame. */
   protected scrollFrameHandle: number | null = null;
   protected pendingScrollNode: Node<NodeTypeProperties> | null = null;
+  #afterScrollFrame: (() => void) | undefined;
 
   /** Creates a HitRenderStrategy instance. */
   constructor(
@@ -123,8 +124,9 @@ export class HitRenderStrategy<NodeTypeProperties extends NodeProperties> extend
    * Schedules a hit-layer refresh for the next frame.  Wheel events can be
    * delivered many times per frame; only the newest rebuilt scene matters.
    */
-  public renderOnNextFrame(node: Node<NodeTypeProperties>): void {
+  public renderOnNextFrame(node: Node<NodeTypeProperties>, afterFrame?: () => void): void {
     this.pendingScrollNode = node;
+    this.#afterScrollFrame = afterFrame;
     if (this.scrollFrameHandle !== null) return;
 
     this.scrollFrameHandle = this.platform.requestAnimationFrame(this.#runScheduledHitRender.bind(this));
@@ -142,6 +144,7 @@ export class HitRenderStrategy<NodeTypeProperties extends NodeProperties> extend
     }
     this.pendingNode = null;
     this.pendingScrollNode = null;
+    this.#afterScrollFrame = undefined;
   }
 
   /**
@@ -151,13 +154,9 @@ export class HitRenderStrategy<NodeTypeProperties extends NodeProperties> extend
    */
   public flushPendingScrollRender(): void {
     if (!this.pendingScrollNode) return;
-    const pendingNode = this.pendingScrollNode;
-    this.pendingScrollNode = null;
-    if (this.scrollFrameHandle !== null) {
-      this.platform.cancelAnimationFrame(this.scrollFrameHandle);
-      this.scrollFrameHandle = null;
-    }
-    this.renderImmediate(pendingNode);
+    if (this.scrollFrameHandle !== null) this.platform.cancelAnimationFrame(this.scrollFrameHandle);
+    // Replacing a retained target can trigger input even when the pointer has not moved.
+    this.#runScheduledHitRender();
   }
 
   /** Scroll redraws are coordinated by SearCoreSheet after it rebuilds culled nodes. */
@@ -241,7 +240,11 @@ export class HitRenderStrategy<NodeTypeProperties extends NodeProperties> extend
     const pendingNode = this.pendingScrollNode;
     this.pendingScrollNode = null;
     this.scrollFrameHandle = null;
-    if (pendingNode) this.renderImmediate(pendingNode);
+    const afterFrame = this.#afterScrollFrame;
+    this.#afterScrollFrame = undefined;
+    if (!pendingNode) return;
+    this.renderImmediate(pendingNode);
+    afterFrame?.();
   }
 
   /**

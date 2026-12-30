@@ -8,6 +8,12 @@ Presentation uses separate `SheetView` and `DocView` extensions from `@searsuite
 
 [API reference](https://searsuite.com/docs/ref/#sear-assembly-plugin)
 
+## Presentation lifecycle
+
+A `PresentationPlugin` belongs to one mounted surface. Declare a static DI symbol and inject services in the constructor. Register feature behavior in `onInitialize` and return a disposer. The presentation releases dependent plugins before their providers, including when a later installation fails.
+
+`PresentationContributions` keeps a stable read-only snapshot. Higher priorities win, followed by the most recent registration at equal priority. A new entry with the same key temporarily shadows the previous owner. Releasing that entry restores any live predecessor. The editor seals registration after setup and applies its write boundary to both registration and removal.
+
 ## Repository
 
 Repository: [searsuite/packages/sear-assembly-plugin](https://github.com/SearSuite/searsuite/tree/main/packages/sear-assembly-plugin).

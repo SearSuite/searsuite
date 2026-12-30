@@ -260,16 +260,18 @@ export class FormulaParser implements IFormulaParser {
   }
 
   /**
-   * Parses exponentiation.
+   * Spreadsheet exponentiation associates left to right at equal precedence.
    *
-   * factor → exponent ('^' factor)?
+   * factor → exponent ('^' exponent)*
    */
   #parseFactor(): FormulaAST {
-    const left = this.#parseExponent();
-    this.#skipWhitespace();
-    if (this.#peek() !== '^') return left;
-    this.#advance();
-    return { kind: FormulaNodeKind.Binary, op: '^', left, right: this.#parseFactor() };
+    let left = this.#parseExponent();
+    while (true) {
+      this.#skipWhitespace();
+      if (this.#peek() !== '^') return left;
+      this.#advance();
+      left = { kind: FormulaNodeKind.Binary, op: '^', left, right: this.#parseExponent() };
+    }
   }
 
   /**

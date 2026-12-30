@@ -8,7 +8,8 @@ import { Platform } from '@searsuite/sear-foundation-platform';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { RenderContext } from '@searsuite/sear-render-context';
 import { EventEngine, EventRegistrar, ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { KeyboardRouter, PointerCapture, TextInput, type KeyboardRouterHandlers } from '@searsuite/sear-render-input';
+import type { DragPlugin } from '@searsuite/sear-render-cursor';
+import { ShortcutPlugin, FocusPlugin, ClipboardPlugin, TextInput } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import {
   RichTextRunRenderRegistry,
@@ -16,7 +17,7 @@ import {
   type RichTextRunRenderContribution,
 } from '@searsuite/sear-render-node';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
-import { type DocInputBindingRegistryCapability, type DocKeyboardHandlerScope } from './DocViewCapabilities';
+import { type DocInputBindingRegistryCapability } from './DocViewCapabilities';
 
 /** Render phase reported by virtual document layout instrumentation. */
 export type DocVirtualLayoutRenderPhase = 'initial' | 'realtime';
@@ -94,9 +95,11 @@ export interface DocViewRuntime {
     /** Text input adapter for printable text, paste/cut, and IME composition. */
     readonly text: TextInput;
     /** Keyboard router for action keys. */
-    readonly keyboard: KeyboardRouter;
+    readonly shortcuts: ShortcutPlugin;
+    readonly focus: FocusPlugin;
+    readonly clipboard: ClipboardPlugin;
     /** Host-wide pointer capture adapter using render-root view coordinates. */
-    readonly pointer: PointerCapture;
+    readonly drag: DragPlugin;
   };
   /** Scroll state shared by document layout and rendering. */
   readonly scroll: {
@@ -279,8 +282,8 @@ function createDocKeyboardBindingRegistrationRecorder(
   return {
     registerTextHandlers: bindings.registerTextHandlers.bind(bindings),
     /** Registers native shortcuts and returns ownership of their disposal to the host. */
-    registerKeyboardHandlers(handlers: KeyboardRouterHandlers, scope?: DocKeyboardHandlerScope): () => void {
-      const unregister = bindings.registerKeyboardHandlers(handlers, scope);
+    registerKeyboardHandlers(handlers, options): () => void {
+      const unregister = bindings.registerKeyboardHandlers(handlers, options);
       unregisterHandlers.push(unregister);
       return unregister;
     },

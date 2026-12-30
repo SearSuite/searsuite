@@ -2,6 +2,7 @@ import { SheetViewCapability } from '@searsuite/sear-assembly-setup';
 import { SheetKernel } from '@searsuite/sear-assembly-sheet-kernel';
 import {
   SheetCellEditorView,
+  type SheetPointerPosition,
   SetSheetFocusHighlightCommand,
   SheetFocusCellView,
   SheetSelectionView,
@@ -26,6 +27,7 @@ import {
   defineSessionState,
   HeadlessToolbar,
   PluginKey,
+  PresentationPlugin,
   PluginManager,
   readSessionState,
   runInsideCommandExecution,
@@ -67,7 +69,7 @@ import { cellKey } from '@searsuite/sear-domain-formula-engine-ts';
 import { ColumnShapeDimensionsCSRMatrix, CSRMatrix, RowShapeDimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { ReadSheetCellDataQuery, SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { DataEngine } from '@searsuite/sear-domain-state';
-import { Container, Injectable } from '@searsuite/sear-foundation-di';
+import { Container, Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform, type PlatformFrameRequestCallback } from '@searsuite/sear-foundation-platform';
 import { Rect } from '@searsuite/sear-foundation-rect';
 import { DataStorage } from '@searsuite/sear-foundation-storage';
@@ -202,8 +204,8 @@ import {
 } from '@searsuite/sear-render-context';
 import {
   CursorEngine,
-  CursorRegistry,
-  CursorRuleKind,
+  DragPlugin,
+  CursorPlugin,
   CursorToken,
   HeadlessCursorEngine,
 } from '@searsuite/sear-render-cursor';
@@ -214,7 +216,6 @@ import {
   HeadlessTextInput,
   KeyboardRouter,
   PointerCapture,
-  type KeyboardRouterHandlers,
   type PointerCaptureHandlers,
 } from '@searsuite/sear-render-input';
 import { PortableTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
@@ -398,6 +399,9 @@ function createHeadlessAdapters() {
 
 @Injectable()
 class RangeMovePointer extends HeadlessPointerCapture {
+  public override get supportsCapture(): boolean {
+    return true;
+  }
   public handlers: PointerCaptureHandlers | null = null;
   public override start(handlers: PointerCaptureHandlers): () => void {
     this.handlers = handlers;
@@ -409,10 +413,6 @@ class RangeMovePointer extends HeadlessPointerCapture {
 
 @Injectable()
 class RangeMoveKeyboard extends HeadlessKeyboardRouter {
-  public handlers: KeyboardRouterHandlers = {};
-  public override subscribe(handlers: KeyboardRouterHandlers): void {
-    Object.assign(this.handlers, handlers);
-  }
 }
 
 @Injectable()
@@ -1514,12 +1514,25 @@ describe('createSheetEditor', () => {
     },
   );
   it.each([0, 1] as const)(
-    'keeps unselected headers, resize handles and whole-sheet selection out of axis %s dragging',
+    'selects axis %s drag targets by geometry even when another feature decorates the cursor',
     (axis) => {
+      @Injectable()
+      class Decoration extends PresentationPlugin {
+        public static readonly symbol = Symbol('decoration');
+        readonly #cursor: CursorPlugin;
+        public constructor(@Inject(CursorPlugin.symbol) cursor: CursorPlugin) {
+          super(new PluginKey('decoration'));
+          this.#cursor = cursor;
+        }
+        protected onInitialize() {
+          return this.#cursor.register({ key: this.key.key, priority: 200, test: () => true, token: CursorToken.Copy });
+        }
+      }
       const state = createSheetState({ size: 4 });
       let container: Container | undefined;
       const editor = createSheetEditor({
         sheetState: state,
+        presentationPlugins: [Decoration],
         adapters: {
           ...createHeadlessAdapters(),
           pointerCapture: RangeMovePointer,
@@ -1545,7 +1558,10 @@ describe('createSheetEditor', () => {
       expect(drag.onMouseDown(event(1, true))).toBe(false);
       expect(drag.isActive()).toBe(false);
       expect(drag.onMouseDown(event(1))).toBe(true);
+      const session = container!.resolve<DragPlugin>(DragPlugin.symbol);
+      expect(session.owner).toBe('sheet.axis.reorder');
       editor.commands.run(HandleSheetRangeDragCommand, { action: SheetRangeDragAction.Cancel });
+      expect(session.owner).toBeUndefined();
       editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [3, 3] });
       expect(drag.onMouseDown(event(1))).toBe(false);
       editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [2, 2] });
@@ -1590,13 +1606,14 @@ describe('createSheetEditor', () => {
     const selection = container!.resolve<SheetSelectionView>(SheetSelectionView.symbol);
     const pointer = container!.resolve<RangeMovePointer>(PointerCapture.symbol);
     const cursor = container!.resolve<CursorEngine>(CursorEngine.symbol);
-    const override = jest.spyOn(cursor, 'override');
+    const apply = jest.spyOn(cursor, 'apply');
+    const unmount = jest.spyOn(cursor, 'unmount');
     expect(
-      container!.resolve<CursorRegistry>(CursorRegistry.symbol).resolve(null, {
+      container!.resolve<CursorPlugin<SheetPointerPosition>>(CursorPlugin.symbol).resolve({
         core,
-        origin: { offsetX: point.x, offsetY: point.y } as never,
         world: { x, y },
-        view: { x: point.x / zoom, y: point.y / zoom },
+        x: point.x / zoom,
+        y: point.y / zoom,
         target: { region: 'grid' } as CellProperties,
       }),
     ).toBe(CursorToken.Grab);
@@ -1604,7 +1621,7 @@ describe('createSheetEditor', () => {
       origin: { offsetX: point.x, offsetY: point.y },
       target: { properties: { region: 'grid' } },
     } as never);
-    expect(override).toHaveBeenCalledWith(CursorToken.Grabbing);
+    expect(apply).toHaveBeenCalledWith(CursorToken.Grabbing);
     const preview = () =>
       container!
         .resolve<SheetHighlightRegistry>(SheetHighlightRegistry.symbol)
@@ -1623,7 +1640,7 @@ describe('createSheetEditor', () => {
       expect(preview()?.start).toEqual(target);
     }
     editor.destroy();
-    expect(override).toHaveBeenLastCalledWith(null);
+    expect(unmount).toHaveBeenCalledTimes(1);
   });
   it('auto-scrolls while captured at a viewport edge and releases animation work on cancellation', () => {
     let container: Container | undefined;
@@ -1735,7 +1752,7 @@ describe('createSheetEditor', () => {
     );
     // Snapshot reads are not mutations and must leave the gesture active.
     expect(drag.isActive()).toBe(true);
-    keyboard.handlers.onEscape!();
+    keyboard.dispatch({ key: 'Escape' });
     expect(drag.isActive()).toBe(false);
     expect(pointer.handlers).toBeNull();
     selection.onMouseDown(core, event);
@@ -3910,10 +3927,14 @@ it('guards setup contributions retained by a Sheet plugin after assembly', () =>
     );
     expect(() => runtime!.render.strategies.setViewScale(2)).toThrow('editor.commands.run');
     expect(() =>
-      runtime!.input.cursorRules.register({
-        kind: CursorRuleKind.Type,
-        cellType: 'test.direct',
-        cursor: CursorToken.Pointer,
+      runtime!.input.pointer.register({ key: 'test.hover', priority: 1, hit: () => 1 }),
+    ).toThrow('editor.commands.run');
+    expect(() =>
+      runtime!.input.cursor.register({
+        key: 'test.direct',
+        priority: 1,
+        test: ({ target }) => target?.type === 'test.direct',
+        token: CursorToken.Pointer,
       }),
     ).toThrow('editor.commands.run');
     expect(() => highlights!.register({ key: 'test.direct', getHighlights: () => [] })).toThrow('editor.commands.run');

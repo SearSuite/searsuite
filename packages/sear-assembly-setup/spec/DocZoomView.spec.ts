@@ -12,7 +12,7 @@ import {
   HeadlessKeyboardRouter,
   HeadlessPointerCapture,
   HeadlessTextInput,
-  type KeyboardRouterHandlers,
+  KeyboardRouter,
 } from '@searsuite/sear-render-input';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { createDocEditor, type DocSessionState } from '../src/doc/createDocEditor';
@@ -41,13 +41,7 @@ class OffsetPlatform extends NodePlatform {
 
 function mount(sessionState?: DocSessionState, paragraphCount = 30) {
   let container!: Container;
-  let keyboard: KeyboardRouterHandlers = {};
   const positions: number[][] = [];
-  class Keyboard extends HeadlessKeyboardRouter {
-    public override subscribe(handlers: KeyboardRouterHandlers) {
-      keyboard = handlers;
-    }
-  }
   class Input extends HeadlessTextInput {
     public override setPosition(x: number, y: number) {
       positions.push([x, y]);
@@ -72,7 +66,7 @@ function mount(sessionState?: DocSessionState, paragraphCount = 30) {
       createRenderContext: () => new MeasuredContext(),
       eventRegistrar: HeadlessEventRegistrar,
       textInput: Input,
-      keyboardRouter: Keyboard,
+      keyboardRouter: HeadlessKeyboardRouter,
       pointerCapture: HeadlessPointerCapture,
       registerEnvironment: (value) => {
         container = value;
@@ -82,7 +76,7 @@ function mount(sessionState?: DocSessionState, paragraphCount = 30) {
   return {
     editor,
     positions,
-    keyboard: () => keyboard,
+    keyboard: () => container.resolve<HeadlessKeyboardRouter>(KeyboardRouter.symbol),
     core: container.resolve<SearCoreDoc>(SearCoreDoc.symbol),
     cursor: container.resolve<DocCursorManager>(DocCursorManager.symbol),
     viewport: container.resolve<DocViewportEnvironment>(DocViewportEnvironment.symbol),
@@ -100,7 +94,7 @@ describe('DocZoomView', () => {
     try {
       const before = view.core.getDocRenderLayoutState()!;
       const lines = before.layoutCache.snapshot.lines.filter((line) => line.textNodePath[0] === 0);
-      view.keyboard().onZoomIn?.();
+      view.keyboard().dispatch({ key: '+', ctrlKey: true });
       expect(view.editor.queries.run(ReadDocZoomQuery, undefined)).toBe(1.1);
       view.editor.commands.run(SetDocZoomCommand, 2);
       expect(view.contexts.map((context) => context.getViewScale())).toEqual([2, 2, 2]);
@@ -119,9 +113,9 @@ describe('DocZoomView', () => {
         view.core.getDocRenderLayoutState()!.layoutCache.snapshot.lines.filter((line) => line.textNodePath[0] === 0).length,
       ).toBeLessThan(lines.length);
       expect(view.scroll.getContentBoundary()[0]).toBe(0);
-      view.keyboard().onZoomOut?.();
+      view.keyboard().dispatch({ key: '-', ctrlKey: true });
       expect(view.editor.queries.run(ReadDocZoomQuery, undefined)).toBe(0.5);
-      view.keyboard().onZoomReset?.();
+      view.keyboard().dispatch({ key: '0', ctrlKey: true });
       expect(view.scroll.getShape()).toEqual([240, 100]);
       expect(() => view.editor.commands.run(SetDocZoomCommand, NaN)).toThrow('finite');
       expect(view.editor.queries.run(ReadDocZoomQuery, undefined)).toBe(1);

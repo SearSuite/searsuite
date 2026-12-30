@@ -3,9 +3,9 @@ import { type DocQueryRegistry, type DocCommandBus } from '@searsuite/sear-assem
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { ReadDocBlockInteractionQuery, DocBlockInteractionRegistry, DocBlockMovePlan, readDocRootBlockMoveRanges, type DocRootBlockRange } from '@searsuite/sear-assembly-doc';
 import { ReadDocCommittedStateQuery } from '@searsuite/sear-assembly-doc-kernel';
-import { RenderFrameScheduler } from '@searsuite/sear-assembly-core';
 import { resolveDocNodeId, type DocSelectionState, type RichDocNode } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
+import { CursorToken, dragThresholdReached } from '@searsuite/sear-render-cursor';
 import { CoordinateTransformer, type CoordinatePoint } from '@searsuite/sear-render-context';
 import { DocView, type DocViewRuntime, type DocViewSetupContext } from '../../DocViewContracts';
 import {
@@ -24,6 +24,7 @@ const displacementDuration = 190;
 const landingDuration = 155;
 
 interface BlockDrag {
+  readonly release: () => void;
   readonly source: DocBlockDragSource;
   readonly document: readonly RichDocNode[];
   readonly selection: DocSelectionState;
@@ -55,7 +56,6 @@ export class DocBlockSortView extends DocView {
   #interactions: DocBlockInteractionRegistry | undefined;
   #drag: BlockDrag | undefined;
   #landing: BlockLanding | undefined;
-  #edgeFrames: RenderFrameScheduler | undefined;
 
   public constructor() { super(new PluginKey('DocBlockSortView')); }
 
@@ -64,8 +64,6 @@ export class DocBlockSortView extends DocView {
     this.#coordinates = container.resolve(CoordinateTransformer.symbol);
     if (container.hasBinding(DocBlockInteractionRegistry.symbol))
       this.#interactions = container.resolve(DocBlockInteractionRegistry.symbol);
-    this.#edgeFrames = new RenderFrameScheduler(runtime.platform, () =>
-      runtime.commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Scroll }));
   }
 
   public registerCommands(commands: DocCommandBus): void {
@@ -75,7 +73,6 @@ export class DocBlockSortView extends DocView {
         let repaint = false;
         switch (input.phase) {
           case DocBlockGesturePhase.Begin: {
-            this.#edgeFrames?.cancel();
             repaint = !!this.#landing;
             this.#landing = undefined;
             const runtime = this.#runtime!;
@@ -90,7 +87,15 @@ export class DocBlockSortView extends DocView {
               const world = this.#coordinates!.viewToWorld(input.pointer.point);
               const owner = source.path && block.handles?.find((item) => item.id === source.id);
               if (source.path && !owner) break;
+              this.#drag?.release();
               this.#drag = {
+                release: runtime.input.drag.start({
+                  owner: this.key.key,
+                  capture: false,
+                  onFrame: () => commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Scroll }),
+                  cursor: { priority: 300, token: CursorToken.Grabbing },
+                  onCancel: () => commands.run(HandleDocBlockGestureCommand, { phase: DocBlockGesturePhase.Cancel }),
+                }),
                 source,
                 document,
                 selection,
@@ -127,7 +132,7 @@ export class DocBlockSortView extends DocView {
     if (!drag || drag.start.pointerId !== pointer.pointerId) return false;
     const { point: { x, y }, width, height } = pointer;
     if (![x, y, width, height].every(Number.isFinite)) return false;
-    if (!drag.moved && Math.hypot(x - drag.start.point.x, y - drag.start.point.y) < 4) return false;
+    if (!drag.moved && !dragThresholdReached(drag.start.point, pointer.point, 4)) return false;
     drag.moved = true;
     if (this.#document() !== drag.document) return false;
     drag.pointer = { pointerId: pointer.pointerId, point: { x, y }, width, height };
@@ -211,8 +216,8 @@ export class DocBlockSortView extends DocView {
   }
 
   #scheduleEdgeScroll(): void {
-    if (this.#edgeDelta()) this.#edgeFrames?.request();
-    else this.#edgeFrames?.cancel();
+    if (this.#edgeDelta()) this.#runtime?.input.drag.requestFrame(this.key.key);
+    else this.#runtime?.input.drag.cancelFrame(this.key.key);
   }
 
   #scrollAtEdge(): boolean {
@@ -224,7 +229,7 @@ export class DocBlockSortView extends DocView {
     runtime.commands.run(ScrollDocViewportToCommand, { x, y: y + delta });
     const repaint = this.#update(pointer);
     // The viewport layout may extend an estimated boundary after the scroll.
-    this.#edgeFrames?.request();
+    this.#runtime?.input.drag.requestFrame(this.key.key);
     return repaint;
   }
 
@@ -235,12 +240,13 @@ export class DocBlockSortView extends DocView {
   #finish(pointer?: DocBlockGesturePoint): boolean {
     const drag = this.#drag;
     if (!drag || (pointer && drag.start.pointerId !== pointer.pointerId)) return false;
-    this.#edgeFrames?.cancel();
+    this.#runtime?.input.drag.cancelFrame(this.key.key);
     if (pointer) this.#update(pointer);
     const runtime = this.#runtime!;
     const oldLayout = runtime.layout.core.getDocRenderLayoutState();
     const painted = this.#readPreview();
     this.#drag = undefined;
+    drag.release();
     let boundary: number | undefined;
     if (pointer && drag.boundary !== undefined && this.#document() === drag.document) {
       const command = runtime.commands.getRegisteredCommands().find((item) => item.id === drag.source.moveCommandId);
@@ -438,8 +444,7 @@ export class DocBlockSortView extends DocView {
 
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
-    this.#edgeFrames?.destroy();
-    this.#edgeFrames = undefined;
+    this.#drag?.release();
     this.#drag = undefined;
     this.#landing = undefined;
     this.#runtime = undefined;

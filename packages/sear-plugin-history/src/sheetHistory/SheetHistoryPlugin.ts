@@ -18,7 +18,7 @@ import {
   SessionStateRestorePhase,
   SheetInteractionStore,
 } from '@searsuite/sear-assembly-plugin';
-import { OTClone } from '@searsuite/sear-domain-ot';
+import { MatrixOTActionName, OTClone } from '@searsuite/sear-domain-ot';
 import { Transaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
@@ -46,6 +46,9 @@ export interface SheetHistorySessionState {
 
 /** Stable session-state identity owned by SheetHistoryPlugin. */
 export const SheetHistorySessionStateDefinition = defineSessionState<SheetHistorySessionState>('sheet.history');
+
+/** Session-local identity shared by a structural deletion and both directions of its history entry. */
+export const SheetDeletionHistoryTokenMeta = 'sheet.history.deletionToken';
 
 const pluginKey = new PluginKey('SheetHistory');
 const MAX_HISTORY_ENTRIES = 100;
@@ -253,7 +256,12 @@ export class SheetHistoryPlugin extends Plugin<null> implements SheetHistoryStat
   }
 
   #record(transactions: Transaction[], group?: SheetCommandResult['historyGroup']): void {
-    const redo = transactions.map(cloneTransaction);
+    const redo = transactions.map((transaction) => {
+      // Later commit listeners may need to associate a deleted range with its exact inverse.
+      if (transaction.operations.some((op) => MatrixOTActionName.RowDelete in op || MatrixOTActionName.ColDelete in op))
+        transaction.setMeta(SheetDeletionHistoryTokenMeta, Symbol());
+      return cloneTransaction(transaction);
+    });
     const undo: Transaction[] = [];
     for (let index = transactions.length - 1; index >= 0; index--) {
       const transaction = transactions[index];

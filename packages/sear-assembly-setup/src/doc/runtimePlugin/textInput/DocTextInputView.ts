@@ -3,6 +3,7 @@ import { TextInputKind, type TextInputEvent } from '@searsuite/sear-domain-comma
 
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 
+import { CursorPlugin, CursorToken } from '@searsuite/sear-render-cursor';
 import { Injectable } from '@searsuite/sear-foundation-di';
 
 import { DeleteDocBackwardCommand, DeleteDocContentCommand, InsertDocTextCommand } from '@searsuite/sear-assembly-doc';
@@ -17,6 +18,7 @@ export class DocTextInputView extends DocView {
   public static readonly symbol = Symbol.for('DocTextInputView');
 
   #runtime: DocViewRuntime | null = null;
+  #disposeCursor: (() => void) | undefined;
   #disposeTextHandlers: (() => void) | null = null;
 
   /** Creates a DocTextInputView instance. */
@@ -26,6 +28,12 @@ export class DocTextInputView extends DocView {
 
   public configure(context: DocViewSetupContext): void {
     this.#runtime = context.runtime;
+    this.#disposeCursor = context.container.resolve<CursorPlugin>(CursorPlugin.symbol).register({
+      key: this.key.key,
+      priority: 0,
+      token: CursorToken.Text,
+      test: () => true,
+    });
     const bindings = context.runtime.extensions.get(DocViewRuntimeCapability.InputBindings);
     if (!bindings) return;
     this.#disposeTextHandlers = bindings.registerTextHandlers({
@@ -43,6 +51,8 @@ export class DocTextInputView extends DocView {
 
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
+    this.#disposeCursor?.();
+    this.#disposeCursor = undefined;
     this.#disposeTextHandlers?.();
     this.#disposeTextHandlers = null;
     this.#runtime = null;

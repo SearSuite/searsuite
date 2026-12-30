@@ -264,6 +264,18 @@ test('DI boundary recognizes real decorators through aliases and ignores unrelat
   assert.doesNotMatch(result.stderr, /injected dependency allowed/);
 });
 
+test('shared presentation plugins have the same business boundary as editor views', () => {
+  const result = audit({
+    'contracts/sear-assembly-plugin/index.ts': 'export abstract class PresentationPlugin {}',
+    'main.ts': `
+      import { PresentationPlugin as Extension } from '@searsuite/sear-assembly-plugin';
+      export class CursorFeature extends Extension { apply() {} }
+    `,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /business state hook on view apply/);
+});
+
 test('rejects business hooks in injected BaseBook navigation implementations', () => {
   const result = audit({
     'contracts/sear-assembly-setup/index.ts': 'export abstract class BaseBookNavigationView { abstract render(): readonly unknown[]; }',

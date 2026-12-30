@@ -1,3 +1,5 @@
+import { mountPointerPlugins } from './mountPointerPlugins';
+import { CursorToken } from '@searsuite/sear-render-cursor';
 import { type Platform } from '@searsuite/sear-foundation-platform';
 import { type PointerCapture, type PointerCaptureHandlers } from '@searsuite/sear-render-input';
 import { SheetDragAxis } from '@searsuite/sear-plugin-selection';
@@ -9,23 +11,25 @@ function fixture() {
   const frames: ((time: number) => void)[] = [];
   const platform = {
     requestAnimationFrame: jest.fn((callback) => { frames.push(callback); return frames.length; }),
-    cancelAnimationFrame: jest.fn(),
+    cancelAnimationFrame: jest.fn(), warn: jest.fn(),
   } as unknown as jest.Mocked<Platform>;
   let handlers: PointerCaptureHandlers | undefined;
   const stop = jest.fn(() => { handlers = undefined; });
-  const pointer = { start: jest.fn((next) => { handlers = next; return stop; }), stop } as unknown as PointerCapture;
+  const pointer = { supportsCapture: true, start: jest.fn((next) => { handlers = next; return stop; }), stop } as unknown as PointerCapture;
   let offset = 0;
   let valid = true;
   const boundaries = [0, 40, 64, 88, 120];
   const geometry = { count: boundaries.length - 1, boundary: (index: number) => boundaries[index],
     indexAt: (coordinate: number) => boundaries.findIndex((boundary) => coordinate < boundary) - 1 };
   const host: jest.Mocked<AxisReorderDragHost<string>> = {
-    platform, pointer,
+    owner: 'test.axis',
+    drag: mountPointerPlugins({ capture: pointer, platform }).drag,
+    cursor: { token: CursorToken.Grabbing, priority: 300 },
     project: jest.fn((_context, _axis, event) => valid ? {
       geometry, coordinate: event.view.x + offset, viewportCoordinate: event.view.x, viewportStart: 0, viewportEnd: 90,
     } : undefined),
     scrollBy: jest.fn((_context, _axis, delta) => { offset += delta; }),
-    setDragging: jest.fn(), invalidate: jest.fn(), commit: jest.fn(), onError: jest.fn(),
+    invalidate: jest.fn(), commit: jest.fn(), onError: jest.fn(),
     dispatch: jest.fn((input: AxisReorderDragInput) => { drag.apply(input); }),
   };
   const drag = new AxisReorderDrag(host);
@@ -43,7 +47,7 @@ describe('AxisReorderDrag', () => {
     expect(f.host.commit).not.toHaveBeenCalled();
     f.handlers().onRelease!(point(110));
     expect(f.host.commit).toHaveBeenCalledWith('table', { source, axis, before: 4 });
-    expect(f.host.setDragging.mock.calls).toEqual([[true], [false]]);
+    expect(f.host.drag.owner).toBeUndefined();
     expect(f.stop).toHaveBeenCalledTimes(1);
     expect(f.platform.cancelAnimationFrame).toHaveBeenCalledWith(1);
     expect(f.drag.preview).toBeUndefined();

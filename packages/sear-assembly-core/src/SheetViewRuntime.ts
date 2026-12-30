@@ -1,5 +1,5 @@
 import { type SheetCommitNotification } from '@searsuite/sear-domain-sheet';
-import { type ViewExtension, type ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
+import { type EventWithOffsetAndTarget, type ViewExtension, type ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 
 import { type CellProperties } from '@searsuite/sear-render-registry';
 import { type ScrollManagerState } from '@searsuite/sear-render-scroll';
@@ -8,11 +8,10 @@ import { type HexColor } from '@searsuite/sear-foundation-utils';
 import { type Tree } from '@searsuite/sear-render-node';
 import { readSheetColumnSizes, readSheetRowSizes } from '@searsuite/sear-domain-sheet';
 import { updateSheetContentBoundary } from './SheetContentBoundary';
-import { type Platform } from '@searsuite/sear-foundation-platform';
+import { RenderFrameScheduler, type Platform } from '@searsuite/sear-foundation-platform';
 
 import { overlayDamage, readOverlayBoxes } from './SheetOverlayDamage';
 import { type SearCoreSheet } from './SearCoreSheet';
-import { RenderFrameScheduler } from './RenderFrameScheduler';
 
 /** Scene and painting subscriber attached to a Sheet kernel by the visual assembly. */
 export class SheetViewRuntime {
@@ -21,6 +20,7 @@ export class SheetViewRuntime {
   #stopScrollReRender: (() => void) | undefined;
   readonly #frames: RenderFrameScheduler;
   #scrollPending = false;
+  #pointer: { offsetX: number; offsetY: number } | undefined;
   #contentPending = false;
   #sheetBoundarySize: { width: number; height: number; viewportWidth: number; viewportHeight: number } | null = null;
   #destroyed = false;
@@ -36,6 +36,27 @@ export class SheetViewRuntime {
     this.#extensions = extensions;
     this.#frames = new RenderFrameScheduler(platform, () => this.#paintFrame());
   }
+
+  /** Retain only local coordinates, never a host event or a detached scene node. */
+  dispatchInput(name: string, event: EventWithOffsetAndTarget<CellProperties>): boolean {
+    if (name === 'mouseMove') {
+      const { offsetX, offsetY } = event.origin;
+      this.#pointer = { offsetX, offsetY };
+    } else if (name === 'mouseLeave') {
+      this.#pointer = undefined;
+    }
+    return this.#extensions.dispatchInput(name, this.#core, event);
+  }
+
+  /** Refresh hover geometry after the hit layer catches up, without replaying a mouse gesture. */
+  readonly #refreshPointer = (): void => {
+    if (!this.#pointer || this.#destroyed) return;
+    const { offsetX, offsetY } = this.#pointer;
+    this.#extensions.dispatchInput('pointerRefresh', this.#core, {
+      origin: { offsetX, offsetY, preventDefault() {}, stopPropagation() {} },
+      target: this.#core.eventEngine.getNodeAtViewPoint(offsetX, offsetY, false),
+    });
+  };
 
   /** Builds the initial scene for one visual contribution. */
   initializeExtension(plugin: ViewExtension<SearCoreSheet, CellProperties>): void {
@@ -139,6 +160,7 @@ export class SheetViewRuntime {
     this.#rebuildViewportNodes();
     this.#core.renderEngine.render(this.#core.getStage());
     this.#core.eventEngine.renderImmediate(this.#core.getStage());
+    this.#refreshPointer();
   }
 
   /** Releases view-owned subscriptions and pending frames. */
@@ -179,8 +201,11 @@ export class SheetViewRuntime {
       });
     }
     engine.render(this.#core.getStage());
-    if (scroll) this.#core.eventEngine.renderHitOnNextFrame(this.#core.getStage());
-    else this.#core.eventEngine.render(this.#core.getStage());
+    if (scroll) {
+      this.#core.eventEngine.renderHitOnNextFrame(this.#core.getStage(), this.#pointer && this.#refreshPointer);
+    } else {
+      this.#core.eventEngine.render(this.#core.getStage());
+    }
   }
 
   #rebuildViewportNodes(pendingViews?: ReadonlySet<ViewExtension<SearCoreSheet, CellProperties>>): void {

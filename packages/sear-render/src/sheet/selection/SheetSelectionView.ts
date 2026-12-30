@@ -7,9 +7,10 @@ import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 
 import { PluginKey, SheetFormatTransferRegistry } from '@searsuite/sear-assembly-plugin';
 import { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
-import { ConfigUnit } from '@searsuite/sear-assembly-config';
+import { ThemePlugin } from '../../presentation/ThemePlugin';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
+import { DragPlugin, dragEdgeDelta } from '@searsuite/sear-render-cursor';
+import { ShortcutPlugin, TextInput } from '@searsuite/sear-render-input';
 import { getSheetOverlayClipRect } from '../getSheetOverlayClipRect';
 import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
@@ -54,9 +55,8 @@ import {
   SheetAdditionalSelectionMode,
   type SheetSelectRangeInput,
 } from '@searsuite/sear-plugin-selection';
-import { RestartSheetSelectionNavigationCommand } from './SelectionViewCommands';
 import { getSheetSelectionShadeRects } from './getSheetSelectionShadeRects';
-import { sheetSelectionColors as sheetSelectionPluginConfig } from './sheetSelectionColors';
+import { gridSelectionTokens } from '../../presentation/gridSelectionTokens';
 
 
 function selectionPointerInput(
@@ -97,6 +97,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   public static readonly symbol = Symbol.for('SheetSelectionView');
   readonly #owner: SheetSelectionPlugin;
+  readonly #theme: ThemePlugin;
   #disposeKeyboard: (() => void) | null = null;
   readonly #effectDisposers: Array<() => void> = [];
   get #selectionOrigin(): Point | null {
@@ -111,24 +112,27 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   public constructor(
     @Inject(SheetSelectionPlugin.symbol) owner: SheetSelectionPlugin,
     @Inject(SheetCellMergePlugin.symbol) merges: SheetCellMergePlugin,
-    @Inject(KeyboardRouter.symbol) keyboard: KeyboardRouter | undefined,
+    @Inject(ShortcutPlugin.symbol) keyboard: ShortcutPlugin | undefined,
     @Inject(Platform.symbol) platform: Platform | undefined,
     @Inject(SheetRangeDrag.symbol) rangeDrag: SheetRangeDrag | undefined,
     @Inject(SheetHighlightRegistry.symbol) highlights: SheetHighlightRegistry | undefined,
-    @Inject(PointerCapture.symbol) pointer: PointerCapture | undefined,
+    @Inject(DragPlugin.symbol) drag: DragPlugin,
     @Inject(TextInput.symbol) text: TextInput | undefined,
     @Inject(SheetFormatTransferRegistry.symbol) formats: SheetFormatTransferRegistry | undefined,
     @Inject(SheetCommandBus.symbol) commands: SheetCommandBus,
     @Inject(SheetQueryRegistry.symbol) queries: SheetQueryRegistry,
+    @Inject(ThemePlugin.symbol) theme: ThemePlugin,
   ) {
     super(new PluginKey('SheetSelectionView'));
     this.#owner = owner;
+    this.#theme = theme;
+    this.#effectDisposers.push(theme.register({ key: this.key.key, priority: 0, tokens: gridSelectionTokens }));
     this.#sheetCellMergePlugin = merges;
-    this.#keyboardRouter = keyboard;
+    this.#shortcuts = keyboard;
     this.#platform = platform;
     this.#rangeDrag = rangeDrag;
     this.#highlights = highlights;
-    this.#pointerCapture = pointer;
+    this.#drag = drag;
     this.#textInput = text;
     this.#formats = formats;
     this.#commands = commands;
@@ -149,10 +153,6 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   public registerCommands(commands: SheetCommandBus): void {
     if (this.#commands !== commands) throw new SearError('Selection view commands are already bound.');
     this.#rangeDrag?.registerCommands(commands);
-    commands.register(
-      RestartSheetSelectionNavigationCommand,
-      () => new LocalActionCommand(RestartSheetSelectionNavigationCommand.id, () => this.#restartNavigation()),
-    );
     commands.register(HandleSheetSelectionPointerCommand, (input) => {
       const core = this.#requireCore();
       if (input.action === SheetSelectionPointerAction.Move) {
@@ -192,17 +192,16 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     });
   }
 
-  readonly #keyboardRouter: KeyboardRouter | undefined;
+  readonly #shortcuts: ShortcutPlugin | undefined;
   readonly #platform: Platform | undefined;
   readonly #rangeDrag: SheetRangeDrag | undefined;
   readonly #highlights: SheetHighlightRegistry | undefined;
-  readonly #pointerCapture: PointerCapture | undefined;
+  readonly #drag: DragPlugin;
   readonly #textInput: TextInput | undefined;
   readonly #formats: SheetFormatTransferRegistry | undefined;
 
   #isSelecting: boolean = false;
   #selectionPointer: { x: number; y: number } | null = null;
-  #selectionScrollFrame: number | null = null;
   #disposeSelectionCapture: (() => void) | null = null;
   #disposeAdditionalHighlight: (() => void) | null = null;
   #headerDragMode: 'none' | 'row' | 'col' = 'none';
@@ -216,7 +215,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   /** Binds this presentation to the core owned by its editor-local container. */
   public initializeView(core: SheetPresentationContext): void {
     this.#bindCoreReference(core);
-    this.#restartNavigation();
+    this.#subscribeNavigationHandlers();
     this.#rangeDrag?.bind(core, () => this.#owner.readSelectionState()[1], this.#rangeDragOwnerToken);
     if (this.#highlights && !this.#disposeAdditionalHighlight) {
       this.#disposeAdditionalHighlight = this.#highlights.register({
@@ -225,7 +224,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
           this.#additionalRanges.map((range) => ({
             start: [...range.getPoint(0)],
             end: [...range.getPoint(1)],
-            stroke: sheetSelectionPluginConfig.defaultBorderColor,
+            stroke: this.#theme.token('selection.stroke'),
             strokeWidth: 2,
             strokeInside: true,
             skipHit: true,
@@ -305,7 +304,6 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
         this.#handlePointerUp();
         return;
       case SheetSelectionPointerAction.Tick:
-        this.#selectionScrollFrame = null;
         this.#advanceSelectionScroll();
     }
   }
@@ -428,14 +426,17 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     this.#isSelecting = true;
     this.#disposeSelectionCapture?.();
     this.#disposeSelectionCapture =
-      this.#pointerCapture?.start({
+      this.#drag.start({
+        owner: this.key.key,
+        onFrame: () => this.#dispatchPointerInput(searCore, selectionPointerInput(SheetSelectionPointerAction.Tick)),
+        onCancel: () => this.#dispatchPointerInput(searCore, selectionPointerInput(SheetSelectionPointerAction.Up)),
         onRelease: () => {
           if (!this.#isSelecting) return;
           this.#dispatchPointerInput(searCore, selectionPointerInput(SheetSelectionPointerAction.Up));
           this.#textInput?.startListener();
           this.#textInput?.refocus();
         },
-      }) ?? null;
+      });
   }
 
   /** Handles the mouse move lifecycle event. */
@@ -464,7 +465,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   #updatePointerPosition(view: SheetSelectionPointerInput['view']): void {
     if (!view) return;
     this.#selectionPointer = { x: view.x, y: view.y };
-    this.#scheduleSelectionScroll();
+    this.#drag.requestFrame(this.key.key);
   }
 
   #planPointerMove(searCore: SheetPresentationContext, input: SheetSelectionPointerInput): SheetSelectRangeInput | null {
@@ -559,7 +560,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   /** Handles the mouse up lifecycle event. */
   public onMouseUp(_searCore: SheetPresentationContext, _event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
-    if (!this.#isSelecting && this.#selectionScrollFrame === null) return;
+    if (!this.#isSelecting) return;
     return this.#dispatchPointerInput(_searCore, selectionPointerInput(SheetSelectionPointerAction.Up));
   }
 
@@ -568,16 +569,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     this.#disposeSelectionCapture?.();
     this.#disposeSelectionCapture = null;
     this.#selectionPointer = null;
-    if (this.#selectionScrollFrame !== null) this.#platform?.cancelAnimationFrame(this.#selectionScrollFrame);
-    this.#selectionScrollFrame = null;
     this.#headerDragMode = 'none';
-  }
-
-  #scheduleSelectionScroll(): void {
-    if (!this.#platform || this.#selectionScrollFrame !== null || !this.#selectionPointer) return;
-    this.#selectionScrollFrame = this.#platform.requestAnimationFrame(() => {
-      this.#commands!.run(HandleSheetSelectionPointerCommand, { action: SheetSelectionPointerAction.Tick });
-    });
   }
 
   #advanceSelectionScroll(): void {
@@ -591,10 +583,8 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     const xOffset = config.sheetOffsetX ?? 50;
     const yOffset = config.sheetOffsetY ?? 24;
     const pointer = this.#selectionPointer;
-    const speed = (position: number, start: number, end: number) =>
-      position < start + 24 ? -12 : position > end - 24 ? 12 : 0;
-    const dx = this.#headerDragMode === 'row' ? 0 : speed(pointer.x, xOffset, width);
-    const dy = this.#headerDragMode === 'col' ? 0 : speed(pointer.y, yOffset, height);
+    const dx = this.#headerDragMode === 'row' ? 0 : dragEdgeDelta(pointer.x, xOffset, width);
+    const dy = this.#headerDragMode === 'col' ? 0 : dragEdgeDelta(pointer.y, yOffset, height);
     if (!dx && !dy) return;
     const before = scroll.getState();
     scroll.requestScrollTo(before.x + dx, before.y + dy);
@@ -625,7 +615,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
         cursor: end,
       });
     }
-    this.#scheduleSelectionScroll();
+    this.#drag.requestFrame(this.key.key);
   }
 
   #findMergedSelectionRange(point: readonly [number, number]): { start: Point; end: Point } | undefined {
@@ -638,7 +628,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
   #subscribeNavigationHandlers(): void {
     this.#disposeKeyboard?.();
     this.#disposeKeyboard =
-      this.#keyboardRouter?.subscribe({
+      this.#shortcuts?.bind('sheet.selection', 10, {
         onDelete: this.#handleSelectionDeleteKey.bind(this),
         onSelectAll: this.#handleSelectionSelectAllKey.bind(this),
         onHome: this.#handleSelectionHomeKey.bind(this),
@@ -985,16 +975,6 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     this.#disposeAdditionalHighlight = null;
   }
 
-  #restartNavigation(): void {
-    this.#subscribeNavigationHandlers();
-    this.#keyboardRouter?.startListener();
-  }
-
-  /** @inheritdoc */
-  public override registerConfig() {
-    return [{ key: this.key, config: new ConfigUnit(sheetSelectionPluginConfig) }];
-  }
-
   /** Renders the committed selection as view-owned scene nodes. */
   public render(
     searCore: SheetPresentationContext,
@@ -1009,7 +989,8 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     if (!selectionState) return [];
     if (selectionState[1].shape.join('') === RectRange.Empty.join('')) return [];
 
-    const pluginConfig = searCore.configEngine.getConfig(this.key) as typeof sheetSelectionPluginConfig;
+    const stroke = this.#theme.token('selection.stroke');
+    const fill = this.#theme.token('selection.fill');
 
     const state = readSheetGeometry(dataEngine);
     if (!state) throw new SearError('sheet geometry fields are not found in SheetSelectionPlugin render.');
@@ -1060,7 +1041,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       (bounds) =>
         new FixBoxNode<CellProperties>(bounds, {
           type: EmptyCell.symbol,
-          fill: pluginConfig.defaultBackgroundColor,
+          fill,
           stroke: 'transparent',
           strokeWidth: 0,
           depth: this.depth + 3,
@@ -1085,7 +1066,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       strokeWidth: 2,
       strokeInside: true,
       depth: this.depth + 4,
-      stroke: pluginConfig.defaultBorderColor,
+      stroke,
       // Visual selection nodes let clicks pass through to underlying cells.
       skipHit: true,
       shouldBeClipInDirtyRender,
@@ -1118,7 +1099,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
         const handle = renderCoordinatorManager.create({ type: EmptyCell.symbol }, handleRect, {
           type: EmptyCell.symbol,
           isEdit: true,
-          fill: pluginConfig.defaultBorderColor,
+          fill: stroke,
           stroke: '#ffffff',
           strokeWidth: 1,
           depth: this.depth + 5,

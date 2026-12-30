@@ -15,14 +15,16 @@ import {
   EditorLifecycleError,
   EditorLifecycleErrorCode,
   EditorLifecycleStack,
+  installPresentationPlugins,
   Pipeline,
   sealSheetContributionWrites,
 } from '@searsuite/sear-assembly-plugin';
 import { DocLayoutEngine } from '@searsuite/sear-domain-editor';
 import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
+import { DragPlugin } from '@searsuite/sear-render-cursor';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
+import { ShortcutPlugin, FocusPlugin, ClipboardPlugin, TextInput } from '@searsuite/sear-render-input';
 import { TextShaper } from '@searsuite/sear-render-metrics';
 import { RichTextRunRenderRegistry } from '@searsuite/sear-render-node';
 import { DefaultDocRenderViews, DefaultDocViews } from './DefaultDocViews';
@@ -119,6 +121,7 @@ function assembleDocView(
       : options.defaultViews ?? (options.renderOnly ? DefaultDocRenderViews : DefaultDocViews)),
     ...(options.viewExtensions ?? []),
   ];
+  const visual = registerDocRuntime(container, options.adapters, viewport, lifecycle, options.renderOnly);
   for (const implementation of implementations) {
     container.register(implementation.symbol, implementation, Scope.Singleton);
     implementation.registerServices?.({ container });
@@ -126,7 +129,7 @@ function assembleDocView(
   // Custom block projections consume the same committed transactions before Core schedules layout.
   const blockLayouts = container.resolve<DocBlockLayoutRegistry>(DocBlockLayoutRegistry.symbol);
   lifecycle.add(blockLayouts.subscribeDocumentChanges(business.registerPublicationConsumer, business.runtime.queries));
-  const visual = registerDocRuntime(container, options.adapters, viewport);
+  installPresentationPlugins(container, lifecycle, options);
   if (options.renderOnly) visual.eventEngine.disableInput();
   const core = container.resolve<SearCoreDoc>(SearCoreDoc.symbol);
   core.attachPublications(business.registerPublicationConsumer);
@@ -153,8 +156,10 @@ function assembleDocView(
     events: { engine: visual.eventEngine, registrar: visual.eventRegistrar },
     input: {
       text,
-      keyboard: container.resolve<KeyboardRouter>(KeyboardRouter.symbol),
-      pointer: container.resolve<PointerCapture>(PointerCapture.symbol),
+      shortcuts: container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol),
+      focus: container.resolve<FocusPlugin>(FocusPlugin.symbol),
+      clipboard: container.resolve<ClipboardPlugin>(ClipboardPlugin.symbol),
+      drag: container.resolve<DragPlugin>(DragPlugin.symbol),
     },
     scroll: { manager: visual.scrollManager },
     layout: { core, engine: container.resolve(DocLayoutEngine.symbol), cursor },
@@ -248,6 +253,7 @@ function assembleDocView(
   };
   for (const view of views) ViewExtensionBase.prototype.enforceRuntimeWriteBoundary.call(view, assertViewWrite);
   sealSheetContributionWrites(registry, assertViewWrite);
+  visual.sealPresentation(assertViewWrite);
   runRenderers.enforceWriteBoundary(assertViewWrite);
   container.resolve<DocBlockLayoutRegistry>(DocBlockLayoutRegistry.symbol).enforceWriteBoundary(assertViewWrite);
   bindings.enforceCommandBoundary(commands.isExecuting.bind(commands), () => tearingDown);

@@ -1,15 +1,14 @@
+import type { TextPresentationAdapters } from '../PresentationInfrastructure';
+import type { PresentationPluginOptions } from '@searsuite/sear-assembly-plugin';
 import { type DocEditor } from '@searsuite/sear-assembly-commands';
 import { type DocConfig, type IncrementalRenderPolicyLimitsConfig } from '@searsuite/sear-assembly-config';
 import { type DocPlugin, type DocPluginImplementation } from '@searsuite/sear-assembly-doc';
 import { type DocDocumentState, type DocSessionState } from '@searsuite/sear-assembly-doc-kernel';
-import { type Container } from '@searsuite/sear-foundation-di';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { RenderContext } from '@searsuite/sear-render-context';
-import { type CursorEngine } from '@searsuite/sear-render-cursor';
 import { type EventRegistrar } from '@searsuite/sear-render-event-engine';
-import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
 import { type TextShaper } from '@searsuite/sear-render-metrics';
-import { Scroller, type ScrollPublisher } from '@searsuite/sear-render-scroll';
+import { Scroller } from '@searsuite/sear-render-scroll';
 import { type DocView, type DocViewImplementation } from './DocViewContracts';
 
 /** Constructor contract for DI-registered adapter implementations. */
@@ -36,7 +35,7 @@ export interface DocEditorContentRect extends DocEditorViewport {
 export type { DocDocumentState, DocEditorChange, DocSessionState } from '@searsuite/sear-assembly-doc-kernel';
 
 /** Platform-specific services required to assemble a standalone document editor. */
-export interface DocEditorAdapters {
+export interface DocEditorAdapters extends TextPresentationAdapters {
   /** Platform implementation that owns timers, resize observation, and diagnostics. */
   platform: InjectableImplementation<Platform>;
   /** Creates the visible render context used by the document editor. */
@@ -44,26 +43,13 @@ export interface DocEditorAdapters {
   /** Optional text-shaping adapter; omission uses render-context measurements. */
   createTextShaper?(renderContext: RenderContext): TextShaper;
   /** Optional host scroller adapter for wheel/touch viewport scrolling. */
-  scroller?: InjectableImplementation<Scroller & { getPublisher(): ScrollPublisher }>;
-  /** Optional host cursor adapter for embedded Sheet views. */
-  cursorEngine?: InjectableImplementation<CursorEngine>;
+  scroller?: InjectableImplementation<Scroller>;
   /** Host event registrar selected explicitly by the visual host. */
   eventRegistrar: InjectableImplementation<EventRegistrar>;
-  /** Text input adapter for printable text, paste/cut, and IME composition. */
-  textInput: InjectableImplementation<TextInput>;
-  /** Keyboard router for action keys such as arrows, backspace, enter, and select-all. */
-  keyboardRouter: InjectableImplementation<KeyboardRouter>;
-  /** Host-wide pointer capture adapter that emits render-root view coordinates. */
-  pointerCapture: InjectableImplementation<PointerCapture>;
-  /**
-   * Registers host environment values, such as keyboard and pointer event sources.
-   * Runs after base services are registered and before adapters are resolved.
-   */
-  registerEnvironment?(container: Container): void;
 }
 
 /** Configuration for assembling a standalone rich-document editor. */
-export interface DocEditorConfiguration {
+export interface DocEditorConfiguration extends PresentationPluginOptions {
   /** Mounts only drawing views and leaves native input and viewport observation to the embedding host. */
   renderOnly?: boolean;
   /** Initial viewport size; defaults to 800 by 600 when the host cannot know it yet. */

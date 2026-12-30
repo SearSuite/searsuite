@@ -53,11 +53,25 @@ describe('InputManager and base text input contract', () => {
     expect(() => textInput.stopListener()).toThrow(
       'TextInput.stopListener must be implemented by concrete input adapters.',
     );
-    expect(() => textInput.subscribe({})).toThrow(
-      'TextInput.subscribe must be implemented by concrete input adapters.',
-    );
     expect(() => textInput.setPosition(10, 20)).not.toThrow();
     expect(() => textInput.refocus()).not.toThrow();
+  });
+
+  it('keeps native text and clipboard subscriptions independent and exclusive', () => {
+    const input = new HeadlessTextInput();
+    const remove = input.subscribe({});
+    const release = input.subscribeClipboard({});
+    expect(() => input.subscribe({})).toThrow(/already bound/);
+    expect(() => input.subscribeClipboard({})).toThrow(/already bound/);
+    remove();
+    const onDelete = jest.fn();
+    const stop = input.subscribe({ onDelete });
+    remove();
+    input.dispatchDelete();
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(() => input.subscribeClipboard({})).toThrow(/already bound/);
+    release();
+    stop();
   });
 
   it('provides complete no-op keyboard and pointer lifecycles for headless hosts', () => {
@@ -65,7 +79,7 @@ describe('InputManager and base text input contract', () => {
     const pointerCapture = new HeadlessPointerCapture();
 
     expect(() => router.startListener()).not.toThrow();
-    expect(() => router.subscribe({ onEnter: () => void 0 })).not.toThrow();
+    expect(() => router.subscribe(() => true)).not.toThrow();
     expect(() => router.stopListener()).not.toThrow();
     expect(() => pointerCapture.start({ onRelease: () => void 0 })()).not.toThrow();
     expect(() => pointerCapture.stop()).not.toThrow();

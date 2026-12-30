@@ -12,6 +12,13 @@ export class HeadlessTextInput extends TextInput {
   public override startListener(): void {}
   /** @inheritdoc */
   public override stopListener(): void {}
-  /** @inheritdoc */
-  public override subscribe(_handlers: TextInputHandlers): void {}
+
+  /** Supply text or composition through the same portable input stream as native hosts. */
+  public dispatchText(event: Parameters<NonNullable<TextInputHandlers['onTextInput']>>[0]): void {
+    this.textHandlers?.onTextInput?.(event);
+  }
+
+  public dispatchDelete(): void {
+    this.textHandlers?.onDelete?.();
+  }
 }

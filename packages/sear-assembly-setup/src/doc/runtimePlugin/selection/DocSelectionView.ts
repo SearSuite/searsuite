@@ -191,7 +191,11 @@ export class DocSelectionView extends DocView {
     this.#pointerSelecting = true;
     this.#anchor = anchor;
     this.#disposePointerCapture?.();
-    this.#disposePointerCapture = runtime.input.pointer.start({ onRelease: () => this.#dispatchEnd(), onCancel: () => this.#dispatchEnd(SelectionPointerPhase.Cancel) });
+    this.#disposePointerCapture = runtime.input.drag.start({
+      owner: this.key.key,
+      onRelease: () => this.#dispatchEnd(),
+      onCancel: () => this.#dispatchEnd(SelectionPointerPhase.Cancel),
+    });
     runtime.input.text.refocus();
   }
 

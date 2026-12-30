@@ -1,3 +1,6 @@
+import type { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
+import { TextInput } from '@searsuite/sear-render-input';
+import { registerPresentationInfrastructure, registerViewportScroll } from '../PresentationInfrastructure';
 import { bindSheetFormulaPriority } from './bindSheetFormulaPriority';
 
 import { ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
@@ -24,7 +27,7 @@ import {
 
 import { PluginManager, SearFormulaBar, SearToolbar } from '@searsuite/sear-assembly-plugin';
 import { PortableTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
-import { ScrollManager, Scroller, type ScrollPublisher } from '@searsuite/sear-render-scroll';
+import type { ScrollManager, Scroller } from '@searsuite/sear-render-scroll';
 import {
   DirtyRenderStrategy,
   EventRenderStrategy,
@@ -56,6 +59,8 @@ export interface EditorRuntime {
   readonly rendererRegistry: SheetRendererRegistry<CellProperties>;
   /** Host scroller adapter instance. */
   readonly scroller: Scroller;
+  /** Closes infrastructure registration after the last feature starts. */
+  readonly sealPresentation: (assertWrite: () => void) => void;
   /** Scroll manager coordinating sheet viewport state. */
   readonly scrollManager: ScrollManager;
   /** Optional host-provided editor for rich text embedded in Sheet cells. */
@@ -77,6 +82,8 @@ export function registerEditorRuntime(
   adapters: SheetEditorAdapters,
   viewport: { width: number; height: number },
   devicePixelRatio: number,
+  lifecycle: EditorLifecycleStack,
+  renderOnly = false,
 ): EditorRuntime {
   const pluginManager = container.resolve<PluginManager>(PluginManager.symbol);
   const { renderContext, offScreenRenderContext, hitRenderContext } = adapters.createRenderContexts();
@@ -98,11 +105,12 @@ export function registerEditorRuntime(
     () => container.resolve(SheetRenderCoordinatorManager.symbol),
     Scope.Singleton,
   );
-  container.register(Scroller.symbol, adapters.scroller, Scope.Singleton);
-  const scroller = container.resolve<Scroller & { getPublisher(): ScrollPublisher }>(Scroller.symbol);
-  const scrollManager = new ScrollManager(viewport.width, viewport.height);
-  scrollManager.addPublisher(scroller.getPublisher());
-  container.registerInstance(ScrollManager.symbol, scrollManager);
+  const sealPresentation = registerPresentationInfrastructure(container, lifecycle, renderContext.getRenderTarget(), { adapters, renderOnly });
+  if (!renderOnly) {
+    const textInput = container.resolve<TextInput>(TextInput.symbol);
+    lifecycle.add(() => textInput.stopListener());
+  }
+  const { scroller, scrollManager } = registerViewportScroll(container, viewport, adapters.scroller, renderOnly);
   container.register(CoordinateTransformer.symbol, CoordinateTransformer, Scope.Singleton);
   container.register(CoordinateEngine.symbol, CoordinateEngine, Scope.Singleton);
   const embeddedEditor = container.hasBinding(SheetEmbeddedEditor.symbol)
@@ -128,6 +136,7 @@ export function registerEditorRuntime(
   container.registerInstance(ViewExtensionRegistry.symbol, new ViewExtensionRegistry<SearCoreSheet, CellProperties>());
   bindSheetFormulaPriority(container, scrollManager);
   return {
+    sealPresentation,
     renderContexts: { main: renderContext, offScreen: offScreenRenderContext, hit: hitRenderContext },
     rendererRegistry,
     scroller,

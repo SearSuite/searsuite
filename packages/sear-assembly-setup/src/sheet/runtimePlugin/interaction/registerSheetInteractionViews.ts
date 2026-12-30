@@ -18,7 +18,7 @@ import { SheetRangeDrag } from '@searsuite/sear-render';
 
 import { UserInteractionService } from '@searsuite/sear-foundation-user-interaction';
 
-import { SheetLifecycleCoordinator, type SearCoreSheet } from '@searsuite/sear-assembly-core';
+import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
 
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
 
@@ -30,34 +30,19 @@ import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 
 import { SheetHighlightRegistry } from '@searsuite/sear-render';
 
-import { CursorEngine, CursorRegistry } from '@searsuite/sear-render-cursor';
-
-import { KeyboardRouter, PointerCapture, TextInput } from '@searsuite/sear-render-input';
-
+import { type SheetPointerPosition } from '@searsuite/sear-render';
+import { CursorPlugin, PointerPlugin, DragPlugin } from '@searsuite/sear-render-cursor';
+import { FocusPlugin, ShortcutPlugin, TextInput } from '@searsuite/sear-render-input';
 import { type CellProperties } from '@searsuite/sear-render-registry';
 
-import { type SheetEditorAdapters } from '../../SheetEditorContracts';
-
-import { SheetInputAdapterLifecycle } from '../../SheetInputAdapterLifecycle';
 /** Registers native input adapters and the editing view for an assembled business kernel. */
 export function registerSheetInteractionViews(
   container: Container,
-  adapters: SheetEditorAdapters,
   renderOnly = false,
 ): void {
-  container.register(TextInput.symbol, adapters.textInput, Scope.Singleton);
-  container.register(KeyboardRouter.symbol, adapters.keyboardRouter, Scope.Singleton);
-  container.register(PointerCapture.symbol, adapters.pointerCapture, Scope.Singleton);
-
   container.register(SheetRangeDrag.symbol, SheetRangeDrag, Scope.Singleton);
-  container.register(CursorRegistry.symbol, CursorRegistry, Scope.Singleton);
-  container.register(CursorEngine.symbol, adapters.cursorEngine, Scope.Singleton);
   container.register(SheetHighlightRegistry.symbol, SheetHighlightRegistry, Scope.Singleton);
   if (renderOnly) return;
-  container.register(SheetInputAdapterLifecycle.symbol, SheetInputAdapterLifecycle, Scope.Singleton);
-  container
-    .resolve<SheetLifecycleCoordinator>(SheetLifecycleCoordinator.symbol)
-    .register(container.resolve<SheetInputAdapterLifecycle>(SheetInputAdapterLifecycle.symbol));
   container
     .resolve<SheetRangeDrag>(SheetRangeDrag.symbol)
     .setUserInteraction(
@@ -73,10 +58,11 @@ export function registerSheetInteractionViews(
     onFillHandleDoubleClick: (event) =>
       container.resolve<SheetSelectionView>(SheetSelectionView.symbol).onFillHandleDoubleClick(event),
     textInput: container.resolve<TextInput>(TextInput.symbol),
-    keyboard: container.resolve<KeyboardRouter>(KeyboardRouter.symbol),
-    pointer: container.resolve<PointerCapture>(PointerCapture.symbol),
-    cursors: container.resolve<CursorRegistry>(CursorRegistry.symbol),
-    cursor: container.resolve<CursorEngine>(CursorEngine.symbol),
+    shortcuts: container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol),
+    focus: container.resolve<FocusPlugin>(FocusPlugin.symbol),
+    pointer: container.resolve<PointerPlugin<SheetPointerPosition>>(PointerPlugin.symbol),
+    drag: container.resolve<DragPlugin>(DragPlugin.symbol),
+    cursor: container.resolve<CursorPlugin<SheetPointerPosition>>(CursorPlugin.symbol),
     platform: container.resolve<Platform>(Platform.symbol),
     highlighter: container.resolve<Highlighter>(Highlighter.symbol),
     coordinates: container.resolve<CoordinateTransformer>(CoordinateTransformer.symbol),

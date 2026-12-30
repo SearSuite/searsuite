@@ -1,3 +1,4 @@
+import { installPresentationPlugins } from '@searsuite/sear-assembly-plugin';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 import { SheetCommandEffectRegistry } from '@searsuite/sear-assembly-commands';
 import { createSheetEmbeddedSearCoreEditor } from '@searsuite/sear-assembly-sheet-doc';
@@ -107,13 +108,6 @@ function assembleSheetEditor(
         editorDIContainer.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).getContributions(),
     });
   editorDIContainer.registerFactory(SheetEmbeddedEditor.symbol, () => embeddedEditor, Scope.Singleton);
-  const pluginServiceContext: SheetPluginServiceContext = {
-    container: editorDIContainer,
-  };
-  for (const implementation of options.viewExtensions ?? []) {
-    editorDIContainer.register(implementation.symbol, implementation, Scope.Singleton);
-    implementation.registerServices?.(pluginServiceContext);
-  }
   const {
     renderContexts,
     rendererRegistry,
@@ -121,8 +115,19 @@ function assembleSheetEditor(
     scrollManager,
     embeddedEditor: runtimeEmbeddedEditor,
     pluginManager,
-  } = registerEditorRuntime(editorDIContainer, adapters, viewport, configEngine.getDefaultConfig().devicePixelRatio);
-  registerDefaultSheetViews(editorDIContainer, adapters, options.renderOnly);
+    sealPresentation,
+  } = registerEditorRuntime(
+    editorDIContainer, adapters, viewport, configEngine.getDefaultConfig().devicePixelRatio, lifecycle, options.renderOnly,
+  );
+  const pluginServiceContext: SheetPluginServiceContext = {
+    container: editorDIContainer,
+  };
+  for (const implementation of options.viewExtensions ?? []) {
+    editorDIContainer.register(implementation.symbol, implementation, Scope.Singleton);
+    implementation.registerServices?.(pluginServiceContext);
+  }
+  registerDefaultSheetViews(editorDIContainer, options.renderOnly);
+  installPresentationPlugins(editorDIContainer, lifecycle, options);
   const viewSetupRuntime = createSheetViewSetupRuntime({
     stateRuntime: business.runtime,
     container: editorDIContainer,
@@ -241,13 +246,13 @@ function assembleSheetEditor(
   );
   [
     views,
-    viewSetupRuntime.input.cursorRules,
     editorDIContainer.resolve<SheetHighlightRegistry>(SheetHighlightRegistry.symbol),
   ].forEach((owner) => sealSheetContributionWrites(owner, assertExtensionCommand));
   RenderStrategyManager.prototype.enforceCommandBoundary.call(
     viewSetupRuntime.render.strategies,
     commands.isExecuting.bind(commands),
   );
+  sealPresentation(assertExtensionCommand);
   sealSheetViewWrites(views, assertExtensionCommand);
   ScrollManager.prototype.enforceCommandBoundary.call(scrollManager, commands.isExecuting.bind(commands));
   if (viewRuntime.extensions.has(SheetViewCapability.FormulaBar)) {

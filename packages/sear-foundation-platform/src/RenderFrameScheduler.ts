@@ -1,14 +1,17 @@
-import { type Platform } from '@searsuite/sear-foundation-platform';
+import { type Platform } from './Platform';
 
 /** Coalesces an editor's presentation requests into one host animation frame. */
 export class RenderFrameScheduler {
   #pending: { handle?: number } | undefined;
   #destroyed = false;
 
-  public constructor(
-    private readonly platform: Platform,
-    private readonly render: () => void,
-  ) {}
+  readonly #platform: Platform;
+  readonly #render: () => void;
+
+  public constructor(platform: Platform, render: () => void) {
+    this.#platform = platform;
+    this.#render = render;
+  }
 
   /** Whether a frame is waiting to consume the latest accumulated presentation state. */
   public get pending(): boolean {
@@ -20,13 +23,13 @@ export class RenderFrameScheduler {
     if (this.#destroyed || this.#pending) return;
     const pending: { handle?: number } = {};
     this.#pending = pending;
-    pending.handle = this.platform.requestAnimationFrame(() => {
+    pending.handle = this.#platform.requestAnimationFrame(() => {
       if (this.#pending !== pending) return;
       this.#pending = undefined;
       try {
-        this.render();
+        this.#render();
       } catch (error) {
-        this.platform.warn('Editor render frame failed.', error);
+        this.#platform.warn('Editor render frame failed.', error);
       }
     });
   }
@@ -35,7 +38,7 @@ export class RenderFrameScheduler {
   public flush(): boolean {
     if (!this.pending) return false;
     this.cancel();
-    this.render();
+    this.#render();
     return true;
   }
 
@@ -43,7 +46,7 @@ export class RenderFrameScheduler {
   public cancel(): void {
     const pending = this.#pending;
     this.#pending = undefined;
-    if (pending?.handle !== undefined) this.platform.cancelAnimationFrame(pending.handle);
+    if (pending?.handle !== undefined) this.#platform.cancelAnimationFrame(pending.handle);
   }
 
   /** Prevents any deferred presentation work from running after editor teardown. */

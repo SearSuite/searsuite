@@ -254,11 +254,23 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
       },
       isCellOccupied: (row, col) => sheetData.getItem(row, col) != null || spillObstacles.some((isOccupied) => isOccupied(row, col)),
     };
-    context.forFormulaCell = (currentCell) => ({
-      ...context,
-      currentCell,
-      arrayFormulaMode: sheetData.getItem(currentCell.row, currentCell.col)?.formulaEvaluationMode ?? 'dynamic',
-    });
+    // Legacy scalar references coerce empty cells to zero. Ranges and metadata
+    // must retain blanks, and a formula returning null is still an occupied cell.
+    const getLegacyCellValue = (row: number, col: number): FormulaValue => {
+      const value = context.getCellValue(row, col);
+      if (value !== null) return value;
+      const cell = sheetData.getItem(row, col);
+      return !cell || cell.type === CellType.Empty ? 0 : value;
+    };
+    context.forFormulaCell = (currentCell) => {
+      const arrayFormulaMode = sheetData.getItem(currentCell.row, currentCell.col)?.formulaEvaluationMode ?? 'dynamic';
+      return {
+        ...context,
+        currentCell,
+        arrayFormulaMode,
+        getCellValue: arrayFormulaMode === 'legacy' ? getLegacyCellValue : context.getCellValue,
+      };
+    };
     return context;
   }
 
@@ -284,9 +296,9 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
     return this.#priority.read()?.readOrigin() ?? { row: 0, col: 0 };
   }
 
-  /** Subscribes only when a host work-priority projection is attached. */
+  /** Keep the subscription even when the visual host attaches after the scheduler. */
   public onViewportChanged(handler: () => void): () => void {
-    return this.#priority.read()?.subscribe(handler) ?? (() => {});
+    return this.#priority.subscribe(handler);
   }
 
   /** Wakes functions whose descriptors depend on an invalidated service. */

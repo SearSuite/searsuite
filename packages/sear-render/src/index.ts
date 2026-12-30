@@ -57,7 +57,7 @@ export { getSheetRangePositionRect, type SheetRangePositionContext } from './she
 export { computeViewportRange, type ViewportRange } from './ViewportRange';
 
 export { SheetFocusCellView, SetSheetFocusHighlightCommand, ReadSheetFocusHighlightQuery } from './sheet/focusCell/SheetFocusCellView';
-export { SheetCursorView } from './sheet/cursor/SheetCursorView';
+export { SheetGridPointerView, type SheetPointerPosition } from './sheet/grid/SheetGridPointerView';
 export {
   type SheetHeaderHighlightMode,
   sheetHeaderHighlightPluginConfig,
@@ -120,10 +120,9 @@ export * from './sheet/highlight/SheetHighlightRegistry';
 export * from './sheet/highlight/SheetHighlightPipelineNames';
 export * from './sheet/selection/createRangeMovePreview';
 export * from './sheet/selection/SheetAxisDragView';
-export * from './sheet/selection/SelectionViewCommands';
 export * from './sheet/selection/SheetSelectionView';
 export { getSheetSelectionShadeRects } from './sheet/selection/getSheetSelectionShadeRects';
-export { sheetSelectionColors } from './sheet/selection/sheetSelectionColors';
+export { gridSelectionTokens } from './presentation/gridSelectionTokens';
 export * from './sheet/selection/resolveAxisInsertionBoundary';
 export * from './sheet/selection/AxisReorderDrag';
 
@@ -136,3 +135,6 @@ export * from './sheet/cellEditor/SheetCellEditorView';
 export * from './sheet/cellEditor/SheetCellEditorViewCommands';
 
 export { projectGridBorderLines } from './sheet/border/projectGridBorderLines';
+export * from './presentation/ThemePlugin';
+export * from './presentation/I18nPlugin';
+export * from './presentation/OverlayPlugin';

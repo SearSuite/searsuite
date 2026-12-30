@@ -4,14 +4,14 @@ import {
 } from '../src/doc/DocViewContracts';
 import { DocView } from '../src/doc/DocViewContracts';
 
-import { type KeyboardRouterHandlers } from '@searsuite/sear-render-input';
+import { type ShortcutHandlers } from '@searsuite/sear-render-input';
 
 function createBindings() {
-  const handlers = new Set<KeyboardRouterHandlers>();
+  const handlers = new Set<ShortcutHandlers>();
   return {
     handlers,
     registerTextHandlers: jest.fn(() => () => undefined),
-    registerKeyboardHandlers: jest.fn((value: KeyboardRouterHandlers) => {
+    registerKeyboardHandlers: jest.fn((value: ShortcutHandlers) => {
       handlers.add(value);
       return () => handlers.delete(value);
     }),
