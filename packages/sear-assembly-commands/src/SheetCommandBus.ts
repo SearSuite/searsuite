@@ -45,6 +45,8 @@ export class SheetCommandBus extends ScopedRegistry {
   >;
   readonly #dispatcher = new SheetCommandDispatcher();
   readonly #warn: (message: string, ...details: unknown[]) => void;
+  #historyGroup: SheetCommandResult['historyGroup'];
+  #groupSequence = 0;
   #context: SheetCommandContext | undefined;
 
   /** Creates the editor-local command bus. */
@@ -67,6 +69,17 @@ export class SheetCommandBus extends ScopedRegistry {
   public runWithoutMutationAuthority<Value>(callback: () => Value): Value {
     return this.#runtime.runWithoutMutationAuthority(callback);
   }
+  /** Group synchronous, independently dispatched edits from one user confirmation into one undo step. */
+  public withHistoryGroup(apply: () => void): void {
+    if (this.#historyGroup) return apply();
+    this.#historyGroup = { id: `sheet-command-group:${++this.#groupSequence}`, phase: 'append' };
+    try {
+      apply();
+    } finally {
+      this.#historyGroup = undefined;
+    }
+  }
+
   /** Executes a command through its owning editor dispatcher. */
   public run<Definition extends SheetCommandDefinition<unknown, SheetCommandResult>>(
     definition: Definition,
@@ -77,11 +90,12 @@ export class SheetCommandBus extends ScopedRegistry {
     if (registration.definition !== definition) warnIfSyntheticCommandDefinition('SheetCommandBus', id, this.#warn);
     const context = this.#context;
     if (!context) throw new SearError(`SheetCommandBus cannot run ${id} before it is bound to an editor.`);
+    const group = this.isExecuting() ? undefined : this.#historyGroup;
     return this.#runtime.execute(id, () => {
       const command = registration.handler(input);
       if (command.id !== id)
         throw new SearError(`SheetCommandBus factory for ${id} created a command with mismatched id ${command.id}.`);
-      const result = this.#dispatcher.execute(context, command);
+      const result = this.#dispatcher.execute(context, command, group);
       if (result.completion) {
         void result.completion.then(
           () => this.#runtime.notify({ phase: CommandExecutionPhase.Completed, id, result: commandLifecycleReceipt(result) }),

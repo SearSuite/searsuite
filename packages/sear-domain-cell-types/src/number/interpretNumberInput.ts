@@ -1,6 +1,6 @@
 import type { SpreadsheetFormatLocale } from '@searsuite/sear-domain-format';
 import { excelSerialFromDateParts, parseNumberValue } from '@searsuite/sear-domain-format';
-import { type CellFormat, CellFormats, DefaultCellFormatLocale, normalizeCellFormat, parseFormattedNumber } from '../CellFormat';
+import { type CellFormat, CellFormats, DefaultCellFormatLocale, numericInputFormat, parseFormattedNumber } from '../CellFormat';
 import { type CellMatrixElement } from '../CellMatrixElement';
 import { CellType } from '../CellType';
 
@@ -12,15 +12,15 @@ export function interpretNumberInput(
   previous?: CellMatrixElement | null,
 ): { value: number; format?: CellFormat } | null {
   const text = source.trim();
-  const format = normalizeCellFormat(currentFormat);
+  const format = numericInputFormat(currentFormat);
   if (format.kind !== 'general') {
     if (format.kind === 'percent' && previous?.type === CellType.Number && !text.includes('%')) {
       const value = parseFormattedNumber(text, CellFormats.general, locale);
       return value === undefined ? null : { value, format: CellFormats.general };
     }
-    if (format.kind === 'date' || format.kind === 'dateTime') {
+    if (format.kind === 'date' || format.kind === 'dateTime' || format.kind === 'time') {
       const date = parseDateTime(text);
-      if (date?.format.kind === 'date') return { value: date.value };
+      if (date && date.format.kind === (format.kind === 'time' ? 'time' : 'date')) return { value: date.value };
     }
     const value = parseFormattedNumber(text, currentFormat, locale);
     return value === undefined ? null : { value };

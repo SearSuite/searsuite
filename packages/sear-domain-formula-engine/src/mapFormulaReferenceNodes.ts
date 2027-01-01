@@ -13,6 +13,11 @@ export function mapFormulaReferenceNodes(ast: FormulaAST, map: (node: FormulaRef
     case FormulaNodeKind.RowRange:
     case FormulaNodeKind.ColumnRange:
       return map(ast);
+    case FormulaNodeKind.Spill: {
+      const reference = map(ast.reference);
+      if (reference.kind !== FormulaNodeKind.Cell && reference.kind !== FormulaNodeKind.WorkbookCell) return reference;
+      return reference === ast.reference ? ast : { ...ast, reference };
+    }
     case FormulaNodeKind.Binary:
     case FormulaNodeKind.Intersection: {
       const left = rewrite(ast.left);

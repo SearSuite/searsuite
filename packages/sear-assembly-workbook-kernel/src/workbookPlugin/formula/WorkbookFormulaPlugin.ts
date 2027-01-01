@@ -1,3 +1,4 @@
+import type { WorkbookTransactionCommittedEvent } from '../../WorkbookTransaction';
 import { registerFormulaEngineDefaults } from '@searsuite/sear-domain-formula-engine-ts';
 import { createFormulaCallMatcher } from '@searsuite/sear-domain-formula-engine';
 import { createDefaultSheetFormulaValueConverters } from '@searsuite/sear-assembly-sheet-kernel';
@@ -92,6 +93,9 @@ import { type CompiledWorkbookFormula, WorkbookFormulaEvaluationRuntime } from '
 import { WorkbookFormulaObjectsMetadataKey } from '../../WorkbookFormulaObjects';
 import { type WorkbookCommandBus } from '../../WorkbookCommandBus';
 
+const readsSheetList = createFormulaCallMatcher(['SHEET', 'SHEETS']);
+const readsIndirectAddress = createFormulaCallMatcher(['INDIRECT']);
+
 /** Workbook-level formula coordinator and cross-sheet dependency owner. */
 @Injectable()
 export class WorkbookFormulaPlugin extends WorkbookPlugin {
@@ -182,11 +186,18 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     ];
   }
 
+  public onTransactionCommitted(event: WorkbookTransactionCommittedEvent): void {
+    if (!event.transaction.contentSheetIds.length) return;
+    this.#requireRuntime().commands.run(SynchronizeWorkbookFormulaStateCommand, {
+      changedSheets: event.transaction.contentSheetIds,
+    });
+  }
+
   /** Registers workbook formula commands. */
   public registerCommands(commands: WorkbookCommandBus): void {
     commands.register(RecalculateWorkbookFormulasCommand, () => this.recalculateDirtyFormulas());
-    commands.register(SynchronizeWorkbookFormulaStateCommand, () => {
-      this.#observeWorkbookState(this.#requireRuntime().document.getState());
+    commands.register(SynchronizeWorkbookFormulaStateCommand, (input) => {
+      this.#observeWorkbookState(this.#requireRuntime().document.getState(), input?.changedSheets);
       return this.#createStateSnapshot();
     });
     commands.register(ProcessCommittedSheetFormulaTransactionCommand, () => {
@@ -337,7 +348,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     if (this.#sheetResultKeys) return this.#sheetResultKeys;
     const keys = new Set<WorkbookCellKey>();
     for (const [key, formula] of this.#formulas) {
-      if (formula.hasWorkbookReferences) keys.add(key);
+      if (formula.hasWorkbookReferences || readsSheetList(formula.ast)) keys.add(key);
     }
     // Set iteration visits newly added dependents and deduplicates cycles.
     for (const key of keys) {
@@ -356,6 +367,12 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     if (this.#graph.isDirty(formulaCell))
       this.#requireRuntime().commands.run(RecalculateWorkbookFormulasCommand, void 0);
     return this.#graph.getFormulaResult(formulaCell);
+  }
+
+  /** Consult the compiled binding so renames cannot redirect a structural edit. */
+  public isLocalSheetReference(sheetId: WorkbookSheetId, row: number, col: number, qualifier: string): boolean {
+    const compiled = this.#formulas.get(createWorkbookCellKey({ sheetId, row, col }));
+    return compiled?.sheetBindings.get(qualifier) === sheetId;
   }
 
   /** Returns display-ready formula source for workbook formulas on one mounted sheet. */
@@ -518,17 +535,27 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     }
   }
 
-  #observeWorkbookState(state: WorkbookDocumentState<SheetDocumentState>): void {
+  #observeWorkbookState(state: WorkbookDocumentState<SheetDocumentState>, changedSheets?: readonly string[]): void {
     const objectsChanged =
       this.#workbookState !== null &&
       this.#workbookState.metadata?.[WorkbookFormulaObjectsMetadataKey] !==
         state.metadata?.[WorkbookFormulaObjectsMetadataKey];
-    const previousSheetIds = new Set(this.#workbookState?.sheets.map((sheet) => sheet.id) ?? []);
+    const previousNames = new Map(this.#workbookState?.sheets.map((sheet) => [sheet.id, sheet.name]));
+    const previousSheetIds = new Set(previousNames.keys());
     const nextSheetIds = new Set(state.sheets.map((sheet) => sheet.id));
-    const sheetListChanged =
-      previousSheetIds.size !== nextSheetIds.size ||
-      [...previousSheetIds].some((sheetId) => !nextSheetIds.has(sheetId));
+    const sheetListChanged = previousSheetIds.size !== nextSheetIds.size ||
+      state.sheets.some((sheet, index) => sheet.id !== this.#workbookState?.sheets[index]?.id);
     const changedFormulaCells = new Map<WorkbookCellKey, WorkbookCellReference>();
+    const renamed = new Set(state.sheets
+      .filter(({ id, name }) => previousNames.has(id) && previousNames.get(id) !== name)
+      .map(({ id }) => id));
+    if (renamed.size) {
+      for (const [key, compiled] of this.#formulas) {
+        if ([...compiled.sheetBindings.values()].some((id) => renamed.has(id))) {
+          changedFormulaCells.set(key, parseWorkbookCellKey(key));
+        }
+      }
+    }
     const restoredSheetIds = new Set([...nextSheetIds].filter((sheetId) => !previousSheetIds.has(sheetId)));
     previousSheetIds.forEach((sheetId) => {
       if (nextSheetIds.has(sheetId)) return;
@@ -543,19 +570,35 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     this.#restoreFormulaReferencesForSheets(restoredSheetIds).forEach((cell) =>
       changedFormulaCells.set(createWorkbookCellKey(cell), cell),
     );
-    this.#syncFormulaSourcesFromState(state);
-    if (objectsChanged) {
+    this.#syncFormulaSourcesFromState(state, new Set(changedSheets));
+    if (changedSheets?.length) {
+      // Whole-sheet snapshots replace cells without emitting the ordinary cell transactions.
+      const changed = new Set(changedSheets);
+      const affected: WorkbookCellReference[] = [];
       for (const [key, compiled] of this.#formulas) {
-        this.#registerFormulaSource(parseWorkbookCellKey(key), compiled.source, state);
+        if (compiled.dependencies.some(({ sheetId }) => changed.has(sheetId))) affected.push(parseWorkbookCellKey(key));
       }
+      this.#graph.markFormulaCellsDirty(affected);
+      this.#graph.markDirty(affected);
+    }
+    const sheetMetadataChanged = sheetListChanged || renamed.size > 0;
+    if (objectsChanged || sheetMetadataChanged) {
+      const affected: WorkbookCellReference[] = [];
+      for (const [key, compiled] of this.#formulas) {
+        const indirect = compiled.hasWorkbookReferences && readsIndirectAddress(compiled.ast);
+        if (objectsChanged || indirect) this.#registerFormulaSource(parseWorkbookCellKey(key), compiled.source, state);
+        if (indirect || readsSheetList(compiled.ast)) affected.push(parseWorkbookCellKey(key));
+      }
+      this.#graph.markFormulaCellsDirty(affected);
+      this.#graph.markDirty(affected);
     }
     const recalculation = this.#runtime?.commands.run(RecalculateWorkbookFormulasCommand, void 0).result;
-    if (sheetListChanged) {
+    if (sheetMetadataChanged || changedSheets?.length) {
       recalculation?.recalculatedCells.forEach((cell) => changedFormulaCells.set(createWorkbookCellKey(cell), cell));
-      if (changedFormulaCells.size > 0) {
-        const cells = [...changedFormulaCells.values()];
-        this.#structureResultListeners.forEach((listener) => listener(cells));
-      }
+    }
+    if (changedFormulaCells.size > 0) {
+      const cells = [...changedFormulaCells.values()];
+      this.#structureResultListeners.forEach((listener) => listener(cells));
     }
     this.#emitState();
   }
@@ -602,7 +645,7 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
     });
   }
 
-  #syncFormulaSourcesFromState(state: WorkbookDocumentState<SheetDocumentState>): void {
+  #syncFormulaSourcesFromState(state: WorkbookDocumentState<SheetDocumentState>, replaced: ReadonlySet<string>): void {
     const seenFormulaKeys = new Set<WorkbookCellKey>();
     for (const sheet of state.sheets) {
       const sheetState = state.sheetStates[sheet.id];
@@ -611,7 +654,11 @@ export class WorkbookFormulaPlugin extends WorkbookPlugin {
         const key = createWorkbookCellKey(reference);
         if (!isFormulaCell(cell)) return;
         seenFormulaKeys.add(key);
-        if (!this.#formulas.has(key)) this.#registerFormulaSource(reference, cell.formula, state);
+        const compiled = this.#formulas.get(key);
+        // Metadata-only changes can expose a formatted #REF! or renamed alias.
+        // Preserve its stable bindings unless the cell content itself was replaced.
+        if (!compiled || (replaced.has(sheet.id) && compiled.source !== cell.formula))
+          this.#registerFormulaSource(reference, cell.formula, state);
       });
     }
     for (const formulaKey of [...this.#formulas.keys()]) {

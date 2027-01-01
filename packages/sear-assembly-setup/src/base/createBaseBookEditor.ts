@@ -14,7 +14,7 @@ import { QueryRegistry } from '@searsuite/sear-assembly-commands';
 import { assembleEditor, installPresentationPlugin } from '@searsuite/sear-assembly-plugin';
 import { Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { Platform } from '@searsuite/sear-foundation-platform';
+import { Platform, registerPlatform } from '@searsuite/sear-foundation-platform';
 import { RenderContext, snapshotRenderViewport } from '@searsuite/sear-render-context';
 import { ViewportRenderEngine } from '@searsuite/sear-render-engine';
 import { registerSceneGraph } from '../registerSceneGraph';
@@ -34,7 +34,8 @@ export function createBaseBookEditor(options: BaseBookEditorConfiguration): Base
   }
   return assembleEditor((container, lifecycle) => {
     let disposing = false;
-    container.register(Platform.symbol, options.adapters.platform, Scope.Singleton);
+    registerPlatform(container, options.adapters);
+    options.adapters.registerEnvironment?.(container);
     const platform = container.resolve<Platform>(Platform.symbol);
     const context = options.adapters.createRenderContext(platform);
     container.registerBorrowedInstance(RenderContext.symbol, context);
@@ -47,7 +48,6 @@ export function createBaseBookEditor(options: BaseBookEditorConfiguration): Base
     container.register(ObservationRegistry.symbol, ObservationRegistry, Scope.Singleton);
     const registry = new ViewExtensionRegistry<BaseBookViewport, NodeProperties, BaseView>();
     container.registerBorrowedInstance(ViewExtensionRegistry.symbol, registry);
-    options.adapters.registerEnvironment?.(container);
     const sealPresentation = registerPresentationInfrastructure(container, lifecycle, context.getRoot(), options);
 
     const commands = container.resolve<BaseBookViewCommandBus>(BaseBookViewCommandBus.symbol);

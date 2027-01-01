@@ -52,6 +52,8 @@ export interface DocInteractionRuntime {
   getContentRect(): DocInteractionContentRect;
   /** Read the render root's offset for host-to-view coordinate conversion. */
   readRootViewOffset(): { x: number; y: number };
+  /** Whether the pointer hits actual editable text rather than the nearest insertion point. */
+  hitsText?(input: PointerInput): boolean;
   /** Resolve a normalized pointer event to a logical document cursor position. */
   resolveCursorFromPointer(input: PointerInput): DocCursorPos;
 }

@@ -21,6 +21,7 @@ import {
   MatrixOTActionName,
   MatrixTransactionOT,
   MatrixTransactionOTRelation,
+  isResizeRowOperation,
   type Operation,
 } from '@searsuite/sear-domain-ot';
 import {
@@ -223,8 +224,20 @@ export class SheetResizePlugin extends Plugin<ResizeState> {
       },
     ];
   }
-  public constructor(dimensions: SheetResizeDimensions) {
+
+  readonly #onRowVisibilityChanged: (() => void) | undefined;
+
+  public constructor(dimensions: SheetResizeDimensions, onRowVisibilityChanged?: () => void) {
     super({ key, state: { dimensions } });
+    this.#onRowVisibilityChanged = onRowVisibilityChanged;
+  }
+
+  public override onTransactionCommitted(transaction: Transaction): void {
+    if (transaction.pluginKey !== key || !this.#onRowVisibilityChanged) return;
+    const visibilityChanged = transaction.operations.some(
+      operation => isResizeRowOperation(operation) && (operation.rr.value === 0) !== (operation.rr.prev === 0),
+    );
+    if (visibilityChanged) this.#onRowVisibilityChanged();
   }
 
   /** Publishes detached CSR data through the ordinary Sheet query protocol. */

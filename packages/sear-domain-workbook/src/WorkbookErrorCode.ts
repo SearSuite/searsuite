@@ -1,5 +1,7 @@
 /** Stable machine-readable error codes owned by the workbook domain package. */
 export const WorkbookErrorCode = {
+  /** The current edit failed validation and must remain active. */
+  editRejected: 'SEAR_WORKBOOK_EDIT_REJECTED',
   /** A sheet id appears more than once in one workbook. */
   duplicateSheetId: 'SEAR_WORKBOOK_DUPLICATE_SHEET_ID',
   /** A sheet name appears more than once in one workbook. */

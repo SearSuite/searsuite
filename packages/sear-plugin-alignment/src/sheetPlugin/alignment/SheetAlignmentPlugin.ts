@@ -263,7 +263,7 @@ function createInvertibleCellAlignmentOperation(
   getCellAlignment: (cell: CellMatrixElement | null) => SheetHorizontalAlignment | null,
 ): MatrixOTOperation<string> | null {
   if (isUpdateCellOperation<CellMatrixElement>(operation)) {
-    if (operation.uc.intent === MatrixCellUpdateIntent.Relocation) return null;
+    if (operation.uc.intent === MatrixCellUpdateIntent.Relocation || operation.uc.intent === MatrixCellUpdateIntent.Formatting) return null;
     const [row, col] = operation.p;
     return createUpdateCellOTOperation([row, col], getCellAlignment(operation.uc.value), matrix.getItem(row, col));
   }

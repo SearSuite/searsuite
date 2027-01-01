@@ -5,6 +5,7 @@
  */
 
 export { TextShaper } from './TextShaper';
+export { createHostTextShaper } from './createHostTextShaper';
 export { PortableTextShaper } from './portable/PortableTextShaper';
 export { TextMeasurementManager } from './TextMeasurementManager';
 export { createMeasuredTextShapeResult } from './MeasuredTextShapeResult';

@@ -166,6 +166,11 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
     const cell = table && resolveCellPoint(table, selection.tablePath, point);
     const rect = table && resolveDocTableSelectionRange(selection, table);
     if (!cell || !rect) return false;
+    // A header represents its full axis, even though its logical point is the first cell.
+    if (cell.mode === DocTableSelectionMode.Rows && selection.mode !== DocTableSelectionMode.Rows &&
+        selection.mode !== DocTableSelectionMode.All) return false;
+    if (cell.mode === DocTableSelectionMode.Columns && selection.mode !== DocTableSelectionMode.Columns &&
+        selection.mode !== DocTableSelectionMode.All) return false;
     const [from, to] = rect.shape;
     return cell.row >= from[0] && cell.row <= to[0] && cell.column >= from[1] && cell.column <= to[1];
   },
@@ -240,6 +245,15 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
       row: Math.max(0, Math.min(grid.rows.length - 1, row)),
       column: Math.max(0, Math.min(grid.columns - 1, column)),
     };
+    if (delta.lineEdge && delta.column) {
+      head.column = delta.column < 0 ? 0 : grid.columns - 1;
+    } else if (extend && delta.column && column < 0 && row > 0) {
+      head.row = row - 1;
+      head.column = grid.columns - 1;
+    } else if (extend && delta.column && column >= grid.columns && row + 1 < grid.rows.length) {
+      head.row = row + 1;
+      head.column = 0;
+    }
     return {
       ...selectionBounds,
       mode: DocTableSelectionMode.Cells,
@@ -247,8 +261,14 @@ export const docTableSelectionDefinition: DocSelectionDefinition = {
       head,
     } as DocTableSelection;
   },
-  paste(selection, fragment, context) {
-    return isDocTableSelection(selection) ? planDocTableSelectionPaste(selection, fragment, context) : undefined;
+  paste(selection, fragment, context, destination) {
+    if (!isDocTableSelection(selection)) return undefined;
+    if (destination && destination.count > 1 && fragment.blocks.length > 1 &&
+        fragment.blocks.every(block => block.type === DocTableNodeType.Table)) {
+      if (fragment.blocks.length !== destination.count) return undefined;
+      return planDocTableSelectionPaste(selection, { blocks: [fragment.blocks[destination.index]] }, context);
+    }
+    return planDocTableSelectionPaste(selection, fragment, context);
   },
   capture(selection, { document }) {
     if (!isDocTableSelection(selection)) return null;

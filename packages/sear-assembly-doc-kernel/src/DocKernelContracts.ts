@@ -3,7 +3,7 @@ import { type DocPlugin, type DocPluginImplementation } from '@searsuite/sear-as
 import { type SessionStateSnapshot, type EditorCollaborationChannel } from '@searsuite/sear-assembly-plugin';
 import { type RichDocNode } from '@searsuite/sear-domain-doc';
 import { type Container } from '@searsuite/sear-foundation-di';
-import { type Platform } from '@searsuite/sear-foundation-platform';
+import { type PlatformBinding } from '@searsuite/sear-foundation-platform';
 
 /** Persisted document content, independent of layout and local input sessions. */
 export interface DocDocumentState {
@@ -23,9 +23,7 @@ export interface DocEditorChange {
 export type DocSessionState = SessionStateSnapshot;
 
 /** Host services required by document business state and plugin lifecycles. */
-export interface DocRuntimeAdapters {
-  /** Implementation of the platform services used by this document. */
-  readonly platform: new (...args: never[]) => Platform;
+export interface DocRuntimeAdapters extends PlatformBinding {
   /** Bind host dependencies to the editor container before features resolve them. */
   registerEnvironment?(container: Container): void;
 }

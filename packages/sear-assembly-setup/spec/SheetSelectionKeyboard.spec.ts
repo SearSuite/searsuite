@@ -1,4 +1,4 @@
-import { SheetSelectionView, SheetCellEditorView } from '@searsuite/sear-render';
+import { BeginSheetResizeDragCommand, SheetSelectionView, SheetCellEditorView } from '@searsuite/sear-render';
 import { createEmptySheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { Container, Injectable } from '@searsuite/sear-foundation-di';
 import { SearCoreSheet } from '@searsuite/sear-assembly-core';
@@ -1249,4 +1249,106 @@ describe('Sheet selection keyboard regression', () => {
       editor.destroy();
     }
   });
+});
+
+it('BUG-1375 consumes Escape only during resizing and leaves the original dimensions intact', () => {
+  const { editor, keyboard, core } = createEditor();
+  try {
+    editor.commands.run(BeginSheetResizeDragCommand, {
+      axis: 'row', primaryIndex: 0, initialSizes: [{ index: 0, size: 24 }], world: { x: 15, y: 24 },
+    });
+    const height = readSheetRowSizes(core.getDataEngine())?.getItem(0, 0);
+    expect(keyboard.dispatch({ key: 'Escape' })).toBe(true);
+    expect(keyboard.dispatch({ key: 'Escape' })).toBe(false);
+    expect(readSheetRowSizes(core.getDataEngine())?.getItem(0, 0)).toBe(height);
+  } finally {
+    editor.destroy();
+  }
+});
+
+async function filteredEntry(formula: boolean) {
+  const harness = createEditor(6, 3, state => {
+    state.sheetData.addItem(0, 0, { type: 'string', value: 'Header' });
+    state.sheetData.addItem(1, 0, { type: 'number', value: 2 });
+    state.sheetData.addItem(2, 0, { type: 'number', value: 3 });
+    state.sheetData.addItem(3, 0, formula ? { type: 'formula', formula: '=2' } : { type: 'number', value: 2 });
+  });
+  const { editor } = harness;
+  await waitForFormulaIdle(editor.commands);
+  editor.commands.run(CreateSheetFilterCommand, { range: { start: [0, 0], end: [3, 0] } });
+  editor.commands.run(SetSheetColumnFilterCommand, {
+    column: 0, predicate: { kind: SheetFilterKind.Values, values: ['2'] },
+  });
+  return harness;
+}
+
+it('BUG-1376 moves the cursor off a row hidden by Delete', async () => {
+  const { editor, keyboard } = await filteredEntry(false);
+  try {
+    editor.commands.run(SelectRangeCommand, { anchor: [1, 0], focus: [1, 0] });
+    keyboard.dispatch({ key: 'Delete' });
+    expect(editor.queries.run(GetActiveCell, undefined)).toEqual([3, 0]);
+    expect(editor.observations.getSnapshot(SheetFormulaBarObservation).text).toBe('2');
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('BUG-1377 calculates formula filter keys before resolving the next entry row', async () => {
+  const { editor, keyboard, core } = await filteredEntry(true);
+  try {
+    expect(readSheetRowSizes(core.getDataEngine())?.getItem(0, 3)).toBeGreaterThan(0);
+    editor.commands.run(SelectRangeCommand, { anchor: [1, 1], focus: [1, 1] });
+    editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'X' });
+    keyboard.dispatch({ key: 'Enter' });
+    expect(editor.queries.run(GetActiveCell, undefined)).toEqual([3, 1]);
+    await waitForFormulaIdle(editor.commands);
+    expect(editor.queries.run(GetActiveCell, undefined)).toEqual([3, 1]);
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('BUG-1439 preserves the column span of an existing block', () => {
+  const { editor, keyboard } = createEditor(10, 6);
+  try {
+    editor.commands.run(SelectRangeCommand, { anchor: [2, 1], focus: [3, 3] });
+    keyboard.dispatch({ key: ' ', ctrlKey: true, code: 'Space' });
+    expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 1], end: [9, 3] });
+  } finally {
+    editor.destroy();
+  }
+});
+
+it.each([
+  [CellRegion.RowHeader, 'ArrowDown', [1, 0], [2, 5]],
+  [CellRegion.ColumnHeader, 'ArrowRight', [0, 1], [9, 2]],
+] as const)('BUG-1441 extends %s from the near edge', (region, key, start, end) => {
+  const { editor, keyboard, selection, core } = createEditor(10, 6);
+  try {
+    const pointer = { origin: {}, target: { properties: {
+      region, startRowIndex: 1, endRowIndex: 1, startColIndex: 1, endColIndex: 1,
+    } } };
+    selection.onMouseDown(core, pointer as never);
+    selection.onMouseUp(core, pointer as never);
+    keyboard.dispatch({ key, shiftKey: true });
+    expect(editor.queries.run(GetSelection, undefined)).toEqual({ start, end });
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('BUG-1443 cycles through the selection on Enter and Shift+Enter after editing', () => {
+  const { editor, keyboard } = createEditor();
+  try {
+    editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 1] });
+    for (const backward of [false, true]) {
+      editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: backward ? 'Y' : 'X' });
+      keyboard.dispatch({ key: 'Enter', shiftKey: backward });
+      expect(editor.queries.run(GetSelection, undefined)).toEqual({ start: [0, 0], end: [0, 1] });
+      expect(editor.queries.run(GetActiveCell, undefined)).toEqual([0, backward ? 0 : 1]);
+    }
+  } finally {
+    editor.destroy();
+  }
 });

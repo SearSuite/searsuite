@@ -41,6 +41,7 @@ import { EventEngine, EventRegistrar } from '@searsuite/sear-render-event-engine
 import { SheetRenderCoordinatorManager, type CellProperties } from '@searsuite/sear-render-registry';
 import { ScrollManager } from '@searsuite/sear-render-scroll';
 import { RenderStrategyManager } from '@searsuite/sear-render-strategy';
+import { TextShaper } from '@searsuite/sear-render-metrics';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 
 import { readSheetCellMerges } from '@searsuite/sear-plugin-cell-merge';
@@ -87,13 +88,15 @@ function assembleSheetEditor(
   const business = prepareSheetKernel(editorDIContainer, lifecycle, options);
   const { configEngine, dataEngine } = business;
   const { stage } = registerEditorBaseServices(editorDIContainer, viewport);
-  const embeddedEditor =
-    options.embeddedEditor ??
-    createSheetEmbeddedSearCoreEditor({
-      inlineStyleContributions: () =>
-        editorDIContainer.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).getContributions(),
-    });
-  editorDIContainer.registerFactory(SheetEmbeddedEditor.symbol, () => embeddedEditor, Scope.Singleton);
+  if (!editorDIContainer.hasBinding(SheetEmbeddedEditor.symbol)) {
+    editorDIContainer.registerFactory(SheetEmbeddedEditor.symbol, () =>
+      options.embeddedEditor ?? createSheetEmbeddedSearCoreEditor({
+        createTextShaper: () => editorDIContainer.resolve<TextShaper>(TextShaper.symbol),
+        inlineStyleContributions: () =>
+          editorDIContainer.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol).getContributions(),
+      }),
+    );
+  }
   const {
     renderContexts,
     rendererRegistry,
@@ -180,12 +183,14 @@ function assembleSheetEditor(
     toolbar: viewSetupRuntime.extensions.get(SheetViewCapability.Toolbar),
   };
   const viewRuntimeContext: SheetViewRuntimeContext = { ...viewSetupContext, core, runtime: viewRuntime };
-  const embeddedEditorTeardownToken = {};
-  embeddedEditor.bindTeardownToken?.(embeddedEditorTeardownToken);
   const coreTeardownToken = {};
   lifecycle.add(() => core.destroyView(coreTeardownToken));
   lifecycle.add(disposeDisplayedValueRender);
-  lifecycle.add(() => embeddedEditor.dispose(embeddedEditorTeardownToken));
+  if (runtimeEmbeddedEditor) editorDIContainer.transferOwnership(runtimeEmbeddedEditor, (editor) => {
+    const token = {};
+    editor.bindTeardownToken?.(token);
+    lifecycle.add(() => editor.dispose(token));
+  });
   views.forEach((view) => {
     view.registerConfig?.().forEach((entry) => configEngine.registerConfig(entry.key, entry.config));
   });
@@ -227,9 +232,12 @@ function assembleSheetEditor(
   sealPresentation(assertExtensionCommand);
   sealViewWrites(views, assertExtensionCommand);
   ScrollManager.prototype.enforceCommandBoundary.call(scrollManager, commands.isExecuting.bind(commands));
+  // The container still owns final adapter disposal. End subscriptions first, while
+  // the embedded editor and its formatting queries remain available.
+  if (viewRuntime.toolbar?.unmount) lifecycle.add(() => viewRuntime.toolbar?.unmount?.());
   if (viewRuntime.extensions.has(SheetViewCapability.FormulaBar)) {
     const formulaBar = viewRuntime.extensions.require(SheetViewCapability.FormulaBar);
-    lifecycle.add(() => formulaBar.destroy());
+    if (formulaBar.unmount) lifecycle.add(() => formulaBar.unmount?.());
   }
   let destroyed = false;
   const editor: SheetEditor = {

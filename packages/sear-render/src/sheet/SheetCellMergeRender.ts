@@ -1,3 +1,4 @@
+import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { type SheetGridRenderContext } from './SheetGridRenderContext';
 import { SearError } from '@searsuite/sear-foundation-error';
@@ -65,24 +66,35 @@ export class SheetCellMergeRender extends ViewExtensionBase<SheetPresentationCon
     const { renderCoordinatorManager } = searCore.renderEngine;
     const config = this.getConfig(searCore);
     const nodes: Node<CellProperties>[] = [];
+    const scroll = freeze.rows || freeze.columns || fixedRows
+      ? searCore.renderEngine.scrollManager.getState() : { x: 0, y: 0 };
     const fixedOffsets = fixedRows
       ? activeFixedRowOffsets(
           fixedRows,
           rowSizes,
-          searCore.renderEngine.scrollManager.getState().y,
+          scroll.y,
           freeze.rows,
           offset.y,
         )
       : new Map<number, number>();
     merges.forEachStored((value, row, column) => {
       if (value === null) return;
-      const positionRect = getSheetRangePositionRect([row, column], [value.endRow, value.endColumn], {
+      const bounds = getSheetRangePositionRect([row, column], [value.endRow, value.endColumn], {
         rowSizes,
         columnSizes,
         offsetX: offset.x,
         offsetY: offset.y,
       });
-      if (!positionRect) return;
+      if (!bounds) return;
+      let { width, height } = bounds;
+      // A frozen anchor should only cover the visible part of its scrolling tail.
+      if (row < freeze.rows && value.endRow >= freeze.rows)
+        height = Math.max(rowSizes.getDimensionLeftBoundaryByIndex(freeze.rows) + offset.y - bounds.y,
+          bounds.height - scroll.y);
+      if (column < freeze.columns && value.endColumn >= freeze.columns)
+        width = Math.max(columnSizes.getDimensionLeftBoundaryByIndex(freeze.columns) + offset.x - bounds.x,
+          bounds.width - scroll.x);
+      const positionRect = new PositionRect<undefined>(bounds.x, bounds.y, width, height);
       const fixedY = fixedOffsets.get(row);
       if (fixedY !== void 0) positionRect.y = fixedY;
       const stickyTop = row < freeze.rows || fixedY !== void 0;

@@ -54,18 +54,34 @@ export class SheetCheckboxView extends ViewExtensionBase<unknown, CellProperties
     }
   }
 
-  public onMouseDown(_context: unknown, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+  #pressed: readonly [number, number] | null = null;
+
+  public onMouseDown(_context: unknown, event: EventWithOffsetAndTarget<CellProperties>): void {
+    this.#pressed = null;
     const properties = event.target?.properties;
-    if (properties?.semanticOwner !== CheckboxCellType || (event.origin.button ?? 0) !== 0) return;
-    const row = properties.startRowIndex;
-    const column = properties.startColIndex;
-    if (row === undefined || column === undefined) return false;
-    event.origin.preventDefault();
+    if (properties?.semanticOwner !== CheckboxCellType || (event.origin.button ?? 0) !== 0 ||
+        event.origin.shiftKey || event.origin.metaKey || event.origin.ctrlKey) return;
+    const { startRowIndex: row, startColIndex: column } = properties;
+    if (row !== undefined && column !== undefined) this.#pressed = [row, column];
+  }
+
+  public onMouseMove(_context: unknown, event: EventWithOffsetAndTarget<CellProperties>): void {
+    const hit = event.target?.properties;
+    if (hit?.semanticOwner !== CheckboxCellType || hit.startRowIndex !== this.#pressed?.[0] ||
+        hit.startColIndex !== this.#pressed?.[1]) this.#pressed = null;
+  }
+
+  public onMouseUp(_context: unknown, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+    const down = this.#pressed;
+    this.#pressed = null;
+    const hit = event.target?.properties;
+    if (!down || hit?.semanticOwner !== CheckboxCellType || (event.origin.button ?? 0) !== 0 ||
+        hit.startRowIndex !== down[0] || hit.startColIndex !== down[1]) return;
     if (!this.#options.beforeToggle()) return false;
     const { commands } = this.#options;
     if (commands.has(SelectRangeCommand))
-      commands.run(SelectRangeCommand, { anchor: [row, column], focus: [row, column] });
-    commands.run(ToggleCheckboxesCommand, { anchor: [row, column], focus: [row, column] });
+      commands.run(SelectRangeCommand, { anchor: [...down], focus: [...down] });
+    commands.run(ToggleCheckboxesCommand, { anchor: [...down], focus: [...down] });
     return false;
   }
 

@@ -5,6 +5,8 @@ export abstract class SearToolbar {
 
   /** Attaches this adapter to its host surface. */
   abstract mount(target: unknown): void;
+  /** Detaches mounted listeners before the services they observe are torn down. */
+  unmount?(): void;
   /** Releases resources owned by SearToolbar. */
   abstract destroy(): void;
 }

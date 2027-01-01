@@ -50,17 +50,23 @@ export function registerPresentationInfrastructure(
   surface: Surface,
 ): (assertWrite: () => void) => void {
   const { embedded } = surface;
-  const adapters = surface.renderOnly || embedded ? {} : surface.adapters;
+  const isolated = !!(surface.renderOnly || embedded);
+  const adapters = isolated ? {} : surface.adapters;
+  // Preview surfaces never attach the parent's native input listeners.
+  const needsAdapter = (token: symbol) => isolated || !container.hasBinding(token);
   container.register(PresentationCommandBus.symbol, PresentationCommandBus, Scope.Singleton);
-  container.register(TextInput.symbol, adapters.textInput ?? HeadlessTextInput, Scope.Singleton);
-  container.register(KeyboardRouter.symbol, adapters.keyboardRouter ?? HeadlessKeyboardRouter, Scope.Singleton);
-  if (adapters.scrollGestures) container.register(ScrollGestureAdapter.symbol, adapters.scrollGestures, Scope.Singleton);
+  if (needsAdapter(TextInput.symbol)) container.register(TextInput.symbol, adapters.textInput ?? HeadlessTextInput, Scope.Singleton);
+  if (needsAdapter(KeyboardRouter.symbol)) container.register(KeyboardRouter.symbol, adapters.keyboardRouter ?? HeadlessKeyboardRouter, Scope.Singleton);
+  if (needsAdapter(ScrollGestureAdapter.symbol)) {
+    const gestures = adapters.scrollGestures;
+    if (gestures) container.register(ScrollGestureAdapter.symbol, gestures, Scope.Singleton);
+  }
   if (embedded) {
     container.registerInstance(CursorEngine.symbol, embedded.cursor);
     container.registerInstance(PointerCapture.symbol, embedded.capture);
   } else {
-    container.register(CursorEngine.symbol, adapters.cursorEngine ?? HeadlessCursorEngine, Scope.Singleton);
-    container.register(PointerCapture.symbol, adapters.pointerCapture ?? HeadlessPointerCapture, Scope.Singleton);
+    if (needsAdapter(CursorEngine.symbol)) container.register(CursorEngine.symbol, adapters.cursorEngine ?? HeadlessCursorEngine, Scope.Singleton);
+    if (needsAdapter(PointerCapture.symbol)) container.register(PointerCapture.symbol, adapters.pointerCapture ?? HeadlessPointerCapture, Scope.Singleton);
   }
 
   const root = embedded || surface.renderOnly ? undefined : target;
@@ -96,16 +102,18 @@ export function registerPresentationInfrastructure(
 export function registerViewportScroll(
   container: Container,
   viewport: { readonly width: number; readonly height: number },
-  adapter: (new (...args: never[]) => Scroller) | undefined,
+  adapters: { readonly scroller?: new (...args: never[]) => Scroller },
   renderOnly?: boolean,
 ): { readonly scroller: Scroller; readonly scrollManager: ScrollManager } {
-  container.register(Scroller.symbol, renderOnly || !adapter ? HeadlessScroller : adapter, Scope.Singleton);
+  const bound = !renderOnly && container.hasBinding(Scroller.symbol);
+  const adapter = bound || renderOnly ? undefined : adapters.scroller;
+  if (!bound) container.register(Scroller.symbol, adapter ?? HeadlessScroller, Scope.Singleton);
   const scroller = container.resolve<Scroller>(Scroller.symbol);
   // A Workbook can outlive several host resizes. The first resize notification arrives after session restore.
   const size = scroller.readViewportSize?.() ?? viewport;
   const scrollManager = new ScrollManager(size.width, size.height);
   container.registerInstance(ScrollManager.symbol, scrollManager);
-  if (!renderOnly && adapter) scrollManager.addPublisher(scroller.getPublisher());
+  if (!renderOnly && (adapter || bound)) scrollManager.addPublisher(scroller.getPublisher());
   return { scroller, scrollManager };
 }
 

@@ -18,6 +18,12 @@ describe('formula axis permutations', () => {
   ])('rewrites %s using the final permutation', (source, expected) => {
     expect(formatter.format(reorderFormulaReferences(parser.parse(source), changes))).toBe(expected);
   });
+  it('BUG-1363 preserves interval bounds on internal swaps even for absolute addresses', () => {
+    const swap = [{ type: MatrixOTActionName.RowMove as const, fromIndex: 0, toIndex: 1 }];
+    for (const source of ['=SUM(A1:A3)', '=SUM($A$1:$A$3)', '=SUM(1:3)']) {
+      expect(formatter.format(reorderFormulaReferences(parser.parse(source), swap))).toBe(source);
+    }
+  });
   it('rewrites only the requested qualified namespace and preserves unrelated AST identity', () => {
     const ast = parser.parse('=Inputs!$A$1+A1');
     const rewritten = reorderFormulaReferences(ast, changes, { sheetName: 'Inputs', includeUnqualified: false });

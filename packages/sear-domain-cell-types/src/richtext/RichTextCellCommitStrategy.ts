@@ -15,6 +15,9 @@ export class RichTextCellCommitStrategy extends CellCommitStrategy {
 
   /** Reports whether the input is a rich-document snapshot. */
   matches(context: CellCommitContext): boolean {
+    // Inline formatting must not turn a calculation or a re-edited numeric value into a document.
+    if (context.plainText.startsWith('=') && context.plainText.length > 1) return false;
+    if (context.previous?.type === CellType.Number && context.plainText === String(context.previous.value)) return false;
     return RichTextCellCommitStrategy.#hasPersistentRichText(context.richText);
   }
 

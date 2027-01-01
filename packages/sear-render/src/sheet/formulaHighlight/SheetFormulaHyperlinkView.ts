@@ -29,15 +29,34 @@ export class SheetFormulaHyperlinkView extends ViewExtensionBase<unknown, CellPr
     this.#services = services;
   }
 
+  #pressed: readonly [number, number, string, boolean] | undefined;
+
+  public onMouseDown(_context: unknown, event: EventWithOffsetAndTarget<CellProperties>): void {
+    this.#pressed = undefined;
+    const { button, shiftKey, metaKey, ctrlKey, altKey } = event.origin;
+    const hit = event.target?.properties;
+    if ((button ?? 0) !== 0 || shiftKey || altKey || hit?.region !== CellRegion.Grid) return;
+    const { startRowIndex: row, startColIndex: column } = hit;
+    if (row === undefined || column === undefined) return;
+    const link = this.#results.getFormulaRichResult(row, column);
+    if (link?.kind === 'hyperlink') this.#pressed = [row, column, link.target, !!(metaKey || ctrlKey)];
+  }
+
   public onMouseUp(_context: unknown, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
+    const down = this.#pressed;
+    this.#pressed = undefined;
+    if (!down) return;
     if ((event.origin.button ?? 0) !== 0 || (event.clickCount ?? 1) > 1) return;
     const properties = event.target?.properties;
     if (properties?.region !== CellRegion.Grid) return;
     const row = properties.startRowIndex;
     const column = properties.startColIndex;
-    if (row === undefined || column === undefined) return;
-    if (this.#results.getFormulaRichResult(row, column)?.kind !== 'hyperlink') return;
-    if (!this.#services.get(FormulaHyperlinkServiceDefinition)?.openTarget) return;
+    if (row !== down[0] || column !== down[1]) return;
+    const link = this.#results.getFormulaRichResult(row, column);
+    if (link?.kind !== 'hyperlink' || link.target !== down[2]) return;
+    const service = this.#services.get(FormulaHyperlinkServiceDefinition);
+    if (!service?.openTarget || event.origin.shiftKey || event.origin.altKey) return;
+    if ((down[3] || event.origin.metaKey || event.origin.ctrlKey) && !service.canOpenWithModifier?.(link.target)) return;
     this.#commands.run(ActivateFormulaHyperlinkCommand, { row, column });
     event.origin.preventDefault();
     return false;

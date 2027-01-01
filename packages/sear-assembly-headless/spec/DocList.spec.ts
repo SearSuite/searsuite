@@ -283,3 +283,19 @@ it('reparents across lists and maps the target after removing the last source it
     expect(read()).toEqual(doc);
   } finally { editor.destroy(); }
 });
+
+it('BUG-1469 splits before a parent without reparenting its nested list', () => {
+  const { editor, select, read, edit, caret } = fixture(['P', 'A']);
+  try {
+    select(0, 0, 1, 1);
+    edit(ListAction.Ordered);
+    caret([0, 1, 0, 0]);
+    edit(ListAction.Indent);
+    caret([0, 0, 0, 0]);
+    const before = read();
+    editor.commands.run(SplitDocParagraphCommand, undefined);
+    expect(read()[0].content[1].content).toMatchObject([{ content: [{ text: 'P' }] }, before[0].content[0].content[1]]);
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(read()).toEqual(before);
+  } finally { editor.destroy(); }
+});

@@ -45,10 +45,10 @@ export function Inject(identifier: unknown, options?: { readonly optional: boole
   ): void {
     const metadata = Reflect.getOwnMetadata(INJECT_METADATA_KEY, target);
     const existingInjectedParams: unknown[] = Array.isArray(metadata) ? metadata : [];
-    if (options?.optional) {
-      const optional: number[] = Reflect.getOwnMetadata(OPTIONAL_INJECTION_KEY, target) ?? [];
-      Reflect.defineMetadata(OPTIONAL_INJECTION_KEY, [...optional, parameterIndex], target);
-    }
+    // A new constructor's token list must also shadow the parent's optional positions.
+    const optional: number[] = Reflect.getOwnMetadata(OPTIONAL_INJECTION_KEY, target) ?? [];
+    if (options?.optional) optional.push(parameterIndex);
+    Reflect.defineMetadata(OPTIONAL_INJECTION_KEY, optional, target);
     existingInjectedParams[parameterIndex] = identifier;
     Reflect.defineMetadata(INJECT_METADATA_KEY, existingInjectedParams, target);
   };

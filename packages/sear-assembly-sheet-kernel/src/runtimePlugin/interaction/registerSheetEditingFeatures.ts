@@ -1,7 +1,7 @@
 import { createDocDocumentFormatting, createDocEditStyleRegistry } from '@searsuite/sear-assembly-doc';
 import { RichTextInlineStyleRegistry } from '@searsuite/sear-domain-doc';
 
-import { CellCommitStrategyRegistry, CellFormatTransferRegistry, ICellFormatLocaleProvider } from '@searsuite/sear-domain-cell-types';
+import { SheetDisplayedValueChanges, CellCommitStrategyRegistry, CellFormatTransferRegistry, ICellFormatLocaleProvider } from '@searsuite/sear-domain-cell-types';
 
 import { IFormulaDateSystemProvider } from '@searsuite/sear-domain-formula-engine';
 
@@ -34,8 +34,9 @@ import { type Container, Scope } from '@searsuite/sear-foundation-di';
 
 import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 
-import { FormulaSourceProviderRegistry } from '@searsuite/sear-plugin-formula';
+import { FormulaSourceProviderRegistry, RecalcScheduler } from '@searsuite/sear-plugin-formula';
 
+import { IFormulaResultProvider } from '@searsuite/sear-domain-formula-engine';
 import { SheetSelectionPlugin, SheetSelectionProjectionSymbol, type SheetSelectionProjection } from '@searsuite/sear-plugin-selection';
 
 /** Registers selection and document editing without native input or drawing services. */
@@ -54,6 +55,12 @@ export function registerSheetCellEditingFeatures(container: Container, manager: 
     SheetSelectionPlugin.symbol,
     () =>
       new SheetSelectionPlugin({
+        prepareFilteredNavigation: () => {
+          if (container.hasBinding(RecalcScheduler.symbol))
+            container.resolve<RecalcScheduler>(RecalcScheduler.symbol).flushPendingResults();
+        },
+        results: () => container.hasBinding(IFormulaResultProvider.symbol)
+          ? container.resolve<IFormulaResultProvider>(IFormulaResultProvider.symbol) : undefined,
         data: container.resolve<DataEngine>(DataEngine.symbol),
         queries: container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol),
         merges: container.resolve<SheetCellMergePlugin>(SheetCellMergePlugin.symbol),
@@ -76,6 +83,7 @@ export function registerSheetCellEditingFeatures(container: Container, manager: 
     SheetCellEditorPlugin.symbol,
     () =>
       new SheetCellEditorPlugin({
+        displayedValueChanges: container.resolve<SheetDisplayedValueChanges>(SheetDisplayedValueChanges.symbol),
         data: container.resolve<DataEngine>(DataEngine.symbol),
         merges: container.resolve<SheetCellMergePlugin>(SheetCellMergePlugin.symbol),
         selection: container.resolve<SheetSelectionPlugin>(SheetSelectionPlugin.symbol),

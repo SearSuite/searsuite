@@ -270,6 +270,28 @@ describe('SheetHistoryPlugin', () => {
     expect(harness.history.getStatus()).toEqual({ canUndo: true, canRedo: false });
   });
 
+  it('keeps a multi-command confirmation local to one scope and never restores its token on remount', () => {
+    const harness = createHarness();
+    const { commands, history } = harness;
+    const edits = [0, 1, 2].map((row) => registerEditCommand(harness, 'test.format.' + row, [
+      createSheetTransaction(harness.ownerKey, [updateCell(row, 'new', 'old')]),
+    ]));
+    commands.withHistoryGroup(() => {
+      for (const command of edits) commands.run(command, undefined);
+    });
+    const session = new SessionStateRegistry();
+    history.registerSessionState(session);
+    const captured = session.capture()[SheetHistorySessionStateDefinition.id] as SheetHistorySessionState;
+    expect(captured.undoStack).toHaveLength(1);
+    expect(captured.undoStack[0].groupId).toBeUndefined();
+    commands.withHistoryGroup(() => commands.run(edits[0], undefined));
+    commands.run(UndoSheetCommand, undefined);
+    expect(history.getStatus().canUndo).toBe(true);
+    commands.run(UndoSheetCommand, undefined);
+    expect(harness.executePipeline.mock.calls.at(-1)?.[0].steps).toHaveLength(3);
+    expect(history.getStatus().canUndo).toBe(false);
+  });
+
   it('groups adjacent cut and paste commits into one undo and redo entry', () => {
     const harness = createHarness();
     const cut = registerGroupedEditCommand(

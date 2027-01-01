@@ -6,6 +6,8 @@ export interface SheetFormulaBarState {
   readonly cell: Point | null;
   readonly range: { readonly start: Point; readonly end: Point } | null;
   readonly text: string;
+  /** Unformatted operand of a numeric cell before an edit begins. */
+  readonly numericValue?: number | undefined;
   readonly editing: boolean;
   readonly selectionStart: number;
   readonly selectionEnd: number;

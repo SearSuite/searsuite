@@ -80,10 +80,14 @@ import {
   SelectRangeCommand,
   NavigateSheetSelectionCommand,
   NavigateSheetTabCommand,
+  NavigateSheetEnterCommand,
   SheetAdditionalSelectionMode,
   type SheetSelectRangeInput,
 } from '../SheetSelectionCommands';
 
+import { ReconcileSelectionVisibilityCommand } from '../SheetSelectionCommands';
+import { GetSheetDataRegion, sheetDataRegion } from '../SheetDataRegion';
+import { GetSelectionStats, summarizeSelection } from '../SheetSelectionStats';
 import { type SheetSelectionOptions } from '../SheetSelectionOptions';
 import { registerSheetFillRangeCommand } from '../SheetFillRangeCommand';
 
@@ -246,6 +250,10 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
           end: [...range.getPoint(1)] as Point,
         }));
     });
+    queries.register(GetSheetDataRegion, (point) => sheetDataRegion(this.#readCells(), point, this.#options.results?.()));
+    queries.register(GetSelectionStats, () => summarizeSelection(
+      queries.run(GetSelections, undefined), this.#readCells(), this.#options.results?.(), readSheetRowVisibility(this.#data),
+    ));
     queries.register(GetSelectionNavigation, () => this.getNavigation());
   }
 
@@ -384,32 +392,41 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
     this.#commands?.run(NavigateSheetSelectionCommand, { direction, shiftKey, metaKey, fromActiveCell });
   }
 
-  #navigateTab(commands: SheetCommandBus, backward: boolean): void {
+  /** A merged cell is one entry target even though it spans multiple coordinates. */
+  public hasEntryRange(): boolean {
+    const range = this.readSelectionState()[1];
+    const start = range.getPoint(0);
+    const end = range.getPoint(1);
+    if (start[0] < 0 || (start[0] === end[0] && start[1] === end[1])) return false;
+    const merge = this.#findMergedSelectionRange(start);
+    return !merge || merge.start[0] !== start[0] || merge.start[1] !== start[1] ||
+      merge.end[0] !== end[0] || merge.end[1] !== end[1];
+  }
+
+  #navigateEntry(commands: SheetCommandBus, backward: boolean, axis: 0 | 1): void {
     const [activeCell, range] = this.readSelectionState();
     const start = range.getPoint(0);
     const end = range.getPoint(1);
-    const [activeRow, activeCol] = activeCell.getPoint(0);
-    if (start[0] < 0 || activeRow < 0) return;
-    const merge = this.#findMergedSelectionRange(start);
-    const singleMergedCell = merge && merge.start[0] === start[0] && merge.start[1] === start[1] &&
-      merge.end[0] === end[0] && merge.end[1] === end[1];
-    if ((start[0] === end[0] && start[1] === end[1]) || singleMergedCell) {
+    const target: Point = [...activeCell.getPoint(0)];
+    if (start[0] < 0 || target[0] < 0) return;
+    if (!this.hasEntryRange()) {
       commands.run(NavigateSheetSelectionCommand, {
-        direction: backward ? SelectionMoveDirection.Left : SelectionMoveDirection.Right,
+        direction: axis === 0
+          ? backward ? SelectionMoveDirection.Up : SelectionMoveDirection.Down
+          : backward ? SelectionMoveDirection.Left : SelectionMoveDirection.Right,
         extendForEntry: !backward,
       });
       return;
     }
-    let row = activeRow;
-    let col = activeCol + (backward ? -1 : 1);
-    if (col > end[1]) {
-      col = start[1];
-      row = row < end[0] ? row + 1 : start[0];
-    } else if (col < start[1]) {
-      col = end[1];
-      row = row > start[0] ? row - 1 : end[0];
+    const other = axis === 0 ? 1 : 0;
+    target[axis] += backward ? -1 : 1;
+    if (target[axis] > end[axis]) {
+      target[axis] = start[axis];
+      target[other] = target[other] < end[other] ? target[other] + 1 : start[other];
+    } else if (target[axis] < start[axis]) {
+      target[axis] = end[axis];
+      target[other] = target[other] > start[other] ? target[other] - 1 : end[other];
     }
-    const target: Point = [row, col];
     this.#executeSelectionCommand([...start], [...end], SheetSelectionSource.Keyboard, false, target, target);
   }
 
@@ -494,6 +511,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
       nextCursor = nextFocus;
     }
 
+    if (readSheetRowVisibility(this.#data)?.active) this.#options.prepareFilteredNavigation?.();
     const rowDirection = direction === SelectionMoveDirection.Up ? -1 : 1;
     const visibleRow = this.#findVisibleNavigationRow(dataState.rowSizes, nextCursor[0], rowDirection);
     if (visibleRow === null) return;
@@ -540,28 +558,24 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
   public reconcileActiveCellVisibility(): void {
     const commands = this.#commands;
     if (!commands) return;
-    const dataEngine = this.#data;
-    const visibility = readSheetRowVisibility(dataEngine);
+    if (readSheetRowVisibility(this.#data)?.active) this.#options.prepareFilteredNavigation?.();
+    const geometry = readSheetGeometry(this.#data);
     const active = this.readSelectionState()[0].getPoint(0);
-    if (!visibility?.active || active[0] < 0 || !visibility.isRowFiltered(active[0])) return;
-    const rowCount = readSheetRowSizes(dataEngine)?.shape[1] ?? 0;
-    let target = -1;
-    for (let row = active[0] + 1; row < rowCount; row += 1) {
-      if (!visibility.isRowFiltered(row)) {
-        target = row;
-        break;
+    if (!geometry || active[0] < 0) return;
+    const point: Point = [...active];
+    for (const axis of [0, 1] as const) {
+      const sizes = axis === 0 ? geometry.rowSizes : geometry.columnSizes;
+      if (sizes.getItem(0, point[axis]) !== 0) continue;
+      let target = active[axis] + 1;
+      while (target < sizes.shape[1] && sizes.getItem(0, target) === 0) target++;
+      if (target >= sizes.shape[1]) {
+        target = active[axis] - 1;
+        while (target >= 0 && sizes.getItem(0, target) === 0) target--;
       }
+      if (target < 0) return;
+      point[axis] = target;
     }
-    if (target < 0) {
-      for (let row = active[0] - 1; row >= 0; row -= 1) {
-        if (!visibility.isRowFiltered(row)) {
-          target = row;
-          break;
-        }
-      }
-    }
-    if (target < 0) return;
-    const point: Point = [target, active[1]];
+    if (point[0] === active[0] && point[1] === active[1]) return;
     commands.run(SelectRangeCommand, { anchor: point, focus: point, ensureVisible: true });
   }
 
@@ -595,10 +609,28 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
           range.end[0] < geometry.rowSizes.shape[1] &&
           range.end[1] < geometry.columnSizes.shape[1],
       );
+    if (context.deleteShift) {
+      const axis = context.deleteShift === 'up' ? 0 : 1;
+      const cross = axis === 0 ? 1 : 0;
+      const extent = axis === 0 ? geometry?.rowSizes.shape[1] : geometry?.columnSizes.shape[1];
+      if (context.source.start[axis] <= context.destination.start[axis] ||
+          context.source.start[cross] !== context.destination.start[cross] ||
+          context.source.end[axis] + 1 !== extent)
+        throw new SheetRangeMoveError(SheetRangeMoveErrorCode.InvalidRange, 'Invalid cell deletion shift.', { input });
+    }
     if (!valid)
       throw new SheetRangeMoveError(SheetRangeMoveErrorCode.InvalidRange, 'Range move is outside sheet bounds.', {
         input,
       });
+    const visibility = readSheetRowVisibility(this.#data);
+    if (!context.deleteShift && visibility?.active) {
+      for (let row = context.source.start[0]; row <= context.source.end[0]; row++) {
+        if (visibility.isRowFiltered(row)) {
+          throw new SheetRangeMoveError(SheetRangeMoveErrorCode.InvalidRange,
+            'Cannot move a range containing filtered rows. Show all rows first.', { input });
+        }
+      }
+    }
     return context;
   }
 
@@ -900,8 +932,12 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
         return new PipelineExecutionCommand(MoveSheetRangeCommand.id, pipeline);
       });
     }
+    commands.register(ReconcileSelectionVisibilityCommand, () =>
+      new LocalActionCommand(ReconcileSelectionVisibilityCommand.id, () => this.reconcileActiveCellVisibility()));
     commands.register(NavigateSheetTabCommand, ({ backward }) =>
-      new LocalActionCommand(NavigateSheetTabCommand.id, () => this.#navigateTab(commands, backward)));
+      new LocalActionCommand(NavigateSheetTabCommand.id, () => this.#navigateEntry(commands, backward, 1)));
+    commands.register(NavigateSheetEnterCommand, ({ backward }) =>
+      new LocalActionCommand(NavigateSheetEnterCommand.id, () => this.#navigateEntry(commands, backward, 0)));
     commands.register(NavigateSheetSelectionCommand, (input) =>
       new LocalActionCommand(NavigateSheetSelectionCommand.id, () => {
         if (input.extendForEntry) {
@@ -926,6 +962,7 @@ export class SheetSelectionPlugin extends Plugin<[RectRange, RectRange]> {
             anchor: [...input.anchor] as Point,
             focus: [...input.focus] as Point,
           },
+          ...(input.focusEditor ? [{ kind: 'focus-editor' as const }] : []),
         ],
       }),
     }));

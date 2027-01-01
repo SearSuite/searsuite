@@ -10,6 +10,7 @@ import {
 } from '@searsuite/sear-domain-doc';
 import { DocLayoutEngine } from '@searsuite/sear-domain-editor';
 import { Scope, type Container } from '@searsuite/sear-foundation-di';
+import { UserInteractionService } from '@searsuite/sear-foundation-user-interaction';
 import { Platform } from '@searsuite/sear-foundation-platform';
 import { SubscriptionManager } from '@searsuite/sear-foundation-subscription';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
@@ -47,10 +48,14 @@ export interface DocBaseServices {
 /** Registers document editor base services into the DI container. */
 export function registerDocBaseServices(
   container: Container,
-  _adapters: DocEditorAdapters,
+  adapters: DocEditorAdapters,
   _viewport: DocEditorViewport,
   _defaultConfigOverrides?: EditorDefaultConfigOverrides<DocConfig>,
 ): DocBaseServices {
+  if (!container.hasBinding(UserInteractionService.symbol)) {
+    const interaction = adapters.userInteraction;
+    if (interaction) container.register(UserInteractionService.symbol, interaction, Scope.Singleton);
+  }
   container.register(DocLayoutEngine.symbol, DocLayoutEngine, Scope.Singleton);
   container.register(DocBlockLayoutRegistry.symbol, DocBlockLayoutRegistry, Scope.Singleton);
   container.register(DocTextLayoutMeasurer.symbol, DocTextLayoutMeasurer, Scope.Singleton);

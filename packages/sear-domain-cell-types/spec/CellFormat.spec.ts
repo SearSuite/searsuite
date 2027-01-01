@@ -162,3 +162,15 @@ describe('cell formats', () => {
     expect(cellFormatToExcelCode(CellFormats.currency('USD'))).toBe('"USD" #,##0');
   });
 });
+
+it('BUG-1418 starts percentage editing with significant digits hidden by the display format', () => {
+  expect(formatCellNumberForEditor(0.1234, CellFormats.percent)).toBe('12.34%');
+  expect(formatCellNumberForEditor(0.29, CellFormats.percent)).toBe('29%');
+});
+
+it('BUG-1415 adjusts standard percent codes but preserves literal percent signs', () => {
+  expect(adjustCellFormatDecimalPlaces(CellFormats.excelCode('0%'), 1))
+    .toEqual(adjustCellFormatDecimalPlaces(CellFormats.percent, 1));
+  const literal = CellFormats.excelCode('0"%"');
+  expect(adjustCellFormatDecimalPlaces(literal, 1)).toEqual(literal);
+});

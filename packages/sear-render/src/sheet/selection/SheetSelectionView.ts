@@ -1,6 +1,6 @@
 import { readSheetGeometry, type SheetGeometryFields } from '@searsuite/sear-domain-sheet';
 import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
-import { SheetSelectionPlugin, NavigateSheetSelectionCommand, NavigateSheetTabCommand } from '@searsuite/sear-plugin-selection';
+import { GetSheetDataRegion, SheetSelectionPlugin, NavigateSheetSelectionCommand, NavigateSheetEnterCommand, NavigateSheetTabCommand } from '@searsuite/sear-plugin-selection';
 import { SheetCommandEffectRegistry } from '@searsuite/sear-assembly-commands';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
@@ -17,7 +17,7 @@ import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { CellType } from '@searsuite/sear-domain-cell-types';
 import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
 import { readSheetFixedRows } from '@searsuite/sear-plugin-fixed-row';
-import { activeFixedRowOffsets } from '../SheetFreezeLayout';
+import { activeFixedRowOffsets, fixedRowAt } from '../SheetFreezeLayout';
 import { Rect as RectRange, Point } from '@searsuite/sear-foundation-rect';
 import { Platform } from '@searsuite/sear-foundation-platform';
 
@@ -147,7 +147,10 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
         if (geometry) this.#scrollIntoView(core, geometry, [...anchor], [...focus]);
       }),
     );
-    this.#effectDisposers.push(registry.register('focus-editor', () => this.#textInput?.refocus()));
+    this.#effectDisposers.push(registry.register('focus-editor', () => {
+      this.#textInput?.startListener();
+      this.#textInput?.refocus();
+    }));
   }
 
   public registerCommands(commands: SheetCommandBus): void {
@@ -398,7 +401,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
     // Keep the original anchor when extending a selection with Shift+click.
     const extendingFromPointer = Boolean(input.shiftKey && this.#selectionOrigin && region === CellRegion.Grid);
-    const navigationOrigin = extendingFromPointer ? this.#selectionOrigin! : focus;
+    const navigationOrigin = extendingFromPointer ? this.#selectionOrigin! : this.#headerDragMode === 'none' ? focus : anchor;
 
     if (extendingFromPointer) {
       this.#executeSelectionCommand(
@@ -554,7 +557,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
       ensureVisible: false,
       activeAnchor: anchor,
       activeFocus: currentFocus,
-      navigation: { origin: this.#selectionOrigin ?? anchor, cursor: focusNode },
+      navigation: { origin: this.#selectionOrigin ?? anchor, cursor: currentFocus },
     };
   }
 
@@ -584,7 +587,11 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     const yOffset = config.sheetOffsetY ?? 24;
     const pointer = this.#selectionPointer;
     const dx = this.#headerDragMode === 'row' ? 0 : dragEdgeDelta(pointer.x, xOffset, width);
-    const dy = this.#headerDragMode === 'col' ? 0 : dragEdgeDelta(pointer.y, yOffset, height);
+    const freeze = readSheetFreeze(core.getDataEngine());
+    const pinned = fixedRowAt(activeFixedRowOffsets(
+      readSheetFixedRows(core.getDataEngine()), geometry.rowSizes, scroll.getState().y, freeze.rows, yOffset,
+    ), geometry.rowSizes, pointer.y);
+    const dy = this.#headerDragMode === 'col' || pinned ? 0 : dragEdgeDelta(pointer.y, yOffset, height);
     if (!dx && !dy) return;
     const before = scroll.getState();
     scroll.requestScrollTo(before.x + dx, before.y + dy);
@@ -593,7 +600,7 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     {
       const rowPosition = after.y + Math.max(0, Math.min(height - yOffset - 1, pointer.y - yOffset));
       const colPosition = after.x + Math.max(0, Math.min(width - xOffset - 1, pointer.x - xOffset));
-      const row = Math.min(
+      const row = pinned?.index ?? Math.min(
         geometry.rowSizes.shape[1] - 1,
         geometry.rowSizes.getLeftBoundaryColIndexByDimension(rowPosition),
       );
@@ -661,11 +668,16 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     const right = Math.max(anchor[1], focus[1]);
     if (direction === 'down' && top === bottom) return;
     if (direction === 'right' && left === right) return;
-    this.#commands?.run(FillSheetRangeCommand, {
-      source:
-        direction === 'down' ? { start: [top, left], end: [top, right] } : { start: [top, left], end: [bottom, left] },
-      target: [bottom, right],
-    });
+    try {
+      this.#commands?.run(FillSheetRangeCommand, {
+        source:
+          direction === 'down' ? { start: [top, left], end: [top, right] } : { start: [top, left], end: [bottom, left] },
+        target: [bottom, right],
+      });
+    } catch (error) {
+      if (!this.#rangeDrag) throw error;
+      void this.#rangeDrag.reportFillError(error);
+    }
   }
 
   #copyFormulaFromAbove(): void {
@@ -700,44 +712,9 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     if (!geometry || geometry.rowSizes.shape[1] === 0 || geometry.columnSizes.shape[1] === 0) return;
     const current = this.#owner.readSelectionState();
     const active = current[0].getPoint(0);
-    const cells = this.#readCells();
-    const occupied = (row: number, col: number): boolean => {
-      const cell = cells?.getItem(row, col);
-      return cell != null && (cell.value != null || Boolean(cell.formula));
-    };
-    const rowHasData = (row: number, left: number, right: number): boolean => {
-      for (let col = left; col <= right; col++) if (occupied(row, col)) return true;
-      return false;
-    };
-    const columnHasData = (col: number, top: number, bottom: number): boolean => {
-      for (let row = top; row <= bottom; row++) if (occupied(row, col)) return true;
-      return false;
-    };
-    if (active[0] >= 0 && occupied(active[0], active[1])) {
-      let top = active[0];
-      let bottom = top;
-      let left = active[1];
-      let right = left;
-      let expanded: boolean;
-      do {
-        expanded = false;
-        if (top > 0 && rowHasData(top - 1, left, right)) {
-          top--;
-          expanded = true;
-        }
-        if (bottom < geometry.rowSizes.shape[1] - 1 && rowHasData(bottom + 1, left, right)) {
-          bottom++;
-          expanded = true;
-        }
-        if (left > 0 && columnHasData(left - 1, top, bottom)) {
-          left--;
-          expanded = true;
-        }
-        if (right < geometry.columnSizes.shape[1] - 1 && columnHasData(right + 1, top, bottom)) {
-          right++;
-          expanded = true;
-        }
-      } while (expanded);
+    const range = this.#queries?.has(GetSheetDataRegion) ? this.#queries.run(GetSheetDataRegion, active) : null;
+    if (range) {
+      const { start: [top, left], end: [bottom, right] } = range;
       const selectedStart = current[1].getPoint(0);
       const selectedEnd = current[1].getPoint(1);
       if (
@@ -858,36 +835,20 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
 
   #handleSelectionSelectColumnKey(): void {
     const core = this.#requireCore();
-    const cell = this.#owner.readSelectionState()[0].getPoint(0);
+    const range = this.#owner.readSelectionState()[1];
+    const start = range.getPoint(0);
+    const end = range.getPoint(1);
     const geometry = readSheetGeometry(core.getDataEngine());
-    if (cell[1] < 0 || !geometry) return;
+    if (start[1] < 0 || !geometry) return;
     this.#executeSelectionCommand(
-      [0, cell[1]],
-      [geometry.rowSizes.shape[1] - 1, cell[1]],
+      [0, start[1]],
+      [geometry.rowSizes.shape[1] - 1, end[1]],
       SheetSelectionSource.Keyboard,
     );
   }
 
   #handleSelectionEnterKey(shiftKey: boolean): void {
-    const state = this.#owner.readSelectionState();
-    const start = state[1].getPoint(0);
-    const end = state[1].getPoint(1);
-    if (start[0] >= 0 && (start[0] !== end[0] || start[1] !== end[1])) {
-      const active = state[0].getPoint(0);
-      let row = active[0] + (shiftKey ? -1 : 1);
-      let col = active[1];
-      if (row > end[0]) {
-        row = start[0];
-        col = col < end[1] ? col + 1 : start[1];
-      } else if (row < start[0]) {
-        row = end[0];
-        col = col > start[1] ? col - 1 : end[1];
-      }
-      const target: Point = [row, col];
-      this.#executeSelectionCommand([...start], [...end], SheetSelectionSource.Keyboard, false, target, target);
-      return;
-    }
-    this.#commands!.run(NavigateSheetSelectionCommand, { direction: shiftKey ? SelectionMoveDirection.Up : SelectionMoveDirection.Down, extendForEntry: !shiftKey });
+    this.#commands!.run(NavigateSheetEnterCommand, { backward: shiftKey });
   }
 
   #handleSelectionArrowDown(shiftKey: boolean, metaKey: boolean): void {
@@ -943,15 +904,18 @@ export class SheetSelectionView extends ViewExtensionBase<SheetPresentationConte
     let newScrollX = scrollX;
     let newScrollY = scrollY;
 
-    if (!targetInFrozenColumns && cellRight > scrollX + viewportContentWidth) {
+    // A whole row/column already spans the viewport on its other axis.
+    const fullWidth = targetAnchor[1] === 0 && targetFocus[1] === columnSizes.shape[1] - 1;
+    const fullHeight = targetAnchor[0] === 0 && targetFocus[0] === rowSizes.shape[1] - 1;
+    if (!fullWidth && !targetInFrozenColumns && cellRight > scrollX + viewportContentWidth) {
       newScrollX = cellRight - viewportContentWidth;
-    } else if (!targetInFrozenColumns && cellLeft < scrollX + frozenWidth) {
+    } else if (!fullWidth && !targetInFrozenColumns && cellLeft < scrollX + frozenWidth) {
       newScrollX = Math.max(0, cellLeft - frozenWidth);
     }
 
-    if (!targetInFrozenRows && cellBottom > scrollY + viewportContentHeight) {
+    if (!fullHeight && !targetInFrozenRows && cellBottom > scrollY + viewportContentHeight) {
       newScrollY = cellBottom - viewportContentHeight;
-    } else if (!targetInFrozenRows && cellTop < scrollY + frozenHeight + fixedHeight) {
+    } else if (!fullHeight && !targetInFrozenRows && cellTop < scrollY + frozenHeight + fixedHeight) {
       newScrollY = Math.max(0, cellTop - frozenHeight - fixedHeight);
     }
 

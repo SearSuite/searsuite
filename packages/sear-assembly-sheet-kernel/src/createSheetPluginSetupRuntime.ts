@@ -14,7 +14,7 @@ import {
 import { SessionStateRegistry, type PluginManager } from '@searsuite/sear-assembly-plugin';
 import { CellTypeCatalog } from '@searsuite/sear-domain-cell';
 import { type Container } from '@searsuite/sear-foundation-di';
-import { Platform, WebServiceClient, XmlXPathEvaluator } from '@searsuite/sear-foundation-platform';
+import { Platform, WebServiceClient, XmlXPathAdapter } from '@searsuite/sear-foundation-platform';
 
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 
@@ -52,7 +52,7 @@ export function createSheetPluginSetupRuntime(options: SheetPluginRuntimeOptions
     results: container.resolve<FormulaResultProviderRegistry>(FormulaResultProviderRegistry.symbol),
     richResults: container.resolve<FormulaRichResultProviderRegistry>(FormulaRichResultProviderRegistry.symbol),
     sources: container.resolve<FormulaSourceProviderRegistry>(FormulaSourceProviderRegistry.symbol),
-    xmlXPath: container.resolve<XmlXPathEvaluator>(XmlXPathEvaluator.symbol),
+    xmlXPath: container.resolve<XmlXPathAdapter>(XmlXPathAdapter.symbol),
     webService: container.resolve<WebServiceClient>(WebServiceClient.symbol),
   };
   const interaction = {

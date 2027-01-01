@@ -1,3 +1,4 @@
+import { Platform } from '@searsuite/sear-foundation-platform';
 import type { EditorLifecycleStack } from '@searsuite/sear-assembly-plugin';
 import { TextInput } from '@searsuite/sear-render-input';
 import { registerPresentationInfrastructure, registerViewportScroll } from '../PresentationInfrastructure';
@@ -26,7 +27,7 @@ import {
 } from '@searsuite/sear-render-registry';
 
 import { PluginManager, SearFormulaBar, SearToolbar } from '@searsuite/sear-assembly-plugin';
-import { PortableTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
+import { createHostTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
 import type { ScrollManager, Scroller } from '@searsuite/sear-render-scroll';
 import {
   DirtyRenderStrategy,
@@ -86,15 +87,17 @@ export function registerEditorRuntime(
   renderOnly = false,
 ): EditorRuntime {
   const pluginManager = container.resolve<PluginManager>(PluginManager.symbol);
-  const { renderContext, offScreenRenderContext, hitRenderContext } = adapters.createRenderContexts();
+  const { renderContext, offScreenRenderContext, hitRenderContext } = adapters.createRenderContexts(container.resolve<Platform>(Platform.symbol));
   renderContext.initialize(devicePixelRatio);
   offScreenRenderContext.initialize(devicePixelRatio);
   hitRenderContext.initialize(devicePixelRatio);
   container.registerInstance(RenderContext.symbol, renderContext);
   container.registerInstance(RenderContext.offScreenSymbol, offScreenRenderContext);
   container.registerInstance(RenderContext.hitSymbol, hitRenderContext);
-  const textShaper = adapters.createTextShaper?.(renderContext) ?? new PortableTextShaper(renderContext);
-  container.registerInstance(TextShaper.symbol, textShaper);
+  if (!container.hasBinding(TextShaper.symbol)) {
+    const textShaper = createHostTextShaper(adapters, renderContext);
+    container.registerInstance(TextShaper.symbol, textShaper);
+  }
   container.registerInstance(NodeFactory.symbol, new SheetNodeFactory());
   const rendererRegistry = new SheetRendererRegistry<CellProperties>();
   container.registerInstance(RendererRegistry.symbol, rendererRegistry);
@@ -110,7 +113,7 @@ export function registerEditorRuntime(
     const textInput = container.resolve<TextInput>(TextInput.symbol);
     lifecycle.add(() => textInput.stopListener());
   }
-  const { scroller, scrollManager } = registerViewportScroll(container, viewport, adapters.scroller, renderOnly);
+  const { scroller, scrollManager } = registerViewportScroll(container, viewport, adapters, renderOnly);
   container.register(CoordinateTransformer.symbol, CoordinateTransformer, Scope.Singleton);
   container.register(CoordinateEngine.symbol, CoordinateEngine, Scope.Singleton);
   const embeddedEditor = container.hasBinding(SheetEmbeddedEditor.symbol)
@@ -129,9 +132,16 @@ export function registerEditorRuntime(
   container.register(SheetRenderEngine.symbol, SheetRenderEngine);
   container.register(EventRenderStrategy.symbol, EventRenderStrategy, Scope.Singleton);
   container.register(HitRenderStrategy.symbol, HitRenderStrategy, Scope.Singleton);
-  container.register(EventRegistrar.symbol, adapters.eventRegistrar, Scope.Singleton);
-  if (adapters.toolbar) container.register(SearToolbar.symbol, adapters.toolbar, Scope.Singleton);
-  if (adapters.formulaBar) container.register(SearFormulaBar.symbol, adapters.formulaBar, Scope.Singleton);
+  if (!container.hasBinding(EventRegistrar.symbol))
+    container.register(EventRegistrar.symbol, adapters.eventRegistrar, Scope.Singleton);
+  if (!container.hasBinding(SearToolbar.symbol)) {
+    const toolbar = adapters.toolbar;
+    if (toolbar) container.register(SearToolbar.symbol, toolbar, Scope.Singleton);
+  }
+  if (!container.hasBinding(SearFormulaBar.symbol)) {
+    const formulaBar = adapters.formulaBar;
+    if (formulaBar) container.register(SearFormulaBar.symbol, formulaBar, Scope.Singleton);
+  }
   container.register(EventEngine.symbol, EventEngine, Scope.Singleton);
   container.registerBorrowedInstance(ViewExtensionRegistry.symbol, new ViewExtensionRegistry<SearCoreSheet, CellProperties>());
   bindSheetFormulaPriority(container, scrollManager);

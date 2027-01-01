@@ -1,5 +1,6 @@
-/** Distinguishes ordinary replacement from relocation that preserves independently owned cell state. */
+/** Distinguishes ordinary replacement from edits that preserve independently owned cell state. */
 export const MatrixCellUpdateIntent = {
+  Formatting: 'formatting',
   Relocation: 'relocation',
 } as const;
 

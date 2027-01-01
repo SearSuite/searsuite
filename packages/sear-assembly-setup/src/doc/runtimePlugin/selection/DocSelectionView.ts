@@ -10,7 +10,7 @@ import { Injectable } from '@searsuite/sear-foundation-di';
 
 import { SelectAllDocCommand, SelectDocTextUnitCommand, UpdateDocSelectionGestureCommand, ClearDocSelectionCommand } from '@searsuite/sear-assembly-doc';
 import { RichTextSelectionNode, type Node, type NodeProperties } from '@searsuite/sear-render-node';
-import { PointerPlugin, type PointerInput } from '@searsuite/sear-render-cursor';
+import { dragEdgeDelta, PointerPlugin, type PointerInput } from '@searsuite/sear-render-cursor';
 import { type DocInteractionRuntime } from '../../DocInteractionRuntime';
 import { DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
@@ -21,6 +21,7 @@ import {
   type DocViewSetupContext,
 } from '../../DocViewContracts';
 
+import { ScrollDocViewportToCommand } from '../../DocViewportCommands';
 import { DocSelectionViewKey } from '../../DocViewKeys';
 import { readDocBlockMoveProjection } from '../blockInteraction/DocBlockMovePreview';
 
@@ -53,6 +54,7 @@ export class DocSelectionView extends DocView {
   #contextMenuPending = false;
   #disposePointerCapture: (() => void) | null = null;
   #pendingPointerMove: PointerInput | null = null;
+  #dragPointer: PointerInput | null = null;
   #disposers: (() => void)[] = [];
 
   public constructor() {
@@ -118,6 +120,10 @@ export class DocSelectionView extends DocView {
   public start({ container }: DocViewSetupContext): void {
     if (!this.#interaction || this.#runtime?.events.engine.inputEnabled === false) return;
     this.#disposers.push(
+      this.#requireRuntime().scroll.manager.subscribeScroll(() => {
+        if (this.#pointerSelecting && this.#dragPointer)
+          this.#requireRuntime().input.drag.requestFrame(this.key.key);
+      }),
       container.resolve<PointerPlugin>(PointerPlugin.symbol).registerInput({
         key: this.key.key,
         priority: 0,
@@ -174,7 +180,12 @@ export class DocSelectionView extends DocView {
     const mode = pointer.shiftKey ? DocSelectionUpdateMode.Extend
       : pointer.metaKey || pointer.ctrlKey ? DocSelectionUpdateMode.Add : DocSelectionUpdateMode.Replace;
     const anchor = pointer.shiftKey ? state.primary?.anchor ?? point : point;
-    if ((pointer.clickCount ?? 1) >= 2 && point.type === DocSelectionPointType.Text && mode === DocSelectionUpdateMode.Replace) {
+    if ((pointer.clickCount ?? 1) >= 2 && point.type === DocSelectionPointType.Text &&
+        mode === DocSelectionUpdateMode.Replace) {
+      if (this.#requireInteraction().hitsText?.(pointer) === false) {
+        runtime.commands.run(ClearDocSelectionCommand, undefined);
+        return;
+      }
       runtime.commands.run(SelectDocTextUnitCommand, {
         position: point,
         granularity: pointer.clickCount! >= 3 ? DocNavigationGranularity.Paragraph : DocNavigationGranularity.Word,
@@ -197,7 +208,7 @@ export class DocSelectionView extends DocView {
 
   #handlePointerMove(pointer: PointerInput): void {
     if (!this.#pointerSelecting) return;
-    this.#pendingPointerMove = pointer;
+    this.#dragPointer = this.#pendingPointerMove = pointer;
     if (this.#containerGesture || this.#inputBindings?.resolveSelectionPoint(pointer)) {
       this.#flushScheduledPointerMove();
       return;
@@ -206,10 +217,18 @@ export class DocSelectionView extends DocView {
   }
 
   #applyPendingPointerMove(): void {
-    const pointer = this.#pendingPointerMove;
+    const pointer = this.#pendingPointerMove ?? this.#dragPointer;
     this.#pendingPointerMove = null;
     if (!this.#pointerSelecting || !pointer) return;
     const runtime = this.#requireRuntime();
+    const scale = runtime.render.context.getViewScale();
+    const scroll = runtime.scroll.manager;
+    const delta = dragEdgeDelta(pointer.position.y, 0, scroll.getShape()[1] * scale) / scale;
+    if (delta && this.#dragPointer && !this.#containerGesture) {
+      const { x, y } = scroll.getState();
+      const next = Math.max(0, Math.min(scroll.getContentBoundary()[1], y + delta));
+      if (next !== y) runtime.commands.run(ScrollDocViewportToCommand, { x, y: next });
+    }
     const head = this.#point(pointer);
     if (this.#anchor) runtime.commands.run(UpdateDocSelectionGestureCommand, {
       anchor: this.#anchor, head, mode: this.#pendingAdd ? DocSelectionUpdateMode.Add : DocSelectionUpdateMode.Extend,
@@ -220,6 +239,9 @@ export class DocSelectionView extends DocView {
   }
 
   #handlePointerEnd(): void {
+    // Resolve one final time against the current viewport, including a wheel scroll since the last move.
+    this.#pendingPointerMove ??= this.#dragPointer;
+    this.#dragPointer = null;
     this.#flushScheduledPointerMove();
     if (this.#pendingAdd && this.#anchor) this.#requireRuntime().commands.run(UpdateDocSelectionGestureCommand, {
       anchor: this.#anchor, head: this.#anchor, mode: DocSelectionUpdateMode.Toggle,
@@ -261,6 +283,7 @@ export class DocSelectionView extends DocView {
   }
 
   #cancelScheduledPointerMove(): void {
+    this.#dragPointer = null;
     this.#runtime?.input.drag.cancelFrame(this.key.key);
     this.#pendingPointerMove = null;
   }

@@ -2621,6 +2621,71 @@ describe('createSheetEditor', () => {
     editor.destroy();
   });
 
+  it('detaches toolbar subscriptions while their embedded formatting reader is still live', () => {
+    const embeddedEditor = new FakeSheetEmbeddedEditor();
+    const events: string[] = [];
+    @Injectable()
+    class TrackingToolbar extends HeadlessToolbar {
+      public override unmount(): void { events.push('unmount:' + embeddedEditor.disposeCount); }
+      public override destroy(): void { events.push('destroy:' + embeddedEditor.disposeCount); }
+    }
+    const editor = createSheetEditor({
+      sheetState: createSheetState(),
+      embeddedEditor,
+      adapters: { ...createHeadlessAdapters(), toolbar: TrackingToolbar },
+    });
+    editor.destroy();
+    editor.destroy();
+    expect(events).toEqual(['unmount:0', 'destroy:1']);
+    expect(embeddedEditor.disposeCount).toBe(1);
+  });
+
+  it.each(['owned', 'borrowed'] as const)('keeps the prebound %s cell editor for editing and teardown', (kind) => {
+    const selected = new FakeSheetEmbeddedEditor();
+    const dispose = jest.spyOn(selected, 'dispose');
+    const editor = createSheetEditor({
+      sheetState: createSheetState(),
+      get embeddedEditor(): never { throw new Error('disabled default'); },
+      adapters: {
+        ...createHeadlessAdapters(),
+        registerEnvironment(container) {
+          if (kind === 'owned') container.registerInstance(SheetEmbeddedEditor.symbol, selected);
+          else container.registerBorrowedInstance(SheetEmbeddedEditor.symbol, selected);
+        },
+      },
+    });
+    try {
+      expect(editor.services.require(SheetViewCapability.EmbeddedEditor).editor).toBe(selected);
+      expect(selected.initializeCount).toBe(1);
+      editor.commands.run(SelectRangeCommand, { anchor: [0, 0], focus: [0, 0] });
+      editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'replacement' });
+      expect(selected.editContexts).toHaveLength(1);
+      editor.commands.run(CommitCellEditCommand, undefined);
+      const state = editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
+      expect(JSON.stringify(state.sheetData.getItem(0, 0)?.value)).toContain('replacement');
+      editor.commands.run(UndoSheetCommand, undefined);
+      expect(editor.commands.run(ExportSheetStateCommand, undefined).sheetState.sheetData.getItem(0, 0)).toBeNull();
+    } finally { editor.destroy(); editor.destroy(); }
+    expect(dispose).toHaveBeenCalledTimes(kind === 'owned' ? 1 : 0);
+    if (kind === 'borrowed') selected.dispose();
+    expect(selected.disposeCount).toBe(1);
+  });
+
+  it('measures embedded documents with the shaper already selected for the Sheet', () => {
+    const shaper = new PortableTextShaper(new HeadlessRenderContext());
+    const shape = jest.spyOn(shaper, 'shape');
+    const editor = createSheetEditor({
+      sheetState: createSheetState(),
+      adapters: { ...createHeadlessAdapters(), createTextShaper: () => shaper },
+    });
+    try {
+      const cell = editor.services.require(SheetViewCapability.EmbeddedEditor).editor;
+      shape.mockClear();
+      cell.measureUnwrapped?.([{ type: 'paragraph', content: [{ type: 'text', text: 'embedded' }] }], '12px Arial');
+      expect(shape).toHaveBeenCalled();
+    } finally { editor.destroy(); }
+  });
+
   it('initializes an injected embedded editor and disposes it with the local Sheet runtime', () => {
     let editorContainer: Container | undefined;
     const embeddedEditor = new FakeSheetEmbeddedEditor();

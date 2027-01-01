@@ -103,3 +103,25 @@ it('transfers registered inline styles without replacing target text or unrelate
     editor.destroy();
   }
 });
+
+it('BUG-1430 projects inline typography onto a numeric target without replacing the value', () => {
+  const state = createEmptySheetDocumentState(4, 4);
+  state.sheetData.addItem(0, 0, {
+    type: 'richtext', value: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'ABC', attrs: { textStyle: { bold: true, fontSize: 16 } } },
+    ] }],
+  });
+  state.sheetData.addItem(1, 1, { type: 'number', value: 123 });
+  const editor = createHeadlessEditor({ sheetState: state });
+  try {
+    const read = () => editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
+    editor.commands.run(StartFormatPainterCommand, { source, mode: FormatPainterMode.Persistent });
+    editor.commands.run(ApplyFormatPainterCommand, { destination });
+    expect(read().cellTextStyles?.getItem(1, 1)).toMatchObject({ bold: true, fontSize: 16 });
+    expect(read().sheetData.getItem(1, 1)).toEqual({ type: 'number', value: 123 });
+    editor.commands.run(UndoSheetCommand, undefined);
+    expect(read().cellTextStyles?.getItem(1, 1) ?? null).toBeNull();
+  } finally {
+    editor.destroy();
+  }
+});

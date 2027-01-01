@@ -12,7 +12,7 @@ import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { deepEqual } from '@searsuite/sear-foundation-utils';
 import { type CellFormatTransferRegistry, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
-import { createUpdateCellOTOperation } from '@searsuite/sear-domain-ot';
+import { createUpdateCellOTOperation, MatrixCellUpdateIntent } from '@searsuite/sear-domain-ot';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { ReadSheetCellDataQuery } from '@searsuite/sear-domain-sheet';
 import { type CellDocumentFormatting } from './SheetCellEditorOptions';
@@ -108,7 +108,7 @@ export function registerSheetRangeTextStyleCommand(
         unchangedCells++;
         continue;
       }
-      operations.push(createUpdateCellOTOperation<CellMatrixElement>([row, col], content.cell, previous));
+      operations.push(createUpdateCellOTOperation<CellMatrixElement>([row, col], content.cell, previous, MatrixCellUpdateIntent.Formatting));
     }
     const pipeline = Pipeline.fromTransaction(
       SetRangeCellTextStyleCommand.id,

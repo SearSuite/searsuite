@@ -15,7 +15,7 @@ import {
   RichTextLineBoxRegistry,
 } from '@searsuite/sear-domain-doc';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
-import { Platform } from '@searsuite/sear-foundation-platform';
+import { Platform, registerPlatform } from '@searsuite/sear-foundation-platform';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { DocDocumentSessionCoordinator } from './DocDocumentSessionCoordinator';
 import { DocKernel } from './DocKernel';
@@ -28,7 +28,7 @@ export function registerDocKernelServices(
   overrides?: EditorDefaultConfigOverrides<DocConfig>,
 ) {
   const publicationToken = {};
-  container.register(Platform.symbol, adapters.platform, Scope.Singleton);
+  registerPlatform(container, adapters);
   const config = new ConfigEngine(defaultDocConfig, overrides);
   container.registerInstance(ConfigEngine.symbol, config);
   container.registerFactory(

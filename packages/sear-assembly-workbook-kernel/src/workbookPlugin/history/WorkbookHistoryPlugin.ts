@@ -192,6 +192,7 @@ export class WorkbookHistoryPlugin extends WorkbookPlugin {
     const transaction = new WorkbookTransaction(
       action === 'undo' ? UndoWorkbookCommand.id : RedoWorkbookCommand.id,
       action === 'undo' ? WorkbookHistoryAction.Undo : WorkbookHistoryAction.Redo,
+      entry.contentSheetIds ?? [],
     );
     transaction.addStep(`${transaction.id}:restore`, (current) => {
       const expected = action === 'undo' ? entry.after.documentState : entry.before.documentState;

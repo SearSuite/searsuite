@@ -4,6 +4,8 @@ import { type Schema } from './RichDocSchema';
 
 /** Portable selected text blocks, before assigning identities in the destination editor. */
 export interface DocClipboardFragment {
+  /** Distinguish whole block handles from a continuous text range through structural blocks. */
+  readonly boundary?: 'blocks' | 'text';
   readonly blocks: readonly Schema[];
   /** Text transfer projection supplied by the semantic selection owner. */
   readonly plainText?: string;
@@ -16,6 +18,8 @@ export const DocClipboardMime = {
 } as const;
 /** Editor-local default schema types available to host or feature codecs. */
 export interface DocClipboardCodecContext {
+  /** Companion plain text, when provided alongside a rich clipboard representation. */
+  readonly plainText?: string | undefined;
   /** Semantic source during capture or destination during paste, when supplied by the host. */
   readonly selection?: DocSelectionState;
   readonly defaultBlockType: string;

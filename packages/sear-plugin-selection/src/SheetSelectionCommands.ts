@@ -37,7 +37,10 @@ export interface SheetSelectRangeInput {
 }
 
 /** Public contract for SheetEnsureSelectionVisibleInput. */
-export interface SheetEnsureSelectionVisibleInput extends SheetSelectRangeInput {}
+export interface SheetEnsureSelectionVisibleInput extends SheetSelectRangeInput {
+  /** Restore keyboard entry after a command remounts the active view. */
+  readonly focusEditor?: boolean;
+}
 
 export const SelectRangeCommand = defineSheetCommand<SheetSelectRangeInput>('sheet.selectRange');
 
@@ -79,5 +82,11 @@ export const NavigateSheetSelectionCommand = defineSheetCommand<{
   readonly historyGroup?: SheetCommandResult['historyGroup'];
 }>('sheet.selection.navigate');
 
+/** Moves vertically, cycling within a multi-cell range when available. */
+export const NavigateSheetEnterCommand = defineSheetCommand<{ readonly backward: boolean }>('sheet.selection.enter');
+
 /** Moves the active cell horizontally or cycles it within a selected range. */
 export const NavigateSheetTabCommand = defineSheetCommand<{ readonly backward: boolean }>('sheet.selection.tab');
+
+/** Move keyboard input away from newly hidden coordinates. */
+export const ReconcileSelectionVisibilityCommand = defineSheetCommand<void>('sheet.selection.ensureVisibleCell');

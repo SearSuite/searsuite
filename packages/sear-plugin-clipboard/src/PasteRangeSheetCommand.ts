@@ -48,14 +48,23 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
     const pasteFormats = mode === SheetPasteMode.All || mode === SheetPasteMode.Formats;
     const pasteOwnerFormats = pasteFormats || mode === SheetPasteMode.ContentAndOwnerFormats;
     const restrictMoveToData = mode === SheetPasteMode.Content || mode === SheetPasteMode.ContentAndOwnerFormats;
-    const decoded = this.#expandToSelection(
+    const expanded = this.#expandToSelection(
       target,
       this.#codec.decode(this.#input.payload, {
         target,
         valuesOnly: mode === SheetPasteMode.Values,
+        ...(mode === SheetPasteMode.All && this.#input.payload.structured?.cutId &&
+          this.#source.cutSession?.getPending()?.id === this.#input.payload.structured.cutId
+          ? { movedRange: this.#source.cutSession.getPending()!.range } : {}),
+        readCellFormat: (row, col) => this.#source.readCellFormat(row, col),
       } satisfies SheetClipboardDecodeContext),
     );
-    assertPasteBounds(target, decoded.rows, this.#source);
+    assertPasteBounds(target, expanded.rows, this.#source);
+    const decoded = mode === SheetPasteMode.Values && this.#source.applyDestinationTextStyle
+      ? { ...expanded, rows: expanded.rows.map((row, r) => row.map((cell, c) =>
+          cell ? this.#source.applyDestinationTextStyle!(target[0] + r, target[1] + c, cell) : null,
+        )) }
+      : expanded;
     if (decoded.merges) assertClipboardMergedRanges(decoded.merges, decoded.rows);
     assertPasteMergeTarget(
       target,
@@ -156,6 +165,11 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
           createSheetTransaction(mergePlan.target, [...mergePlan.operations]),
         );
     }
+    if (mode === SheetPasteMode.Values && pending) {
+      pipeline.addPostCommit(`${this.id}.finishValuePaste`, () => {
+        if (this.#source.cutSession?.getPending()?.id === pending.id) this.#source.cutSession.cancel();
+      });
+    }
     return {
       pipeline,
       range: {
@@ -196,7 +210,10 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
     const formats: Array<Array<CellFormat | null>> | undefined = decoded.formats
       ? Array.from({ length: targetHeight }, () => Array.from({ length: targetWidth }, () => null))
       : undefined;
-    const ownerFormatsByRow = decoded.ownerFormatsByRow
+    const splitRows = sourceHeight === 1 && !!this.#source.isRowVisible && rows.some(
+      (_, offset) => !this.#source.isRowVisible!(target[0] + offset),
+    );
+    const ownerFormatsByRow = decoded.ownerFormatsByRow || (splitRows && decoded.ownerFormats)
       ? Array.from(
           { length: targetHeight },
           () => [] as NonNullable<SheetClipboardDecodedRange['ownerFormatsByRow']>[number],
@@ -205,12 +222,20 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
     const merges = [] as NonNullable<SheetClipboardDecodedRange['merges']>[number][];
     const ownerDataInstances = [] as NonNullable<SheetClipboardDecodedRange['ownerDataInstances']>[number][];
     for (let rowOffset = 0; rowOffset < targetHeight; rowOffset += sourceHeight) {
+      if (splitRows && !this.#source.isRowVisible!(target[0] + rowOffset)) {
+        rows[rowOffset] = [];
+        if (formats) formats[rowOffset] = [];
+        continue;
+      }
+      if (splitRows && decoded.ownerFormats) ownerFormatsByRow![rowOffset] = decoded.ownerFormats;
       for (let columnOffset = 0; columnOffset < targetWidth; columnOffset += sourceWidth) {
         const tile =
           rowOffset === 0 && columnOffset === 0
             ? decoded
             : this.#codec.decode(this.#input.payload, {
                 target: [target[0] + rowOffset, target[1] + columnOffset],
+                valuesOnly: this.#input.mode === SheetPasteMode.Values,
+                readCellFormat: (row, col) => this.#source.readCellFormat(row, col),
               });
         tile.rows.forEach((row, rowIndex) =>
           row.forEach((cell, columnIndex) => {
@@ -242,7 +267,7 @@ export class PasteRangeSheetCommand implements SheetCommand<SheetPasteRangeResul
     return {
       rows,
       ...(formats ? { formats } : {}),
-      ...(decoded.ownerFormats ? { ownerFormats: decoded.ownerFormats } : {}),
+      ...(!splitRows && decoded.ownerFormats ? { ownerFormats: decoded.ownerFormats } : {}),
       ...(ownerFormatsByRow ? { ownerFormatsByRow } : {}),
       ...(ownerDataInstances.length ? { ownerDataInstances } : {}),
       ...(decoded.merges ? { merges } : {}),

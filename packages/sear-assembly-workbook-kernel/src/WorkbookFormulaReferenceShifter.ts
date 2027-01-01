@@ -2,6 +2,7 @@ import {
   FormulaNodeKind,
   StructureChangeAxis,
   shiftStructureCoordinate,
+  shiftStructureInterval,
   type FormulaAST,
   type StructureChange,
 } from '@searsuite/sear-domain-formula-engine';
@@ -135,11 +136,13 @@ export class WorkbookFormulaReferenceShifter {
     const sheetId = input.sheetBindings.get(ast.sheetName);
     if (sheetId !== input.changedSheetId) return ast;
 
-    const startRow = this.#shiftCoordinate(ast.start[0], ast.absStartRow, input.changes, StructureChangeAxis.Row);
-    const startCol = this.#shiftCoordinate(ast.start[1], ast.absStartCol, input.changes, StructureChangeAxis.Col);
-    const endRow = this.#shiftCoordinate(ast.end[0], ast.absEndRow, input.changes, StructureChangeAxis.Row);
-    const endCol = this.#shiftCoordinate(ast.end[1], ast.absEndCol, input.changes, StructureChangeAxis.Col);
-    if (startRow.deleted || startCol.deleted || endRow.deleted || endCol.deleted) {
+    const rows = ast.wholeColumns ? [ast.start[0], ast.end[0]] : shiftStructureInterval(
+      ast.start[0], ast.end[0], ast.absStartRow, ast.absEndRow, StructureChangeAxis.Row, input.changes,
+    );
+    const cols = shiftStructureInterval(
+      ast.start[1], ast.end[1], ast.absStartCol, ast.absEndCol, StructureChangeAxis.Col, input.changes,
+    );
+    if (!rows || !cols) {
       brokenReferences.push({ sheetId, start: ast.start, end: ast.end });
       return {
         ...ast,
@@ -152,17 +155,17 @@ export class WorkbookFormulaReferenceShifter {
       };
     }
     if (
-      startRow.value === ast.start[0] &&
-      startCol.value === ast.start[1] &&
-      endRow.value === ast.end[0] &&
-      endCol.value === ast.end[1]
+      rows[0] === ast.start[0] &&
+      cols[0] === ast.start[1] &&
+      rows[1] === ast.end[0] &&
+      cols[1] === ast.end[1]
     ) {
       return ast;
     }
     return {
       ...ast,
-      start: [Math.min(startRow.value, endRow.value), Math.min(startCol.value, endCol.value)],
-      end: [Math.max(startRow.value, endRow.value), Math.max(startCol.value, endCol.value)],
+      start: [rows[0], cols[0]],
+      end: [rows[1], cols[1]],
     };
   }
 

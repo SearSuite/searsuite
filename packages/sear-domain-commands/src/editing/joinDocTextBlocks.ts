@@ -1,10 +1,13 @@
 import {
   DocNodeRegistry,
+  docPathsEqual,
   resolveNode,
   resolveTextContent,
   type DocCursorPos,
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
+import { RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
+import { createDocSelectionOTStep } from '../DocSelectionChangeMap';
 import { type DocTransaction } from '../DocTransaction';
 
 /** Removes one block separator while moving complete inline nodes through reversible OT. */
@@ -36,9 +39,18 @@ export function joinDocTextBlocks(
     path: [...previousPath, previousTextIndex],
     offset: resolveTextContent(document, [...previousPath, previousTextIndex]).length,
   };
-  transaction.deleteNode(blockPath, current);
+  // A join moves the leaves. Mapping after the delete alone would discard their other carets.
+  const operations: RichDocOTOperation[] = [{ p: blockPath, [RichDocOTActionName.NodeDelete]: current }];
   current.content.forEach((node, index) => {
-    transaction.insertNode([...previousPath, previous.content.length + index], node);
+    operations.push({ p: [...previousPath, previous.content.length + index], [RichDocOTActionName.NodeInsert]: node });
+  });
+  const step = createDocSelectionOTStep(operations);
+  const map = (point: DocCursorPos, after: RichDocNode[]) => docPathsEqual(point.path.slice(0, -1), blockPath)
+    ? { ...point, path: [...previousPath, previous.content.length + point.path.at(-1)!] }
+    : step.mapTextPosition!(point, after);
+  transaction.addStep({
+    ...step, mapTextPosition: map,
+    mapTextRange: ({ anchor, head }, after) => ({ anchor: map(anchor, after) ?? anchor, head: map(head, after) ?? head }),
   });
   transaction.setTextSelection({ anchor: cursor, head: cursor });
   return true;

@@ -1,3 +1,4 @@
+import type { PickedReferenceKind } from '@searsuite/sear-plugin-cell-editor';
 import type { Point } from '@searsuite/sear-foundation-rect';
 import { defineWorkbookCommand } from '../../WorkbookCommandDefinition';
 
@@ -8,6 +9,7 @@ export const CaptureWorkbookFormulaDraftCommand = defineWorkbookCommand<void, { 
 export const PickWorkbookFormulaReferenceCommand = defineWorkbookCommand<{
   readonly start: Point;
   readonly end: Point;
+  readonly kind?: PickedReferenceKind;
 }, { applied: boolean }>('workbookFormula.pickReference');
 
 /** Cancels a pending cross-sheet reference pick. */

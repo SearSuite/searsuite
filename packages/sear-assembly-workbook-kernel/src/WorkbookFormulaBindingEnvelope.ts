@@ -34,7 +34,7 @@ export function collectWorkbookFormulaBindings(
           return;
         const sheetId =
           prior?.references.find((reference) => reference.sheetName === dependency.sheetName)?.sheetId ??
-          state.sheets.find((candidate) => candidate.name.toUpperCase() === dependency.sheetName.toUpperCase())?.id;
+          state.sheets.find((candidate) => candidate.name.toLowerCase() === dependency.sheetName.toLowerCase())?.id;
         if (sheetId) references.set(dependency.sheetName, sheetId);
       });
       if (references.size > 0) {

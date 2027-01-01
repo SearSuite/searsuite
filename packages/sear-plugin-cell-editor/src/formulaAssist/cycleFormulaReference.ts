@@ -12,6 +12,25 @@ const columnReference = /^(\$?)([A-Za-z]{1,3})$/;
 
 /** Finds one cell or whole-column reference and cycles its absolute flags without changing its sheet qualifier. */
 export function cycleFormulaReference(text: string, selectionStart: number, selectionEnd: number): FormulaReferenceCycle | null {
+  const reference = selectedReference(text, selectionStart, selectionEnd);
+  if (!reference) return null;
+  const { start, end, prefix, address } = reference;
+  const parts = address.split(':');
+  const cycled = parts.map((part) => parts.length === 2 && columnReference.test(part)
+    ? cycleColumnReference(part)
+    : cycleCellReference(part));
+  if (cycled.some((part) => part === null)) return null;
+  const replacement = prefix + cycled.join(':');
+  return { start, end, replacement, caret: start + replacement.length };
+}
+
+/** A complete column span takes precedence over a matching function prefix. */
+export function isColumnRangeAt(text: string, caret: number): boolean {
+  const reference = selectedReference(text, caret, caret);
+  return !!reference && reference.address.split(':').every(part => columnReference.test(part));
+}
+
+function selectedReference(text: string, selectionStart: number, selectionEnd: number) {
   if (!text.startsWith('=')) return null;
   referenceToken.lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -29,13 +48,7 @@ export function cycleFormulaReference(text: string, selectionStart: number, sele
     const separator = match[0].lastIndexOf('!');
     const prefix = separator < 0 ? '' : match[0].slice(0, separator + 1);
     const address = separator < 0 ? match[0] : match[0].slice(separator + 1);
-    const parts = address.split(':');
-    const cycled = parts.map((part) => parts.length === 2 && columnReference.test(part)
-      ? cycleColumnReference(part)
-      : cycleCellReference(part));
-    if (cycled.some((part) => part === null)) return null;
-    const replacement = prefix + cycled.join(':');
-    return { start, end, replacement, caret: start + replacement.length };
+    return { start, end, prefix, address };
   }
   return null;
 }

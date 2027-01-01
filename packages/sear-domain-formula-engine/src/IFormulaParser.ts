@@ -12,6 +12,8 @@ import { type FormulaAST } from './FormulaAST';
 import { type StructureChange } from './StructureChange';
 import { type Dependency } from './Dependency';
 
+import { type FormulaReferenceShiftOptions } from './FormulaReferenceShiftOptions';
+
 /**
  * Dependency item.
  *
@@ -65,7 +67,7 @@ export interface IFormulaParser {
    * new AST and never mutates the original AST.
    *
    * Rules:
-   * - Absolute references ($A$1) are unaffected.
+   * - Absolute references ($A$1) are unaffected unless trackTargets is enabled.
    * - Relative references shift according to insertion/deletion position.
    * - Deleted referenced rows/columns produce an AST carrying #REF!.
    *
@@ -73,7 +75,7 @@ export interface IFormulaParser {
    * A formula =B3 in A2, after inserting one row below row 1, becomes =B4.
    * A formula =SUM(A1:A3) in A4, after deleting row 2, becomes =SUM(A1:#REF!).
    */
-  shiftReferences(ast: FormulaAST, changes: StructureChange[]): FormulaAST;
+  shiftReferences(ast: FormulaAST, changes: StructureChange[], options?: FormulaReferenceShiftOptions): FormulaAST;
 }
 
 export namespace IFormulaParser {

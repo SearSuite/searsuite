@@ -17,6 +17,8 @@ export interface DropdownCellSnapshot extends DropdownCellInput {
   /** Current selected labels, including values absent from the rule. */ readonly selected: readonly string[];
   /** Whether choices accumulate. */ readonly multiple: boolean;
   /** Whether the cell shows its arrow. */ readonly showArrow: boolean;
+  /** Picker-only diagnostic. No partial source choices are returned when a limit is exceeded. */
+  readonly limitMessage?: string;
   /** Selection prompt from the validation owner. */ readonly inputMessage?: string;
 }
 /** Target and choice to set, or toggle in multiple-selection mode. */

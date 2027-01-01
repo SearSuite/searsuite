@@ -12,5 +12,14 @@ export type HeadlessDocEditor = DocEditor;
 
 /** Creates a document business runtime without injecting empty presentation services. */
 export function createHeadlessDocEditor(options: HeadlessDocEditorOptions): HeadlessDocEditor {
-  return createDocKernelEditor({ ...options, adapters: { platform: NodePlatform } });
+  const { onCreated } = options;
+  return createDocKernelEditor({
+    documentState: options.documentState,
+    ...(options.sessionState && { sessionState: options.sessionState }),
+    ...(options.plugins && { plugins: options.plugins }),
+    ...(options.collaboration && { collaboration: options.collaboration }),
+    ...(onCreated && { onCreated: onCreated.bind(options) }),
+    ...(options.defaultPlugins !== undefined && { defaultPlugins: options.defaultPlugins }),
+    adapters: { platform: NodePlatform },
+  });
 }

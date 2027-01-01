@@ -1,4 +1,4 @@
-import type { SheetVerticalAlignment } from '@searsuite/sear-domain-cell-types';
+import type { SheetHorizontalAlignment, SheetVerticalAlignment } from '@searsuite/sear-domain-cell-types';
 import type { SheetInputModifiers, SheetTextSelection, SheetTextPosition } from '@searsuite/sear-assembly-doc';
 import type { Schema } from '@searsuite/sear-domain-doc-schema';
 import type { RenderContext } from '@searsuite/sear-render-context';
@@ -95,6 +95,8 @@ export interface SheetEmbeddedEditorContext {
   readonly defaultFontSize?: number | undefined;
   /** Host-selected default font family for read-only Sheet cell rendering. */
   readonly defaultFontFamily?: string | undefined;
+  /** Horizontal placement of each rich-text line within the Sheet cell. */
+  readonly horizontalAlign?: SheetHorizontalAlignment | undefined;
   /** Vertical placement of rich content within the Sheet cell. */
   readonly verticalAlign?: SheetVerticalAlignment | undefined;
   readonly geometry: SheetEditorGeometry;

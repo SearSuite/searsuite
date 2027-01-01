@@ -10,12 +10,12 @@ import {
 } from '@searsuite/sear-assembly-plugin';
 import { type SheetKernel } from './SheetKernel';
 import { SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
-import { GetSelection } from '@searsuite/sear-plugin-selection';
+import { GetSelection, GetSelections } from '@searsuite/sear-plugin-selection';
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { readSheetDataMatrix, readSheetRowSizes } from '@searsuite/sear-domain-sheet';
 import { DataEngine } from '@searsuite/sear-domain-state';
-import { CellType, SheetCellInputValidationRegistry, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
-import { IFormulaResultProvider } from '@searsuite/sear-domain-formula-engine';
+import { CellFormatTransferRegistry, CellType, extractRichText, SheetCellInputValidationRegistry, type CellMatrixElement } from '@searsuite/sear-domain-cell-types';
+import { IFormulaResultProvider, type IFormulaSourceProvider, withCurrentFormulaSource } from '@searsuite/sear-domain-formula-engine';
 import { readSheetCellFormats, SheetCellFormatPlugin } from '@searsuite/sear-plugin-cell-format';
 import {
   createMergeCellsOperations,
@@ -66,6 +66,7 @@ export class DefaultSheetClipboardDataSource implements SheetClipboardDataSource
   readonly #ownerFormats: SheetFormatTransferRegistry;
   readonly #ownerClipboard: SheetClipboardTransferRegistry;
   readonly #platform: Platform;
+  readonly #formatCodecs: CellFormatTransferRegistry | undefined;
   readonly #rangeMoves: SheetRangeMoveRegistry;
   readonly #inputValidation: SheetCellInputValidationRegistry;
 
@@ -88,6 +89,7 @@ export class DefaultSheetClipboardDataSource implements SheetClipboardDataSource
     @Inject(SheetClipboardCutSession.symbol) public readonly cutSession: SheetClipboardCutSession,
     @Inject(SheetClipboardSheetIdentity.symbol) identity: SheetClipboardSheetIdentity,
     @Inject(SheetCellInputValidationRegistry.symbol) inputValidation: SheetCellInputValidationRegistry,
+    @Inject(CellFormatTransferRegistry.symbol) formatCodecs?: CellFormatTransferRegistry,
   ) {
     this.#dataEngine = dataEngine;
     this.#queries = queries;
@@ -96,14 +98,17 @@ export class DefaultSheetClipboardDataSource implements SheetClipboardDataSource
     this.#platform = platform;
     this.#rangeMoves = rangeMoves;
     this.#inputValidation = inputValidation;
+    this.#formatCodecs = formatCodecs;
     this.cutSourceId = identity.id;
   }
 
   #formulaResults?: IFormulaResultProvider;
+  #formulaSources: IFormulaSourceProvider | undefined;
 
-  public bindFormulaResults(results: IFormulaResultProvider): void {
+  public bindFormulaResults(results: IFormulaResultProvider, sources?: IFormulaSourceProvider): void {
     if (this.#formulaResults) throw new SearError('Clipboard formula results are already bound.');
     this.#formulaResults = results;
+    this.#formulaSources = sources;
   }
 
   public planRangeMove(source: SheetClipboardRangeInput, destination: SheetClipboardRangeInput) {
@@ -151,6 +156,10 @@ export class DefaultSheetClipboardDataSource implements SheetClipboardDataSource
   }
 
   public getSelection(): SheetRangeBounds | null {
+    if (this.#queries.has(GetSelections) && this.#queries.run(GetSelections, undefined).length > 1) {
+      throw new SheetClipboardError(SheetClipboardErrorCode.InputRejected,
+        'Select a single range for clipboard operations. Copying, cutting or pasting noncontiguous selections is not supported.');
+    }
     return this.#queries.run(GetSelection, void 0);
   }
 
@@ -166,17 +175,26 @@ export class DefaultSheetClipboardDataSource implements SheetClipboardDataSource
     return readSheetDataMatrix(this.#dataEngine)?.getItem(row, column) ?? null;
   }
 
-  public readCopyCell(row: number, column: number): CellMatrixElement | null {
+  public readCopyCell(row: number, column: number, range?: SheetRangeBounds): CellMatrixElement | null {
     const stored = this.readCell(row, column);
-    if (stored) return stored;
+    if (stored) return withCurrentFormulaSource(stored, row, column, this.#formulaSources);
+    const anchor = range && this.#formulaResults?.getSpillAnchor?.(row, column);
+    if (anchor && range && anchor[0] >= range.start[0] && anchor[1] >= range.start[1] &&
+        anchor[0] <= range.end[0] && anchor[1] <= range.end[1]) return null;
     return this.#readFormulaResultCell(row, column);
   }
 
   public readCopyValueCell(row: number, column: number): CellMatrixElement | null {
     const stored = this.readCell(row, column);
+    if (stored?.type === CellType.RichText) return { type: CellType.String, value: extractRichText(stored.value) };
     return stored?.type === CellType.Formula
       ? this.#readFormulaResultCell(row, column)
       : stored ?? this.#readFormulaResultCell(row, column);
+  }
+
+  public applyDestinationTextStyle(row: number, column: number, cell: CellMatrixElement): CellMatrixElement {
+    if (!this.#formatCodecs || cell.type !== CellType.String) return cell;
+    return this.#formatCodecs.apply(cell, this.#formatCodecs.capture(this.readCell(row, column))) ?? cell;
   }
 
   #readFormulaResultCell(row: number, column: number): CellMatrixElement | null {
@@ -186,7 +204,7 @@ export class DefaultSheetClipboardDataSource implements SheetClipboardDataSource
     if (typeof value === 'string') return { type: CellType.String, value };
     if (value && !Array.isArray(value) && typeof value === 'object') {
       if (value.kind === 'text') return { type: CellType.String, value: value.value };
-      if (value.kind === 'error') return { type: CellType.String, value: value.code };
+      if (value.kind === 'error') return { type: CellType.Error, value: value.code };
       if (value.kind === 'cube-member' || value.kind === 'cube-set') {
         return { type: CellType.String, value: value.caption };
       }

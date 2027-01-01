@@ -12,7 +12,7 @@ import {
   type RuntimeCapabilityRegistry,
 } from '@searsuite/sear-assembly-plugin';
 
-import { SheetCommandBus, SheetQueryRegistry, TransactionPipelineCommand } from '@searsuite/sear-assembly-commands';
+import { LocalActionCommand, SheetCommandBus, SheetQueryRegistry, TransactionPipelineCommand } from '@searsuite/sear-assembly-commands';
 import {
   CellCommitStrategyRegistry,
   SheetCellInputValidationRegistry,
@@ -139,8 +139,8 @@ export class SheetDataValidationPlugin extends Plugin<SheetDataValidationPluginS
       writable: false,
       configurable: false,
     });
-    this.#disposeValidation = dependencies.inputValidation.register('sheet.dataValidation', (row, column, text) =>
-      this.validate(row, column, text),
+    this.#disposeValidation = dependencies.inputValidation.register('sheet.dataValidation', (row, column, text, kind) =>
+      this.validate(row, column, text, kind),
     );
   }
 
@@ -162,12 +162,14 @@ export class SheetDataValidationPlugin extends Plugin<SheetDataValidationPluginS
           column,
           this.#dependencies.readValue?.(row, column),
         );
-        if (
-          !control ||
-          this.#evaluate({ kind: control.kind }, String(value), row, column) !== true ||
-          this.validate(row, column, String(value)).reject
-        )
+        if (!control || this.#evaluate({ kind: control.kind }, String(value), row, column) !== true)
           throw new SearError('Cannot set this data validation control to the requested value.');
+        const result = this.#dependencies.inputValidation.validate(row, column, String(value));
+        if (result.reject) {
+          return new LocalActionCommand(SetNumericValidationControlValueCommand.id, () => this.#notifyWarning({
+            row, column, ruleId: result.ruleId ?? 'sheet.inputValidation', message: result.message ?? 'Invalid input.',
+          }));
+        }
         return new TransactionPipelineCommand(
           SetNumericValidationControlValueCommand.id,
           this.#dependencies.createNumericControlValueTransaction!(row, column, value),
@@ -231,23 +233,28 @@ export class SheetDataValidationPlugin extends Plugin<SheetDataValidationPluginS
       const value = this.#dependencies.readValue(row, column);
       const result = this.validate(row, column, toValidationText(value));
       if (result.valid || !result.ruleId || !result.message) continue;
-      const warning = { row, column, ruleId: result.ruleId, message: result.message };
-      const notify = (): void => {
-        for (const listener of this.#warningListeners) listener(warning);
-      };
-      if (this.#commands) this.#commands.runWithoutMutationAuthority(notify);
-      else notify();
+      this.#notifyWarning({ row, column, ruleId: result.ruleId, message: result.message });
     }
   }
 
-  public validate(row: number, column: number, text: string): SheetCellInputValidationResult {
+  #notifyWarning(warning: DataValidationWarning): void {
+    const notify = (): void => {
+      for (const listener of this.#warningListeners) listener(warning);
+    };
+    if (this.#commands) this.#commands.runWithoutMutationAuthority(notify);
+    else notify();
+  }
+
+  public validate(row: number, column: number, text: string, kind?: 'literal' | 'input'): SheetCellInputValidationResult {
     const entries = this.getState().dataValidations.findRules(row, column);
     if (entries.length === 0) return { valid: true, reject: false };
     const candidate =
-      text.startsWith('=') && this.#dependencies.evaluateFormulaInput
+      kind !== 'literal' && text.startsWith('=') && this.#dependencies.evaluateFormulaInput
         ? this.#dependencies.evaluateFormulaInput(text, row, column)
         : text;
-    const candidateText = toValidationText(candidate);
+    // The rule belongs to this coordinate, so validate the anchor of an array result.
+    const first = Array.isArray(candidate) ? candidate[0] : candidate;
+    const candidateText = toValidationText(Array.isArray(first) ? first[0] : first);
     let warning: SheetCellInputValidationResult | null = null;
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       const rule = entries[index]!.rule;

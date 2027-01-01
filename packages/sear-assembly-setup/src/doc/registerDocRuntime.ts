@@ -1,3 +1,4 @@
+import { Platform } from '@searsuite/sear-foundation-platform';
 import { ConfigEngine } from '@searsuite/sear-assembly-config';
 import { PluginManager } from '@searsuite/sear-assembly-plugin';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
@@ -20,7 +21,7 @@ import {
   StickyRenderStrategy,
 } from '@searsuite/sear-render-strategy';
 
-import { PortableTextShaper, TextMeasurementManager, TextShaper } from '@searsuite/sear-render-metrics';
+import { createHostTextShaper, TextMeasurementManager, TextShaper } from '@searsuite/sear-render-metrics';
 import { type DocEditorAdapters, type DocEditorViewport } from './createDocEditor';
 import { createDocFontDescriptor } from './createDocFontDescriptor';
 import { DocVirtualLayoutStore } from './DocVirtualLayoutStore';
@@ -59,7 +60,7 @@ export function registerDocRuntime(
   const defaultConfig = configEngine.getDefaultConfig();
   const font = createDocFontDescriptor(defaultConfig);
   const devicePixelRatio = defaultConfig.devicePixelRatio;
-  const renderContext = adapters.createRenderContext();
+  const renderContext = adapters.createRenderContext(container.resolve<Platform>(Platform.symbol));
   DocRenderEngine.initializeSurface(renderContext, viewport, devicePixelRatio, font);
 
   const offScreenRenderContext = renderContext.cloneNode();
@@ -69,17 +70,19 @@ export function registerDocRuntime(
   DocRenderEngine.initializeSurface(hitRenderContext, viewport, devicePixelRatio, font);
 
   container.registerInstance(RenderContext.symbol, renderContext);
-  const textShaper = adapters.createTextShaper?.(renderContext) ?? new PortableTextShaper(renderContext);
-  container.registerInstance(TextShaper.symbol, textShaper);
+  if (!container.hasBinding(TextShaper.symbol)) {
+    const textShaper = createHostTextShaper(adapters, renderContext);
+    container.registerInstance(TextShaper.symbol, textShaper);
+  }
   container.registerFactory(
     TextMeasurementManager.symbol,
-    () => new TextMeasurementManager(textShaper),
+    () => new TextMeasurementManager(container.resolve<TextShaper>(TextShaper.symbol)),
     Scope.Singleton,
   );
   container.registerInstance(RenderContext.offScreenSymbol, offScreenRenderContext);
   container.registerInstance(RenderContext.hitSymbol, hitRenderContext);
   const sealPresentation = registerPresentationInfrastructure(container, lifecycle, renderContext.getRoot(), { adapters, renderOnly });
-  const { scrollManager } = registerViewportScroll(container, viewport, adapters.scroller, renderOnly);
+  const { scrollManager } = registerViewportScroll(container, viewport, adapters, renderOnly);
   container.register(CoordinateTransformer.symbol, CoordinateTransformer, Scope.Singleton);
   container.register(RenderStrategyManager.symbol, RenderStrategyManager, Scope.Singleton);
   container.register(RasterCopyExecutor.symbol, RasterCopyExecutor, Scope.Singleton);
@@ -97,7 +100,8 @@ export function registerDocRuntime(
   );
   container.register(EventRenderStrategy.symbol, EventRenderStrategy, Scope.Singleton);
   container.register(HitRenderStrategy.symbol, HitRenderStrategy, Scope.Singleton);
-  container.register(EventRegistrar.symbol, adapters.eventRegistrar, Scope.Singleton);
+  if (!container.hasBinding(EventRegistrar.symbol))
+    container.register(EventRegistrar.symbol, adapters.eventRegistrar, Scope.Singleton);
   container.register(EventEngine.symbol, EventEngine, Scope.Singleton);
 
   const eventEngine = container.resolve<EventEngine<NodeProperties>>(EventEngine.symbol);

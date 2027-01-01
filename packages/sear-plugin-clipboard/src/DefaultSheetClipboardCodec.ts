@@ -1,5 +1,5 @@
 import { type SheetRangeBounds } from '@searsuite/sear-assembly-commands';
-import { CellClipboardCodecRegistry } from '@searsuite/sear-domain-cell-types';
+import { CellClipboardCodecRegistry, CellType, normalizeCellFormat } from '@searsuite/sear-domain-cell-types';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import {
   SHEET_CLIPBOARD_PAYLOAD_VERSION,
@@ -54,7 +54,7 @@ export class DefaultSheetClipboardCodec implements SheetClipboardCodec {
       const plainTextCells: string[] = [];
       const formatCells: Array<ReturnType<SheetClipboardDataSource['readCellFormat']>> = [];
       for (let column = range.start[1]; column <= range.end[1]; column++) {
-        const cell = source.readCopyCell?.(row, column) ?? source.readCell(row, column);
+        const cell = source.readCopyCell ? source.readCopyCell(row, column, compacted ? undefined : range) : source.readCell(row, column);
         const valueCell = source.readCopyValueCell ? source.readCopyValueCell(row, column) : cell;
         cells.push(cell ? this.#cellCodecs.encode(cell) : null);
         valueCells.push(valueCell ? this.#cellCodecs.encode(valueCell) : null);
@@ -161,7 +161,8 @@ export class DefaultSheetClipboardCodec implements SheetClipboardCodec {
             },
           ]
         : undefined;
-      const columnDelta = structured.isCut ? 0 : context.target[1] - source[1];
+      const move = structured.isCut ? context.movedRange : undefined;
+      const columnDelta = move ? context.target[1] - move.start[1] : structured.isCut ? 0 : context.target[1] - source[1];
       const rows =
         context.valuesOnly &&
         Array.isArray(structured.valueRows) &&
@@ -174,7 +175,8 @@ export class DefaultSheetClipboardCodec implements SheetClipboardCodec {
           row.map((cell: SheetClipboardRow[number]) =>
             cell
               ? this.#cellCodecs.decode(cell, {
-                  rowDelta: structured.isCut
+                  ...(move ? { movedRange: move } : {}),
+                  rowDelta: move ? context.target[0] - move.start[0] : structured.isCut
                     ? 0
                     : context.target[0] + rowIndex - (sourceRows?.[rowIndex] ?? source[0] + rowIndex),
                   columnDelta,
@@ -189,8 +191,12 @@ export class DefaultSheetClipboardCodec implements SheetClipboardCodec {
         ...(structured.merges ? { merges: structured.merges } : {}),
       };
     }
-    const rows = decodeSheetClipboardText(payload.plainText).map((row) =>
-      row.map((text) => this.decodePlainTextCell(text)),
+    const rows = decodeSheetClipboardText(payload.plainText).map((row, r) =>
+      row.map((text, c) => {
+        const format = context.readCellFormat?.(context.target[0] + r, context.target[1] + c);
+        if (text && format && normalizeCellFormat(format).kind === 'text') return { type: CellType.String, value: text };
+        return this.decodePlainTextCell(text);
+      }),
     );
     return { rows };
   }

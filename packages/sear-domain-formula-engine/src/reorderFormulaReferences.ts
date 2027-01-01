@@ -2,6 +2,7 @@ import { type FormulaAST } from './FormulaAST';
 import { FormulaNodeKind } from './FormulaNodeKind';
 import { type StructureMoveChange } from './StructureMoveChange';
 import { StructureChangeAxis } from './StructureChangeAxis';
+import { shiftStructureInterval } from './shiftStructureInterval';
 import { shiftStructureCoordinate } from './shiftStructureCoordinate';
 import { mapFormulaReferenceNodes } from './mapFormulaReferenceNodes';
 import { type FormulaStructureMoveOptions } from './FormulaStructureMoveOptions';
@@ -14,6 +15,9 @@ export function reorderFormulaReferences(
 ): FormulaAST {
   const shift = (coordinate: number, axis: StructureChangeAxis) =>
     shiftStructureCoordinate({ coordinate, axis, changes }).value;
+  // Move changes cannot delete an interval.
+  const interval = (start: number, end: number, axis: StructureChangeAxis) =>
+    shiftStructureInterval(start, end, false, false, axis, changes)!;
   const point = ([row, column]: readonly [number, number]): [number, number] => [
     shift(row, StructureChangeAxis.Row),
     shift(column, StructureChangeAxis.Col),
@@ -38,28 +42,20 @@ export function reorderFormulaReferences(
       }
       case FormulaNodeKind.Range:
       case FormulaNodeKind.WorkbookRange: {
-        const a = point(node.start);
-        const b = point(node.end);
-        if (a.every((value, i) => value === node.start[i]) && b.every((value, i) => value === node.end[i])) return node;
-        return {
-          ...node,
-          start: [Math.min(a[0], b[0]), Math.min(a[1], b[1])],
-          end: [Math.max(a[0], b[0]), Math.max(a[1], b[1])],
-        };
+        const rows = node.kind === FormulaNodeKind.WorkbookRange && node.wholeColumns
+          ? [node.start[0], node.end[0]] : interval(node.start[0], node.end[0], StructureChangeAxis.Row);
+        const cols = interval(node.start[1], node.end[1], StructureChangeAxis.Col);
+        if (rows[0] === node.start[0] && cols[0] === node.start[1] &&
+            rows[1] === node.end[0] && cols[1] === node.end[1]) return node;
+        return { ...node, start: [rows[0], cols[0]], end: [rows[1], cols[1]] };
       }
       case FormulaNodeKind.RowRange: {
-        const a = shift(node.startRow, StructureChangeAxis.Row);
-        const b = shift(node.endRow, StructureChangeAxis.Row);
-        return a === node.startRow && b === node.endRow
-          ? node
-          : { ...node, startRow: Math.min(a, b), endRow: Math.max(a, b) };
+        const [startRow, endRow] = interval(node.startRow, node.endRow, StructureChangeAxis.Row);
+        return startRow === node.startRow && endRow === node.endRow ? node : { ...node, startRow, endRow };
       }
       case FormulaNodeKind.ColumnRange: {
-        const a = shift(node.startCol, StructureChangeAxis.Col);
-        const b = shift(node.endCol, StructureChangeAxis.Col);
-        return a === node.startCol && b === node.endCol
-          ? node
-          : { ...node, startCol: Math.min(a, b), endCol: Math.max(a, b) };
+        const [startCol, endCol] = interval(node.startCol, node.endCol, StructureChangeAxis.Col);
+        return startCol === node.startCol && endCol === node.endCol ? node : { ...node, startCol, endCol };
       }
     }
   });

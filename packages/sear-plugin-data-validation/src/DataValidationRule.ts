@@ -131,6 +131,10 @@ export function assertDataValidationRule(rule: DataValidationRule, row: number, 
         !validLength(condition.secondValue))) {
       throw new SearError('Text length comparison needs a non-negative integer.');
     }
+    if ((condition.operator === DataValidationOperator.Between || condition.operator === DataValidationOperator.NotBetween) &&
+      Number(condition.value) > Number(condition.secondValue)) {
+      throw new SearError('Validation range lower bound exceeds upper bound.');
+    }
   }
   if (condition.integerOnly !== undefined && typeof condition.integerOnly !== 'boolean') throw new SearError('Invalid integer-only option.');
   if (condition.showDropdownArrow !== undefined && typeof condition.showDropdownArrow !== 'boolean')

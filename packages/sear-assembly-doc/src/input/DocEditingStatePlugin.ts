@@ -1,4 +1,4 @@
-import { type DocNavigationIntent } from '@searsuite/sear-domain-commands';
+import { DocNavigationGranularity, type DocNavigationIntent } from '@searsuite/sear-domain-commands';
 import { Plugin, PluginKey, type PluginDocumentStateContribution } from '@searsuite/sear-assembly-plugin';
 import { LayoutSnapshot, lockLayoutSnapshot } from '@searsuite/sear-domain-doc';
 import { createTransaction, Transaction } from '@searsuite/sear-domain-transaction';
@@ -36,8 +36,10 @@ import {
   getPrimaryDocTextRange,
   getPrimaryDocSelection,
   isDocTextSelection,
+  isDocBlockSelection,
+  findSelectionTextPoint,
+  compareCursor,
   DocSelectionUpdateMode,
-  DocSelectionType, DocTableSelectionMode, type DocTableSelection,
   docTextPoint,
   resolveDocSelectionGesture,
   resolveSelectionCaret,
@@ -95,6 +97,7 @@ export interface DocEditingState {
 
 export type DocEditIntent =
   | { readonly kind: 'insert'; readonly text: string }
+  | { readonly kind: 'navigate'; readonly target: DocTextRange }
   | { readonly kind: 'split' }
   | { readonly kind: 'delete'; readonly direction: DocDeleteIntent['direction'] };
 
@@ -230,7 +233,10 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     const explicitSelection = transaction.getMeta<DocSelectionState>(DocEditingTransactionMeta.ReplaceSelection);
     const mapped = explicitSelection ?? mapDocSelectionSteps(this.#selections, state.docSelection, steps, nextState.pendingDoc, state.pendingDoc, this.#nodes);
     nextState.docSelection = this.#selections.normalize(mapped, { document: nextState.pendingDoc, nodes: this.#nodes });
-    if (!nextState.docSelection.selections.length && state.docSelection.selections.length && !explicitSelection && nextState.pendingDoc.length) {
+    // Restore a caret only when a content mutation invalidated all selection targets.
+    // Explicitly clearing focus must not manufacture a caret in the first paragraph.
+    if (transaction.operations.length && !nextState.docSelection.selections.length &&
+        state.docSelection.selections.length && !explicitSelection && nextState.pendingDoc.length) {
       nextState.docSelection = this.#initialSelection(nextState.pendingDoc);
     }
     if (equalDocSelectionState(nextState.docSelection, state.docSelection)) nextState.docSelection = state.docSelection;
@@ -468,7 +474,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
     if (!type) throw new SearError('No inline break registered.');
     const start = normalizeSelection(this.readTextRange()).start;
     const source = this.readInsertionTextNode() ?? resolveNode(this.session.pendingDoc, start.path);
-    return this.createTransaction(insertDocFragmentCommand({
+    const insertBreak = insertDocFragmentCommand({
       blocks: [{
         type: this.#nodes.requireDefaultBlockType(),
         content: [
@@ -476,7 +482,8 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
           { type: this.#nodes.requireDefaultTextType(), text: '', attrs: source?.attrs ?? {} },
         ],
       }],
-    }));
+    });
+    return this.createTransaction(editDocSelection(insertBreak, deleteBackwardCommand(), '\n'));
   }
 
   /** Splits the current block with its registered editing policy. */
@@ -491,7 +498,7 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
 
   /** Deletes every selected semantic target in one transaction. */
   public createDeleteContentTransaction(intent: DocDeleteIntent): Transaction {
-    return this.#edit({ kind: 'delete', direction: intent.direction }, editDocSelection(deleteContentCommand(intent), deleteBackwardCommand()));
+    return this.#edit({ kind: 'delete', direction: intent.direction }, editDocSelection(deleteContentCommand(intent), deleteBackwardCommand(), undefined, intent));
   }
 
   /** Builds a transaction that selects all content in the current document session. */
@@ -549,10 +556,30 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
         return transaction.setSelection(next).setMeta('preferredX', preferredX).setMeta('selectionOnly', true);
       });
     }
+    // A continuous range crossing an embedded block collapses once, at its outer editable edge.
+    if (!shiftKey && (direction === 'left' || direction === 'right') && primary &&
+        selection.selections.some(isDocBlockSelection) &&
+        selection.selections.every(item => item.groupId === primary.groupId && (isDocBlockSelection(item) || isDocTextSelection(item)))) {
+      const ranges = selection.selections.filter(isDocTextSelection).map(normalizeSelection)
+        .sort((a, b) => compareCursor(a.start, b.start));
+      const caret = direction === 'left' ? ranges[0]?.start : ranges.at(-1)?.end;
+      if (caret) return this.createTransaction(tr =>
+        tr.setTextSelection({ anchor: caret, head: caret }).setMeta('selectionOnly', true));
+    }
+    if (!shiftKey && direction === 'right' && primary && isDocBlockSelection(primary) && !primary.parentPath.length) {
+      const index = Math.min(primary.to, context.document.length - 1);
+      const block = context.document[index];
+      const point = block && findSelectionTextPoint(block, [index], index === primary.to ? 'start' : 'end', context);
+      if (point) {
+        const caret = { path: [...point.path], offset: point.offset };
+        return this.createTransaction((tr) => tr.setTextSelection({ anchor: caret, head: caret }).setMeta('selectionOnly', true));
+      }
+    }
     if (primary && !isDocTextSelection(primary)) {
       const moved = this.#selections.navigate(primary, {
         row: direction === 'up' ? -1 : direction === 'down' ? 1 : 0,
         column: direction === 'left' ? -1 : direction === 'right' ? 1 : 0,
+        ...(options.granularity === DocNavigationGranularity.Line ? { lineEdge: true } : {}),
       }, shiftKey, context);
       if (moved) {
         const bounds = this.#selections.bounds(moved);
@@ -575,7 +602,18 @@ export class DocEditingStatePlugin extends Plugin<DocEditingState> {
           .setMeta('preferredX', movement.getMeta('preferredX')).setMeta('selectionOnly', true);
       });
     }
-    return this.createTransaction(moveCursorCommand(direction, false, options));
+    return this.createTransaction((transaction, state) => {
+      const movement = moveCursorCommand(direction, false, options)(transaction, state);
+      const next = movement.steps.at(-1)?.selection;
+      const target = next && getPrimaryDocTextRange(next);
+      if (target && target.head.path[0] !== state.textRange.head.path[0]) {
+        for (const rule of this.#rules) {
+          const plan = rule({ kind: 'navigate', target }, state);
+          if (plan) return plan(movement, state);
+        }
+      }
+      return movement;
+    });
   }
 
   #replaceSessionState(state: DocEditingState): void {

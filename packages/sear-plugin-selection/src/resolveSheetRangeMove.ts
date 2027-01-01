@@ -15,6 +15,7 @@ export function resolveSheetRangeMove(input: MoveSheetRangeInput): SheetRangeMov
   };
   return {
     source,
+    ...(input.deleteShift ? { deleteShift: input.deleteShift } : {}),
     destination: {
       start: [...input.target],
       end: [input.target[0] + source.end[0] - source.start[0], input.target[1] + source.end[1] - source.start[1]],

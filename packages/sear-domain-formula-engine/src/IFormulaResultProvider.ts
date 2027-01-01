@@ -16,6 +16,9 @@ export interface IFormulaResultProvider {
    */
   getFormulaResult(row: number, col: number): FormulaValue | undefined;
 
+  /** Formula anchor of a projected cell, if applicable. */
+  getSpillAnchor?(row: number, column: number): readonly [number, number] | undefined;
+
   /** Derived format for a numeric formula result; explicit cell formatting takes precedence. */
   getFormulaResultFormat?(row: number, col: number): CellFormat | undefined;
 

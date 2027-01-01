@@ -331,7 +331,7 @@ export class SheetFormulaPlugin
 
   /** Contributes formula identity updates to the same atomic cell-move plan. */
   public registerRangeMoves(registry: SheetRangeMoveRegistry): void {
-    if (this.#dataEngine) registerFormulaRangeMoves(registry, this.#parser, this.#dataEngine);
+    if (this.#dataEngine) registerFormulaRangeMoves(registry, this.#parser, this.#dataEngine, this.#resultStore);
   }
 
   public registerRangeReorders(registry: SheetRangeReorderRegistry): void {
@@ -340,7 +340,7 @@ export class SheetFormulaPlugin
 
   /** Plans persisted reference rewrites for complete row and column reordering. */
   public registerStructureMoves(registry: SheetStructureMoveRegistry): void {
-    if (this.#dataEngine) registerFormulaStructureMoves(registry, this.#parser, this.#dataEngine);
+    if (this.#dataEngine) registerFormulaStructureMoves(registry, this.#parser, this.#dataEngine, this.#sourceProviders);
   }
 
   /** Registers formula calculation trace as an editor-local host observation. */
@@ -590,6 +590,10 @@ export class SheetFormulaPlugin
     if (typeof this.getFormulaResult(row, col) !== 'number') return void 0;
     const ast = this.#astCache.get(cellKey(row, col));
     return ast?.kind === FormulaNodeKind.Call ? this.#functions?.get(ast.name)?.defaultCellFormat : void 0;
+  }
+
+  public getSpillAnchor(row: number, column: number) {
+    return this.#resultStore.getSpillAnchor(row, column);
   }
 
   /** Exposes derived spill coordinates to sparse range consumers. */

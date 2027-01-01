@@ -5,6 +5,8 @@ import { type SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
 import { type CellHighlightMatch } from '../../CellHighlightMatch';
 import {
   SheetRangeMoveRegistry,
+  subtractSheetMoveRange,
+  type SheetMoveRange,
   Plugin,
   PluginKey,
   createSheetRangeRuleMoveContribution,
@@ -186,19 +188,21 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
   }
 
   #countOccurrences(row: number, column: number, rule: CellHighlightRule, value: unknown): number {
-    const text = cellHighlightText(value);
+    const text = this.#dependencies.platform.toLowerCase(cellHighlightText(value));
     if (text === '') return 0;
-    let cache = this.#occurrenceCounts.get(rule.id);
+    const key = rule.comparisonGroup ?? rule.id;
+    let cache = this.#occurrenceCounts.get(key);
     if (!cache) {
       const counts = countCellHighlightOccurrences(
         row,
         column,
         rule.endRow,
         rule.endColumn,
-        this.#dependencies.forEachValueInRange,
+        rule.comparisonGroup ? this.#groupReader(rule.comparisonGroup) : this.#dependencies.forEachValueInRange,
+        this.#dependencies.platform,
       );
       cache = { counts, wildcardPatterns: [...counts.keys()].filter(hasCellHighlightWildcard), resolved: new Map() };
-      this.#occurrenceCounts.set(rule.id, cache);
+      this.#occurrenceCounts.set(key, cache);
     }
     if (!cache.wildcardPatterns.length) return cache.counts.get(text) ?? 0;
     const cached = cache.resolved.get(text);
@@ -216,6 +220,21 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
     }
     cache.resolved.set(text, occurrences);
     return occurrences;
+  }
+
+  #groupReader(group: string): CellHighlightValueRangeReader {
+    // Edits may leave two areas overlapping. Visit their union once, without scanning the gaps.
+    const areas: SheetMoveRange[] = [];
+    for (const { row, column, rule } of this.getState().cellHighlights.getRules()) {
+      if (rule.comparisonGroup !== group) continue;
+      let parts: SheetMoveRange[] = [{ start: [row, column], end: [rule.endRow, rule.endColumn] }];
+      for (const area of areas) parts = parts.flatMap((part) => subtractSheetMoveRange(part, area));
+      areas.push(...parts);
+    }
+    return (_top, _left, _bottom, _right, visit) => {
+      for (const { start, end } of areas)
+        this.#dependencies.forEachValueInRange(start[0], start[1], end[0], end[1], visit);
+    };
   }
 
   #rangeThreshold(row: number, column: number, rule: CellHighlightRule): number | null {
@@ -245,7 +264,7 @@ export class SheetCellHighlightPlugin extends Plugin<SheetCellHighlightPluginSta
     const matrix = this.getState().cellHighlights;
     for (const { row, column } of cells) {
       for (const { rule } of matrix.findRules(row, column)) {
-        this.#occurrenceCounts.delete(rule.id);
+        this.#occurrenceCounts.delete(rule.comparisonGroup ?? rule.id);
         this.#rangeThresholds.delete(rule.id);
       }
     }

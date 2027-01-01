@@ -6,7 +6,9 @@ import {
   ReadDocPasteFormatQuery,
 } from '@searsuite/sear-assembly-doc';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { type DocCommandBus } from '@searsuite/sear-assembly-commands';
+import { UserInteractionService } from '@searsuite/sear-foundation-user-interaction';
+import { Platform } from '@searsuite/sear-foundation-platform';
+import { DocCommandEffectRegistry, type DocCommandBus } from '@searsuite/sear-assembly-commands';
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { equalDocSelectionState } from '@searsuite/sear-domain-doc';
 import { Injectable } from '@searsuite/sear-foundation-di';
@@ -61,7 +63,17 @@ export class DocClipboardView extends DocView {
     this.#runtime = runtime;
     const input = container.resolve<DocInputBindingRegistry>(DocInputBindingRegistry.symbol);
     const selection = createDocSelectionClipboard(runtime, () => input.getEmbeddedInputOwner());
-    this.#dispose = runtime.input.clipboard.register({ key: this.key.key, priority: 10, handlers: selection });
+    const effects = container.resolve<DocCommandEffectRegistry>(DocCommandEffectRegistry.symbol);
+    const disposeConflict = effects.register('paste-merge-conflict', () => {
+      const platform = container.resolve<Platform>(Platform.symbol);
+      const message = 'The pasted cells do not match the merged cells at the destination. Choose another range or unmerge the cells first.';
+      if (!container.hasBinding(UserInteractionService.symbol)) return platform.warn(message);
+      void container.resolve<UserInteractionService>(UserInteractionService.symbol).confirm({
+        title: 'Cannot paste cells', message, confirmLabel: 'OK', cancelLabel: 'Close',
+      }).catch(error => platform.warn('Clipboard feedback failed.', error));
+    });
+    const disposeClipboard = runtime.input.clipboard.register({ key: this.key.key, priority: 10, handlers: selection });
+    this.#dispose = () => { disposeClipboard(); disposeConflict(); };
   }
   public registerCommands(commands: DocCommandBus): void {
     const runtime = this.#runtime;

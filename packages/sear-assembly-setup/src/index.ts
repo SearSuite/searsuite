@@ -286,6 +286,7 @@ export * from './doc/runtimePlugin/zoom/DocZoomCommands';
 export { DocZoomView } from './doc/runtimePlugin/zoom/DocZoomView';
 
 export { DocSheetTableView } from './doc/runtimePlugin/table/DocSheetTableView';
+export { createDocTableBackgroundReader } from './doc/runtimePlugin/table/layoutDocTable';
 export { DocTableBlockRenderer } from './doc/runtimePlugin/table/DocTableBlockRenderer';
 export {
   createDocEmbeddedSearCoreEditor,

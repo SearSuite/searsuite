@@ -6,6 +6,7 @@ import type { Platform } from '@searsuite/sear-foundation-platform';
 import type { SheetInteractionReducerRegistry } from '@searsuite/sear-assembly-plugin';
 import type { SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import type {
+  SheetDisplayedValueChanges,
   CellCommitStrategyRegistry,
   ICellFormatLocaleProvider,
   SheetCellInputValidationRegistry,
@@ -31,6 +32,8 @@ export interface SheetCellEditorOptions {
   readonly commitStrategies: CellCommitStrategyRegistry;
   readonly interactionReducers: SheetInteractionReducerRegistry;
   readonly queries: SheetQueryRegistry;
+  /** Notifications for workbook reference changes without a local data transaction. */
+  readonly displayedValueChanges?: Pick<SheetDisplayedValueChanges, 'subscribe'>;
   readonly formulaSourceProvider?: IFormulaSourceProvider;
   readonly formulaParser?: IFormulaParser;
   readonly cellFormatLocaleProvider: ICellFormatLocaleProvider;

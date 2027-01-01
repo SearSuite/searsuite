@@ -48,6 +48,22 @@ describe('', () => {
     expect(matrix.toArray()).toEqual([['a0', 'a3', 'a4'], [null, null, 'last']]);
   });
 
+  it('clones locked nested arrays while preserving trailing holes and writable length', () => {
+    const matrix = new CSRMatrix<{ runs: string[][] }>(undefined, [1, 1]);
+    const runs = [['Hi']];
+    runs.length = 3;
+    Object.freeze(runs[0]);
+    Object.freeze(runs);
+    matrix.addItem(0, 0, { runs });
+    const copy = matrix.clone().getItem(0, 0)!.runs;
+    expect(copy.length).toBe(3);
+    expect(1 in copy).toBe(false);
+    copy[0]!.push('!');
+    copy.push([]);
+    expect(runs[0]).toEqual(['Hi']);
+    expect(runs.length).toBe(3);
+  });
+
   it('BUGS-35 detaches mutable values in public and default staging clones', () => {
     const matrix = new CSRMatrix<{ nested: { value: number } }>(undefined, [1, 1]);
     matrix.addItem(0, 0, { nested: { value: 1 } });

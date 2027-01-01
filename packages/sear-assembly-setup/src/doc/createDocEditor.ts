@@ -1,3 +1,4 @@
+import { EmbeddedEditorAncestrySymbol } from '@searsuite/sear-render-context';
 import { ReadDocHistoryStatusQuery, UndoDocCommand, RedoDocCommand } from '@searsuite/sear-assembly-doc';
 import { bindHistoryActions } from '../PresentationInfrastructure';
 import { assembleViews } from '../ViewAssembly';
@@ -103,6 +104,7 @@ function assembleDocView(
     },
     createDocDefaultConfigOverrides(options),
   );
+  if (options.ancestry) container.registerBorrowedInstance(EmbeddedEditorAncestrySymbol, options.ancestry);
   registerDocBaseServices(container, options.adapters, viewport);
   const implementations = [
     ...(options.defaultViews === false

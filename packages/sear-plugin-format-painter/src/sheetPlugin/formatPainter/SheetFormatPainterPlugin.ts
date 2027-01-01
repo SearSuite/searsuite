@@ -1,3 +1,5 @@
+import { ReadFormatPainterState } from '../../FormatPainterProtocol';
+import type { SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type SheetFormatPainterOptions } from '../../SheetFormatPainterOptions';
 import { createSheetTransaction, LocalActionCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { Pipeline, runOutsideCommandExecution } from '@searsuite/sear-assembly-plugin';
@@ -94,6 +96,10 @@ export class SheetFormatPainterPlugin extends Plugin<null> {
       }
       return { id: ApplyFormatPainterCommand.id, execute: () => ({ pipeline }) };
     });
+  }
+
+  public registerQueries(queries: SheetQueryRegistry): void {
+    queries.register(ReadFormatPainterState, () => this.#session.visibleState(this.#options.formats));
   }
 
   public registerObservations(observations: ObservationRegistry): void {

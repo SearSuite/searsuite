@@ -18,9 +18,9 @@ SearSuite provides TypeScript modules for building spreadsheet experiences that 
 - [Sheet](#single-sheet): use the same browser setup for one spreadsheet.
 - [Headless](#headless): calculate and serialize Sheet data on Node.js, without a browser.
 
-The browser examples require matching Core and Browser builds that export `WebPlatform`, `WebToolbar` and `WebBottomBar`. The npm 0.0.9 release lacks these exports. Use the source builds for browser development until the next release.
+These examples use the package versions pinned in the standalone project. The 0.0.9 browser packages export `BrowserPlatform`, `SearWebToolbar` and `SearWebBottomBar`.
 
-After the matching packages are published, copy the [standalone npm examples](https://github.com/SearSuite/searsuite-browser/tree/main/examples/npm) into your application directory and run `npm install`, then `npm run dev`. Open `/` or `/sheet.html` on the printed URL. Run `npm run headless` for Node and `npm test` for its calculation and JSON checks. The project installs registry packages and does not link source workspaces.
+Copy the [standalone npm examples](https://github.com/SearSuite/searsuite-browser/tree/main/examples/npm) into your application directory and run `npm install`, then `npm run dev`. Open `/` or `/sheet.html` on the printed URL. Run `npm run headless` for Node and `npm test` for its calculation and JSON checks. The project installs registry packages and does not link source workspaces.
 
 <a id="install"></a>
 
@@ -33,17 +33,18 @@ npm create vite@6 my-searsuite-app -- --template vanilla-ts
 cd my-searsuite-app
 npm install
 npm install \
-  @searsuite/sear-assembly-setup \
-  @searsuite/sear-assembly-workbook \
-  @searsuite/sear-assembly-workbook-kernel \
-  @searsuite/sear-assembly-sheet-state \
-  @searsuite/sear-assembly-sheet-kernel \
-  @searsuite/sear-domain-workbook \
-  @searsuite/sear-browser-adapters \
-  @searsuite/sear-plugin-web-toolbar \
-  @searsuite/sear-plugin-web-sheet-tabbar \
-  @searsuite/sear-assembly-sheet-doc \
-  @searsuite/sear-render-scroll
+  @searsuite/sear-assembly-setup@0.0.9 \
+  @searsuite/sear-assembly-workbook@0.0.9 \
+  @searsuite/sear-assembly-workbook-kernel@0.0.9 \
+  @searsuite/sear-assembly-sheet-state@0.0.9 \
+  @searsuite/sear-assembly-sheet-kernel@0.0.9 \
+  @searsuite/sear-domain-workbook@0.0.6 \
+  @searsuite/sear-foundation-di@0.0.3 \
+  @searsuite/sear-browser-adapters@0.0.9 \
+  @searsuite/sear-plugin-web-toolbar@0.0.9 \
+  @searsuite/sear-plugin-web-sheet-tabbar@0.0.9 \
+  @searsuite/sear-assembly-sheet-doc@0.0.9 \
+  @searsuite/sear-render-scroll@0.0.9
 ```
 
 For an existing application, run only the package install command in its project directory. Use matching versions of the Core and Browser packages.
@@ -86,32 +87,84 @@ Replace `index.html` with this page. The workbook has separate containers for th
 Create `src/browser-host.ts`. This application helper supplies Web rendering, scrolling, keyboard and pointer input, clipboard, and toolbar adapters to each mounted Sheet editor. The helper is defined in your application; it is not an export of an npm package.
 
 ```typescript
+import { SearWebBottomBar, type SheetBottomBarAdapter, type SearWebBottomBarMountOptions } from "@searsuite/sear-plugin-web-sheet-tabbar";
+import { Injectable } from "@searsuite/sear-foundation-di";
 import type { SheetEditorAdapters } from "@searsuite/sear-assembly-setup";
 import {
   WebCanvasRenderContext,
-  WebPlatform,
+  BrowserPlatform,
   WebSocketTransport,
   createWebEditorAdapters,
   createWebSheetRenderContexts,
 } from "@searsuite/sear-browser-adapters";
 import {
   WebFormulaBar,
+  WebNameBoxNavigationSymbol,
   WebSheetAdapterDefaults,
-  WebToolbar,
+  SearWebToolbar,
 } from "@searsuite/sear-plugin-web-toolbar";
 
-/** Supplies the browser adapters selected by the application. */
-export function createBrowserAdapters(canvas: HTMLCanvasElement): SheetEditorAdapters {
+type HostPlatform = InstanceType<SheetEditorAdapters["platform"]>;
+
+/** The published runtime constructs a platform per container. Only the host owns the shared instance. */
+function borrowPlatform(host: HostPlatform): SheetEditorAdapters["platform"] {
+  class BorrowedPlatform implements HostPlatform {
+    requestAnimationFrame = host.requestAnimationFrame.bind(host);
+    cancelAnimationFrame = host.cancelAnimationFrame.bind(host);
+    setTimeout = host.setTimeout.bind(host);
+    clearTimeout = host.clearTimeout.bind(host);
+    setInterval = host.setInterval.bind(host);
+    clearInterval = host.clearInterval.bind(host);
+    now = host.now.bind(host);
+    currentDateTime = host.currentDateTime.bind(host);
+    queueMicrotask = host.queueMicrotask.bind(host);
+    warn = host.warn.bind(host);
+    createId = host.createId.bind(host);
+    toLowerCase = host.toLowerCase.bind(host);
+    addEventListener = host.addEventListener.bind(host);
+    observeResize = host.observeResize.bind(host);
+    readViewOffset = host.readViewOffset.bind(host);
+  }
+  Injectable()(BorrowedPlatform);
+  return BorrowedPlatform;
+}
+
+/** Select the platform once, before the published editor calls its zero-argument rendering factory. */
+export function createBrowserAdapters(
+  canvas: HTMLCanvasElement,
+  platform: HostPlatform = new BrowserPlatform(),
+): SheetEditorAdapters & { readonly platformInstance: HostPlatform } {
+  const browser = createWebEditorAdapters(canvas);
   return {
     ...WebSheetAdapterDefaults,
-    ...createWebEditorAdapters(canvas),
+    ...browser,
+    platform: borrowPlatform(platform),
+    platformInstance: platform,
+    registerEnvironment(container) {
+      // The published helper overwrites existing input bindings and takes ownership of DOM targets.
+      const scroll = browser.scroller.ContainerSymbol;
+      if (!container.hasBinding(scroll)) container.registerBorrowedInstance(scroll, canvas);
+      const keyboard = browser.keyboardRouter.eventTargetSymbol;
+      const pointer = browser.pointerCapture.eventTargetSymbol;
+      if (!container.hasBinding(keyboard)) container.registerBorrowedInstance(keyboard, canvas.ownerDocument);
+      if (!container.hasBinding(pointer)) container.registerBorrowedInstance(pointer, canvas.ownerDocument);
+      // The published formula bar requires a binding even without cross-sheet name navigation.
+      if (!container.hasBinding(WebNameBoxNavigationSymbol)) {
+        container.registerInstance(WebNameBoxNavigationSymbol, undefined);
+      }
+    },
     createRenderContexts: () => createWebSheetRenderContexts(
-      () => new WebCanvasRenderContext(canvas, false, new WebPlatform())
+      () => new WebCanvasRenderContext(canvas, false, platform)
     ),
     collabTransport: WebSocketTransport,
-    toolbar: WebToolbar,
+    toolbar: SearWebToolbar,
     formulaBar: WebFormulaBar,
   };
+}
+
+/** Bind the controls provided by the published packages at the same boundary. */
+export function createWorkbookControls(platform: HostPlatform): SheetBottomBarAdapter<HTMLElement, SearWebBottomBarMountOptions> {
+  return new SearWebBottomBar(platform);
 }
 ```
 
@@ -134,10 +187,8 @@ import { createWorkbookEditor } from '@searsuite/sear-assembly-workbook';
 import { WorkbookActiveSheetEditorObservation } from '@searsuite/sear-assembly-workbook-kernel';
 import { WorkbookFormulaPlugin } from "@searsuite/sear-assembly-workbook-kernel";
 import { createWorkbookDocumentState } from "@searsuite/sear-domain-workbook";
-import { WebPlatform } from "@searsuite/sear-browser-adapters";
 import { createSheetEmbeddedSearCoreEditor } from "@searsuite/sear-assembly-sheet-doc";
-import { WebBottomBar } from "@searsuite/sear-plugin-web-sheet-tabbar";
-import { createBrowserAdapters } from "./browser-host";
+import { createBrowserAdapters, createWorkbookControls } from "./browser-host";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#canvas")!;
 const toolbarElement = document.querySelector<HTMLElement>("#toolbar")!;
@@ -153,9 +204,9 @@ const second = createEmptySheetDocumentState(1000, 26);
 second.sheetData.addItem(0, 0, { type: "string", value: "Second Sheet" });
 second.sheetData.addItem(1, 0, { type: "formula", formula: "=Sheet1!A2*3" });
 
-const bottomBar = new WebBottomBar(new WebPlatform());
+const adapters = createBrowserAdapters(canvas);
+const bottomBar = createWorkbookControls(adapters.platformInstance);
 const workbook = createWorkbookEditor({
-  presentationPlugins: [bottomBar.createShortcutPlugin()],
   plugins: [WorkbookFormulaPlugin],
   documentState: createWorkbookDocumentState({
     id: "my-workbook",
@@ -166,7 +217,7 @@ const workbook = createWorkbookEditor({
     sheetStates: { "sheet-1": first, "sheet-2": second },
   }),
   viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
-  adapters: createBrowserAdapters(canvas),
+  adapters,
   sheetEditorFactory: ({ configuration }) =>
     createSheetEditor({
       ...configuration,

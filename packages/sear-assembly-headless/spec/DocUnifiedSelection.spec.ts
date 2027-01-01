@@ -2,6 +2,8 @@
 import {
   AddDocSelectionCommand,
   MergeDocTableCellsCommand,
+  SelectAllDocCommand,
+  FormatDocTableCellsCommand,
   CutDocSelectionCommand,
   DeleteDocBackwardCommand,
   InsertDocTextCommand,
@@ -21,12 +23,15 @@ import {
   DocNodeRegistry,
   DocSelectionPointType,
   DocSelectionType,
+  DocTableSelectionMode,
+  DocTableCellFormatAttribute,
   DocSelectionUpdateMode,
   docTextPoint,
   type DocTextSelection,
   type DocCellSelectionPoint,
   type DocCursorPos,
 } from '@searsuite/sear-domain-doc';
+import { DocBoardNode, DocBoardPlugin } from '@searsuite/sear-assembly-board';
 import { createHeadlessDocEditor } from '../src';
 
 const paragraph = (text: string) => DocNodeRegistry.create({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -271,5 +276,138 @@ describe('unified Doc selection', () => {
     } finally {
       editor.destroy();
     }
+  });
+});
+
+describe('document selection with a terminal non-text block', () => {
+  const withBoard = () => createHeadlessDocEditor({
+    plugins: [DocBoardPlugin],
+    documentState: { document: [paragraph('Title'), new DocBoardNode({
+      type: DocBoardNode.nodeType, attrs: { resourceId: 'reference', width: 200, height: 100 },
+    })] },
+  });
+  it('BUG-1489 collapses to the last editable offset before the Board', () => {
+    const editor = withBoard();
+    try {
+      editor.commands.run(SelectAllDocCommand, undefined);
+      editor.commands.run(MoveDocCursorCommand, { direction: 'right' });
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections).toMatchObject([{ head: position(0,5) }]);
+    } finally { editor.destroy(); }
+  });
+  it('BUG-1490 resumes typing outside a pasted childless resource', () => {
+    const editor = withBoard();
+    try {
+      editor.commands.run(SelectAllDocCommand, undefined);
+      const capture = editor.queries.run(ReadDocClipboardSelectionQuery, undefined)!;
+      editor.commands.run(CutDocSelectionCommand, { selection: capture.selection, signature: capture.signature });
+      editor.commands.run(PasteDocClipboardCommand, { data: capture.data });
+      editor.commands.run(InsertDocTextCommand, { text: 'X' });
+      const document = editor.queries.run(ReadDocDocumentQuery, undefined).document;
+      expect(document.find(node => node.type === DocBoardNode.nodeType)?.content).toEqual([]);
+      expect(document.some(node => node.type === 'paragraph' && node.content.map(child => Reflect.get(child, 'text')).join('').endsWith('X'))).toBe(true);
+    } finally { editor.destroy(); }
+  });
+  it('BUG-1494 deletes both the intervening table and the final table and restores them', () => {
+    const document = [paragraph('a'), table(), paragraph('b'), table()];
+    const editor = createHeadlessDocEditor({ documentState: { document } });
+    try {
+      editor.commands.run(SelectAllDocCommand, undefined);
+      editor.commands.run(DeleteDocBackwardCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toHaveLength(1);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(editor.queries.run(ReadDocDocumentQuery, undefined).document).toEqual(document);
+    } finally { editor.destroy(); }
+  });
+  it('BUG-1495 collapses to the first text offset before the terminal table', () => {
+    const editor = createHeadlessDocEditor({ documentState: { document: [paragraph('a'), table()] } });
+    try {
+      editor.commands.run(SelectAllDocCommand, undefined);
+      editor.commands.run(MoveDocCursorCommand, { direction: 'left' });
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections).toMatchObject([{ head: position(0,0) }]);
+    } finally { editor.destroy(); }
+  });
+});
+
+describe('native table selection boundaries', () => {
+  const fixture = () => {
+    const editor = createHeadlessDocEditor({ documentState: { document: [paragraph('before'), table(), table()] } });
+    const select = (anchor: DocCellSelectionPoint, head = anchor, mode = DocSelectionUpdateMode.Replace) =>
+      editor.commands.run(UpdateDocSelectionGestureCommand, { anchor, head, mode });
+    const copy = () => editor.queries.run(ReadDocClipboardSelectionQuery, undefined)!.data;
+    const read = () => editor.queries.run(ReadDocDocumentQuery, undefined).document;
+    return { editor, select, copy, read };
+  };
+  const row = (r: number) => ({ ...cell(r, 0), mode: DocTableSelectionMode.Rows });
+  it('BUG-1485 transfers sparse fills when compacting two disjoint slices', () => {
+    const { editor, select, copy, read } = fixture();
+    try {
+      select(cell(0,0));
+      editor.commands.run(FormatDocTableCellsCommand, { attribute: DocTableCellFormatAttribute.Fill, fill: '#ff0000' });
+      select(cell(0,2), cell(0,2), DocSelectionUpdateMode.Add);
+      const data = copy();
+      select(cell(1,0));
+      const before = read();
+      editor.commands.run(PasteDocClipboardCommand, { data });
+      expect(read()[1].attrs[DocTableCellFormatAttribute.Fill]).toMatchObject({ data: ['#ff0000','#ff0000'], indptr: [0,0] });
+      expect(read()[1].content[1].content[1].content).toEqual(before[1].content[0].content[2].content);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(read()).toEqual(before);
+    } finally { editor.destroy(); }
+  });
+  it('BUG-1487 rejects a split transfer into a merged cell without consuming undo', () => {
+    const { editor, select, copy, read } = fixture();
+    try {
+      const original = read();
+      select(cell(0,0), cell(0,1));
+      editor.commands.run(MergeDocTableCellsCommand, undefined);
+      select(cell(1,0));
+      select(cell(1,2), cell(1,2), DocSelectionUpdateMode.Add);
+      const data = copy();
+      select(cell(0,0));
+      const before = read();
+      editor.commands.run(PasteDocClipboardCommand, { data });
+      expect(read()).toEqual(before);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(read()).toEqual(original);
+    } finally { editor.destroy(); }
+  });
+  it('BUG-1465 a row target places a taller rectangle once without horizontal tiling', () => {
+    const { editor, select, copy, read } = fixture();
+    try {
+      select(cell(1,0), cell(2,1));
+      const data = copy();
+      select(row(0));
+      const before = read();
+      editor.commands.run(PasteDocClipboardCommand, { data });
+      const rows = read()[1].content;
+      expect(rows[0].content[2]).toEqual(before[1].content[0].content[2]);
+      expect(rows[1].content[0].content).toEqual(before[1].content[2].content[0].content);
+      editor.commands.run(UndoDocCommand, undefined);
+      expect(read()).toEqual(before);
+    } finally { editor.destroy(); }
+  });
+  it.each(['BUG-1471','BUG-1474'])('%s maps copied table slices to their own targets', id => {
+    const { editor, select, copy, read } = fixture();
+    try {
+      if (id === 'BUG-1471') {
+        select(row(2));
+        select(row(0), row(0), DocSelectionUpdateMode.Add);
+      } else select(cell(2,2), { ...cell(0,0), tablePath: [2] });
+      expect(editor.queries.run(ReadDocSelectionQuery, undefined).selections).toHaveLength(2);
+      const before = read();
+      editor.commands.run(PasteDocClipboardCommand, { data: copy() });
+      expect(read()).toEqual(before);
+    } finally { editor.destroy(); }
+  });
+  it('BUG-1478 a column header is not contained in a selected first row', () => {
+    const { editor, select, read } = fixture();
+    try {
+      select(row(0));
+      const col = { ...cell(0,1), mode: DocTableSelectionMode.Columns };
+      select(col, col, DocSelectionUpdateMode.Toggle);
+      editor.commands.run(DeleteDocBackwardCommand, undefined);
+      const cleared = read()[1].content.map(r => r.content.map(c => Reflect.get(c.content[0].content[0], 'text')));
+      expect(cleared).toEqual([['','',''],['A2','','C2'],['A3','','C3']]);
+    } finally { editor.destroy(); }
   });
 });

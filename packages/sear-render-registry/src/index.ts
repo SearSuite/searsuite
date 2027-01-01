@@ -30,6 +30,7 @@ export { RichTextCell } from './cell/RichTextCell';
 
 export { EditorCell } from './cell/EditorCell';
 export { EmbeddedEditorRenderNode } from './cell/EmbeddedEditorRenderNode';
+export { ErrorCell } from './cell/ErrorCell';
 export { FormulaCell } from './cell/FormulaCell';
 
 export {

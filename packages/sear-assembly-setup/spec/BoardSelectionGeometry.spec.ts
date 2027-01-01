@@ -42,3 +42,9 @@ describe('Board selection geometry', () => {
     expect(clamped.get('b')).toMatchObject({ width: 24, height: 48 });
   });
 });
+
+it('BUG-1486 chooses the closest handle in overlapping corner hit areas', () => {
+  const narrow = { x: 48, y: 60, width: 24, height: 200 };
+  expect(hitBoardResizeCorner(narrow, { x:71, y:260 }, 25)).toBe(BoardResizeCorner.BottomRight);
+  expect(hitBoardResizeCorner(narrow, { x:49, y:260 }, 25)).toBe(BoardResizeCorner.BottomLeft);
+});

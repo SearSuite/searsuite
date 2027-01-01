@@ -141,3 +141,19 @@ it('preserves unformatted numeric and boolean source values only for single sele
   f.rule.condition = { ...f.rule.condition, dropdownMode: DataValidationDropdownMode.Multiple };
   expect(planDropdownValue(readDropdownCell(cell, f.options), { ...cell, label: '25' })).toBe('25');
 });
+
+it('BUG-1449 preserves the order and numeric identity of options with identical rounded displays', () => {
+  const f = fixture();
+  f.rule.condition = { kind: DataValidationKind.Dropdown, sourceRange: { start: [0, 0], end: [9, 1] } } as never;
+  const cell = { row: 0, column: 0 };
+  const snapshot = readDropdownCell(cell, {
+    ...f.options, forEachSourceValue: (_start, _end, visit) => {
+      visit('100%', 1.001);
+      visit('50%', 0.5);
+      visit('100%', 1.002);
+      visit('100%', 1.001);
+    },
+  });
+  expect(snapshot?.options).toEqual([{ label: '1.001', value: 1.001 }, { label: '50%' }, { label: '1.002', value: 1.002 }]);
+  expect(planDropdownValue(snapshot, { ...cell, label: '1.002' })).toBe(1.002);
+});

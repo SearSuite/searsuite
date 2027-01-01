@@ -26,6 +26,7 @@ export class DocZoomView extends DocView {
   public static readonly symbol = Symbol.for('DocZoomView');
   readonly #viewport: DocViewportEnvironment;
   readonly #zoom: ZoomPlugin;
+  #drag: DocViewSetupContext['runtime']['input']['drag'] | undefined;
   #releaseZoom: (() => void) | undefined;
 
   public constructor(
@@ -38,6 +39,7 @@ export class DocZoomView extends DocView {
   }
 
   public configure({ runtime }: DocViewSetupContext): void {
+    this.#drag = runtime.input.drag;
     this.#releaseZoom = this.#zoom.register({
       key: this.key.key,
       priority: 0,
@@ -57,6 +59,8 @@ export class DocZoomView extends DocView {
           const pipeline = new Pipeline(SetDocZoomCommand.id);
           if (scale === this.#viewport.getViewScale()) return { pipeline };
           pipeline.addLocalAction(SetDocZoomCommand.id, () => {
+            // Active drag previews use the previous coordinate transform, including child surfaces.
+            this.#drag?.cancel();
             this.#viewport.applyViewScale(scale);
             this.#zoom.publish(this.key.key);
           });
@@ -87,6 +91,7 @@ export class DocZoomView extends DocView {
 
   public destroyView(): void {
     this.assertRuntimeWriteAllowed();
+    this.#drag = undefined;
     this.#releaseZoom?.();
     this.#releaseZoom = undefined;
   }

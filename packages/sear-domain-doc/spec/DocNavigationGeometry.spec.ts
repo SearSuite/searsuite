@@ -67,3 +67,10 @@ describe('container pointer navigation', () => {
     expect(docPointToCursor(99, 20, snapshot([rtl, right]))).toEqual({ path: rtl.textNodePath, offset: 0 });
   });
 });
+
+it('BUG-1453 resolves a click near the top of a large glyph inside its own line box', () => {
+  const first = fragment([0,0],0,'ABC');
+  const next = { ...fragment([1,0],0,'Z'), y: 100, height: 86, fontAscent: 69 };
+  expect(docPointToCursor(2,35,{ lines:[first,next] }).path).toEqual([1,0]);
+  expect(docPointToCursor(2,20,{ lines:[first,next] }).path).toEqual([0,0]);
+});

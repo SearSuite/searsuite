@@ -8,6 +8,8 @@ export function createSheetTextClipboardHandlers(
   actions: ReturnType<typeof createSheetClipboardActions>,
   platform: Platform,
   refresh: () => void,
+  onCutError?: (error: unknown) => void,
+  onPasteError: (error: unknown) => void = error => platform.warn('Clipboard paste failed.', error),
 ): TextClipboardHandlers {
   return {
     onCopy: () => {
@@ -31,7 +33,8 @@ export function createSheetTextClipboardHandlers(
           cancel: () => { captured.cancel?.(); refresh(); },
         };
       } catch (error) {
-        platform.warn('Clipboard cut failed.', error);
+        if (onCutError) onCutError(error);
+        else platform.warn('Clipboard cut failed.', error);
         return null;
       }
     },
@@ -40,10 +43,10 @@ export function createSheetTextClipboardHandlers(
         const payload = decodeSheetClipboardFormats(formats);
         if (!payload) return;
         const completion = actions.paste(payload);
-        if (completion) void completion.then(refresh).catch((error) => platform.warn('Clipboard paste failed.', error));
+        if (completion) void completion.then(refresh).catch(onPasteError);
         else refresh();
       } catch (error) {
-        platform.warn('Clipboard paste failed.', error);
+        onPasteError(error);
       }
     },
   };

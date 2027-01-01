@@ -97,7 +97,9 @@ export class TextNode<T extends NodeProperties> extends RenderNode<T> {
     const { x, y, width, height, horizontalAlign, verticalAlign } = parent;
     const indent = getSheetTextIndentInsets(this.properties.textStyle?.indent, horizontalAlign, width);
     const contentInsetStart = (this.properties.contentInsetStart ?? 0) + indent.start;
-    const contentInsetEnd = (this.properties.contentInsetEnd ?? 0) + indent.end;
+    const contentInsetEnd = Math.max(
+      this.properties.contentInsetEnd ?? 0, width * (this.properties.contentInsetEndRatio ?? 0),
+    ) + indent.end;
     const config = this.configEngine.getDefaultConfig() as Partial<SheetConfig>;
     const cellPadding = config.cellPadding ?? 4;
     const sheetCellFont = createSheetCellFont(config, this.properties.textStyle);

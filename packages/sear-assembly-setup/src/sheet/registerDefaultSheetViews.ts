@@ -12,7 +12,8 @@ import { SheetCommandBus, SheetQueryRegistry } from '@searsuite/sear-assembly-co
 
 import { CellTypeCatalog } from '@searsuite/sear-domain-cell';
 
-import { CommitCellEditCommand, IsCellEditingQuery } from '@searsuite/sear-plugin-cell-editor';
+import { ReadFormatPainterState } from '@searsuite/sear-plugin-format-painter';
+import { CommitCellEditCommand, IsCellEditingQuery, ReadFormulaEditDraftQuery } from '@searsuite/sear-plugin-cell-editor';
 import { type SearCoreSheet } from '@searsuite/sear-assembly-core';
 
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
@@ -20,6 +21,7 @@ import { CoordinateEngine } from '@searsuite/sear-render-coord';
 
 import { SheetDataValidationPlugin } from '@searsuite/sear-plugin-data-validation';
 
+import { SheetDropdownPlugin } from '@searsuite/sear-plugin-dropdown';
 import { SheetFilterPlugin } from '@searsuite/sear-plugin-filter';
 
 import { type CellProperties } from '@searsuite/sear-render-registry';
@@ -42,13 +44,20 @@ export function registerDefaultSheetViews(
     views.register(container.resolve<SheetGridPointerView>(SheetGridPointerView.symbol));
   }
   const validationPlugin = container.resolve<SheetDataValidationPlugin>(SheetDataValidationPlugin.symbol);
+  const dropdown = container.resolve<SheetDropdownPlugin>(SheetDropdownPlugin.symbol);
   const filterPlugin = container.resolve<SheetFilterPlugin>(SheetFilterPlugin.symbol);
   views.register(
     new SheetDataValidationView({
       source: validationPlugin,
+      hasDropdownArrow: (row, column) => !!dropdown.readIndicator(row, column)?.showArrow,
       registry: container.resolve<SheetCellVisualReaderRegistry>(SheetCellVisualReaderRegistry.symbol),
       commands: container.resolve<SheetCommandBus>(SheetCommandBus.symbol),
       coordinates: container.resolve<CoordinateEngine>(CoordinateEngine.symbol),
+      deferToSelection: () => {
+        const queries = container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol);
+        return (queries.has(ReadFormatPainterState) && !!queries.run(ReadFormatPainterState, undefined).mode) ||
+          (queries.has(ReadFormulaEditDraftQuery) && !!queries.run(ReadFormulaEditDraftQuery, undefined)?.text.startsWith('='));
+      },
       beforeChange: () => {
         const queries = container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol);
         if (!queries.has(IsCellEditingQuery) || !queries.run(IsCellEditingQuery, undefined)) return true;

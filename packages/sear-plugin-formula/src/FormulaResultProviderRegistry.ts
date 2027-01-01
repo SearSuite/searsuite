@@ -24,6 +24,7 @@ export class FormulaResultProviderRegistry implements IFormulaResultProvider {
     return this.#providers.register(
       Object.freeze({
         getFormulaResult: provider.getFormulaResult.bind(provider),
+        ...(provider.getSpillAnchor ? { getSpillAnchor: provider.getSpillAnchor.bind(provider) } : {}),
         ...(provider.getFormulaResultFormat
           ? { getFormulaResultFormat: provider.getFormulaResultFormat.bind(provider) }
           : {}),
@@ -49,6 +50,10 @@ export class FormulaResultProviderRegistry implements IFormulaResultProvider {
   /** Reads the first defined result supplied by registered providers. */
   public getFormulaResult(row: number, col: number): FormulaValue | undefined {
     return this.#providers.firstDefined((provider) => provider.getFormulaResult(row, col));
+  }
+
+  public getSpillAnchor(row: number, column: number) {
+    return this.#providers.firstDefined((provider) => provider.getSpillAnchor?.(row, column));
   }
 
   public getFormulaResultFormat(row: number, col: number) {

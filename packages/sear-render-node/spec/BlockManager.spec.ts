@@ -208,3 +208,17 @@ describe('BlockManager', () => {
     );
   });
 });
+
+it('BUG-1468 keeps the opening book-title mark with the next fitting word', () => {
+  const { manager } = createManager();
+  manager.add(paragraph('表《目录》'));
+  const lines = manager.calculateLayout(40);
+  expect(lines.map(line => line.chars.map(c => c.char).join(''))).toEqual(['表','《目录》']);
+});
+it('BUG-1466 closing punctuation cannot overflow a fitting line by an entire character', () => {
+  const { manager } = createManager();
+  manager.add(paragraph('年度《目录》'));
+  const lines = manager.calculateLayout(50);
+  expect(lines.every(line => line.width <= 50)).toBe(true);
+  expect(lines.at(-1)?.chars.map(c => c.char).join('')).toBe('《目录》');
+});

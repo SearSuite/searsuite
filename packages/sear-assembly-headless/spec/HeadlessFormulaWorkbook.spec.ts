@@ -4,7 +4,7 @@ import { ExportSheetStateCommand } from '@searsuite/sear-assembly-sheet-kernel';
 import { createHeadlessEditor, createHeadlessWorkbookEditor, type HeadlessWorkbookEditor } from '../src';
 import {
   ActivateWorkbookSheetCommand,
-  RenameWorkbookSheetCommand,
+  RenameWorkbookSheetCommand, MoveWorkbookSheetCommand,
   RemoveWorkbookSheetCommand,
   UndoWorkbookCommand,
   ExportWorkbookStateCommand,
@@ -14,6 +14,7 @@ import {
   WorkbookFormulaPlugin,
 } from '@searsuite/sear-assembly-workbook-kernel';
 import { MoveRowsCommand, InsertRowCommand, DeleteRowCommand, DeleteColumnCommand } from '@searsuite/sear-assembly-commands';
+import { CopyRangeCommand, PasteRangeCommand } from '@searsuite/sear-plugin-clipboard';
 import { UndoSheetCommand, RedoSheetCommand } from '@searsuite/sear-plugin-history';
 import { createWorkbookDocumentState, WorkbookError } from '@searsuite/sear-domain-workbook';
 import { FormulaCalculationTraceObservation, GetFormulaCellStatusCommand, waitForFormulaIdle } from '@searsuite/sear-plugin-formula';
@@ -640,4 +641,70 @@ it('009-10 uses the live sheet name for both status and persistence after rename
   } finally {
     workbook.destroy();
   }
+});
+
+async function referenceWorkbook(formula: string) {
+  const workbook = createHeadlessWorkbookEditor({
+    plugins: [WorkbookFormulaPlugin],
+    documentState: createWorkbookDocumentState<SheetDocumentState>({
+      id: 'bindings',
+      sheets: [{ id: 'source', name: 'Sheet1' }, { id: 'target', name: 'Sheet2' }],
+      sheetStates: {
+        source: createSheetState([[0, 0, { type: CellType.Number, value: 3 }], [0, 1, { type: CellType.Number, value: 8 }]]),
+        target: createSheetState([[0, 0, { type: CellType.Formula, formula }], [0, 2, { type: CellType.Formula, formula: '=A1*2' }]]),
+      },
+    }),
+  });
+  await workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+  const editor = workbook.sheets.getActiveEditor();
+  await waitForFormulaIdle(editor.commands);
+  return { workbook, editor };
+}
+
+it('BUG-1361 invalidates INDIRECT and its dependents on rename and undo', async () => {
+  const { workbook, editor } = await referenceWorkbook('=INDIRECT("Sheet1!A1")');
+  try {
+    expect(formulaStatus(editor, 0, 0).result).toBe(3);
+    await workbook.commands.run(RenameWorkbookSheetCommand, { sheetId: 'source', name: 'Data' });
+    expect(formulaStatus(editor, 0, 0).errorCode).toBe('#REF!');
+    expect(formulaStatus(editor, 0, 2).errorCode).toBe('#REF!');
+    await workbook.commands.run(UndoWorkbookCommand, undefined);
+    expect(formulaStatus(editor, 0, 2).result).toBe(6);
+  } finally { workbook.destroy(); }
+});
+
+it('BUG-1362 SHEET and its downstream values track a reorder without a cell edit', async () => {
+  const { workbook, editor } = await referenceWorkbook('=SHEET()');
+  try {
+    expect(formulaStatus(editor, 0, 0).result).toBe(2);
+    await workbook.commands.run(MoveWorkbookSheetCommand, { sheetId: 'target', toIndex: 0 });
+    expect(formulaStatus(editor, 0, 0).result).toBe(1);
+    expect(formulaStatus(editor, 0, 2).result).toBe(2);
+    await workbook.commands.run(UndoWorkbookCommand, undefined);
+    expect(formulaStatus(editor, 0, 0).result).toBe(2);
+  } finally { workbook.destroy(); }
+});
+
+it('BUG-1364 restores the current source after overwriting a renamed reference', async () => {
+  const { workbook, editor } = await referenceWorkbook('=Sheet1!A1');
+  try {
+    await workbook.commands.run(RenameWorkbookSheetCommand, { sheetId: 'source', name: 'Data' });
+    editor.commands.run(OpenCellEditorCommand, { row: 0, column: 0, replaceContent: true });
+    editor.commands.run(HandleDocumentInputCommand, { kind: 'text', text: 'X' });
+    editor.commands.run(CommitCellEditCommand, undefined);
+    editor.commands.run(UndoSheetCommand, undefined);
+    await waitForFormulaIdle(editor.commands);
+    expect(formulaStatus(editor, 0, 0)).toMatchObject({ formula: '=Data!A1', result: 3 });
+  } finally { workbook.destroy(); }
+});
+
+it('BUG-1365 copying a renamed reference translates the current source', async () => {
+  const { workbook, editor } = await referenceWorkbook('=Sheet1!A1');
+  try {
+    await workbook.commands.run(RenameWorkbookSheetCommand, { sheetId: 'source', name: 'Data' });
+    const { payload } = editor.commands.run(CopyRangeCommand, { range: { start: [0, 0], end: [0, 0] } });
+    editor.commands.run(PasteRangeCommand, { payload, target: [0, 1] });
+    await waitForFormulaIdle(editor.commands);
+    expect(formulaStatus(editor, 0, 1)).toMatchObject({ formula: '=Data!B1', result: 8 });
+  } finally { workbook.destroy(); }
 });

@@ -55,9 +55,15 @@ export function resolveDocBoundary(state: DocCommandContext, intent: DocNavigati
   }
   if (granularity === DocNavigationGranularity.Line) {
     const current = snapshot.lines[findDocNavigationLine(head, snapshot)];
-    const fragments = snapshot.lines.filter((line) => line.y === current.y);
+    const paragraph = current.textNodePath.slice(0, -1);
+    const fragments = snapshot.lines.filter((line) => line.y === current.y &&
+      line.textNodePath.length === current.textNodePath.length &&
+      paragraph.every((part, index) => line.textNodePath[index] === part));
     const edge = backward ? fragments[0] : fragments.at(-1)!;
-    return { path: [...edge.textNodePath], offset: getCharTextOffset(edge, backward ? 0 : edge.chars.length) };
+    return {
+      path: [...edge.textNodePath], offset: getCharTextOffset(edge, backward ? 0 : edge.chars.length),
+      ...(backward && edge.charStartOffset > 0 ? { affinity: 'downstream' as const } : {}),
+    };
   }
   return head;
 }

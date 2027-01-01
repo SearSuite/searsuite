@@ -209,7 +209,9 @@ it('routes glyph pointer input through commands and does not intercept unrelated
     types: { registerRenderer: () => () => {} } as never,
     beforeToggle: () => true,
   });
-  expect(view.onMouseDown(undefined, event)).toBe(false);
+  view.onMouseDown(undefined, event);
+  expect(h.map.get('0:0')!.value).toBe(false);
+  expect(view.onMouseUp(undefined, event)).toBe(false);
   expect(h.map.get('0:0')!.value).toBe(true);
   expect(view.onDblClick(undefined, event)).toBe(false);
   expect(view.onMouseDown(undefined, { ...event, target: null })).toBeUndefined();

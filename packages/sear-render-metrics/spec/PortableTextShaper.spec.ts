@@ -1,5 +1,18 @@
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
-import { PortableTextShaper } from '../src';
+import { createHostTextShaper, PortableTextShaper } from '../src';
+
+it('uses the selected factory receiver and reports invalid factories without substituting the portable shaper', () => {
+  const context = new HeadlessRenderContext();
+  const shaper = new PortableTextShaper(context);
+  class Host {
+    #selected = shaper;
+    createTextShaper() { return this.#selected; }
+  }
+  expect(createHostTextShaper({}, context)).toBeInstanceOf(PortableTextShaper);
+  expect(createHostTextShaper(new Host(), context)).toBe(shaper);
+  expect(() => createHostTextShaper({ createTextShaper: () => undefined as never }, context)).toThrow('createTextShaper');
+  expect(() => createHostTextShaper({ createTextShaper() { throw new Error('failed'); } }, context)).toThrow('failed');
+});
 
 describe('PortableTextShaper', () => {
   it('measures complete text and grapheme caret positions through a neutral render context', () => {

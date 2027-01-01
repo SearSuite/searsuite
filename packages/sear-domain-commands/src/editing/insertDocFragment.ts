@@ -9,6 +9,7 @@ import {
 import { type NodeSchema } from '@searsuite/sear-domain-ot';
 import { deleteBackwardCommand, type DocCommand } from '../DocCommand';
 import { DocTransaction } from '../DocTransaction';
+import { cloneDocNodeWithFreshIds } from './cloneDocNodeWithFreshIds';
 import { insertDocStructuredFragment } from './insertDocStructuredFragment';
 import { previewDocSelectionDeletion } from './previewDocSelectionDeletion';
 
@@ -26,27 +27,36 @@ export function insertDocFragmentCommand(fragment: DocClipboardFragment): DocCom
       document = preview.document;
       position = preview.selection.head;
     }
-    const nodeRegistry = state.nodes ?? DocNodeRegistry;
-    if (fragment.blocks.some((block) => block.content?.some((node) => !nodeRegistry.isTextType(node.type)))) {
+    const nodeRegistry = state.nodes ?? new DocNodeRegistry();
+    const structured = (block: DocClipboardFragment['blocks'][number]) =>
+      (!block.content?.length && !nodeRegistry.textBlock(block.type)) ||
+      block.content?.some((node) => !nodeRegistry.isTextType(node.type));
+    const closed = fragment.boundary === 'blocks';
+    const open = fragment.boundary === 'text' && !structured(fragment.blocks[0]) && !structured(fragment.blocks.at(-1)!);
+    if (closed || (!open && fragment.blocks.some(structured))) {
       deletion?.steps.forEach((step) => transaction.addStep(step));
       return insertDocStructuredFragment(transaction, { ...state, pendingDoc: document }, fragment, position);
     }
     const blockPath = position.path.slice(0, -1);
     const block = resolveNode(document, blockPath),
       text = resolveNode(document, position.path);
-    const registry = state.nodes ?? DocNodeRegistry;
+    const registry = nodeRegistry;
     if (!block || !text || !registry.isBlockType(block.type) || !registry.isTextType(text.type)) return transaction;
     const textIndex = position.path.at(-1)!;
     const suffix = resolveTextContent(document, position.path).slice(position.offset);
     const following = block.content.slice(textIndex + 1);
-    const blocks = fragment.blocks.map((source) => ({
+    const insertionAttrs = transaction.getMeta<Record<string, unknown>>('doc.currentTypingAttrs') ?? text.attrs;
+    const blocks = fragment.blocks.map((entry) => {
+      const source = cloneDocNodeWithFreshIds(entry, state.createNodeId);
+      if (structured(source)) return { ...source, content: source.content ?? [] };
+      return {
       ...source,
-      id: state.createNodeId?.(),
       attrs: { ...(state.nodes?.convertTextBlock(block, source.type) ?? block).attrs, ...source.attrs },
       content: (source.content?.length ? source.content : [{ type: registry.requireDefaultTextType(), text: '' }]).map(
-        (node) => ({ ...node, attrs: node.attrs ?? text.attrs, id: state.createNodeId?.() } as NodeSchema),
+        (node) => ({ ...node, attrs: node.attrs ?? insertionAttrs } as NodeSchema),
       ),
-    }));
+      };
+    });
     deletion?.steps.forEach((step) => transaction.addStep(step));
     const sourceAttrs = fragment.blocks[0].attrs;
     const empty = block.content.every(node => registry.isTextType(node.type) && Reflect.get(node, 'text') === '');
@@ -55,7 +65,7 @@ export function insertDocFragmentCommand(fragment: DocClipboardFragment): DocCom
     const adopt = empty && state.nodes?.textBlock(first.type) && first.type !== block.type &&
       first.type !== registry.requireDefaultBlockType();
     if (adopt) {
-      transaction.replaceNode(blockPath, block, { ...block, type: first.type, attrs: first.attrs, content: first.content });
+      transaction.replaceNode(blockPath, block, { ...block, type: first.type, attrs: first.attrs ?? {}, content: first.content });
     } else if (empty && sourceAttrs && block.type === first.type) {
       for (const key of new Set([...Object.keys(block.attrs ?? {}), ...Object.keys(sourceAttrs)])) {
         if (key === 'id') continue;

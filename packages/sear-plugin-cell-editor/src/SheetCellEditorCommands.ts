@@ -56,9 +56,10 @@ export interface SheetDocumentCursorPositionInput {
 /** Local document input action run inside the command boundary. */
 export type SheetDocumentInputCommandInput =
   | TextInputEvent
-  | { readonly kind: 'delete'; readonly direction?: 'backward' | 'forward'; readonly byWord?: boolean }
+  | { readonly kind: 'delete'; readonly direction?: 'backward' | 'forward'; readonly byWord?: boolean; readonly byLine?: boolean }
   | { readonly kind: 'arrow'; readonly direction: DocCursorDirection; readonly shiftKey: boolean }
   | { readonly kind: 'lineBoundary'; readonly boundary: 'start' | 'end'; readonly shiftKey: boolean }
+  | { readonly kind: 'documentBoundary'; readonly boundary: 'start' | 'end'; readonly shiftKey: boolean }
   | { readonly kind: 'wordBoundary'; readonly boundary: 'previous' | 'next'; readonly shiftKey: boolean }
   | { readonly kind: 'selectAll' }
   | { readonly kind: 'softEnter' }

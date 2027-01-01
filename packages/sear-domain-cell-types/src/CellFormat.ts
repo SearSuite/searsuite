@@ -93,13 +93,23 @@ export function normalizeCellFormat(value: unknown): CellFormat {
   return CellFormats.general;
 }
 
+// Only standard percentage codes share built-in editing semantics. Quoted percent signs remain literal.
+export function numericInputFormat(format: unknown): CellFormat {
+  const normalized = normalizeCellFormat(format);
+  if (normalized.kind !== 'excelCode') return normalized;
+  const percent = /^0(?:\.(0+))?%$/.exec(normalized.code);
+  if (!percent) return normalized;
+  const digits = percent[1]?.length ?? 0;
+  return { kind: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits };
+}
+
 /** Runs the parse formatted number helper. */
 export function parseFormattedNumber(
   text: string,
   format: unknown,
   locale: SpreadsheetFormatLocale = DefaultCellFormatLocale,
 ): number | undefined {
-  const normalized = normalizeCellFormat(format);
+  const normalized = numericInputFormat(format);
   const source = text.trim();
   if (!source) return void 0;
   if (normalized.kind === 'general' || normalized.kind === 'text') return numeric(source);
@@ -134,10 +144,14 @@ export function formatCellNumberForEditor(
   format: unknown,
   locale = DefaultCellFormatLocale,
 ): string {
-  const normalized = normalizeCellFormat(format);
-  return normalized.kind === 'percent'
-    ? formatCellNumber(value, normalized, locale)
-    : formatCellNumberForFormulaBar(value, normalized, locale);
+  const normalized = numericInputFormat(format);
+  if (normalized.kind !== 'percent') return formatCellNumberForFormulaBar(value, normalized, locale);
+  const display = formatCellNumber(value, normalized, locale);
+  if (parseFormattedNumber(display, normalized, locale) === value) return display;
+  const precise = new Intl.NumberFormat('en-US', {
+    style: 'percent', useGrouping: false, maximumSignificantDigits: 17,
+  }).format(value);
+  return precise.replace('.', locale.decimalSeparator ?? '.');
 }
 
 /** Returns General-format candidates from most informative to most compact. */
@@ -234,13 +248,16 @@ export function cellFormatToExcelCode(format: unknown): string | undefined {
 }
 
 /** Adjusts the visible decimal-place count of numeric built-in formats. */
-export function adjustCellFormatDecimalPlaces(format: unknown, delta: number): CellFormat {
-  const normalized = normalizeCellFormat(format);
+export function adjustCellFormatDecimalPlaces(format: unknown, delta: number, value?: number | null): CellFormat {
   const amount = Math.trunc(delta);
-  if (amount === 0) return normalized;
+  if (amount === 0) return normalizeCellFormat(format);
+  const normalized = numericInputFormat(format);
   switch (normalized.kind) {
-    case 'general':
-      return decimalFormat('number', undefined, undefined, Math.max(0, amount), false);
+    case 'general': {
+      const [significand, exponent] = String(value ?? 0).toLowerCase().split('e');
+      const precision = Math.max(0, (significand.split('.')[1]?.length ?? 0) - Number(exponent ?? 0));
+      return decimalFormat('number', undefined, undefined, Math.min(30, Math.max(0, precision + amount)), false);
+    }
     case 'number':
       return decimalFormat(
         normalized.kind,

@@ -45,10 +45,16 @@ export function hitBoardResizeCorner(
   point: CoordinatePoint,
   tolerance: number,
 ): BoardResizeCorner | undefined {
-  return boardResizeCorners.find(
-    ({ x, y }) =>
-      Math.hypot(point.x - bounds.x - x * bounds.width, point.y - bounds.y - y * bounds.height) <= tolerance,
-  )?.corner;
+  let closest: BoardResizeCorner | undefined;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const { x, y, corner } of boardResizeCorners) {
+    const current = Math.hypot(point.x - bounds.x - x * bounds.width, point.y - bounds.y - y * bounds.height);
+    if (current <= tolerance && current < distance) {
+      closest = corner;
+      distance = current;
+    }
+  }
+  return closest;
 }
 
 /** Projects a selection's resize onto its original bounds, clamping before corners can cross. */

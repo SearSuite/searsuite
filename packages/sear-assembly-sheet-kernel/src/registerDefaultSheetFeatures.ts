@@ -1,3 +1,4 @@
+import { ReadSheetDisplayedCellQuery, SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { type SheetDocumentState } from '@searsuite/sear-assembly-sheet-state';
 import { CellFormulaValueConverterRegistry, type CellFormulaValueConverter } from '@searsuite/sear-plugin-formula';
 import { CellDefaultAlignmentRegistry, createDefaultCellAlignmentRegistry } from '@searsuite/sear-domain-cell-types';
@@ -15,6 +16,7 @@ import {
   CellClipboardCodecRegistry,
   CellCommitStrategyRegistry,
   CellType,
+  type CellMatrixElement,
   formatCellNumber,
   ICellFormatLocaleProvider,
   SheetCellInputValidationRegistry,
@@ -30,6 +32,7 @@ import {
   IFormulaParser,
   IFunctionRegistry,
   IFormulaResultProvider,
+  IFormulaRichResultProvider,
 } from '@searsuite/sear-domain-formula-engine';
 import { SheetCellEditorPlugin } from '@searsuite/sear-plugin-cell-editor';
 
@@ -246,6 +249,13 @@ export function registerDefaultSheetFeatures(
   manager.registerPlugin(cellBorderPlugin);
   const textStylePlugin = new SheetCellTextStylePlugin({
     cellTextStyles: state.cellTextStyles ?? new CSRMatrix<SheetCellTextStyle | null>(void 0, [state.sheetData.shape[0], state.sheetData.shape[1]]),
+  }, (top, left, bottom, right, visit) => {
+    const codecs = container.resolve<CellFormatTransferRegistry>(CellFormatTransferRegistry.symbol);
+    const styles = container.resolve<RichTextInlineStyleRegistry>(RichTextInlineStyleRegistry.symbol);
+    sheetDataPlugin.getState().sheetData.forEachStoredInRange(top, left, bottom, right, (cell, row, column) => {
+      const inline = styles.readTypography(codecs.capture(cell));
+      if (Object.keys(inline).length) visit(inline, row, column);
+    });
   });
   container.registerInstance(SheetCellTextStylePlugin.symbol, textStylePlugin);
   manager.registerPlugin(textStylePlugin);
@@ -256,7 +266,7 @@ export function registerDefaultSheetFeatures(
   });
   container.registerInstance(SheetCellProtectionPlugin.symbol, protectionPlugin);
   manager.registerPlugin(protectionPlugin);
-  const cellFormatPlugin = new SheetCellFormatPlugin({ cellFormats: state.cellFormats });
+  const cellFormatPlugin = new SheetCellFormatPlugin({ cellFormats: state.cellFormats }, highlightValues.readNumericValue);
   container.registerInstance(SheetCellFormatPlugin.symbol, cellFormatPlugin);
   manager.registerPlugin(cellFormatPlugin);
   const fixedRowPlugin = new SheetFixedRowPlugin({
@@ -299,31 +309,39 @@ export function registerDefaultSheetFeatures(
   container
     .resolve<SheetCellEditorPlugin>(SheetCellEditorPlugin.symbol)
     .bindFormulaRegistry(container.resolve<IFunctionRegistry>(IFunctionRegistry.symbol));
+  const readDisplayText = (row: number, column: number, cell: CellMatrixElement | null) => {
+    const format = readSheetCellFormats(dataEngine)?.getItem(row, column);
+    const locale = container
+      .resolve<ICellFormatLocaleProvider>(ICellFormatLocaleProvider.symbol)
+      .getCellFormatLocale();
+    if (!cell) {
+      const value = highlightValues.readValue(row, column);
+      return value === null || value === undefined
+        ? null
+        : typeof value === 'number'
+        ? formatCellNumber(value, format, locale)
+        : formatFormulaValue(value);
+    }
+    return container
+      .resolve<CellTypeCatalog>(CellTypeCatalog.symbol)
+      .getDisplayText(
+        { ...cell, format },
+        { row, col: column, formulaResultProvider: formulaResults ?? undefined, cellFormatLocale: locale },
+      );
+  };
+  const richResults = container.resolve<IFormulaRichResultProvider>(IFormulaRichResultProvider.symbol);
+  container.resolve<SheetQueryRegistry>(SheetQueryRegistry.symbol).register(ReadSheetDisplayedCellQuery, ({ row, column }) => {
+    const cell = sheetDataPlugin.getState().sheetData.getItem(row, column);
+    const rich = richResults.getFormulaRichResult(row, column);
+    if (rich?.kind === 'hyperlink') return { text: rich.label, hyperlink: rich.target };
+    return { text: readDisplayText(row, column, cell) ?? '' };
+  });
   const duplicatePlugin = new SheetDuplicatePlugin(
     { duplicates: state.duplicates },
     sheetDataPlugin,
     container.resolve<CellClipboardCodecRegistry>(CellClipboardCodecRegistry.symbol),
     container.resolve<SheetStructureMoveRegistry>(SheetStructureMoveRegistry.symbol),
-    (row, column, cell) => {
-      const format = readSheetCellFormats(dataEngine)?.getItem(row, column);
-      const locale = container
-        .resolve<ICellFormatLocaleProvider>(ICellFormatLocaleProvider.symbol)
-        .getCellFormatLocale();
-      if (!cell) {
-        const value = highlightValues.readValue(row, column);
-        return value === null || value === undefined
-          ? ''
-          : typeof value === 'number'
-          ? formatCellNumber(value, format, locale)
-          : formatFormulaValue(value);
-      }
-      return container
-        .resolve<CellTypeCatalog>(CellTypeCatalog.symbol)
-        .getDisplayText(
-          { ...cell, format },
-          { row, col: column, formulaResultProvider: formulaResults ?? undefined, cellFormatLocale: locale },
-        );
-    },
+    (row, column, cell) => readDisplayText(row, column, cell) ?? '',
     container.resolve<SheetDisplayedValueChanges>(SheetDisplayedValueChanges.symbol),
   );
   container.registerInstance(SheetDuplicatePlugin.symbol, duplicatePlugin);
@@ -333,26 +351,7 @@ export function registerDefaultSheetFeatures(
     container.resolve<CellClipboardCodecRegistry>(CellClipboardCodecRegistry.symbol),
     container.resolve<CellCommitStrategyRegistry>(CellCommitStrategyRegistry.symbol),
     {
-      readValue: (row, column, cell) => {
-        const format = readSheetCellFormats(dataEngine)?.getItem(row, column);
-        const locale = container
-          .resolve<ICellFormatLocaleProvider>(ICellFormatLocaleProvider.symbol)
-          .getCellFormatLocale();
-        if (cell) {
-          return container
-            .resolve<CellTypeCatalog>(CellTypeCatalog.symbol)
-            .getDisplayText(
-              { ...cell, format },
-              { row, col: column, formulaResultProvider: formulaResults ?? undefined, cellFormatLocale: locale },
-            );
-        }
-        const value = highlightValues.readValue(row, column);
-        return value === null || value === undefined
-          ? null
-          : typeof value === 'number'
-          ? formatCellNumber(value, format, locale)
-          : formatFormulaValue(value);
-      },
+      readValue: readDisplayText,
       forEachProjectedValueInRange: (startRow, startColumn, endRow, endColumn, visit) =>
         formulaResults?.forEachFormulaResultInRange?.(startRow, startColumn, endRow, endColumn, visit),
       isArrayResultAnchor: (row, column) => Array.isArray(formulaResults?.getFormulaResult(row, column)),
@@ -390,12 +389,13 @@ export function registerDefaultSheetFeatures(
   });
   container.registerInstance(SheetSortPlugin.symbol, sortPlugin);
   manager.registerPlugin(sortPlugin);
+  const invalidateVisibilityAggregates = () =>
+    container.resolve<RecalcScheduler>(RecalcScheduler.symbol).markFunctionsDirty(['SUBTOTAL', 'AGGREGATE']);
   const filterPlugin = new SheetFilterPlugin(
     { filters: state.filters ?? new SheetFilterMatrix() },
     {
       dataTarget: SheetDataPlugin.pluginKey,
-      invalidateVisibilityAggregates: () =>
-        container.resolve<RecalcScheduler>(RecalcScheduler.symbol).markFunctionsDirty(['SUBTOTAL', 'AGGREGATE']),
+      invalidateVisibilityAggregates,
       readShape: () => [...sheetDataPlugin.getState().sheetData.shape] as [number, number],
       readValue: createSheetSortValueReader(
         () => sheetDataPlugin.getState().sheetData,
@@ -446,7 +446,7 @@ export function registerDefaultSheetFeatures(
     rowHiddenOriginalSizes: state.rowHiddenOriginalSizes ?? new CSRMatrix<number>(void 0, [1, state.rowSizes.shape[1]]),
     columnHiddenOriginalSizes:
       state.columnHiddenOriginalSizes ?? new CSRMatrix<number>(void 0, [1, state.columnSizes.shape[1]]),
-  });
+  }, invalidateVisibilityAggregates);
   registerSheetFormatPainterPlugin(container, manager);
   registerSheetClearStylePlugin(container, manager);
   registerSheetCheckboxPlugin(container, manager);

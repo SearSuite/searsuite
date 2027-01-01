@@ -20,5 +20,8 @@ export function getCellEditableValue(
     }
     return cell.formula ?? cell.value;
   }
+  if (cell?.type === CellType.String && cell.quotePrefix && typeof cell.value === 'string') {
+    return "'" + cell.value;
+  }
   return cell?.value;
 }

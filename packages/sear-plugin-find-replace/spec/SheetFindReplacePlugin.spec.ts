@@ -548,3 +548,15 @@ describe('SheetFindReplacePlugin', () => {
     });
   });
 });
+
+it('BUG-1378 retains explicitly quoted values for single and bulk replacement', () => {
+  const matrix = new SheetMatrix(void 0, [2, 1]);
+  matrix.addItem(0, 0, { type: CellType.String, value: '0123', quotePrefix: true });
+  matrix.addItem(1, 0, { type: CellType.String, value: '=A1', quotePrefix: true });
+  const { queries, commands, operations } = setup(matrix);
+  const match = queries.run(FindSheetMatchesQuery, { text: '2' })[0];
+  commands.run(ReplaceSheetMatchCommand, { text: '2', replacement: '8', match });
+  expect(operations()).toMatchObject([{ uc: { value: { type: CellType.String, value: '0183', quotePrefix: true } } }]);
+  commands.run(ReplaceAllSheetMatchesCommand, { text: 'A', replacement: 'B' });
+  expect(operations()).toMatchObject([{ uc: { value: { type: CellType.String, value: '=B1', quotePrefix: true } } }]);
+});

@@ -7,6 +7,7 @@ export interface MoveSheetRangeInput {
   readonly target: readonly [number, number];
   /** Explicit authorization to replace existing destination data. */
   readonly overwrite?: boolean;
+  readonly deleteShift?: 'left' | 'up';
 }
 
 export const MoveSheetRangeCommand = defineSheetCommand<MoveSheetRangeInput>('sheet.moveRange');

@@ -7,6 +7,8 @@ import { appendCirclePath, RenderContext } from '@searsuite/sear-render-context'
 import { type PositionRectProps } from '@searsuite/sear-foundation-rect';
 import { CellVisualLayerShape, type CellVisualLayer, type NodeProperties } from './types';
 import { RenderNode } from './RenderNode';
+import { applyClip } from './applyClip';
+import type { ClipRegion } from './Node';
 
 /** Draws a feature-contributed visual between a cell background and its content. */
 export class CellVisualLayerNode<T extends NodeProperties> extends RenderNode<T> {
@@ -17,13 +19,14 @@ export class CellVisualLayerNode<T extends NodeProperties> extends RenderNode<T>
     this.#layer = layer;
   }
 
-  public drawScene(context: RenderContext): void {
+  public drawScene(context: RenderContext, clipRegion?: ClipRegion): void {
     const x = this.x + this.width * this.#layer.x;
     const y = this.y + this.height * this.#layer.y;
     const width = this.width * this.#layer.width;
     const height = this.height * this.#layer.height;
     if (width <= 0 || height <= 0) return;
     context.save();
+    applyClip(context, clipRegion);
     context.beginPath();
     context.rect(this.x, this.y, this.width, this.height);
     context.clip();

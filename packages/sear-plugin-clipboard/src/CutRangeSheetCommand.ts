@@ -3,6 +3,7 @@ import { type SheetCommand, type SheetCommandContext } from '@searsuite/sear-ass
 import type { SheetClipboardCodec, SheetClipboardDataSource } from './SheetClipboardContracts';
 import { CutRangeCommand, type SheetClipboardCommandResult, type SheetCopyRangeInput } from './SheetClipboardCommands';
 import { resolveRange } from './SheetClipboardCommandHelpers';
+import { SheetClipboardError, SheetClipboardErrorCode } from './SheetClipboardErrors';
 import { assertSheetCutAllowed } from './planSheetCutClearTransactions';
 
 export class CutRangeSheetCommand implements SheetCommand<SheetClipboardCommandResult> {
@@ -20,6 +21,14 @@ export class CutRangeSheetCommand implements SheetCommand<SheetClipboardCommandR
 
   public execute(_context: SheetCommandContext): SheetClipboardCommandResult {
     const range = resolveRange(this.#input?.range, this.#source);
+    if (this.#source.isRowVisible) {
+      for (let row = range.start[0]; row <= range.end[0]; row++) {
+        if (!this.#source.isRowVisible(row)) {
+          throw new SheetClipboardError(SheetClipboardErrorCode.InputRejected,
+            'The cut range includes hidden or filtered rows. Copy visible cells or show all rows first.');
+        }
+      }
+    }
     const cutId = this.#source.createClipboardCutId?.();
     const prepareCut = cutId ? this.#source.prepareCrossSheetCut : undefined;
     if (!prepareCut) assertSheetCutAllowed(range, this.#source);

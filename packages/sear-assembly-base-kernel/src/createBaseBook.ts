@@ -39,16 +39,19 @@ export function prepareBaseKernel(
   lifecycle: EditorLifecycleStack,
   options: BaseKernelConfiguration,
 ) {
+  const { adapters, ...configuration } = options;
+  const { platformInstance } = adapters;
   return prepareBusinessKernel<'base', BaseCommandBus, BasePluginRuntime, BasePlugin<unknown>, BaseKernel>(
     container,
     lifecycle,
     {
-      ...options,
+      ...configuration,
       plugins: [...baseFieldPlugins, BaseFormulaPlugin, BaseBookNavigationPlugin, ...(options.plugins ?? [])],
       adapters: {
-        ...options.adapters,
+        get platform() { return adapters.platform; },
+        ...(platformInstance && { platformInstance }),
         registerEnvironment(environment) {
-          options.adapters.registerEnvironment?.(environment);
+          adapters.registerEnvironment?.(environment);
           environment.register(BaseFieldRegistry.symbol, BaseFieldRegistry, Scope.Singleton);
         },
       },

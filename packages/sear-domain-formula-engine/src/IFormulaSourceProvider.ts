@@ -1,5 +1,8 @@
 /** Read-only provider for the formula source text shown while editing. */
 export interface IFormulaSourceProvider {
+  /** Whether an explicit qualifier in this stored formula binds to its own sheet. */
+  isLocalSheetReference?(row: number, col: number, qualifier: string): boolean | undefined;
+
   /**
    * Gets the formula source that should be presented to the user for one cell.
    *

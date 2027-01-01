@@ -167,6 +167,8 @@ describe('SearCoreEditorAdapter', () => {
     ];
     try {
       expect(editor.measureUnwrapped(regular, '10px sans-serif').width).toBe(40);
+      expect(editor.measureWrapped(regular, '10px sans-serif', 22).height)
+        .toBeGreaterThan(editor.measureWrapped(regular, '10px sans-serif', 100).height);
       expect(editor.measureUnwrapped(bold, '10px sans-serif').width).toBe(48);
       expect(editor.measureUnwrapped(mixed, '10px sans-serif').width).toBe(42);
       expect(bold[0]?.content?.[0]?.attrs).toEqual({ textStyle: { bold: true } });
@@ -1000,4 +1002,25 @@ describe('SearCoreEditorAdapter', () => {
     session.dispose();
     editor.dispose();
   });
+});
+
+it('BUG-1411 a large first line overlaps the fixed-height cell instead of being clipped away', () => {
+  const painter = new FontAwareRenderContext();
+  painter.measureText = (text) => ({ width: 40 * text.length, height: 100, fontAscent: 80, fontDescent: 20 });
+  const painted = jest.spyOn(painter, 'fillText');
+  const context = createContext(painter, [{
+    type: 'paragraph', content: [{ type: 'text', text: 'H', attrs: { textStyle: { fontSize: 72 } } }],
+  }]);
+  const editor = createSheetEmbeddedSearCoreEditor();
+  editor.initialize(context);
+  const render = editor.createRenderSession(context);
+  try {
+    render.render();
+    const baseline = painted.mock.calls.find(([text]) => text === 'H')![2];
+    expect(baseline - 36).toBeLessThan(context.geometry.cellRect.y + context.geometry.cellRect.height);
+    expect(baseline).toBeGreaterThan(context.geometry.cellRect.y);
+  } finally {
+    render.dispose();
+    editor.dispose();
+  }
 });

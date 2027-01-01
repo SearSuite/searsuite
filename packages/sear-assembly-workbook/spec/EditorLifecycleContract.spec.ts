@@ -1,6 +1,6 @@
 import { ClearRangeContentsCommand, SheetPlugin, SheetRuntimeCapability } from '@searsuite/sear-assembly-commands';
 import { DocPlugin, DocRuntimeCapability } from '@searsuite/sear-assembly-doc';
-import { HeadlessToolbar, PluginKey, type PluginStateRegistration } from '@searsuite/sear-assembly-plugin';
+import { HeadlessToolbar, SearFormulaBar, SearToolbar, PluginKey, type PluginStateRegistration } from '@searsuite/sear-assembly-plugin';
 import {
   createDocEditor,
   createSheetEditor,
@@ -26,7 +26,7 @@ import { ParagraphNode, TextNode } from '@searsuite/sear-domain-doc';
 import { ColumnShapeDimensionsCSRMatrix, CSRMatrix, RowShapeDimensionsCSRMatrix } from '@searsuite/sear-domain-matrix';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { createWorkbookDocumentState } from '@searsuite/sear-domain-workbook';
-import { Container, Injectable } from '@searsuite/sear-foundation-di';
+import { Container, Inject, Injectable } from '@searsuite/sear-foundation-di';
 import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters';
 import { AlignmentMatrix, VerticalAlignmentMatrix } from '@searsuite/sear-plugin-alignment';
 import { HandleDocumentInputCommand, IsCellEditingQuery } from '@searsuite/sear-plugin-cell-editor';
@@ -56,9 +56,17 @@ import { SheetHistoryStatusObservation, UndoSheetCommand } from '@searsuite/sear
 import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
 import { HeadlessRenderContext, type EventWithOffset } from '@searsuite/sear-render-context';
 import { HeadlessCursorEngine } from '@searsuite/sear-render-cursor';
-import { HeadlessEventRegistrar } from '@searsuite/sear-render-event-engine';
-import { HeadlessKeyboardRouter, HeadlessPointerCapture, HeadlessTextInput } from '@searsuite/sear-render-input';
-import { HeadlessScroller } from '@searsuite/sear-render-scroll';
+import { EventRegistrar, HeadlessEventRegistrar } from '@searsuite/sear-render-event-engine';
+import { KeyboardRouter, HeadlessKeyboardRouter, HeadlessPointerCapture, HeadlessTextInput } from '@searsuite/sear-render-input';
+import {
+  Platform, UnavailableWebServiceClient, UnavailableXmlDocumentParser, UnavailableXmlXPathEngine,
+  XmlDocumentParser, XmlXPathEngine, XmlXPathEvaluator, XmlXPathAdapter, WebServiceClient,
+} from '@searsuite/sear-foundation-platform';
+import { FunctionRegistry } from '@searsuite/sear-domain-formula-engine-ts';
+import { IFunctionRegistry } from '@searsuite/sear-domain-formula-engine';
+import { UserInteractionService } from '@searsuite/sear-foundation-user-interaction';
+import { PortableTextShaper, TextShaper } from '@searsuite/sear-render-metrics';
+import { HeadlessScroller, Scroller, ScrollGestureAdapter } from '@searsuite/sear-render-scroll';
 import { createWorkbookEditor } from '../src';
 import { runEditorLifecycleContract } from './support/EditorLifecycleContract';
 
@@ -753,5 +761,220 @@ describe.each([
       'click', 'dblclick', 'mousedown', 'mouseleave', 'mousemove', 'mouseup', 'wheel',
     ]);
     expect(teardownEvents.lastIndexOf('host-listener')).toBeLessThan(teardownEvents.indexOf('container'));
+  });
+});
+
+describe('Workbook host substitution', () => {
+  function documentState() {
+    return createWorkbookDocumentState({
+      id: 'host-substitution',
+      sheets: [{ id: 'sheet-1', name: 'One' }, { id: 'sheet-2', name: 'Two' }],
+      sheetStates: { 'sheet-1': createSheetState(), 'sheet-2': createSheetState() },
+    });
+  }
+
+  it('injects the Workbook platform into each independent channel transport', async () => {
+    const transports = new Set<CollabTransport>();
+    const selected = new HeadlessPlatform();
+    @Injectable()
+    class Transport extends HeadlessCollabTransport {
+      constructor(@Inject(Platform.symbol) platform: Platform) {
+        super();
+        expect(platform).toBe(selected);
+        transports.add(this);
+      }
+    }
+    const workbook = createWorkbookEditor({
+      documentState: documentState(),
+      adapters: { ...createAdapters(), platformInstance: selected, collabTransport: Transport },
+    });
+    try {
+      for (const sheetId of ['sheet-1', 'sheet-2']) {
+        await workbook.commands.run(ConnectWorkbookCollaborationCommand, {
+          sheetId, options: { url: 'offline://test', resourceId: sheetId },
+        });
+      }
+      expect(transports.size).toBe(2);
+    } finally { workbook.destroy(); }
+  });
+
+  it('shares the XML assembly contract without loading a disabled parser or engine during remounts', () => {
+    @Injectable()
+    class Evaluation extends XmlXPathAdapter {
+      evaluate(xml: string, path: string) { return { values: [xml, path] }; }
+    }
+    const read = jest.fn(() => Evaluation);
+    const adapters = Object.defineProperties(createAdapters(), {
+      xmlDocumentParser: { get() { throw new Error('disabled parser'); } },
+      xmlXPathEngine: { get() { throw new Error('disabled engine'); } },
+      xmlXPathEvaluator: { get: read },
+    });
+    const workbook = createWorkbookEditor({
+      documentState: documentState(),
+      adapters,
+    });
+    try {
+      const formula = workbook.services.require(WorkbookRuntimeCapability.Formula);
+      expect(formula.xmlXPath.evaluate('<a/>', '/a').values).toEqual(['<a/>', '/a']);
+      workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'sheet-2' });
+      const sheet = workbook.sheets.getActiveEditor();
+      expect(sheet.services.require(SheetRuntimeCapability.Formula).xmlXPath).toBeInstanceOf(Evaluation);
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally { workbook.destroy(); }
+  });
+
+  it('keeps the original receiver for private state and prototype factories across activation', () => {
+    const calls: string[] = [];
+    class Host {
+      readonly #defaults = createAdapters();
+      readonly platform = HeadlessPlatform;
+      readonly scroller = HeadlessScroller;
+      readonly eventRegistrar = HeadlessEventRegistrar;
+      readonly textInput = HeadlessTextInput;
+      readonly keyboardRouter = HeadlessKeyboardRouter;
+      readonly pointerCapture = HeadlessPointerCapture;
+      #container?: Container;
+      createFunctionRegistry() {
+        expect(this.#defaults.platform).toBe(HeadlessPlatform);
+        calls.push('catalog');
+        return new FunctionRegistry();
+      }
+      registerEnvironment(container: Container) {
+        this.#container = container;
+      }
+      createRenderContexts(platform: Platform) {
+        expect(platform).toBe(this.#container!.resolve(Platform.symbol));
+        calls.push('render');
+        return this.#defaults.createRenderContexts(platform);
+      }
+    }
+    const workbook = createWorkbookEditor({ documentState: documentState(), adapters: new Host(), plugins: [WorkbookFormulaPlugin] });
+    try {
+      workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'sheet-2' });
+      expect(calls).toEqual(['catalog', 'render', 'render']);
+    } finally {
+      workbook.destroy();
+    }
+  });
+
+  it('preserves the original factory error when workbook construction fails', () => {
+    const error = new Error('Host catalog unavailable');
+    expect(() => createWorkbookEditor({
+      documentState: documentState(),
+      adapters: { ...createAdapters(), createFunctionRegistry() { throw error; } },
+    })).toThrow(error);
+  });
+
+  it('borrows an explicit platform across business, rendering and remounts without disposing it', () => {
+    const instance = Object.assign(new HeadlessPlatform(), { dispose: jest.fn() });
+    const defaults = createAdapters();
+    const mounts: Platform[] = [];
+    class Forbidden extends HeadlessPlatform {
+      constructor() { super(); throw new Error('Unexpected platform fallback'); }
+    }
+    const workbook = createWorkbookEditor({
+      documentState: documentState(),
+      adapters: {
+        ...defaults,
+        platform: Forbidden,
+        platformInstance: instance,
+        createRenderContexts(platform) {
+          expect(platform).toBe(instance);
+          mounts.push(platform!);
+          return defaults.createRenderContexts(platform!);
+        },
+      },
+    });
+    try {
+      expect(workbook.services.require(WorkbookRuntimeCapability.Platform)).toBe(instance);
+      workbook.commands.run(ActivateWorkbookSheetCommand, { sheetId: 'sheet-2' });
+      expect(mounts).toHaveLength(2);
+    } finally {
+      workbook.destroy();
+    }
+    expect(instance.dispose).not.toHaveBeenCalled();
+  });
+
+  it('prioritizes prebound host services and releases owned controls once', () => {
+    const keyboard = new HeadlessKeyboardRouter();
+    const toolbar = { mount: jest.fn(), destroy: jest.fn() };
+    const formula = { mount: jest.fn(), destroy: jest.fn() };
+    let owner!: Container;
+    const workbook = createWorkbookEditor({
+      documentState: documentState(),
+      adapters: {
+        ...createAdapters(),
+        registerEnvironment(container) {
+          owner = container;
+          container.registerBorrowedInstance(KeyboardRouter.symbol, keyboard);
+          container.registerInstance(SearToolbar.symbol, toolbar);
+          container.registerInstance(SearFormulaBar.symbol, formula);
+        },
+      },
+    });
+    try {
+      expect(owner.resolve(KeyboardRouter.symbol)).toBe(keyboard);
+      expect(owner.resolve(SearToolbar.symbol)).toBe(toolbar);
+      expect(owner.resolve(SearFormulaBar.symbol)).toBe(formula);
+    } finally {
+      workbook.destroy();
+    }
+    expect(toolbar.destroy).toHaveBeenCalledTimes(1);
+    expect(formula.destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Lazy host adapter defaults', () => {
+  const names = [
+    'toolbar', 'formulaBar', 'scrollGestures', 'scroller', 'collabTransport',
+    'userInteraction', 'createFunctionRegistry', 'createTextShaper', 'keyboardRouter', 'eventRegistrar',
+    'xmlDocumentParser', 'xmlXPathEngine', 'xmlXPathEvaluator', 'webServiceClient', 'platform',
+  ] as const;
+
+  function prebound(disabled: string) {
+    const shaper = new PortableTextShaper(new HeadlessRenderContext());
+    const adapters = {
+      ...createAdapters(),
+      createRenderContext: () => new HeadlessRenderContext(),
+      platformInstance: new HeadlessPlatform(),
+      registerEnvironment(container: Container) {
+        const parser = new UnavailableXmlDocumentParser();
+        const engine = new UnavailableXmlXPathEngine();
+        container.registerBorrowedInstance(XmlDocumentParser.symbol, parser);
+        container.registerBorrowedInstance(XmlXPathEngine.symbol, engine);
+        container.registerBorrowedInstance(XmlXPathAdapter.symbol, new XmlXPathEvaluator(parser, engine));
+        container.registerBorrowedInstance(WebServiceClient.symbol, new UnavailableWebServiceClient());
+        container.registerBorrowedInstance(SearToolbar.symbol, { mount: jest.fn(), destroy: jest.fn() });
+        container.registerBorrowedInstance(SearFormulaBar.symbol, { mount: jest.fn(), destroy: jest.fn() });
+        container.registerBorrowedInstance(ScrollGestureAdapter.symbol, { mount: () => () => {}, pinchScale: () => undefined });
+        container.registerBorrowedInstance(Scroller.symbol, new HeadlessScroller());
+        container.registerBorrowedInstance(CollabTransport.symbol, new HeadlessCollabTransport());
+        container.registerBorrowedInstance(UserInteractionService.symbol, { confirm: async () => false, destroy() {} });
+        container.registerBorrowedInstance(IFunctionRegistry.symbol, new FunctionRegistry());
+        container.registerBorrowedInstance(TextShaper.symbol, shaper);
+        container.registerBorrowedInstance(KeyboardRouter.symbol, new HeadlessKeyboardRouter());
+        container.registerBorrowedInstance(EventRegistrar.symbol, new HeadlessEventRegistrar());
+      },
+    };
+    // Reading a lazy default can load a native module before the constructor is called.
+    const read = jest.fn(() => { throw new Error('Disabled default: ' + disabled); });
+    Object.defineProperty(adapters, disabled, { get: read, enumerable: true });
+    return { adapters, read };
+  }
+
+  it.each(names)('Sheet skips prebound %s', name => {
+    const { adapters, read } = prebound(name);
+    const editor = createSheetEditor({ sheetState: createSheetState(), adapters });
+    editor.destroy();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each(['scroller', 'scrollGestures', 'createTextShaper'])('Doc skips prebound %s', name => {
+    const { adapters, read } = prebound(name);
+    const editor = createDocEditor({ documentState: { document: [new ParagraphNode({
+      type: ParagraphNode.nodeType, attrs: {}, content: [],
+    })] }, adapters });
+    editor.destroy();
+    expect(read).not.toHaveBeenCalled();
   });
 });

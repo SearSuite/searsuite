@@ -45,6 +45,7 @@ import {
   SheetSelectionSource,
   EnsureSelectionVisibleCommand,
   NavigateSheetSelectionCommand,
+  NavigateSheetEnterCommand,
   GetActiveCell,
   GetSelections,
 } from '@searsuite/sear-plugin-selection';
@@ -58,6 +59,7 @@ import {
   FormulaDateSystem,
   IFormulaParser,
   IFormulaSourceProvider,
+  withCurrentFormulaSource,
   IFormulaDateSystemProvider,
   type IFunctionRegistry,
 } from '@searsuite/sear-domain-formula-engine';
@@ -80,6 +82,7 @@ import {
   CellClipboardCodecRegistry,
   CellCommitStrategyRegistry,
   CellFormats,
+  type CellFormat,
   CellType,
   formatCellNumberForEditor,
   formatCellNumberForFormulaBar,
@@ -140,6 +143,13 @@ import { FormulaAutoCloseTracker } from '../../formulaAssist/FormulaAutoCloseTra
 import { cycleFormulaReference } from '../../formulaAssist/cycleFormulaReference';
 import { diagnoseFormulaInput } from '../../formulaAssist/diagnoseFormulaInput';
 
+interface CellCommitCandidate {
+  readonly point: Point;
+  readonly previous: CellMatrixElement | null;
+  readonly value: CellMatrixElement | null;
+  readonly format: CellFormat | null;
+}
+
 const key = new PluginKey('SheetCellEditor');
 
 
@@ -163,6 +173,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   readonly #formatting: CellDocumentFormatting;
   readonly #formatCodecs: SheetCellEditorOptions['formatCodecs'];
   readonly #inlineStyles: SheetCellEditorOptions['inlineStyles'];
+  readonly #disposeValueChanges: (() => void) | undefined;
+
   public constructor(options: SheetCellEditorOptions) {
     super({ key, state: [createEmptyRect(), createEmptyRect(), createEmptyRect()] });
     this.#data = options.data;
@@ -180,6 +192,11 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     this.#formatting = options.formatting;
     this.#formatCodecs = options.formatCodecs;
     this.#inlineStyles = options.inlineStyles;
+    this.#disposeValueChanges = options.displayedValueChanges?.subscribe((cells) => {
+      if (this.#isEditing || !this.#formulaBarListeners.size) return;
+      const [row, column] = this.#selectionPlugin.readSelectionState()[0].getPoint(0);
+      if (cells.some((cell) => cell.row === row && cell.column === column)) this.#publishFormulaBarState();
+    });
     registerSheetCellEditorInteractionReducers(options.interactionReducers);
   }
   public isEditing(): boolean {
@@ -206,6 +223,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   public onEditorDestroy(): void {
     this.assertRuntimeWriteAllowed();
     this.#disposeEmbeddedSession();
+    this.#disposeValueChanges?.();
     this.#formulaAssistListeners.clear();
     this.#formulaBarListeners.clear();
   }
@@ -222,7 +240,9 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   // ─── Embedded editor session ───────────────────────────────────────────
 
   #editSession: DocEditModel | null = null;
+  #replacingContent = false;
   #initialEditSnapshot: string | null = null;
+  #rejectedFillSnapshot: string | null = null;
   #sessionState: {
     pendingDoc: RichDocNode[];
     docSelection: DocTextRange;
@@ -347,7 +367,8 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
       : typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
       ? String(value)
       : '';
-    return { cell: [...cell] as Point, range, text, editing: false, selectionStart: 0, selectionEnd: 0 };
+    const numericValue = stored?.type === CellType.Number && typeof value === 'number' ? value : undefined;
+    return { cell: [...cell] as Point, range, text, numericValue, editing: false, selectionStart: 0, selectionEnd: 0 };
   }
 
   #publishFormulaBarState(): void {
@@ -384,11 +405,16 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
 
   #handleEditorEnterKey(shiftKey: boolean, primaryModifier = false, minimumRowHeight?: number): void {
     if (this.#acceptSelectedFormulaSuggestion()) return;
+    const cycle = !primaryModifier && this.#selectionPlugin.hasEntryRange();
     const extendsSheet =
-      !primaryModifier && !shiftKey && this.#selectionPlugin.getDownwardEntryExtensionIndex() !== null;
+      !cycle && !primaryModifier && !shiftKey && this.#selectionPlugin.getDownwardEntryExtensionIndex() !== null;
     const historyId = extendsSheet ? `cell-boundary-entry:${++this.#boundaryCommitSequence}` : null;
     if (!this.commitEdit(primaryModifier, historyId ? { id: historyId, phase: 'begin' } : undefined, minimumRowHeight))
       return;
+    if (cycle) {
+      this.#commands?.run(NavigateSheetEnterCommand, { backward: shiftKey });
+      return;
+    }
     if (!primaryModifier && !shiftKey)
       this.#selectionPlugin.extendForDownwardEntry(historyId ? { id: historyId, phase: 'end' } : undefined);
     if (!primaryModifier)
@@ -539,12 +565,15 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
         update = session.setSelection({ anchor: next, head: next });
       } else update = session.handleInput({ type: 'insertText', text: input.text });
     } else if (input.kind === 'delete') {
-      if (input.byWord && selectionBefore) {
+      if ((input.byWord || input.byLine) && selectionBefore) {
         const anchor = getDocumentOffset(documentBefore, selectionBefore.anchor as DocTextRange['anchor']);
         const head = getDocumentOffset(documentBefore, selectionBefore.head as DocTextRange['head']);
         if (anchor === head) {
-          const other =
-            input.direction === 'forward' ? nextWordBoundary(before, head) : previousWordBoundary(before, head);
+          const forward = input.direction === 'forward';
+          const other = input.byLine
+            ? lineBoundary(before, head, forward ? 'end' : 'start')
+            : forward ? nextWordBoundary(before, head) : previousWordBoundary(before, head);
+          if (other === head) return;
           session.setSelection({
             anchor: formulaDocumentPosition(documentBefore, head),
             head: formulaDocumentPosition(documentBefore, other),
@@ -552,16 +581,13 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
         }
       }
       update = session.handleInput({ type: 'deleteContent', direction: input.direction ?? 'backward' });
-    } else if (input.kind === 'lineBoundary') {
+    } else if (input.kind === 'lineBoundary' || input.kind === 'documentBoundary') {
       const head = selectionBefore
         ? getDocumentOffset(documentBefore, selectionBefore.head as DocTextRange['head'])
         : before.length;
-      const target =
-        input.boundary === 'start'
-          ? before.lastIndexOf('\n', Math.max(0, head - 1)) + 1
-          : before.indexOf('\n', head) < 0
-          ? before.length
-          : before.indexOf('\n', head);
+      const target = input.kind === 'documentBoundary'
+        ? input.boundary === 'start' ? 0 : before.length
+        : lineBoundary(before, head, input.boundary);
       const position = formulaDocumentPosition(documentBefore, target);
       update = session.setSelection({
         anchor: input.shiftKey && selectionBefore ? selectionBefore.anchor : position,
@@ -776,9 +802,16 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
   #updateSheetDocumentSelection(selection: SheetTextSelection): void {
     const commands = this.#getCommandBus();
     if (!commands) return;
+    // The Sheet rectangle stores paragraph offsets, while the document addresses individual styled runs.
+    const toPoint = (position: SheetTextSelection['anchor']): Point => {
+      const paragraph = Number(position.path[0] ?? 0);
+      const block = this.#session.pendingDoc[paragraph];
+      if (!block) return [paragraph, position.offset];
+      return [paragraph, getDocumentOffset([block], { path: [0, Number(position.path[1] ?? 0)], offset: position.offset })];
+    };
     commands.run(UpdateCellEditorDocumentSelectionCommand, {
-      anchor: [Number(selection.anchor.path[0] ?? 0), selection.anchor.offset],
-      head: [Number(selection.head.path[0] ?? 0), selection.head.offset],
+      anchor: toPoint(selection.anchor),
+      head: toPoint(selection.head),
     });
   }
   #publishDraftChange(): void {
@@ -1024,12 +1057,16 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const start = getDocumentOffset(document, selection.anchor as DocTextRange['anchor']);
     const end = getDocumentOffset(document, selection.head as DocTextRange['head']);
     if (!canPickFormulaReference(text, end)) return null;
+    const pick = this.#lastPickedReference;
+    const replacePick = pick && start === end && end === pick.start + pick.text.length &&
+      text.slice(pick.start, end) === pick.text;
     const cell = this.getState()[0].getPoint(0);
     return {
       cell: [...cell] as typeof cell,
       text,
       selectionStart: start,
       selectionEnd: end,
+      ...(replacePick ? { pickedReferenceStart: pick.start } : {}),
       autoClosingParentheses: this.#formulaAutoClose.snapshot(),
     };
   }
@@ -1110,9 +1147,13 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
 
   #createCommitCellEditCommand(input: SheetCommitCellEditInput | void): PipelineExecutionCommand {
     const nextSelection = input?.nextSelection;
-    const draft = this.#checkCommitDraft(input?.fillSelection);
-    const discard = draft === 'invalid-formula' && input?.reason === SheetCellEditorExitReason.OutsideClick && nextSelection;
-    if (draft !== 'valid' && !discard) {
+    const outside = input?.reason === SheetCellEditorExitReason.OutsideClick && nextSelection;
+    // A rejected batch must not silently turn into a single-cell commit on blur.
+    const cancelFill = outside && this.#rejectedFillSnapshot !== null &&
+      this.#rejectedFillSnapshot === JSON.stringify(this.#editSession?.getDocument() ?? this.#session.pendingDoc);
+    const draft = cancelFill ? 'cancel-fill' : this.#prepareCommitDraft(input?.fillSelection);
+    const discard = cancelFill || (outside && draft === 'invalid-formula');
+    if (typeof draft === 'string' && !discard) {
       return new PipelineExecutionCommand(
         CommitCellEditCommand.id,
         new Pipeline(SheetCellEditorPipelineName.CommitEdit),
@@ -1126,9 +1167,9 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const name =
       input?.pipelineName ??
       (nextSelection ? SheetCellEditorPipelineName.EditExitAndSelect : SheetCellEditorPipelineName.CommitEdit);
-    const pipeline = discard
+    const pipeline = typeof draft === 'string'
       ? this.#buildCancelPipeline(name)
-      : this.#buildCommitPipeline(name, input?.fillSelection, input?.minimumRowHeight);
+      : this.#buildCommitPipeline(name, draft, input?.minimumRowHeight);
     if (nextSelection) {
       this.#selectionPlugin.appendSelection(pipeline, {
         anchor: nextSelection.anchor, focus: nextSelection.focus,
@@ -1258,6 +1299,7 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     });
     pipeline.addPostCommit('activate-cell-edit-model', () => {
       if (!prepared) throw new SearError('Edit model was not prepared.');
+      this.#replacingContent = replaceContent;
       this.#activateCellEditor(prepared, initial);
       prepared = null;
     });
@@ -1292,34 +1334,55 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     return !this.#isEditing;
   }
 
-  #checkCommitDraft(fillSelection = false): 'valid' | 'invalid-formula' | 'invalid-value' {
-    const document = (this.#editSession?.getDocument() ?? this.#session.pendingDoc) as RichDocNode[];
-    const text = completeFormulaForCommit(document.map(paraText).join('\n'));
+  // Plan once so validators see exactly the value, type and translated source that will be written.
+  #prepareCommitDraft(fillSelection = false): CellCommitCandidate[] | 'invalid-formula' | 'invalid-value' {
+    const richText = (this.#editSession?.getDocument() ?? this.#session.pendingDoc) as RichDocNode[];
+    const plainText = completeFormulaForCommit(isDocSemanticallyEmpty(richText) ? '' : richText.map(paraText).join('\n'));
     const diagnostic = this.#formulaParser
-      ? diagnoseFormulaInput(text, this.#formulaParser, this.#functionRegistry ?? undefined)
+      ? diagnoseFormulaInput(plainText, this.#formulaParser, this.#functionRegistry ?? undefined)
       : null;
-    if (!diagnostic || diagnostic.kind === 'warning') {
-      const limit = SheetCellInputValidationRegistry.validateTextLimits(text);
-      if (limit?.reject) {
-        this.#publishCellInputRejection(limit.message ?? 'Invalid cell value', text.length);
-        return 'invalid-value';
-      }
-      const anchor = this.getState()[0].getPoint(0);
-      for (const [row, col] of this.#getCommitTargets(anchor, fillSelection)) {
-        const validation = this.#inputValidation?.validate(row, col, text);
-        if (!validation?.reject) continue;
-        this.#publishCellInputRejection(validation.message ?? 'Invalid cell value', text.length, [row, col]);
-        return 'invalid-value';
-      }
-      return 'valid';
+    if (diagnostic && diagnostic.kind !== 'warning') {
+      this.#publishFormulaAssist({ ...this.#formulaAssistState, suggestions: [], diagnostic });
+      return 'invalid-formula';
     }
-    this.#publishFormulaAssist({
-      ...this.#formulaAssistState,
-      suggestions: [],
-      diagnostic,
-      anchor: this.#formulaAssistState.anchor,
-    });
-    return 'invalid-formula';
+    const limit = SheetCellInputValidationRegistry.validateTextLimits(plainText);
+    if (limit?.reject) {
+      this.#publishCellInputRejection(limit.message ?? 'Invalid cell value', plainText.length);
+      return 'invalid-value';
+    }
+    const data = readCellEditorSheetFields(this.#data);
+    if (!data || (!fillSelection && JSON.stringify(richText) === this.#initialEditSnapshot)) return [];
+    const anchor = this.getState()[0].getPoint(0);
+    const formatLocale = this.#cellFormatLocaleProvider?.getCellFormatLocale();
+    const candidates: CellCommitCandidate[] = [];
+    for (const point of this.#getCommitTargets(anchor, fillSelection)) {
+      const [row, col] = point;
+      const stored = data.sheetData.getItem(row, col);
+      const previous = stored && withCurrentFormulaSource(stored, row, col, this.#formulaSourceProvider);
+      const { cell, format } = this.#commitStrategies.commitWithFormat({
+        row, col, plainText, richText, previous,
+        format: data.cellFormats?.getItem(row, col) ?? null,
+        ...(formatLocale === undefined ? {} : { formatLocale }),
+      });
+      let value = this.#replacingContent && cell?.type === CellType.String && !cell.quotePrefix
+        ? this.#formatCodecs.apply(cell, this.#formatCodecs.capture(previous))
+        : cell;
+      if (value && (row !== anchor[0] || col !== anchor[1])) {
+        value = this.#cellCodecs?.get(value.type)?.rebase?.(value, {
+          rowDelta: row - anchor[0], columnDelta: col - anchor[1],
+        }) ?? value;
+      }
+      const text = value?.formula ?? (value?.type === CellType.Number || value?.type === CellType.String
+        ? String(value.value ?? '') : plainText);
+      const validation = this.#inputValidation?.validate(row, col, text, value?.type === CellType.String ? 'literal' : undefined);
+      if (validation?.reject) {
+        if (fillSelection) this.#rejectedFillSnapshot = JSON.stringify(richText);
+        this.#publishCellInputRejection(validation.message ?? 'Invalid cell value', plainText.length, point);
+        return 'invalid-value';
+      }
+      candidates.push({ point, previous, value, format });
+    }
+    return candidates;
   }
 
   #getCommitTargets(anchor: Point, fillSelection: boolean): Point[] {
@@ -1379,94 +1442,35 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
    * console so the entire operation is observable.
    */
   #buildCommitPipeline(
-    name: string = SheetCellEditorPipelineName.CommitEdit,
-    fillSelection = false,
+    name: string,
+    candidates: readonly CellCommitCandidate[],
     minimumRowHeight?: number,
   ): Pipeline {
     const pipeline = new Pipeline(name);
-
-    // Step 1: Cell value update
-    const editorState = this.#data.getDataType<EditorState>(this.pluginKey);
-    if (editorState) {
-      const anchor = editorState[0].getPoint(0);
-      const dataState = readCellEditorSheetFields(this.#data);
-      // Reopening and closing an unchanged cell must preserve its stored type and explicit formatting.
-      if (
-        dataState &&
-        (fillSelection || JSON.stringify(this.#editSession?.getDocument()) !== this.#initialEditSnapshot)
-      ) {
-        const editedDocument = this.#editSession?.getDocument() ?? this.#session.pendingDoc;
-        const richDocument = editedDocument as RichDocNode[];
-        // Extract the editor's plain-text content.
-        const plainText = completeFormulaForCommit(
-          isDocSemanticallyEmpty(richDocument) ? '' : richDocument.map(paraText).join('\n'),
-        );
-
-        const prevValue = dataState.sheetData.getItem(anchor[0], anchor[1]);
-        const formatLocale = this.#cellFormatLocaleProvider?.getCellFormatLocale();
-        const commitContext = {
-          row: anchor[0],
-          col: anchor[1],
-          plainText,
-          richText: richDocument,
-          previous: prevValue,
-          format: dataState.cellFormats?.getItem(anchor[0], anchor[1]) ?? null,
-          ...(formatLocale === undefined ? {} : { formatLocale }),
-        };
-        const { cell: newValue, format: inferredFormat } = this.#commitStrategies.commitWithFormat(commitContext);
-
-        const operations = [];
-        const ranges =
-          fillSelection && this.#queries?.has(GetSelections) ? this.#queries.run(GetSelections, void 0) : [];
-        const targets = this.#getCommitTargets(anchor, fillSelection);
-        if (ranges.length) {
-          for (const [row, col] of targets) {
-            const oldValue = dataState.sheetData.getItem(row, col);
-            const value = newValue
-              ? this.#cellCodecs?.get(newValue.type)?.rebase?.(newValue, {
-                  rowDelta: row - anchor[0],
-                  columnDelta: col - anchor[1],
-                }) ?? newValue
-              : null;
-            operations.push(createUpdateCellOTOperation<CellMatrixElement>([row, col], value, oldValue));
-          }
-        } else operations.push(createUpdateCellOTOperation<CellMatrixElement>(anchor, newValue, prevValue));
-        const tx = createSheetTransaction(SheetDataPlugin.pluginKey, operations);
-        pipeline.add(SheetCellEditorPipelineStepName.CommitValue, tx);
-        if (minimumRowHeight !== undefined) {
-          const rowSizes = readSheetRowSizes(this.#data);
-          const rows = new Set(operations.map((operation) => operation.p[0]));
-          const resize = [...rows].flatMap((row) => {
-            const current = rowSizes?.getItem(0, row) ?? 0;
-            return minimumRowHeight > current ? [createResizeRowOTOperation([row], minimumRowHeight, current)] : [];
-          });
-          if (resize.length)
-            pipeline.add('expand-multiline-rows', createSheetTransaction(SheetResizePlugin.pluginKey, resize));
-        }
-        if (inferredFormat && dataState.cellFormats) {
-          const formatRanges = ranges.length
-            ? targets.map((point) => ({ start: point, end: point }))
-            : [{ start: anchor, end: anchor }];
-          const formatOperations = formatRanges.flatMap((range) =>
-            createSetRangeCellFormatOperations(
-              { formats: [{
-                anchor: range.start,
-                focus: range.end,
-                format: inferredFormat,
-              }] },
-              {
-                target: SheetCellFormatPlugin.pluginKey,
-                getRowCount: () => dataState.sheetData.shape[0],
-                getColumnCount: () => dataState.sheetData.shape[1],
-                readCellFormat: (row, col) => dataState.cellFormats?.getItem(row, col) ?? null,
-              },
-            ),
-          );
-          pipeline.add(
-            'commit-inferred-format',
-            createSheetTransaction(SheetCellFormatPlugin.pluginKey, formatOperations),
-          );
-        }
+    if (candidates.length) {
+      const operations = candidates.map(({ point, value, previous }) =>
+        createUpdateCellOTOperation<CellMatrixElement>(point, value, previous));
+      pipeline.add(SheetCellEditorPipelineStepName.CommitValue, createSheetTransaction(SheetDataPlugin.pluginKey, operations));
+      if (minimumRowHeight !== undefined) {
+        const rowSizes = readSheetRowSizes(this.#data);
+        const rows = new Set(candidates.map(({ point }) => point[0]));
+        const resize = [...rows].flatMap((row) => {
+          const current = rowSizes?.getItem(0, row) ?? 0;
+          return minimumRowHeight > current ? [createResizeRowOTOperation([row], minimumRowHeight, current)] : [];
+        });
+        if (resize.length)
+          pipeline.add('expand-multiline-rows', createSheetTransaction(SheetResizePlugin.pluginKey, resize));
+      }
+      const formats = candidates.flatMap(({ point, format }) => format ? [{ anchor: point, focus: point, format }] : []);
+      const cellFormats = readSheetCellFormats(this.#data);
+      if (cellFormats && formats.length) {
+        const formatOperations = createSetRangeCellFormatOperations({ formats }, {
+          target: SheetCellFormatPlugin.pluginKey,
+          getRowCount: () => cellFormats.shape[0],
+          getColumnCount: () => cellFormats.shape[1],
+          readCellFormat: (row, col) => cellFormats.getItem(row, col),
+        });
+        pipeline.add('commit-inferred-format', createSheetTransaction(SheetCellFormatPlugin.pluginKey, formatOperations));
       }
     }
 
@@ -1510,7 +1514,9 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
 
   #completeCleanup(): void {
     this.#isEditing = false;
+    this.#replacingContent = false;
     this.#initialEditSnapshot = null;
+    this.#rejectedFillSnapshot = null;
     // Ensure drag state is always cleaned up regardless of how editing ended.
     this.#referencePick = null;
     this.#lastPickedReference = null;
@@ -1581,13 +1587,22 @@ export class SheetCellEditorPlugin extends Plugin<EditorState> {
     const selection = this.getState()[2];
     const anchor = selection.getPoint(0);
     const head = selection.getPoint(1);
-    this.#session.docSelection = {
-      anchor: { path: [anchor[0], 0], offset: anchor[1] },
-      head: { path: [head[0], 0], offset: head[1] },
+    const fromPoint = ([paragraph, offset]: Point): DocTextRange['anchor'] => {
+      const block = this.#session.pendingDoc[paragraph];
+      if (!block) return { path: [paragraph, 0], offset };
+      const position = formulaDocumentPosition([block], offset);
+      return { path: [paragraph, position.path[1]!], offset: position.offset };
     };
+    this.#session.docSelection = { anchor: fromPoint(anchor), head: fromPoint(head) };
     this.#editSession?.setSelection(this.#session.docSelection);
     this.#publishFormulaBarState();
   }
+}
+
+function lineBoundary(text: string, head: number, boundary: 'start' | 'end'): number {
+  if (boundary === 'start') return head === 0 ? 0 : text.lastIndexOf('\n', head - 1) + 1;
+  const next = text.indexOf('\n', head);
+  return next < 0 ? text.length : next;
 }
 
 function previousWordBoundary(text: string, caret: number): number {

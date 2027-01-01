@@ -26,7 +26,7 @@ import { DocLayoutEngine } from '@searsuite/sear-domain-editor';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
 import { RenderContext } from '@searsuite/sear-render-context';
-import { createFontDescriptor, PortableTextShaper } from '@searsuite/sear-render-metrics';
+import { createFontDescriptor, createHostTextShaper } from '@searsuite/sear-render-metrics';
 import {
   BlockManager,
   createBuiltinRichTextRunRenderContributions,
@@ -76,6 +76,7 @@ export class SearCoreEditorRuntime {
   public constructor(context: SheetEmbeddedEditorContext, options: SearCoreEditorAdapterOptions) {
     lockSheetEmbeddedEditorContext(context);
     this.#measurementContext = context.renderContext;
+    const textShaper = createHostTextShaper(options, context.renderContext);
     this.fontSize = options.embeddedDocConfig?.fontSize ?? defaultEmbeddedDocConfig.fontSize;
     this.fontFamily = options.embeddedDocConfig?.fontFamily ?? defaultEmbeddedDocConfig.fontFamily;
     this.fontDescriptor = createFontDescriptor({ fontSize: this.fontSize, fontFamily: this.fontFamily });
@@ -96,8 +97,6 @@ export class SearCoreEditorRuntime {
       throw error;
     }
 
-    const textShaper =
-      options.createTextShaper?.(context.renderContext) ?? new PortableTextShaper(context.renderContext);
     this.inlineStyles = createDocEditStyleRegistry(options.inlineStyleContributions?.());
     this.runRenderRegistry = new RichTextRunRenderRegistry();
     const runRenderers = options.inlineStyleRenderers ?? createBuiltinRichTextRunRenderContributions();
@@ -172,12 +171,25 @@ export class SearCoreEditorRuntime {
     this.#ownerToken = token;
   }
 
-  public measureUnwrapped(document: SheetDocument, font: string): { width: number; height: number } {
+  #measureBlocks(document: SheetDocument, font: string) {
     this.#assertLive();
     const blocks = this.layout.blockManager.createDetached();
     blocks.setBaseFont(font);
     for (const node of this.layout.materializeSnapshot(document)) blocks.add(node);
-    return blocks.getUnwrappedSize();
+    return blocks;
+  }
+
+  public measureUnwrapped(document: SheetDocument, font: string): { width: number; height: number } {
+    return this.#measureBlocks(document, font).getUnwrappedSize();
+  }
+
+  public measureWrapped(document: SheetDocument, font: string, width: number): { width: number; height: number } {
+    const blocks = this.#measureBlocks(document, font);
+    const lines = blocks.calculateLayoutPerParagraph(Math.max(1, width - 2 * this.padding)).flat();
+    return {
+      width: lines.reduce((max, line) => Math.max(max, line.width), 0),
+      height: lines.reduce((total, line) => total + line.height, 0),
+    };
   }
 
   public prepare(
@@ -210,6 +222,7 @@ export class SearCoreEditorRuntime {
           minHeight: context.geometry.cellRect.height,
           padding: this.padding,
           fitContentWidth: false,
+          horizontalAlign: context.horizontalAlign ?? 'left',
           verticalAlign: context.verticalAlign ?? 'center',
           font,
           compositionFont,
@@ -218,6 +231,14 @@ export class SearCoreEditorRuntime {
         }),
       ),
     );
+  }
+
+  /** Keep the first line visible when its glyphs are taller than a fixed-height cell. */
+  public displayOffsetY(context: SheetEmbeddedEditorContext, prepared: DocPreparedEditorRenderLayout): number {
+    const first = prepared.snapshot.lines[0];
+    const height = context.geometry.cellRect.height;
+    if (!first || first.height <= height) return 0;
+    return (height - first.height) / 2 - (first.y - first.fontAscent);
   }
 
   public draw(
@@ -235,11 +256,12 @@ export class SearCoreEditorRuntime {
     const prepared = this.#withFont(renderContext, font, () =>
       this.prepare(context, document, selection, cursorVisible, renderContext, font, typingStyle, compositionProvider),
     );
+    const offset = compositionProvider === this.#noComposition ? this.displayOffsetY(context, prepared) : 0;
     const node = new RichTextContentNode({
       nodeKey: 'sheet-embedded-doc:content',
       rect: prepared.positionRect,
       lines: prepared.snapshot.lines,
-      origin: { x: prepared.positionRect.x, y: prepared.positionRect.y },
+      origin: { x: prepared.positionRect.x, y: prepared.positionRect.y + offset },
       font,
       lineRenderer: this.#lineRenderer,
     });

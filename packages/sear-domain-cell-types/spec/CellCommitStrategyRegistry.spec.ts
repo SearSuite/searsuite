@@ -72,7 +72,7 @@ describe('CellCommitStrategyRegistry', () => {
         richText: [],
         previous: null,
       }),
-    ).toEqual({ type: 'string', value: '12.5' });
+    ).toEqual({ type: 'string', value: '12.5', quotePrefix: true });
   });
 
   it('normalizes formula syntax while preserving quoted text and sheet names', () => {

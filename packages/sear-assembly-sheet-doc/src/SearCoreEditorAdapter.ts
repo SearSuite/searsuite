@@ -55,6 +55,11 @@ export class SearCoreEditorAdapter implements SheetEmbeddedEditor {
     return this.#runtime!.measureUnwrapped(document, font);
   }
 
+  public measureWrapped(document: readonly SheetDocumentNode[], font: string, width: number): { width: number; height: number } {
+    this.#assertInitialized();
+    return this.#runtime!.measureWrapped(document, font, width);
+  }
+
   public initialize(context: SheetEmbeddedEditorContext): void {
     this.#assertLive();
     lockSheetEmbeddedEditorContext(context);

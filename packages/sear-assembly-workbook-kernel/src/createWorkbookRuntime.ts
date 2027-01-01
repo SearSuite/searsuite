@@ -1,3 +1,4 @@
+import { EnsureSelectionVisibleCommand } from '@searsuite/sear-plugin-selection';
 import { HistoryPlugin, registerPluginServices } from '@searsuite/sear-assembly-plugin';
 import { CellFormulaValueConverterRegistry } from '@searsuite/sear-plugin-formula';
 import { sealCellExtensionWrites } from '@searsuite/sear-domain-cell-types';
@@ -14,6 +15,7 @@ import {
   SheetCommitObservation,
   CaptureSheetSessionStateCommand,
   createSheetKernelEditor,
+  registerSheetFormulaAdapters,
   ExportSheetStateCommand,
   SheetClipboardWorkbookBridgeSymbol,
   PreviewSheetClipboardCutCommand,
@@ -43,6 +45,8 @@ import {
   UnavailableFormulaAddInService,
 } from '@searsuite/sear-domain-formula-engine-ts';
 import {
+  WorkbookError,
+  WorkbookErrorCode,
   addWorkbookSheet,
   getWorkbookSheetDescriptor,
   getWorkbookSheetState,
@@ -59,16 +63,13 @@ import { Container, Scope } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import {
   Platform,
-  UnavailableWebServiceClient,
-  UnavailableXmlDocumentParser,
-  UnavailableXmlXPathEngine,
+  registerPlatform,
   WebServiceClient,
-  XmlDocumentParser,
-  XmlXPathEngine,
-  XmlXPathEvaluator,
+  XmlXPathAdapter,
 } from '@searsuite/sear-foundation-platform';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { CommitCellEditCommand, IsCellEditingQuery } from '@searsuite/sear-plugin-cell-editor';
+import { CollabTransport } from '@searsuite/sear-plugin-collab';
 import { SheetClipboardCutSession, SheetClipboardSheetIdentity, type SheetClipboardRangeInput, type SheetPasteRangeInput } from '@searsuite/sear-plugin-clipboard';
 import { SheetFormatPainterSession } from '@searsuite/sear-plugin-format-painter';
 import { FormulaRegistryOwnership } from '@searsuite/sear-plugin-formula';
@@ -190,55 +191,31 @@ const CommitClipboardMoveCommand = defineWorkbookCommand<{ readonly id: string }
 export function createWorkbookRuntime(configuration: WorkbookRuntimeConfiguration): WorkbookEditor {
   validateWorkbookDocumentState(configuration.documentState);
   const container = new Container();
-  const platform = new configuration.adapters.platform();
-  container.registerInstance(Platform.symbol, platform);
-  container.register(
-    XmlDocumentParser.symbol,
-    configuration.adapters.xmlDocumentParser ?? UnavailableXmlDocumentParser,
-    Scope.Singleton,
-  );
-  container.register(
-    XmlXPathEngine.symbol,
-    configuration.adapters.xmlXPathEngine ?? UnavailableXmlXPathEngine,
-    Scope.Singleton,
-  );
-  if (configuration.adapters.xmlXPathEvaluator) {
-    container.register(XmlXPathEvaluator.symbol, configuration.adapters.xmlXPathEvaluator, Scope.Singleton);
-  } else {
-    container.registerFactory(
-      XmlXPathEvaluator.symbol,
-      () =>
-        new XmlXPathEvaluator(
-          container.resolve<XmlDocumentParser>(XmlDocumentParser.symbol),
-          container.resolve<XmlXPathEngine>(XmlXPathEngine.symbol),
-        ),
-      Scope.Singleton,
-    );
-  }
-  container.register(
-    WebServiceClient.symbol,
-    configuration.adapters.webServiceClient ?? UnavailableWebServiceClient,
-    Scope.Singleton,
-  );
+  const { adapters } = configuration;
+  registerPlatform(container, adapters);
+  registerSheetFormulaAdapters(container, adapters);
   container.registerFactory(
     WorkbookCommandBus.symbol,
     () => new WorkbookCommandBus(configuration.warn ? { warn: configuration.warn } : {}),
     Scope.Singleton,
   );
-  const collaborationTransport = configuration.adapters.collabTransport;
-  if (collaborationTransport)
+  const collaborationTransport = adapters.collabTransport;
+  if (collaborationTransport) {
+    container.register(CollabTransport.symbol, collaborationTransport, Scope.Prototype);
     container.registerInstance(WorkbookCollaborationTransportFactory.symbol, {
-      create: () => new collaborationTransport(),
+      create: () => container.resolve<CollabTransport>(CollabTransport.symbol),
     });
+  }
   registerPluginServices(container, [HistoryPlugin], 'Workbook');
   container.register(ObservationRegistry.symbol, ObservationRegistry, Scope.Singleton);
   container.register(SessionStateRegistry.symbol, SessionStateRegistry, Scope.Singleton);
   container.registerFactory(
     IFunctionRegistry.symbol,
-    configuration.adapters.createFunctionRegistry ?? (() => new FunctionRegistry()),
+    adapters.createFunctionRegistry?.bind(adapters) ?? (() => new FunctionRegistry()),
     Scope.Singleton,
   );
   container.registerInstance(IFormulaTextServiceProvider.symbol, new FormulaTextServiceRegistry());
+  const platform = container.resolve<Platform>(Platform.symbol);
   const formulaExternalServices = new FormulaExternalServiceRegistry((message, error) => platform.warn(message, error));
   formulaExternalServices.register(FormulaAddInServiceDefinition, new UnavailableFormulaAddInService());
   container.registerInstance(IFormulaExternalServiceProvider.symbol, formulaExternalServices);
@@ -300,6 +277,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     readonly target: SheetEditor;
     readonly targetRevision: number;
     readonly targetAfter: SheetDocumentState;
+    readonly range: SheetClipboardRangeInput;
   } | null = null;
   readonly #sessionLifecycleToken = {};
   readonly #formulaServiceTeardownToken = {};
@@ -344,20 +322,16 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     this.#plugins = plugins;
     this.#documentState = cloneWorkbookEditorDocumentState(configuration.documentState, cloneSheetDocumentStateForCommit);
     lockCommittedSheetState(this.#documentState);
-    FormulaExternalServiceRegistry.prototype.enforceTeardownBoundary.call(
-      container.resolve<IFormulaExternalServiceProvider>(IFormulaExternalServiceProvider.symbol),
-      this.#formulaServiceTeardownToken,
-    );
     this.#commands = container.resolve<WorkbookCommandBus>(WorkbookCommandBus.symbol);
     this.#isCommandExecuting = this.#commands.isExecuting.bind(this.#commands);
     this.#observations = container.resolve<ObservationRegistry>(ObservationRegistry.symbol);
     this.#session = container.resolve<SessionStateRegistry>(SessionStateRegistry.symbol);
     this.#extensions = container.resolve<WorkbookRuntimeExtensionRegistry>(WorkbookRuntimeExtensionRegistry.symbol);
     this.#sessionStore = container.resolve<WorkbookSessionStore>(WorkbookSessionStore.symbol);
-    this.#sheetClientFactory = configuration.sheetClientFactory ?? createDefaultSheetEditor;
-    this.#captureSheetState = configuration.captureSheetState ?? exportActiveSheetStateThroughCommand;
+    this.#sheetClientFactory = configuration.sheetClientFactory?.bind(configuration) ?? createDefaultSheetEditor;
+    this.#captureSheetState = configuration.captureSheetState?.bind(configuration) ?? exportActiveSheetStateThroughCommand;
     this.#captureSheetSessionState =
-      configuration.captureSheetSessionState ?? captureActiveSheetSessionStateThroughCommand;
+      configuration.captureSheetSessionState?.bind(configuration) ?? captureActiveSheetSessionStateThroughCommand;
     this.#document = {
       getState: () => {
         this.#assertLive();
@@ -385,6 +359,10 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
   }
 
   public initialize(): WorkbookEditor {
+    FormulaExternalServiceRegistry.prototype.enforceTeardownBoundary.call(
+      this.#container.resolve<IFormulaExternalServiceProvider>(IFormulaExternalServiceProvider.symbol),
+      this.#formulaServiceTeardownToken,
+    );
     registerDefaultWorkbookCommands(this.#commands, this);
     let draggingSheetId: string | undefined;
     this.#commands.register(MoveWorkbookSheetRelativeCommand, ({ sheetId, targetSheetId, before }) => {
@@ -569,7 +547,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
         if (current.queries.has(IsCellEditingQuery) && current.queries.run(IsCellEditingQuery, void 0)) {
           current.commands.run(CommitCellEditCommand, void 0);
           if (current.queries.run(IsCellEditingQuery, void 0)) {
-            throw new SearError('Finish the current cell edit before switching sheets.');
+            throw new WorkbookError(WorkbookErrorCode.editRejected, 'Finish the current cell edit before switching sheets.');
           }
         }
       }
@@ -764,7 +742,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     const targetRevision = target.observations.getSnapshot(SheetCommitObservation).revision;
     const { targetAfter, range } = target.commands.run(PreviewSheetClipboardPasteCommand, paste);
     const id = this.#container.resolve<Platform>(Platform.symbol).createId('sheet-move');
-    this.#preparedClipboardMove = { id, cutId, sourceId, targetId, target, targetRevision, targetAfter };
+    this.#preparedClipboardMove = { id, cutId, sourceId, targetId, target, targetRevision, targetAfter, range };
     return { id, range };
   }
 
@@ -816,6 +794,12 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
     const result = this.executeTransaction(transaction);
     this.#clipboardCutSession.cancel();
     this.#preparedClipboardCut = null;
+    const editor = this.#requireActiveSheetEditor();
+    if (editor.commands.has(EnsureSelectionVisibleCommand)) {
+      editor.commands.run(EnsureSelectionVisibleCommand, {
+        anchor: [...move.range.start], focus: [...move.range.end], focusEditor: true,
+      });
+    }
     return result;
   }
 
@@ -924,7 +908,7 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
         externalServices: this.#container.resolve<IFormulaExternalServiceProvider>(
           IFormulaExternalServiceProvider.symbol,
         ),
-        xmlXPath: this.#container.resolve<XmlXPathEvaluator>(XmlXPathEvaluator.symbol),
+        xmlXPath: this.#container.resolve<XmlXPathAdapter>(XmlXPathAdapter.symbol),
         webService: this.#container.resolve<WebServiceClient>(WebServiceClient.symbol),
       },
       executeTransaction: (transaction) => this.executeTransaction(transaction),
@@ -1132,28 +1116,21 @@ class DefaultWorkbookEditor implements WorkbookCommandController {
       textServices: services.has(IFormulaTextServiceProvider.symbol),
       externalServices: true,
     });
-    const adapters =
-      services.size === 0
-        ? this.#configuration.adapters
-        : {
-            ...this.#configuration.adapters,
-            registerEnvironment: (container: Container): void => {
-              this.#configuration.adapters.registerEnvironment?.(container);
-              services.forEach((value, token) => {
-                if (container.hasBinding(token)) {
-                  throw new SearError(`Workbook Sheet service ${String(token)} conflicts with a host binding.`, {
-                    sheetId,
-                    token: String(token),
-                  });
-                }
-                container.registerBorrowedInstance(token, value);
-              });
-            },
-          };
     const editor = this.#sheetClientFactory({
       sheetId,
       configuration: {
-        adapters,
+        adapters: this.#configuration.adapters,
+        registerSheetServices(container) {
+          services.forEach((value, token) => {
+            if (container.hasBinding(token)) {
+              throw new SearError(`Workbook Sheet service ${String(token)} conflicts with a host binding.`, {
+                sheetId,
+                token: String(token),
+              });
+            }
+            container.registerBorrowedInstance(token, value);
+          });
+        },
         sheetState,
         ...(sessionState !== void 0 ? { sessionState } : {}),
         ...(plugins.length > 0 ? { plugins } : {}),

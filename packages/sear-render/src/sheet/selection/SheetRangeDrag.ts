@@ -25,6 +25,8 @@ import { CellRegion, type CellProperties } from '@searsuite/sear-render-registry
 import { type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { SheetHighlightRegistry } from '../highlight/SheetHighlightRegistry';
 import { SheetDragAxis } from '@searsuite/sear-plugin-selection';
+import { readSheetFixedRows } from '@searsuite/sear-plugin-fixed-row';
+import { activeFixedRowOffsets, fixedRowAt } from '../SheetFreezeLayout';
 import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
 import { AxisReorderDrag } from './AxisReorderDrag';
 import { commitAxisDrag } from '@searsuite/sear-plugin-selection';
@@ -42,6 +44,7 @@ interface RangeDragSession {
   target: [number, number];
   pointer: PointerCapturePoint;
   readonly origin: PointerCapturePoint;
+  lastScroll: { readonly x: number; readonly y: number };
   readonly startScroll: { readonly x: number; readonly y: number };
   fillDirection: 'row' | 'column' | null;
   analysis: SheetRangeMoveAnalysis | null;
@@ -337,7 +340,7 @@ export class SheetRangeDrag {
       try {
         this.#commands.run(FillSheetRangeCommand, { source, target: [last, source.end[1]] });
       } catch (error) {
-        void this.#reportFillError(error);
+        void this.reportFillError(error);
         return true;
       }
       this.#commands.run(SelectRangeCommand, { anchor: source.start, focus: [last, source.end[1]] });
@@ -372,6 +375,7 @@ export class SheetRangeDrag {
       target: [...source.start],
       pointer: point,
       origin: point,
+      lastScroll: this.#core.renderEngine.scrollManager.getState(),
       startScroll: this.#core.renderEngine.scrollManager.getState(),
       fillDirection: null,
       analysis: fill ? null : this.#queries.run(AnalyzeSheetRangeMove, { source, target: source.start }),
@@ -399,6 +403,22 @@ export class SheetRangeDrag {
     return rows && columns ? { rows, columns, x: config.sheetOffsetX ?? 50, y: config.sheetOffsetY ?? 24 } : null;
   }
 
+  #projectedPoint(world: { x: number; y: number }, view: { x: number; y: number }, tolerance = 0) {
+    const geometry = this.#geometry();
+    if (!this.#core || !geometry) return world;
+    const data = this.#core.getDataEngine();
+    const freeze = readSheetFreeze(data);
+    const offsets = activeFixedRowOffsets(
+      readSheetFixedRows(data), geometry.rows, world.y - view.y, freeze.rows, geometry.y,
+    );
+    const fixed = fixedRowAt(offsets, geometry.rows, view.y, tolerance);
+    return {
+      x: view.x < geometry.x + geometry.columns.getDimensionLeftBoundaryByIndex(freeze.columns) ? view.x : world.x,
+      y: fixed ? geometry.y + geometry.rows.getDimensionLeftBoundaryByIndex(fixed.index) + view.y - fixed.top
+        : view.y < geometry.y + geometry.rows.getDimensionLeftBoundaryByIndex(freeze.rows) ? view.y : world.y,
+    };
+  }
+
   #hitsBorder(world: { x: number; y: number }, view: { x: number; y: number }): boolean {
     if (this.#scope === SheetRangeDragScope.Axes) return false;
     const geometry = this.#geometry();
@@ -419,6 +439,7 @@ export class SheetRangeDrag {
     const top = geometry.rows.getDimensionLeftBoundaryByIndex(start[0]) + geometry.y;
     const bottom = geometry.rows.getDimensionRightBoundaryByIndex(end[0]) + geometry.y;
     const tolerance = 4;
+    world = this.#projectedPoint(world, view, tolerance);
     const axis = this.#selectedAxis();
     if (axis === SheetDragAxis.Row)
       return Math.abs(world.y - top) <= tolerance || Math.abs(world.y - bottom) <= tolerance;
@@ -445,7 +466,7 @@ export class SheetRangeDrag {
     const bottom = geometry.rows.getDimensionRightBoundaryByIndex(end[0]) + geometry.y;
     const freeze = readSheetFreeze(this.#core!.getDataEngine());
     const x = end[1] < freeze.columns ? view.x : world.x;
-    const y = end[0] < freeze.rows ? view.y : world.y;
+    const y = end[0] < freeze.rows ? view.y : this.#projectedPoint(world, view, 6).y;
     return Math.abs(x - right) <= 6 && Math.abs(y - bottom) <= 6;
   }
 
@@ -510,18 +531,26 @@ export class SheetRangeDrag {
     const geometry = this.#geometry();
     if (!session || !geometry) return;
     session.pointer = point;
+    session.lastScroll = this.#core!.renderEngine.scrollManager.getState();
+    if (session.mode === 'move' && Math.hypot(
+      point.view.x - session.origin.view.x, point.view.y - session.origin.view.y,
+    ) < 3) {
+      session.target = [...session.source.start];
+      this.#highlights.invalidate();
+      return;
+    }
     const world = this.#coordinates.screenToWorld(point.view.x, point.view.y);
+    const view = this.#coordinates.screenToView(point.view.x, point.view.y);
+    const cell = this.#cellAt(this.#projectedPoint(world, view));
     if (session.mode === 'fill') {
-      const freeze = readSheetFreeze(this.#core!.getDataEngine());
-      const view = this.#coordinates.screenToView(point.view.x, point.view.y);
-      const cell = this.#cellAt({
-        x: view.x < geometry.x + geometry.columns.getDimensionLeftBoundaryByIndex(freeze.columns) ? view.x : world.x,
-        y: view.y < geometry.y + geometry.rows.getDimensionLeftBoundaryByIndex(freeze.rows) ? view.y : world.y,
-      });
       const dx = Math.abs(point.view.x - session.origin.view.x);
       const dy = Math.abs(point.view.y - session.origin.view.y);
       // Re-evaluate the dominant axis on every move and release, including a return to the handle.
-      const direction = Math.max(dx, dy) <= 6 ? null : dy >= dx ? 'row' : 'column';
+      const outsideRows = cell[0] < session.source.start[0] || cell[0] > session.source.end[0];
+      const outsideColumns = cell[1] < session.source.start[1] || cell[1] > session.source.end[1];
+      const direction = Math.max(dx, dy) <= 6 ? null
+        : outsideRows !== outsideColumns ? (outsideRows ? 'row' : 'column')
+        : dy >= dx ? 'row' : 'column';
       if (session.fillDirection !== direction) {
         session.fillDirection = direction;
         this.#restoreInactiveFillAxis(session);
@@ -535,7 +564,6 @@ export class SheetRangeDrag {
       this.#highlights.invalidate();
       return;
     }
-    const cell = this.#cellAt(world);
     const target: [number, number] = [
       Math.max(0, Math.min(geometry.rows.shape[1] - 1 - session.source.end[0] + session.source.start[0], cell[0])),
       Math.max(0, Math.min(geometry.columns.shape[1] - 1 - session.source.end[1] + session.source.start[1], cell[1])),
@@ -578,6 +606,9 @@ export class SheetRangeDrag {
         : dragEdgeDelta(view.y, geometry.y, height);
     if (dx || dy) {
       scroll.scrollTo(state.x + dx, state.y + dy);
+    }
+    const actual = scroll.getState();
+    if (actual.x !== session.lastScroll.x || actual.y !== session.lastScroll.y) {
       this.#update(session.pointer);
     }
     this.#drag.requestFrame('sheet.selection.drag');
@@ -592,7 +623,7 @@ export class SheetRangeDrag {
         try {
           this.#commands.run(FillSheetRangeCommand, { source: session.source, target: session.target });
         } catch (error) {
-          await this.#reportFillError(error);
+          await this.reportFillError(error);
           return;
         }
         this.#commands.run(SelectRangeCommand, {
@@ -652,7 +683,7 @@ export class SheetRangeDrag {
     }
   }
 
-  async #reportFillError(error: unknown): Promise<void> {
+  async reportFillError(error: unknown): Promise<void> {
     this.#platform.warn('Sheet range fill rejected.', error);
     if (!this.#destroyed && error instanceof SearError) {
       await this.#interaction

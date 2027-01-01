@@ -1,6 +1,7 @@
 import {
   parseStoredFormula,
   type IFormulaParser,
+  type IFormulaSourceProvider,
   matrixOperationsToStructureChanges,
   reorderFormulaReferences,
   shiftStructureCoordinate,
@@ -20,6 +21,7 @@ export function registerFormulaStructureMoves(
   registry: SheetStructureMoveRegistry,
   parser: IFormulaParser,
   data: DataEngine,
+  sources?: IFormulaSourceProvider,
 ): void {
   const formatter = new FormulaFormatter();
   registry.register({
@@ -40,7 +42,10 @@ export function registerFormulaStructureMoves(
           (current, change) =>
             'fromIndex' in change
               ? reorderFormulaReferences(current, [change as StructureMoveChange])
-              : parser.shiftReferences(current, [change]),
+              : parser.shiftReferences(current, [change], {
+                  trackTargets: true,
+                  isLocalSheet: (name) => sources?.isLocalSheetReference?.(row, col, name) === true,
+                }),
           ast,
         );
         const formula = rewritten === ast ? cell.formula : formatter.format(rewritten);

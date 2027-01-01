@@ -38,7 +38,7 @@ export class FormulaResultStore {
 
   readonly #cache = new Map<CellKey, FormulaValue>();
   readonly #richCache = new Map<CellKey, FormulaRichResult>();
-  readonly #spillCache = new Map<CellKey, FormulaValue>();
+  readonly #spillCache = new Map<CellKey, { value: FormulaValue; anchor: CellKey }>();
   readonly #anchorSpills = new Map<CellKey, Set<CellKey>>();
   #isCommandExecuting: (() => boolean) | undefined;
 
@@ -71,7 +71,7 @@ export class FormulaResultStore {
   /** Reads an anchor or projected spill value at any sheet coordinate. */
   getAt(row: number, col: number): FormulaValue | undefined {
     const key = cellKey(row, col);
-    return this.#cache.get(key) ?? this.#spillCache.get(key);
+    return this.#cache.get(key) ?? this.#spillCache.get(key)?.value;
   }
 
   /** Distinguishes projected children from their persisted formula anchor. */
@@ -89,6 +89,12 @@ export class FormulaResultStore {
     this.#assertCommandWrite();
     if (result) this.#richCache.set(key, Object.freeze({ ...result }));
     else this.#richCache.delete(key);
+  }
+
+  /** Returns the formula responsible for a projected cell, excluding the formula itself. */
+  getSpillAnchor(row: number, column: number): readonly [number, number] | undefined {
+    const spill = this.#spillCache.get(cellKey(row, column));
+    return spill && fromCellKey(spill.anchor);
   }
 
   /** Visits projected spill coordinates in a range; formula anchors live in the Sheet data matrix. */
@@ -161,7 +167,7 @@ export class FormulaResultStore {
             if (r === 0 && c === 0) continue;
             const spillKey = cellKey(anchorRow + r, anchorCol + c);
             const row = rows[r];
-            this.#spillCache.set(spillKey, Array.isArray(row) ? row[c] ?? 0 : row);
+            this.#spillCache.set(spillKey, { value: Array.isArray(row) ? row[c] ?? 0 : row, anchor: key });
             spillKeys.add(spillKey);
             changed.add(spillKey);
           }
@@ -213,7 +219,7 @@ export class FormulaResultStore {
    * duplicated logic or callback plumbing.
    */
   cellToFormulaValue(row: number, col: number, cell: CellMatrixElement | null | undefined): FormulaValue {
-    if (!cell || cell.type === CellType.Empty) return this.#spillCache.get(cellKey(row, col)) ?? null;
+    if (!cell || cell.type === CellType.Empty) return this.#spillCache.get(cellKey(row, col))?.value ?? null;
 
     if (cell.type === CellType.Formula) {
       // Formula cell: read the local calculated result from this store.

@@ -1,5 +1,6 @@
 import { LocalActionCommand, type SheetCommandBus } from '@searsuite/sear-assembly-commands';
 import { Plugin, PluginKey, type PluginExtension } from '@searsuite/sear-assembly-plugin';
+import { isMatrixStructureOperation, isUpdateCellOperation } from '@searsuite/sear-domain-ot';
 import type { Transaction } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
 import {
@@ -52,6 +53,21 @@ export class SheetClipboardPlugin extends Plugin<Record<string, never>> implemen
       ...input,
       mode: this.fixedPasteMode ?? input.mode ?? SheetPasteMode.All,
     }));
+  }
+
+  public override onTransactionCommitted(transaction: Transaction): void {
+    const session = this.#source.cutSession;
+    if (!session || transaction.pluginKey !== this.#source.target) return;
+    const pending = session.getPending();
+    if (!pending || pending.sourceId !== this.#source.cutSourceId) return;
+    const { start, end } = pending.range;
+    const invalidated = transaction.operations.some(operation =>
+      isMatrixStructureOperation(operation) ||
+      (isUpdateCellOperation(operation) &&
+        operation.p[0] >= start[0] && operation.p[0] <= end[0] &&
+        operation.p[1] >= start[1] && operation.p[1] <= end[1]),
+    );
+    if (invalidated) session.cancel();
   }
 
   public registerState() {

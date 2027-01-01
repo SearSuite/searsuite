@@ -10,6 +10,7 @@ import {
   applyRichTextFormat,
   buildInlineTextRangePatchPlan,
   captureRichTextFormat,
+  createInlineTextStyleAttrsPatcher,
   cloneRichDocument,
   getDocumentOffset,
   normalizeDocForEdit,
@@ -163,12 +164,9 @@ export class DocEditModel {
       this.#composition = '';
       const count = Math.max(1, input.count ?? 1);
       for (let index = 0; index < count; index += 1) {
-        if (input.direction === 'forward' && isCollapsed(this.#input.readTextRange())) {
-          this.#executeTransaction('sheet.embedded.moveRight', () =>
-            this.#input.createArrowTransaction(DocCursorDirection.Right, false),
-          );
-        }
-        this.#executeTransaction('sheet.embedded.deleteContent', () => this.#input.createDeleteTransaction());
+        this.#executeTransaction('sheet.embedded.deleteContent', () =>
+          this.#input.createDeleteContentTransaction({ direction: input.direction }),
+        );
       }
       return this.#update('content');
     }
@@ -264,16 +262,17 @@ export class DocEditModel {
     }
     this.#executeTransaction('sheet.embedded.inlineStyle', () =>
       this.#input.createTransaction((transaction, state) => {
-        for (const [property, value] of entries) {
+        // Compose attributes before splitting a run. Separate patch plans would split the same old node twice.
+        const patchers = entries.map(([property, value]) => {
           const mutation = this.#inlineStyles.getMutation(property);
-          transaction.setInlineTextStyle(
-            state.pendingDoc,
-            state.textRange,
-            property,
-            value ?? null,
-            mutation ? (attrs) => mutation.apply({ attrs, value: value ?? null }) : undefined,
-          );
-        }
+          return mutation
+            ? (attrs: Record<string, unknown>) => mutation.apply({ attrs, value: value ?? null })
+            : createInlineTextStyleAttrsPatcher(property, value);
+        });
+        const [property, value] = entries[0]!;
+        transaction.setInlineTextStyle(state.pendingDoc, state.textRange, property, value ?? null, (attrs, context) =>
+          patchers.reduce((current, patch) => patch(current, context), attrs),
+        );
         return transaction;
       }),
     );

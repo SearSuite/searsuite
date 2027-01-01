@@ -1,6 +1,6 @@
 import { cloneCellClipboardValue } from '@searsuite/sear-domain-cell-types';
 import { CellType, RichTextCellCommitStrategy } from '@searsuite/sear-domain-cell-types';
-import { extractRichText } from '@searsuite/sear-domain-cell-types';
+import { extractRichText, formatCellText } from '@searsuite/sear-domain-cell-types';
 
 import { type CellDisplayTextProvider } from './CellDisplayTextRegistry';
 
@@ -27,8 +27,8 @@ export class RichTextCellTypeDefinition extends CellTypeDefinition {
   override createDisplayTextProvider(): CellDisplayTextProvider {
     return {
       cellType: this.type,
-      getDisplayText: function getRichTextCellDisplayText(cell) {
-        return extractRichText(cell.value);
+      getDisplayText: function getRichTextCellDisplayText(cell, context) {
+        return formatCellText(extractRichText(cell.value), cell.format, context.cellFormatLocale);
       },
     };
   }

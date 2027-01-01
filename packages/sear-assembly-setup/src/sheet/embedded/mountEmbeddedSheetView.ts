@@ -403,7 +403,12 @@ function assembleEmbeddedSheetView(
   selectionView.enforceRuntimeWriteBoundary(assertWrite);
   editorViewport.enforceCommandBoundary(commands.isExecuting.bind(commands));
 
-  function prepareContent(rect: PositionRectProps): void {
+  function prepareContent(visible: PositionRectProps): void {
+    // The scrollbar belongs to the host frame. Retain the same grid and header parents
+    // for the interaction and content passes even when the frame includes that strip.
+    const height = Math.min(visible.height, surface.height - visible.y);
+    if (height <= 0) return;
+    const rect = height === visible.height ? visible : { ...visible, height };
     if (!contentDirty && previous && previous.x === rect.x && previous.y === rect.y &&
       previous.width === rect.width && previous.height === rect.height) return;
     scrollManager.resize(rect.width, rect.height);
@@ -527,6 +532,16 @@ function assembleEmbeddedSheetView(
     selectionPoint,
     readGridGeometry: () => readEmbeddedSheetGridGeometry(geometry.rowSizes, geometry.columnSizes,
       headerOffset, viewportRect().width, editorViewport.getState().x),
+    /** Reveal an endpoint without disturbing a user's independent scroll when the selection is unchanged. */
+    revealCell(point: Point): void {
+      const rect = getSheetRangePositionRect(point, point, { ...geometry, offsetX: headerOffset.x, offsetY: headerOffset.y });
+      const width = viewportRect().width - headerOffset.x;
+      if (!rect || width <= 0) return;
+      const current = editorViewport.getState().x;
+      const left = rect.x - headerOffset.x;
+      const next = Math.min(left, Math.max(current, left + Math.min(width, rect.width) - width));
+      if (next !== current) scrollToHorizontal(next);
+    },
     readRangeBounds(start: Point, end: Point): PositionRectProps | undefined {
       const rect = getSheetRangePositionRect(start, end, { ...geometry, offsetX: headerOffset.x, offsetY: headerOffset.y });
       if (!rect) return undefined;
@@ -591,7 +606,10 @@ function assembleEmbeddedSheetView(
     leavePointer,
     get hasViewRendering() { return renderingViews(false).length > 0 || scrollbar.appearance.opacity > 0; },
     /** Projects sticky decorations, interaction overlays and the scrollbar in presentation order. */
-    renderViews(active: boolean): RenderLayer[] {
+    renderViews(active: boolean, visible?: PositionRectProps): RenderLayer[] {
+      // Hit tests and dirty clips can narrow the retained scene to one cell. Restore
+      // the visible slice before painting sticky headers over that scene.
+      if (visible) prepareContent(visible);
       const layers: RenderLayer[] = [];
       const thumb = scrollbar.appearance.opacity > 0 ? [{
         nodes: [new HorizontalScrollbarNode('sheet:scrollbar', 0, surface.height, viewportRect().width,
@@ -640,7 +658,10 @@ function assembleEmbeddedSheetView(
       const contentHeight = Math.min(visible.height, surface.height - visible.y);
       if (contentHeight > 0) {
         const content = { ...visible, height: contentHeight };
-        prepareContent(content);
+        // A partial repaint must not replace parents borrowed by an already prepared overlay.
+        if (contentDirty || !previous || content.x < previous.x || content.y < previous.y ||
+            content.x + content.width > previous.x + previous.width ||
+            content.y + content.height > previous.y + previous.height) prepareContent(content);
         const overlayKeys = new Set(renderingViews(false).flatMap((view) => scene.getPluginNodes(view.key.key).map((node) => node.nodeKey)));
         const nodes = queryVisible(content).filter((node) => node.properties.isEdit !== true &&
           (!overlayKeys.size || !isViewNode(node, overlayKeys)));
@@ -657,7 +678,7 @@ function assembleEmbeddedSheetView(
       const height = Math.min(surface.height, visible.y + visible.height) - y;
       if (width <= 0 || height <= 0) return [];
       const clip = { x, y, width, height };
-      prepareContent({ ...visible, height: Math.min(visible.height, surface.height - visible.y) });
+      prepareContent(visible);
       const offsetX = editorViewport.getState().x;
       return queryVisible(clip).flatMap((node) => {
         const properties = node.properties;

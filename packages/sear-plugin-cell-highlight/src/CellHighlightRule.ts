@@ -48,6 +48,8 @@ export interface CellHighlightRule {
   readonly predicate?: { readonly formula: string; readonly origin: readonly [number, number] };
   readonly appearance?: { readonly fill?: string; readonly textColor?: string; readonly stroke?: string };
   readonly stopIfTrue?: boolean;
+  /** Areas created by one duplicate/unique comparison share a frequency table. */
+  readonly comparisonGroup?: string;
   readonly id: string;
   readonly priority: number;
   readonly endRow: number;
@@ -65,6 +67,8 @@ export function assertCellHighlightRule(rule: CellHighlightRule, row: number, co
     rule.endRow < row || rule.endColumn < column || rule.endRow >= shape[0] || rule.endColumn >= shape[1]) {
     throw new SearError('Cell highlight rule has an invalid id or range.');
   }
+  if (rule.comparisonGroup !== undefined && (typeof rule.comparisonGroup !== 'string' || !rule.comparisonGroup))
+    throw new SearError('Invalid comparison group.');
   if (rule.predicate !== undefined && (!rule.predicate || typeof rule.predicate.formula !== 'string' ||
     !Array.isArray(rule.predicate.origin) || rule.predicate.origin.length !== 2 ||
     !rule.predicate.origin.every(v => Number.isSafeInteger(v) && v >= 0))) {

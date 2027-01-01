@@ -9,7 +9,8 @@ import { type Container } from '@searsuite/sear-foundation-di';
 
 import { Platform } from '@searsuite/sear-foundation-platform';
 
-import { SheetClipboard, SheetPasteMode, SheetClipboardCutSession, CancelCutRangeCommand } from '@searsuite/sear-plugin-clipboard';
+import { UserInteractionService } from '@searsuite/sear-foundation-user-interaction';
+import { SheetClipboardError, SheetClipboardErrorCode, SheetClipboard, SheetPasteMode, SheetClipboardCutSession, CancelCutRangeCommand } from '@searsuite/sear-plugin-clipboard';
 
 import { createSheetTextClipboardHandlers } from './createSheetTextClipboardHandlers';
 import { SheetCellEditScope } from '@searsuite/sear-render';
@@ -36,6 +37,16 @@ export function registerSheetClipboardViewBindings(container: Container): void {
   const warn = (message: string, error: unknown): void => {
     if (active) platform.warn(message, error);
   };
+  const reportError = (action: 'cut' | 'paste', error: unknown): void => {
+    if (!active) return;
+    if (error instanceof SheetClipboardError && error.code === SheetClipboardErrorCode.InputRejected &&
+        container.hasBinding(UserInteractionService.symbol)) {
+      const service = container.resolve<UserInteractionService>(UserInteractionService.symbol);
+      void service.confirm({
+        title: 'Cannot ' + action + ' cells', message: error.message, confirmLabel: 'OK', cancelLabel: 'Close',
+      }).catch((reason) => warn('Clipboard feedback failed.', reason));
+    } else warn('Clipboard ' + action + ' failed.', error);
+  };
   const actions = createSheetClipboardActions(commands, queries, undefined, () => active);
   let pendingTextCut: Promise<void> | null = null;
   const write = (cut: boolean, isCurrent: () => boolean): void => {
@@ -54,7 +65,8 @@ export function registerSheetClipboardViewBindings(container: Container): void {
       if (captured.commit) pendingTextCut = completion;
     } catch (error) {
       captured?.cancel?.();
-      warn('Clipboard capture failed.', error);
+      if (cut && error instanceof SheetClipboardError) reportError('cut', error);
+      else warn('Clipboard capture failed.', error);
     }
   };
   const shortcuts = {
@@ -73,11 +85,13 @@ export function registerSheetClipboardViewBindings(container: Container): void {
           await actions.paste(payload, valuesOnly ? SheetPasteMode.Values : SheetPasteMode.All, isCurrent);
       } catch (error) {
         if (onError) onError(error);
-        else warn('Clipboard paste shortcut failed.', error);
+        else reportError('paste', error);
       }
     },
   };
-  const handlers = createSheetTextClipboardHandlers(actions, platform, () => {});
+  const handlers = createSheetTextClipboardHandlers(
+    actions, platform, () => {}, error => reportError('cut', error), error => reportError('paste', error),
+  );
   const releaseGrid = plugin.register({ key: 'sheet.grid', priority: 10, handlers, shortcuts });
   const releaseEditor = plugin.register({ key: 'sheet.edit', scope: SheetCellEditScope, priority: 100, handlers, shortcuts });
   container.resolve<ViewExtensionRegistry<SearCoreSheet, CellProperties>>(ViewExtensionRegistry.symbol).register(

@@ -3,15 +3,16 @@ import { createDocSelectionClipboard } from '../clipboard/DocClipboardView';
 import { ReadDocSelectionQuery } from '@searsuite/sear-assembly-doc-kernel';
 import { DocClipboardMime, DocSelectionPointType, DocSelectionUpdateMode, DocTableSelectionMode, DocSelectionType, docPathsEqual, docTextPoint, getPrimaryDocSelection, isDocTableSelection, isDocTextSelection, type DocTableSelection, type DocSelectionPoint } from '@searsuite/sear-domain-doc';
 import { ReadDocPasteFormatQuery, PasteDocClipboardCommand, SelectDocSelectionGroupCommand, UpdateDocSelectionGestureCommand, SelectAllDocCommand, MoveDocCursorCommand, DeleteDocBackwardCommand, DeleteDocContentCommand, ClearDocSelectionCommand, ToggleDocBoldCommand, ToggleDocItalicCommand, ToggleDocUnderlineCommand, ToggleDocStrikethroughCommand } from '@searsuite/sear-assembly-doc';
+import { ScrollDocViewportToCommand } from '../../DocViewportCommands';
 import { DocViewRuntimeCapability } from '../../DocViewCapabilities';
 import { DocRenderEngine } from '@searsuite/sear-render-engine';
 import { RenderDocCommand } from '../../DocViewCommands';
 import { type EmbeddedSheetPluginContribution } from '@searsuite/sear-assembly-sheet-kernel';
 import { defineDocCommand, DocCommandBus } from '@searsuite/sear-assembly-commands';
-import { RedoDocCommand, ReplaceDocTableCellContentsCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
-import { type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
+import { EditDocDraftHistoryCommand, RedoDocCommand, ReplaceDocTableCellContentsCommand, UndoDocCommand } from '@searsuite/sear-assembly-doc';
+import { sheetTextNavigation, sheetTextDeletion, type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
-import { DocCursorDirection, DocNavigationGranularity, type TextInputEvent } from '@searsuite/sear-domain-commands';
+import { type TextInputEvent } from '@searsuite/sear-domain-commands';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { Platform, PlatformEventName } from '@searsuite/sear-foundation-platform';
@@ -128,7 +129,7 @@ export class DocSheetTableView extends DocView {
     const selectionClipboard = createDocSelectionClipboard(runtime, selectionOwner);
     const editorClipboard = () => this.#getActiveTable()?.adapter.readView()?.clipboard;
     this.#releaseInputOwner = input.registerEmbeddedInputOwner({
-      isActive: () => this.#getActiveTable() !== undefined,
+      isActive: () => !!this.#selectedTable() || !!this.#getActiveTable()?.isEditing(),
       getCaret: () => this.#getActiveTable()?.getEditCaret(),
       text: {
         onTextInput: (event) => this.#handleTextInput(event),
@@ -150,16 +151,15 @@ export class DocSheetTableView extends DocView {
         onTextLineBreak: () => this.#sendInput({ kind: 'softEnter' }),
         onSoftEnter: () => this.#sendInput({ kind: 'softEnter' }),
         onTextNavigation: (intent) => {
-          if (!this.#getActiveTable()?.isEditing()) { runtime.commands.run(MoveDocCursorCommand, intent); return; }
-          const shiftKey = intent.shiftKey ?? false;
-          if (intent.granularity === DocNavigationGranularity.Word) {
-            this.#sendInput({ kind: 'wordBoundary', boundary: intent.direction === DocCursorDirection.Left ? 'previous' : 'next', shiftKey });
-          } else if (intent.granularity === DocNavigationGranularity.Line) {
-            this.#sendInput({ kind: 'lineBoundary', boundary: intent.direction === DocCursorDirection.Left ? 'start' : 'end', shiftKey });
-          } else this.#sendInput({ kind: 'arrow', direction: intent.direction, shiftKey });
+          if (!this.#getActiveTable()?.isEditing()) {
+            runtime.commands.run(MoveDocCursorCommand, intent);
+            this.#revealSelection();
+            return;
+          }
+          this.#sendInput(sheetTextNavigation(intent));
         },
         onTextDelete: (intent) => {
-          if (this.#getActiveTable()?.isEditing()) this.#sendInput({ kind: 'delete', direction: intent.direction, byWord: intent.granularity === DocNavigationGranularity.Word });
+          if (this.#getActiveTable()?.isEditing()) this.#sendInput(sheetTextDeletion(intent));
           else runtime.commands.run(DeleteDocContentCommand, intent);
         },
         onSelectAll: () => {
@@ -200,6 +200,13 @@ export class DocSheetTableView extends DocView {
   }
 
   public registerCommands(commands: DocCommandBus): void {
+    commands.register(EditDocDraftHistoryCommand, (action) => ({
+      id: EditDocDraftHistoryCommand.id,
+      execute: () => {
+        if (this.#getActiveTable()?.isEditing()) this.#sendKey('z', true, action === 'redo');
+        return { pipeline: this.#interactionPipeline(EditDocDraftHistoryCommand.id) };
+      },
+    }));
     commands.register(refreshSheetTableSelection, () => ({
       id: refreshSheetTableSelection.id,
       execute: () => ({ pipeline: this.#interactionPipeline(refreshSheetTableSelection.id) }),
@@ -257,7 +264,8 @@ export class DocSheetTableView extends DocView {
       nodeKey: `${this.key.key}:interaction:${table.nodeKey}`,
       rect: table.positionRect,
       offset: { x: table.x - scroll.x, y: table.y - scroll.y },
-      layers: table.interactionLayers(table === active || (table.adapter.readView()?.selection.hasSelection() ?? false)),
+      // Canvas can repaint a different slice before the overlay is drawn.
+      layers: () => table.interactionLayers(table === active || (table.adapter.readView()?.selection.hasSelection() ?? false), visible),
     }));
   }
 
@@ -296,18 +304,40 @@ export class DocSheetTableView extends DocView {
     const current = table && this.#scene?.getNodeByNodeKey(table.nodeKey);
     if (current instanceof DocSheetTableBlockNode && current.adapter === table?.adapter && current.isEditing()) return current;
     if (table?.adapter.readView()?.editing.isEditing()) return table;
-    const runtime = this.#runtime, coordinates = this.#coordinates;
-    if (!runtime || !coordinates) return undefined;
-    const state = runtime.queries.run(ReadDocSelectionQuery, undefined);
-    const primary = getPrimaryDocSelection(state);
-    if (!primary || !isDocTableSelection(primary) || state.selections.length !== 1) return undefined;
+    const coordinates = this.#coordinates, primary = this.#selectedTable();
+    if (!primary || !coordinates) return undefined;
     const visible = coordinates.getVisibleWorldRect();
     return this.#scene?.query(new PositionRect(visible.x, visible.y, visible.width, visible.height))
       .find((node): node is DocSheetTableBlockNode => node instanceof DocSheetTableBlockNode &&
         docPathsEqual(primary.tablePath, node.adapter.tablePath));
   }
 
+  #selectedTable(): DocTableSelection | undefined {
+    const state = this.#runtime?.queries.run(ReadDocSelectionQuery, undefined);
+    if (state?.selections.length !== 1) return;
+    const primary = getPrimaryDocSelection(state);
+    return primary && isDocTableSelection(primary) ? primary : undefined;
+  }
+
+  #revealSelection(): void {
+    const runtime = this.#runtime, selected = this.#selectedTable();
+    if (!runtime || !selected || selected.tablePath.length !== 1) return;
+    if (!this.#getActiveTable()) {
+      // A virtualized table can retain a logical selection without retaining its Sheet session.
+      const layout = runtime.layout.core.getDocRenderLayoutState();
+      const block = layout?.layoutCache.getBlockByIndex(selected.tablePath[0]);
+      if (!block) return;
+      const { x } = runtime.scroll.manager.getState();
+      runtime.commands.run(ScrollDocViewportToCommand, { x, y: block.rect.y });
+    }
+    const table = this.#getActiveTable();
+    if (!table || table.isEditing()) return;
+    const { row, column } = selected.head;
+    table.adapter.getView().revealCell([row, column]);
+  }
+
   #runEdit(action: SheetTableEditAction): void {
+    if (action.type !== 'pointer') this.#revealSelection();
     this.#runtime?.commands.run(editSheetTable, action);
     this.#refreshPointer();
   }
@@ -349,6 +379,7 @@ export class DocSheetTableView extends DocView {
     if (!table || !view?.navigateTab(backward)) return false;
     if (view.editing.isEditing()) table.adapter.publishDraftSelection();
     else table.adapter.finishDraftSelection();
+    this.#revealSelection();
     this.#runtime?.commands.run(refreshSheetTableSelection, undefined);
     this.#refreshPointer();
     return true;

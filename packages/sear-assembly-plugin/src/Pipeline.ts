@@ -11,7 +11,7 @@ export interface CommandCommitContext {
   /** Stable owning command identity. */
   readonly commandId: string;
   /** Optional grouping of adjacent history entries. */
-  readonly historyGroup?: { readonly id: string; readonly phase: 'begin' | 'end' };
+  readonly historyGroup?: { readonly id: string; readonly phase: 'begin' | 'end' | 'append' };
 }
 
 /** Observer hooks emitted while a pipeline executes. */

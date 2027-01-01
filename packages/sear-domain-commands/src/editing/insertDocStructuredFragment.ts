@@ -26,9 +26,34 @@ export function insertDocStructuredFragment(
   const parent = blockPath.slice(0, -1),
     rank = blockPath.at(-1)!,
     textIndex = position.path.at(-1)!;
+  if (fragment.boundary === 'blocks' && !parent.length && !position.offset && !textIndex &&
+      block.content.some((node) => Reflect.get(node, 'text'))) {
+    fragment.blocks.forEach((source, index) =>
+      transaction.insertNode([rank + index], cloneDocNodeWithFreshIds(source, state.createNodeId)));
+    const caret = { path: [rank + fragment.blocks.length, 0], offset: 0 };
+    return transaction.setTextSelection({ anchor: caret, head: caret });
+  }
+  // A range ending at the start of the next flow item includes its empty boundary.
+  // Reuse the surviving item's text as that boundary instead of nesting a new flow.
+  const source = fragment.blocks[0], items = source.content;
+  if (fragment.boundary === 'text' && fragment.blocks.length === 1 && nodes.isFlowContainer(source.type) &&
+      items && items.length > 1 && !position.offset && !textIndex && rank === 0 && parent.length) {
+    const flowPath = parent.slice(0, -1), itemIndex = parent.at(-1)!;
+    const flow = resolveNode(document, flowPath), end = items.at(-1)!;
+    const edge = end.content?.[0];
+    if (flow?.type === source.type && flow.content[itemIndex]?.type === end.type &&
+        end.content?.length === 1 && edge && nodes.textBlock(edge.type) &&
+        edge.content?.every((node) => nodes.isTextType(node.type) && !Reflect.get(node, 'text'))) {
+      transaction.replaceNode(blockPath, block, { ...block, type: edge.type, attrs: edge.attrs ?? {} });
+      items.slice(0, -1).forEach((item, index) =>
+        transaction.insertNode([...flowPath, itemIndex + index], cloneDocNodeWithFreshIds(item, state.createNodeId)));
+      const caret = { path: [...flowPath, itemIndex + items.length - 1, 0, 0], offset: 0 };
+      return transaction.setTextSelection({ anchor: caret, head: caret });
+    }
+  }
   // A cleared top-level paragraph is the insertion slot for structured text, including a just-cut flow.
   if (!parent.length && block.content.every((child) => nodes.isTextType(child.type) && !Reflect.get(child, 'text')) &&
-      fragment.blocks.some((entry) => nodes.isFlowContainer(entry.type))) {
+      (fragment.boundary === 'blocks' || fragment.blocks.some((entry) => nodes.isFlowContainer(entry.type)))) {
     const blocks = fragment.blocks.map((source) => nodes.create(cloneDocNodeWithFreshIds(source, state.createNodeId)));
     const last = findDocTextPath(blocks, 'last', nodes);
     if (!last) return transaction;

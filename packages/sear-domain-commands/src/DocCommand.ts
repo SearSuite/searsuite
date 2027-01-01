@@ -70,6 +70,17 @@ export const DocCursorDirection = {
 /** Union of cursor directions accepted by rich-document navigation. */
 export type DocCursorDirection = (typeof DocCursorDirection)[keyof typeof DocCursorDirection];
 
+/** The visual end of a soft break belongs to the following writable run. */
+function writablePosition(state: DocCommandContext, point: DocCursorPos): DocCursorPos {
+  const node = resolveNode(state.pendingDoc, point.path);
+  if (!node || !state.nodes?.isInlineBreakType(node.type) || point.offset !== getTextNodeLength(state.pendingDoc, point.path))
+    return point;
+  const path = [...point.path.slice(0, -1), point.path.at(-1)! + 1];
+  const next = resolveNode(state.pendingDoc, path);
+  return next && state.nodes.isTextType(next.type) && !state.nodes.isInlineBreakType(next.type)
+    ? { path, offset: 0 } : point;
+}
+
 /**
  * Creates a command that inserts text at the current cursor or replaces a same-node selection.
  * @param text - Text to insert into the rich document.
@@ -78,9 +89,10 @@ export type DocCursorDirection = (typeof DocCursorDirection)[keyof typeof DocCur
 export function inputCommand(text: string): DocCommand {
   return function applyTextInputCommand(tr, state) {
     const { textRange, pendingDoc } = state;
-    let insertionPoint = textRange.head;
+    let insertionPoint = writablePosition(state, textRange.head);
     if (!isCollapsed(textRange)) {
-      const { start, end } = normalizeSelection(textRange);
+      const { start: boundary, end } = normalizeSelection(textRange);
+      const start = writablePosition(state, boundary);
       if (replaceSelectedFlow(tr, state, start, end, text)) return tr;
       if (docPathsEqual(start.path, end.path)) {
         const selectedText = resolveTextContent(pendingDoc, start.path).slice(start.offset, end.offset);
@@ -184,10 +196,9 @@ export function deleteContentCommand(intent: DocDeleteIntent): DocCommand {
     const target =
       resolveDocBoundary(state, { direction, granularity: intent.granularity ?? DocNavigationGranularity.Grapheme }) ??
       computeArrowMove(direction, state);
-    return deleteBackwardCommand()(transaction, {
-      ...state,
-      textRange: { anchor: state.textRange.head, head: target },
-    });
+    const range = { anchor: state.textRange.head, head: target };
+    if (isCollapsed(range)) return transaction;
+    return deleteBackwardCommand()(transaction, { ...state, textRange: range });
   };
 }
 

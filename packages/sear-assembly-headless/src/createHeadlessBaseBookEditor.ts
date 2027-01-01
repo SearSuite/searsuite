@@ -10,8 +10,13 @@ export type HeadlessBaseBookEditorOptions = Omit<BaseKernelConfiguration, 'adapt
 
 /** Shares Base business composition without allocating render or input services. */
 export function createHeadlessBaseBookEditor(options: HeadlessBaseBookEditorOptions): HeadlessBaseBookEditor {
+  const { onCreated } = options;
   return createBaseBook({
-    ...options,
+    documentState: options.documentState,
+    ...(options.sessionState && { sessionState: options.sessionState }),
+    ...(options.plugins && { plugins: options.plugins }),
+    ...(options.collaboration && { collaboration: options.collaboration }),
+    ...(onCreated && { onCreated: onCreated.bind(options) }),
     adapters: {
       platform: NodePlatform,
       registerEnvironment(container) {

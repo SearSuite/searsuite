@@ -1,4 +1,4 @@
-import { getPrimaryDocTextRange, docSelectionPointPath, resolveDocNodeId } from '@searsuite/sear-domain-doc';
+import { isCollapsed, getPrimaryDocTextRange, docSelectionPointPath, resolveDocNodeId } from '@searsuite/sear-domain-doc';
 import { measureDocSelectionRects } from './DocSelectionGeometry';
 import { type DocVirtualLayoutResult } from './DocVirtualLayoutSupport';
 import { DocCommandBus, DocQueryRegistry } from '@searsuite/sear-assembly-commands';
@@ -269,8 +269,12 @@ export class DocRenderLayoutService {
       composingCaretPixelOffset: layout.composingCaretPixelOffset,
     });
     this.#latestRenderLayout = result;
-    // Reflowing for zoom preserves the reading anchor instead of relocating the viewport to an unchanged caret.
-    if (zoomScroll) this.revealChangedCaret(contentRect, viewport, false);
+    // Preserve a reading anchor for a caret, but keep the active end of a replacement range visible.
+    if (zoomScroll) {
+      const range = getPrimaryDocTextRange(this.#queries.run(ReadDocSelectionQuery, undefined));
+      if (range && !isCollapsed(range)) this.#lastCaretRevealKey = '';
+      else this.revealChangedCaret(contentRect, viewport, false);
+    }
     return result;
   }
 

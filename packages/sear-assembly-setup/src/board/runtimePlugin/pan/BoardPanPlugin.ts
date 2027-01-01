@@ -97,6 +97,10 @@ export class BoardPanPlugin extends PresentationPlugin<BoardPanContext> {
       key: this.key.key,
       priority: 20,
       handle: (event) => {
+        if (event.key === 'Escape' && (pan || ready)) {
+          commands.run(HandleBoardPanGestureCommand, { phase: BoardPanGesturePhase.Idle });
+          return true;
+        }
         if (!isSpace(event)) return false;
         if (!ready && !event.repeat) commands.run(HandleBoardPanGestureCommand, { phase: BoardPanGesturePhase.Ready });
         return ready;

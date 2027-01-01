@@ -44,11 +44,13 @@ export {
   SelectRangeCommand,
   NavigateSheetSelectionCommand,
   NavigateSheetTabCommand,
+  NavigateSheetEnterCommand,
   SheetAdditionalSelectionMode,
   type SheetEnsureSelectionVisibleInput,
   type SheetSelectRangeInput,
   GetSelection,
   GetSelections,
+  ReconcileSelectionVisibilityCommand,
   GetSelectionNavigation,
   ClearSelectedContentsCommand,
   registerSelectionQueries,
@@ -74,3 +76,8 @@ export { type SheetSelectionOptions } from './SheetSelectionOptions';
 export { type SheetAxisDragDestination, commitAxisDrag } from './SheetAxisDrag';
 
 export { SheetSelectionProjectionSymbol, type SheetSelectionProjection } from './SheetSelectionOptions';
+
+export { findSheetSelectionMatches } from './findSheetSelectionMatches';
+export { GetSheetDataRegion } from './SheetDataRegion';
+export { GetSelectionStats, type SheetSelectionStats } from './SheetSelectionStats';
+export { visibleSelectionRanges, selectedAxisIntervals } from './selectionIntervals';

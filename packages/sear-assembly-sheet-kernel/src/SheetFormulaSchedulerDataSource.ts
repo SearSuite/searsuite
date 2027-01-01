@@ -19,7 +19,7 @@ import {
 import { cellKey, fromCellKey } from '@searsuite/sear-domain-formula-engine-ts';
 
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
-import { Platform, XmlXPathEvaluator } from '@searsuite/sear-foundation-platform';
+import { Platform, XmlXPathAdapter } from '@searsuite/sear-foundation-platform';
 import { FormulaResultStore, FormulaSchedulerDataSource } from '@searsuite/sear-plugin-formula';
 import { SheetFormulaPriority } from './SheetFormulaPriority';
 import {
@@ -58,7 +58,7 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
   readonly #textServiceProvider: IFormulaTextServiceProvider | undefined;
   readonly #externalServices: IFormulaExternalServiceProvider | undefined;
   readonly #functions: IFunctionRegistry | undefined;
-  readonly #xmlXPath: XmlXPathEvaluator | undefined;
+  readonly #xmlXPath: XmlXPathAdapter | undefined;
   readonly #formulaSource: IFormulaSourceProvider | undefined;
   readonly #dateSystemProvider: IFormulaDateSystemProvider | undefined;
   readonly #formulaParser: IFormulaParser | undefined;
@@ -76,7 +76,7 @@ export class SheetFormulaSchedulerDataSource implements FormulaSchedulerDataSour
     @Inject(IFormulaTextServiceProvider.symbol) textServiceProvider?: IFormulaTextServiceProvider,
     @Inject(IFormulaExternalServiceProvider.symbol) externalServices?: IFormulaExternalServiceProvider,
     @Inject(IFunctionRegistry.symbol) functions?: IFunctionRegistry,
-    @Inject(XmlXPathEvaluator.symbol) xmlXPath?: XmlXPathEvaluator,
+    @Inject(XmlXPathAdapter.symbol) xmlXPath?: XmlXPathAdapter,
     @Inject(IFormulaSourceProvider.symbol) formulaSource?: IFormulaSourceProvider,
     @Inject(IFormulaDateSystemProvider.symbol) dateSystemProvider?: IFormulaDateSystemProvider,
     @Inject(IFormulaParser.symbol) formulaParser?: IFormulaParser,

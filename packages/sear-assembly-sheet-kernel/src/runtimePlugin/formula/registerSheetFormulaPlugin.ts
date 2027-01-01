@@ -74,6 +74,7 @@ export function registerSheetFormulaPlugin(container: Container, manager: Plugin
   container.register(CellFormulaValueConverterRegistry.symbol, CellFormulaValueConverterRegistry, Scope.Singleton);
   container.register(FormulaResultProviderRegistry.symbol, FormulaResultProviderRegistry, Scope.Singleton);
   container.register(FormulaRichResultProviderRegistry.symbol, FormulaRichResultProviderRegistry, Scope.Singleton);
+  const formulaSources = container.resolve<FormulaSourceProviderRegistry>(FormulaSourceProviderRegistry.symbol);
   const formulaResults = container.resolve<FormulaResultProviderRegistry>(FormulaResultProviderRegistry.symbol);
   const formulaRichResults = container.resolve<FormulaRichResultProviderRegistry>(
     FormulaRichResultProviderRegistry.symbol,
@@ -82,10 +83,9 @@ export function registerSheetFormulaPlugin(container: Container, manager: Plugin
   if (container.hasBinding(SheetClipboardDataSourceSymbol)) {
     container
       .resolve<DefaultSheetClipboardDataSource>(SheetClipboardDataSourceSymbol)
-      .bindFormulaResults(formulaResults);
+      .bindFormulaResults(formulaResults, formulaSources);
   }
   container.registerInstance(IFormulaRichResultProvider.symbol, formulaRichResults);
-  const formulaSources = container.resolve<FormulaSourceProviderRegistry>(FormulaSourceProviderRegistry.symbol);
   container.register(FormulaResultStore.symbol, FormulaResultStore, Scope.Singleton);
   container.register(FormulaCalculationTraceBus.symbol, FormulaCalculationTraceBus, Scope.Singleton);
   const formulaCalculationTrace = container.resolve<FormulaCalculationTraceBus>(FormulaCalculationTraceBus.symbol);

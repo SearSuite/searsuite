@@ -20,6 +20,7 @@ import { BaseBookNavigationView } from './BaseBookNavigationView';
 import { BaseBookViewCommandBus } from '../../BaseBookViewCommandBus';
 import {
   ClickBaseNavigationCommand,
+  PressBaseNavigationCommand,
   HoverBaseNavigationCommand,
   ReadBaseViewportQuery,
   RenderBaseCommand,
@@ -42,6 +43,7 @@ export class BaseBookNavigationController extends BaseView {
   readonly #commands: BaseBookViewCommandBus;
   readonly #queries: QueryRegistry;
   #preferredWidth = 0;
+  #pressed: { readonly tableId: string; readonly viewId?: string } | undefined;
   #release?: () => void;
   readonly #view: BaseBookNavigationView;
   readonly #cursor: CursorPlugin;
@@ -83,7 +85,8 @@ export class BaseBookNavigationController extends BaseView {
     const previous = this.#layout;
     if (!previous || !resized)
       this.#layout = layoutNavigation(this.#book.queries.run(ReadBaseNavigationQuery, undefined));
-    const reveal = resized || previous?.tableId !== this.#layout.tableId || previous?.viewId !== this.#layout.viewId;
+    const reveal = resized || previous?.tableId !== this.#layout.tableId || previous?.viewId !== this.#layout.viewId ||
+      previous?.selected !== this.#layout.selected;
     this.#viewport = Object.freeze({
       ...size,
       navigationWidth: Math.min(size.width, this.#preferredWidth),
@@ -115,6 +118,9 @@ export class BaseBookNavigationController extends BaseView {
       else this.#pointer.update(point);
       if (this.#hoveredRow() !== previous) local.run(PaintBaseCommand, undefined);
     });
+    local.register(PressBaseNavigationCommand, (point) => {
+      this.#pressed = point ? this.#layout.rows[this.#hit(point)] : undefined;
+    });
     local.register(ClickBaseNavigationCommand, (point) => {
       const target = this.#pointer.hit(point);
       if (target?.key !== this.key.key || typeof target.value !== 'number') return;
@@ -139,9 +145,14 @@ export class BaseBookNavigationController extends BaseView {
       },
     });
     const unregisterClick = this.#pointer.registerInput({
-      key: this.key.key, target: this.key.key, kind: 'click', priority: 10,
-      handle: ({ position, button }) => {
-        if (button) return false;
+      key: this.key.key, kind: ['down', 'leave', 'click'], priority: 10,
+      handle: ({ kind, position, button, clickCount }) => {
+        const pressed = this.#pressed;
+        local.run(PressBaseNavigationCommand, kind === 'down' && !button ? position : null);
+        // A click can relayout the list under the pointer. Never retarget a release or repeated click.
+        if (button || kind !== 'click' || !pressed || (clickCount ?? 1) > 1) return false;
+        const released = this.#layout.rows[this.#hit(position)];
+        if (!released || released.tableId !== pressed.tableId || released.viewId !== pressed.viewId) return false;
         local.run(ClickBaseNavigationCommand, position);
         return true;
       },

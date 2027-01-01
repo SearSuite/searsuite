@@ -99,6 +99,7 @@ export class DocLayoutEngine {
     editorHeight: number,
     cellPadding: number = 4,
     verticalAlign: DocVerticalAlign = 'center',
+    horizontalAlign: 'left' | 'center' | 'right' = 'left',
   ): LayoutSnapshot {
     const contentWidth = Math.max(0, editorWidth - cellPadding * 2);
     const linesPerPara: RichTextLine[][] = blockManager.calculateLayoutPerParagraph(contentWidth);
@@ -118,13 +119,15 @@ export class DocLayoutEngine {
         const line = paraLines[li];
         const lineBox = getLineBox(line);
         const currentY = getLineBaselineY(currentLineTop, line);
+        const freeWidth = Math.max(0, contentWidth - line.width);
+        const lineX = cellPadding + (horizontalAlign === 'right' ? freeWidth : horizontalAlign === 'center' ? freeWidth / 2 : 0);
         const lineParts = splitLineByTextNode(line, paraIndex, doc[paraIndex]);
         lineParts.forEach((part) => {
           allLines.push({
             textNodePath: part.textNodePath,
             charStartOffset: part.charStartOffset,
             chars: part.chars,
-            x: cellPadding + part.xOffset,
+            x: lineX + part.xOffset,
             y: currentY,
             height: lineBox.lineHeight,
             fontAscent: lineBox.ascent,
@@ -139,7 +142,7 @@ export class DocLayoutEngine {
             textNodePath: fallbackPath,
             charStartOffset: 0,
             chars: [],
-            x: cellPadding,
+            x: lineX,
             y: currentY,
             height: lineBox.lineHeight,
             fontAscent: lineBox.ascent,

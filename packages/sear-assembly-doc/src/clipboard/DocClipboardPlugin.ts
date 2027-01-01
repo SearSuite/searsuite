@@ -1,4 +1,4 @@
-import { type DocCommandBus, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
+import { type DocCommandBus, type DocCommandEffect, type DocQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import {
   deleteBackwardCommand,
@@ -30,6 +30,7 @@ import {
   CutDocSelectionCommand,
   PasteDocClipboardCommand,
 } from './DocClipboardCommands';
+import { prepareDocTablePaste } from '../blockPlugin/table/prepareDocTablePaste';
 import { readDocClipboardSelection } from './readDocClipboardSelection';
 
 /** Owns portable selection transfer and atomic cut/paste independently from native clipboard APIs. */
@@ -106,8 +107,9 @@ export class DocClipboardPlugin extends DocPlugin<null> {
         [{ type: 'reset-caret-blink' }],
       ),
     );
-    commands.register(PasteDocClipboardCommand, (input) =>
-      createDocCommand(
+    commands.register(PasteDocClipboardCommand, (input) => {
+      const effects: DocCommandEffect[] = [{ type: 'reset-caret-blink' }];
+      return createDocCommand(
         PasteDocClipboardCommand.id,
         () => {
           const data: TextClipboardData = input.plainText
@@ -118,11 +120,18 @@ export class DocClipboardPlugin extends DocPlugin<null> {
             (value) => this.#acceptFragment(value));
           return owner.createTransaction((transaction, state) => {
             if (!fragment) return transaction;
-            const updates = owner.selectionRegistry.paste(owner.session.docSelection, fragment,
-              { document: owner.session.pendingDoc, nodes });
+            const source = {
+              document: owner.session.pendingDoc, nodes,
+              onMergeConflict: () => effects.push({ type: 'paste-merge-conflict' }),
+            };
+            const prepared = prepareDocTablePaste(owner.session.docSelection, fragment, source);
+            const context = prepared?.context ?? source;
+            const updates = owner.selectionRegistry.paste(prepared?.selection ?? owner.session.docSelection,
+              prepared?.transfer ?? fragment, context);
             if (updates) {
+              if (prepared && 'resize' in prepared) prepared.resize.steps.forEach((step) => transaction.addStep(step));
               for (const update of updates) {
-                const path = [...update.path], node = resolveNode(state.pendingDoc, path);
+                const path = [...update.path], node = resolveNode(context.document, path);
                 if (!node) return transaction;
                 if ('remove' in update) {
                   transaction.deleteNode(path, node);
@@ -137,15 +146,19 @@ export class DocClipboardPlugin extends DocPlugin<null> {
                 normalizeDocForEdit(update.content.map((block) => nodes.create(block))).forEach((block, index) =>
                   transaction.insertNode([...path, index], block));
               }
+              if (prepared?.mixed) {
+                const { blocks, caret } = prepared.mixed;
+                return insertDocFragmentCommand({ blocks })(transaction, { ...state, textRange: caret });
+              }
               return transaction;
             }
-            if (owner.session.docSelection.selections.length && owner.session.docSelection.selections.every(isDocTableSelection)) return transaction;
+            if (prepared || owner.session.docSelection.selections.length && owner.session.docSelection.selections.every(isDocTableSelection)) return transaction;
             return editDocSelection(insertDocFragmentCommand(fragment), deleteBackwardCommand(), '')(transaction, state);
           });
         },
-        [{ type: 'reset-caret-blink' }],
-      ),
-    );
+        effects,
+      );
+    });
   }
   #codecContext(): DocClipboardCodecContext {
     const nodes = this.#requireRuntime().document.nodes;

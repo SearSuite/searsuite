@@ -152,10 +152,13 @@ export class DocSheetTableBlockNode extends RichTextVisualNode {
   }
 
   /** Projects interaction in local coordinates, clipping selection and editing to the table. */
-  public interactionLayers(active: boolean): RenderLayer[] {
-    const view = this.#view;
+  public interactionLayers(active: boolean, visible?: PositionRectProps): RenderLayer[] {
+    // A structural edit replaces the projection before the content pass mounts its new Sheet.
+    const view = active ? this.adapter.getView() : this.#view;
     if (!view) return [];
-    const layers = view.renderViews(active);
+    const y = visible ? Math.max(0, visible.y - this.y) : 0;
+    const height = visible ? Math.min(this.height, visible.y + visible.height - this.y) - y : 0;
+    const layers = view.renderViews(active, height > 0 ? { x: 0, y, width: this.width, height } : undefined);
     if (active && this.isEditing()) layers.push(...view.editing.render());
     else if (view.selection.hasSelection()) {
       const clip = { x: 0, y: 0, width: this.width, height: this.height };

@@ -130,13 +130,14 @@ export interface SheetClipboardDataSource {
   getColumnCount(): number;
   readCell(row: number, column: number): CellMatrixElement | null;
   /** Optional displayed value for copy sources that have no persisted cell. */
-  readCopyCell?(row: number, column: number): CellMatrixElement | null;
+  readCopyCell?(row: number, column: number, range?: SheetRangeBounds): CellMatrixElement | null;
   /** Optional calculated cell snapshot for values-only paste. */
   readCopyValueCell?(row: number, column: number): CellMatrixElement | null;
   /** Optional editor-local validation applied before any pasted value is written. */
   validatePasteCell?(row: number, column: number, cell: CellMatrixElement | null): SheetCellInputValidationResult;
   /** Optional protection check before cutting an occupied source cell. */
   validateCutCell?(row: number, column: number): SheetCellInputValidationResult;
+  applyDestinationTextStyle?(row: number, column: number, cell: CellMatrixElement): CellMatrixElement;
   readCellFormat(row: number, column: number): CellFormat | null;
   isRowVisible?(row: number): boolean;
   createClipboardCutId?(): string;
@@ -169,6 +170,8 @@ export interface SheetClipboardCodec {
 export interface SheetClipboardDecodeContext {
   readonly target: SheetClipboardCellPoint;
   readonly valuesOnly?: boolean;
+  readonly movedRange?: SheetClipboardRangeInput;
+  readonly readCellFormat?: SheetClipboardDataSource['readCellFormat'];
 }
 
 /** DI token for the editor-local clipboard data source. */

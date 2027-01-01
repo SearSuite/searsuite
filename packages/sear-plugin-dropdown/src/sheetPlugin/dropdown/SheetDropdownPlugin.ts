@@ -17,7 +17,7 @@ import {
 } from '../../DropdownContracts';
 import { DropdownError, DropdownErrorCode } from '../../DropdownError';
 import { type SheetDropdownOptions } from '../../SheetDropdownOptions';
-import { readDropdownCell } from '../../readDropdownCell';
+import { assertDropdownCell, readDropdownCell } from '../../readDropdownCell';
 import { planDropdownValue } from '../../planDropdownValue';
 /** Stateless dropdown interaction; rules and values retain their existing document owners. */
 @Injectable()
@@ -37,7 +37,7 @@ export class SheetDropdownPlugin extends Plugin<null> {
   }
 
   /** Publishes a typed, current-cell query. */ registerQueries(queries: SheetQueryRegistry): void {
-    queries.register(ReadDropdownCellQuery, (input) => readDropdownCell(input, this.#options));
+    queries.register(ReadDropdownCellQuery, (input) => readDropdownCell(input, this.#options, 'picker'));
   }
   /** Registers value changes and a transient picker request command. */ registerCommands(
     commands: SheetCommandBus,
@@ -48,7 +48,7 @@ export class SheetDropdownPlugin extends Plugin<null> {
     this.#commands = commands;
     const change = (id: string, input: DropdownCellInput, value: string | number | boolean | null, label?: string) => {
       const text = typeof value === 'number' || typeof value === 'boolean' ? label ?? String(value) : value ?? '';
-      const result = this.#options.validation.validate(input.row, input.column, text);
+      const result = this.#options.validation.validate(input.row, input.column, text, 'literal');
       if (result.reject)
         throw new DropdownError(
           DropdownErrorCode.Conflict,
@@ -77,7 +77,8 @@ export class SheetDropdownPlugin extends Plugin<null> {
       return change(ClearDropdownValueCommand.id, input, null);
     });
     commands.register(OpenDropdownPickerCommand, (input) => {
-      const state = readDropdownCell(input, this.#options),
+      assertDropdownCell(input, this.#options.readShape());
+      const state = this.readIndicator(input.row, input.column),
         pipeline = new Pipeline(OpenDropdownPickerCommand.id);
       if (state)
         pipeline.addLocalAction('dropdown.request', () =>

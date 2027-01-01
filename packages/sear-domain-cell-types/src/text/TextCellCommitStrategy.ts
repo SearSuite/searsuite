@@ -17,8 +17,10 @@ export class TextCellCommitStrategy extends CellCommitStrategy {
 
   /** Persists input as an explicit text cell. */
   commit(context: CellCommitContext): CellMatrixElement {
-    const value = context.plainText.startsWith("'") ? context.plainText.slice(1) : context.plainText;
-    return { type: CellType.String, value };
+    if (context.plainText.startsWith("'")) {
+      return { type: CellType.String, value: context.plainText.slice(1), quotePrefix: true };
+    }
+    return { type: CellType.String, value: context.plainText };
   }
 
   static #isTextFormat(format: unknown): boolean {

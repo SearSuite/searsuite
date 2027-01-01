@@ -21,7 +21,7 @@ export const ProcessCommittedSheetFormulaTransactionCommand = defineWorkbookComm
 );
 
 /** Synchronizes derived formula indexes after a committed Workbook document change. */
-export const SynchronizeWorkbookFormulaStateCommand = defineWorkbookCommand<void, WorkbookFormulaStateSnapshot>(
+export const SynchronizeWorkbookFormulaStateCommand = defineWorkbookCommand<void | { readonly changedSheets: readonly string[] }, WorkbookFormulaStateSnapshot>(
   'workbookFormula.synchronizeDocumentState',
 );
 

@@ -35,3 +35,14 @@ export function activeFixedRowOffsets(
   });
   return offsets;
 }
+
+/** Resolve the displayed sticky row underneath the pointer, including an optional edge tolerance. */
+export function fixedRowAt(
+  offsets: ReadonlyMap<number, number>, sizes: DimensionsCSRMatrix, y: number, tolerance = 0,
+): { index: number; top: number; bottom: number } | undefined {
+  for (const [index, top] of offsets) {
+    const bottom = top + (sizes.getItem(0, index) ?? 0);
+    if (y >= top && y < bottom + tolerance) return { index, top, bottom };
+  }
+  return undefined;
+}

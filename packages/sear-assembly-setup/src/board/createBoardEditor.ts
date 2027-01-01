@@ -19,7 +19,7 @@ import {
 import { assembleEditor, installPresentationPlugin, type PresentationPluginOptions } from '@searsuite/sear-assembly-plugin';
 import { defineCommand } from '@searsuite/sear-foundation-common';
 import { SearError } from '@searsuite/sear-foundation-error';
-import { PlatformEventName } from '@searsuite/sear-foundation-platform';
+import { type Platform, PlatformEventName } from '@searsuite/sear-foundation-platform';
 import { getViewHandlerName, ViewExtensionRegistry } from '@searsuite/sear-render-event-engine';
 import { PointerPlugin } from '@searsuite/sear-render-cursor';
 import { type NodeProperties } from '@searsuite/sear-render-node';
@@ -48,7 +48,7 @@ const RenderBoardCommitCommand = defineCommand<'board', void, void>('board.rende
 export interface BoardEditorConfiguration extends PresentationPluginOptions, Omit<BoardKernelConfiguration, 'adapters'> {
   /** Supply the platform, input adapters and render context factory for this mount. */
   readonly adapters: BoardKernelConfiguration['adapters'] & PresentationAdapters & {
-    createRenderContext(): RenderContext;
+    createRenderContext(platform: Platform): RenderContext;
   };
   /** Initial logical size and backing density of the Board surface. */
   readonly viewport: BoardViewport;
@@ -69,7 +69,7 @@ export function createBoardEditor(options: BoardEditorConfiguration): BoardEdito
     const { editor, runtime } = business;
     const { platform } = runtime;
     const { commands, queries, observations } = editor;
-    const context = options.adapters.createRenderContext();
+    const context = options.adapters.createRenderContext(platform);
     const viewport = snapshotRenderViewport(options.viewport, 'Board');
     context.initialize(viewport.rasterScale);
     context.resize(viewport.width, viewport.height, viewport.rasterScale);

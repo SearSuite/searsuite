@@ -80,8 +80,11 @@ export class SheetCellFormatPlugin extends Plugin<SheetCellFormatPluginState> {
     MatrixOTActionName.ColMove,
   ];
 
-  public constructor(state: SheetCellFormatPluginState) {
+  readonly #readNumericValue: ((row: number, column: number) => number | null) | undefined;
+
+  public constructor(state: SheetCellFormatPluginState, readNumericValue?: (row: number, column: number) => number | null) {
     super({ key: pluginKey, state });
+    this.#readNumericValue = readNumericValue;
   }
 
   public registerCommands(commands: SheetCommandBus): void {
@@ -90,6 +93,7 @@ export class SheetCellFormatPlugin extends Plugin<SheetCellFormatPluginState> {
       getRowCount: () => this.getState().cellFormats.shape[0],
       getColumnCount: () => this.getState().cellFormats.shape[1],
       readCellFormat: (row, column) => this.getState().cellFormats.getItem(row, column),
+      readNumericValue: (row, column) => this.#readNumericValue?.(row, column) ?? null,
     });
   }
 

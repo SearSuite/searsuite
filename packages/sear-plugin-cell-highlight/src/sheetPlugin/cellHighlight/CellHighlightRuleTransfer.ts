@@ -62,9 +62,12 @@ export function createCellHighlightFormatTransfer(
     const bounds: Bounds = [destination.start[0], destination.start[1], destination.end[0], destination.end[1]];
     let priority = matrix.getRules().reduce((max, entry) => Math.max(max, entry.rule.priority), 0);
     const additions: PositionedRangeRule<CellHighlightRule>[] = [];
+    const groups = new Map<string, string>();
     const append = (capturedRule: CapturedRule, row: number, column: number, endRow: number, endColumn: number) => {
+      const group = capturedRule.rule.comparisonGroup;
+      if (group && !groups.has(group)) groups.set(group, createId());
       additions.push({ row, column, rule: {
-        ...capturedRule.rule, id: createId(), priority: nextPriority?.() ?? ++priority,
+        ...capturedRule.rule, ...(group ? { comparisonGroup: groups.get(group)! } : {}), id: createId(), priority: nextPriority?.() ?? ++priority,
         endRow, endColumn, condition: { ...capturedRule.rule.condition },
       } });
     };

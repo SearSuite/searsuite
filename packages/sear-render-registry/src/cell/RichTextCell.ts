@@ -20,12 +20,13 @@ export class RichTextCell extends Cell<CellProperties<SheetDocumentNode[]>> {
   render(): Node<CellProperties<SheetDocumentNode[]>> | Node<CellProperties<SheetDocumentNode[]>>[] {
     const { positionRect, properties, data } = this;
 
-    if (!data.value || !Array.isArray(data.value) || !this.getDisplayText()) {
+    const display = this.getDisplayText();
+    if (!data.value || !Array.isArray(data.value) || !display) {
       return new FixBoxNode(positionRect, properties);
     }
 
     return new FixBoxNode(positionRect, properties).add(
-      new EmbeddedEditorRenderNode(data.value, positionRect, properties),
+      new EmbeddedEditorRenderNode(displayDocument(data.value, display), positionRect, properties),
     );
   }
 
@@ -33,4 +34,30 @@ export class RichTextCell extends Cell<CellProperties<SheetDocumentNode[]>> {
   getDisplayText(): string {
     return formatCellText(extractRichText(this.data.value), this.properties.format, this.context.cellFormatLocale);
   }
+}
+
+// Project the text section only into the render document. Keep the original runs and their attributes.
+function displayDocument(document: SheetDocumentNode[], display: string): SheetDocumentNode[] {
+  const source = extractRichText(document);
+  if (source === display) return document;
+  const index = source ? display.indexOf(source) : -1;
+  const prefix = index < 0 ? display : display.slice(0, index);
+  const suffix = index < 0 ? '' : display.slice(index + source.length);
+  let first: SheetDocumentNode | undefined;
+  let last: SheetDocumentNode | undefined;
+  const visit = (node: SheetDocumentNode): void => {
+    if (typeof node.text === 'string') {
+      first ??= node;
+      last = node;
+    } else node.content?.forEach(visit);
+  };
+  document.forEach(visit);
+  const project = (node: SheetDocumentNode): SheetDocumentNode => {
+    if (typeof node.text === 'string') {
+      const text = (node === first ? prefix : '') + (index < 0 ? '' : node.text) + (node === last ? suffix : '');
+      return text === node.text ? node : { ...node, text };
+    }
+    return node.content ? { ...node, content: node.content.map(project) } : node;
+  };
+  return document.map(project);
 }

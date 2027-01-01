@@ -25,6 +25,13 @@ export interface SheetSelectionOptions {
   readonly ownerData?: SheetClipboardTransferRegistry;
   readonly interactionReducers?: SheetInteractionReducerRegistry;
   readonly platform?: Platform;
+  /** Make calculated filter keys available before an entry moves to the next visible row. */
+  readonly prepareFilteredNavigation?: () => void;
+  readonly results?: () => undefined | {
+    getFormulaResult(row: number, column: number): unknown;
+    forEachFormulaResultInRange?(top: number, left: number, bottom: number, right: number,
+      visit: (row: number, column: number) => void): void;
+  };
   readonly projection?: SheetSelectionProjection;
 }
 

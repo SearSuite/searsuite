@@ -57,6 +57,7 @@ describe('CellCommitStrategyRegistry', () => {
     expect(registry.commit(createContext("'00123"))).toEqual({
       type: 'string',
       value: '00123',
+      quotePrefix: true,
     });
   });
 

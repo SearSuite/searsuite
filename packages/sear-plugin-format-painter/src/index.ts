@@ -7,6 +7,7 @@ export {
   ApplyFormatPainterCommand,
   CancelFormatPainterCommand,
   FormatPainterObservation,
+  ReadFormatPainterState,
   type FormatPainterState,
   type StartFormatPainterInput,
 } from './FormatPainterProtocol';

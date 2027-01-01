@@ -1,3 +1,4 @@
+import { decodeSheetClipboardText } from './SheetClipboardDelimitedText';
 import { SHEET_CLIPBOARD_MIME_TYPE, SHEET_CLIPBOARD_PAYLOAD_VERSION, type SheetClipboardPayload, type SheetClipboardStructuredPayload } from './SheetClipboardContracts';
 
 /** Encodes the portable Sheet payload as native clipboard MIME strings. */
@@ -23,4 +24,12 @@ export function decodeSheetClipboardFormats(formats: Readonly<Record<string, str
     }
   }
   return structured ? { plainText, structured } : plainText ? { plainText } : null;
+}
+
+/** Decode exactly one native grid field without interpreting externally copied quotes as TSV syntax. */
+export function sheetClipboardDraftText(payload: SheetClipboardPayload): string {
+  const rows = payload.structured?.rows;
+  if (rows?.length !== 1 || rows[0]?.length !== 1) return payload.plainText;
+  const fields = decodeSheetClipboardText(payload.plainText);
+  return fields.length === 1 && fields[0]?.length === 1 ? fields[0][0]! : payload.plainText;
 }

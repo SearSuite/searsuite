@@ -37,9 +37,12 @@ export function registerSheetRuntimeServices(container: Container, adapters: Pic
   if (!container.hasBinding(FileDownload.symbol)) {
     container.register(FileDownload.symbol, adapters.fileDownload ?? UnavailableFileDownload, Scope.Singleton);
   }
-  if (adapters.userInteraction)
-    container.register(UserInteractionService.symbol, adapters.userInteraction, Scope.Singleton);
-  container.register(SheetClipboard.symbol, adapters.clipboard ?? InMemorySheetClipboard, Scope.Singleton);
+  if (!container.hasBinding(UserInteractionService.symbol)) {
+    const userInteraction = adapters.userInteraction;
+    if (userInteraction) container.register(UserInteractionService.symbol, userInteraction, Scope.Singleton);
+  }
+  if (!container.hasBinding(SheetClipboard.symbol))
+    container.register(SheetClipboard.symbol, adapters.clipboard ?? InMemorySheetClipboard, Scope.Singleton);
   if (!container.hasBinding(SheetClipboardCutSession.symbol)) {
     const commands = container.resolve<SheetCommandBus>(SheetCommandBus.symbol);
     container.registerInstance(SheetClipboardCutSession.symbol, new SheetClipboardCutSession(() => commands.isExecuting()));

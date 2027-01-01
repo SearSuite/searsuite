@@ -8,7 +8,10 @@ import {
   SheetDisplayedValueChanges,
 } from '@searsuite/sear-domain-cell-types';
 import { registerPluginContributions, Pipeline, SheetStructureMoveRegistry } from '@searsuite/sear-assembly-plugin';
-import { SheetCommandBus, SheetRuntimeCapability, type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
+import { readSheetRowVisibility } from '@searsuite/sear-domain-sheet';
+import { ClearSelectedContentsCommand, ReconcileSelectionVisibilityCommand } from '@searsuite/sear-plugin-selection';
+import { RedoSheetCommand, UndoSheetCommand } from '@searsuite/sear-plugin-history';
+import { ClearRangeContentsCommand, CommandExecutionPhase, SheetCommandBus, SheetRuntimeCapability, type SheetPluginSetupRuntime } from '@searsuite/sear-assembly-commands';
 import { registerDefaultSheetStructureCommands } from './SheetStructureCommands';
 import { registerDefaultSheetRangeCommands } from './SheetRangeCommands';
 import { registerSheetConfigCommands } from './SheetConfigCommands';
@@ -39,6 +42,16 @@ export function registerSheetKernelContributions(
   const validation = container.resolve<SheetCellInputValidationRegistry>(SheetCellInputValidationRegistry.symbol);
   registerDefaultSheetStructureCommands(commands, runtime.data, structure);
   registerDefaultSheetRangeCommands(commands, runtime.data, validation);
+  // Clearing and history replay can hide the current row without a navigation command.
+  const checkVisibility = new Set([
+    ClearRangeContentsCommand.id, ClearSelectedContentsCommand.id, UndoSheetCommand.id, RedoSheetCommand.id,
+  ]);
+  commands.subscribe(event => {
+    if (event.phase === CommandExecutionPhase.Completed && checkVisibility.has(event.id) &&
+        readSheetRowVisibility(runtime.data)?.active && commands.has(ReconcileSelectionVisibilityCommand)) {
+      commands.run(ReconcileSelectionVisibilityCommand, undefined);
+    }
+  });
   registerSheetConfigCommands(commands, config);
   registerSheetInputValidationCommands(commands, validation);
   registerSheetDisplayedValueCommands(

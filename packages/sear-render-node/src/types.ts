@@ -70,6 +70,8 @@ export type NodeProperties = {
   contentInsetStart?: number | undefined;
   /** Space reserved after projected text for a cell visual. */
   contentInsetEnd?: number | undefined;
+  /** Fraction of the cell width reserved for a trailing visual. */
+  contentInsetEndRatio?: number | undefined;
   /** Maximum width available to single-line text across adjacent empty cells. */
   textOverflowWidth?: number | undefined;
   /** Character repeated to fill the remaining inline width of formatted text. */

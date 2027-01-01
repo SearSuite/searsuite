@@ -103,6 +103,10 @@ export class CellFormulaValueConverterRegistry {
       toFormulaValue: convertEmptyCellToFormulaValue,
     });
     this.register({
+      cellType: CellType.Error,
+      toFormulaValue: (cell) => createFormulaError(isFormulaErrorCode(cell.value) ? cell.value : FormulaErrorCode.Value),
+    });
+    this.register({
       cellType: CellType.String,
       toFormulaValue: convertStringCellToFormulaValue,
     });

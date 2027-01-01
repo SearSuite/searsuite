@@ -16,15 +16,16 @@ import {
   SheetInteractionStore,
 } from '@searsuite/sear-assembly-plugin';
 import { type Container, Scope } from '@searsuite/sear-foundation-di';
-import { SearError } from '@searsuite/sear-foundation-error';
 import {
   UnavailableWebServiceClient,
   UnavailableXmlDocumentParser,
   UnavailableXmlXPathEngine,
   Platform,
+  registerPlatform,
   WebServiceClient,
   XmlDocumentParser,
   XmlXPathEngine,
+  XmlXPathAdapter,
   XmlXPathEvaluator,
 } from '@searsuite/sear-foundation-platform';
 
@@ -40,44 +41,28 @@ export function registerSheetBaseServices(
   container: Container,
   adapters: Partial<Pick<
     SheetRuntimeAdapters,
-    'platform' | 'xmlDocumentParser' | 'xmlXPathEngine' | 'xmlXPathEvaluator' | 'webServiceClient'
+    'platform' | 'platformInstance' | 'xmlDocumentParser' | 'xmlXPathEngine' | 'xmlXPathEvaluator' | 'webServiceClient'
   >>,
   defaultConfigOverrides: EditorDefaultConfigOverrides<SheetConfig> = {},
 ) {
-  if (!container.hasBinding(Platform.symbol)) {
-    if (!adapters.platform) throw new SearError('Sheet requires a platform adapter.');
-    container.register(Platform.symbol, adapters.platform, Scope.Singleton);
-  }
+  const base = registerSheetStateServices(container, adapters, defaultConfigOverrides);
+  registerSheetFormulaAdapters(container, adapters);
+  return base;
+}
+
+/** Editor assembly installs its host bindings between the state and formula phases. */
+export function registerSheetStateServices(
+  container: Container,
+  adapters: Partial<Pick<SheetRuntimeAdapters, 'platform' | 'platformInstance'>>,
+  defaultConfigOverrides: EditorDefaultConfigOverrides<SheetConfig> = {},
+) {
+  registerPlatform(container, adapters);
   container.registerFactory(
     SheetDisplayedValueChanges.symbol,
     () =>
       new SheetDisplayedValueChanges((error) =>
         container.resolve<Platform>(Platform.symbol).warn('Sheet displayed-value change listener failed.', error),
       ),
-    Scope.Singleton,
-  );
-  container.register(
-    XmlDocumentParser.symbol,
-    adapters.xmlDocumentParser ?? UnavailableXmlDocumentParser,
-    Scope.Singleton,
-  );
-  container.register(XmlXPathEngine.symbol, adapters.xmlXPathEngine ?? UnavailableXmlXPathEngine, Scope.Singleton);
-  if (adapters.xmlXPathEvaluator) {
-    container.register(XmlXPathEvaluator.symbol, adapters.xmlXPathEvaluator, Scope.Singleton);
-  } else {
-    container.registerFactory(
-      XmlXPathEvaluator.symbol,
-      () =>
-        new XmlXPathEvaluator(
-          container.resolve<XmlDocumentParser>(XmlDocumentParser.symbol),
-          container.resolve<XmlXPathEngine>(XmlXPathEngine.symbol),
-        ),
-      Scope.Singleton,
-    );
-  }
-  container.register(
-    WebServiceClient.symbol,
-    adapters.webServiceClient ?? UnavailableWebServiceClient,
     Scope.Singleton,
   );
   container.register(SubscriptionManager.symbol, SubscriptionManager, Scope.Prototype);
@@ -108,4 +93,29 @@ export function registerSheetBaseServices(
     registerPublicationConsumer: (listener: Parameters<SheetKernel['registerPublicationConsumer']>[0]) =>
       container.resolve<SheetKernel>(SheetKernel.symbol).registerPublicationConsumer(listener, publicationToken),
   };
+}
+
+/** Select defaults only after the host and parent workbook have supplied their bindings. */
+export function registerSheetFormulaAdapters(
+  container: Container,
+  adapters: Pick<SheetRuntimeAdapters, 'xmlDocumentParser' | 'xmlXPathEngine' | 'xmlXPathEvaluator' | 'webServiceClient'>,
+): void {
+  if (!container.hasBinding(XmlDocumentParser.symbol))
+    container.registerLazyClass(XmlDocumentParser.symbol, () => adapters.xmlDocumentParser ?? UnavailableXmlDocumentParser);
+  if (!container.hasBinding(XmlXPathEngine.symbol))
+    container.registerLazyClass(XmlXPathEngine.symbol, () => adapters.xmlXPathEngine ?? UnavailableXmlXPathEngine);
+  if (!container.hasBinding(XmlXPathAdapter.symbol)) {
+    const evaluator = adapters.xmlXPathEvaluator;
+    if (evaluator) container.register(XmlXPathAdapter.symbol, evaluator, Scope.Singleton);
+    else container.registerFactory(
+      XmlXPathAdapter.symbol,
+      () => new XmlXPathEvaluator(
+        container.resolve<XmlDocumentParser>(XmlDocumentParser.symbol),
+        container.resolve<XmlXPathEngine>(XmlXPathEngine.symbol),
+      ),
+      Scope.Singleton,
+    );
+  }
+  if (!container.hasBinding(WebServiceClient.symbol))
+    container.register(WebServiceClient.symbol, adapters.webServiceClient ?? UnavailableWebServiceClient, Scope.Singleton);
 }

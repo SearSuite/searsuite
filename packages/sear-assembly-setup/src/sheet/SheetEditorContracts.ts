@@ -1,3 +1,4 @@
+import type { SheetKernelConfiguration } from '@searsuite/sear-assembly-sheet-kernel';
 import type { TextPresentationAdapters } from '../PresentationInfrastructure';
 import type { PresentationPluginOptions } from '@searsuite/sear-assembly-plugin';
 import { type SheetEditor } from '@searsuite/sear-assembly-commands';
@@ -7,10 +8,11 @@ import { type SheetViewImplementation } from './SheetViewContracts';
 
 import {
   type Platform,
+  type PlatformBinding,
   WebServiceClient,
   XmlDocumentParser,
   XmlXPathEngine,
-  XmlXPathEvaluator,
+  XmlXPathAdapter,
 } from '@searsuite/sear-foundation-platform';
 import { type UserInteractionService } from '@searsuite/sear-foundation-user-interaction';
 
@@ -31,11 +33,9 @@ import { type IFunctionRegistry } from '@searsuite/sear-domain-formula-engine';
 export type InjectableImplementation<T> = new (...args: never[]) => T;
 
 /** Platform-specific services required to assemble the default sheet editor. */
-export interface SheetEditorAdapters extends TextPresentationAdapters {
-  /** Platform service used for host events, scheduling and diagnostics. */
-  platform: InjectableImplementation<Platform>;
+export interface SheetEditorAdapters extends TextPresentationAdapters, PlatformBinding {
   /** Create the visible, off-screen and hit-testing render contexts for this mount. */
-  createRenderContexts(): {
+  createRenderContexts(platform: Platform): {
     renderContext: RenderContext;
     offScreenRenderContext: RenderContext;
     hitRenderContext: RenderContext;
@@ -56,12 +56,12 @@ export interface SheetEditorAdapters extends TextPresentationAdapters {
   fileDownload?: InjectableImplementation<FileDownload>;
   /** Host-owned service for decisions that require a user response. */
   userInteraction?: InjectableImplementation<UserInteractionService>;
-  /** Host XML parser paired with the XPath engine; defaults to the browser implementation. */
+  /** Host XML parser paired with the XPath engine; unavailable when omitted. */
   xmlDocumentParser?: InjectableImplementation<XmlDocumentParser>;
-  /** Host XPath engine paired with the XML parser; defaults to the browser implementation. */
+  /** Host XPath engine paired with the XML parser; unavailable when omitted. */
   xmlXPathEngine?: InjectableImplementation<XmlXPathEngine>;
   /** Optional complete XML/XPath override used by XML-backed formula plugins. */
-  xmlXPathEvaluator?: InjectableImplementation<XmlXPathEvaluator>;
+  xmlXPathEvaluator?: InjectableImplementation<XmlXPathAdapter>;
   /** Asynchronous web-service transport used by host-managed formula caches. */
   webServiceClient?: InjectableImplementation<WebServiceClient>;
   /** Creates the function catalog owned by this editor or its parent workbook. */
@@ -77,7 +77,7 @@ export interface SheetEditorAdapters extends TextPresentationAdapters {
  * services and render contexts. Optional plugins extend the default feature
  * set, while `sessionState` restores editor-local values after a remount.
  */
-export interface SheetEditorConfiguration extends PresentationPluginOptions {
+export interface SheetEditorConfiguration extends PresentationPluginOptions, Pick<SheetKernelConfiguration, 'registerSheetServices'> {
   /** Mounts drawing views without native editing and selection interactions. */
   renderOnly?: boolean;
   /** Raster density of the initial presentation target. */

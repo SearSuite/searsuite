@@ -1,4 +1,4 @@
-import { excelSerialToUnixMillis } from '@searsuite/sear-domain-format';
+import { excelSerialToUnixMillis, LAST_EXCEL_DATE_SERIAL } from '@searsuite/sear-domain-format';
 import { resolveDropdownSelection } from './DropdownSelection';
 import { identityCountyCodes } from './identityCountyCodes';
 import { parseDataValidationDate } from './parseDataValidationDate';
@@ -72,7 +72,7 @@ function parseFiniteDecimal(value: string): number | null {
 function parseStoredDateSerial(value: string): number | null {
   if (!/^\d+$/.test(value)) return null;
   const serial = Number(value);
-  if (!Number.isSafeInteger(serial) || serial < 1) return null;
+  if (!Number.isSafeInteger(serial) || serial < 1 || serial > LAST_EXCEL_DATE_SERIAL) return null;
   return excelSerialToUnixMillis(serial);
 }
 

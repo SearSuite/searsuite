@@ -1,11 +1,12 @@
+import type { UserInteractionService } from '@searsuite/sear-foundation-user-interaction';
 import type { TextPresentationAdapters } from '../PresentationInfrastructure';
 import type { PresentationPluginOptions, EditorCollaborationChannel } from '@searsuite/sear-assembly-plugin';
 import { type DocEditor } from '@searsuite/sear-assembly-commands';
 import { type DocConfig, type IncrementalRenderPolicyLimitsConfig } from '@searsuite/sear-assembly-config';
 import { type DocPlugin, type DocPluginImplementation } from '@searsuite/sear-assembly-doc';
 import { type DocDocumentState, type DocSessionState } from '@searsuite/sear-assembly-doc-kernel';
-import { Platform } from '@searsuite/sear-foundation-platform';
-import { RenderContext } from '@searsuite/sear-render-context';
+import { Platform, type PlatformBinding } from '@searsuite/sear-foundation-platform';
+import { type EmbeddedEditorReference, RenderContext } from '@searsuite/sear-render-context';
 import { type EventRegistrar } from '@searsuite/sear-render-event-engine';
 import { type TextShaper } from '@searsuite/sear-render-metrics';
 import { Scroller } from '@searsuite/sear-render-scroll';
@@ -35,11 +36,11 @@ export interface DocEditorContentRect extends DocEditorViewport {
 export type { DocDocumentState, DocEditorChange, DocSessionState } from '@searsuite/sear-assembly-doc-kernel';
 
 /** Platform-specific services required to assemble a standalone document editor. */
-export interface DocEditorAdapters extends TextPresentationAdapters {
-  /** Platform implementation that owns timers, resize observation, and diagnostics. */
-  platform: InjectableImplementation<Platform>;
+export interface DocEditorAdapters extends TextPresentationAdapters, PlatformBinding {
+  /** Optional host feedback for rejected edits, including incompatible merged ranges. */
+  userInteraction?: InjectableImplementation<UserInteractionService>;
   /** Creates the visible render context used by the document editor. */
-  createRenderContext(): RenderContext;
+  createRenderContext(platform: Platform): RenderContext;
   /** Optional text-shaping adapter; omission uses render-context measurements. */
   createTextShaper?(renderContext: RenderContext): TextShaper;
   /** Optional host scroller adapter for wheel/touch viewport scrolling. */
@@ -50,6 +51,8 @@ export interface DocEditorAdapters extends TextPresentationAdapters {
 
 /** Configuration for assembling a standalone rich-document editor. */
 export interface DocEditorConfiguration extends PresentationPluginOptions {
+  /** Parent resource chain used to reject cycles in nested presentations. */
+  readonly ancestry?: readonly EmbeddedEditorReference[];
   /** Mounts only drawing views and leaves native input and viewport observation to the embedding host. */
   renderOnly?: boolean;
   /** Initial viewport size; defaults to 800 by 600 when the host cannot know it yet. */

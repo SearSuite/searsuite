@@ -56,6 +56,8 @@ export interface SheetEmbeddedEditor {
   };
   /** Measures persisted rich text with its actual inline styles, without changing the edit session. */
   measureUnwrapped?(document: readonly SheetDocumentNode[], font: string): { width: number; height: number };
+  /** Measures persisted content after wrapping at a given cell width, including the editor's horizontal insets. */
+  measureWrapped?(document: readonly SheetDocumentNode[], font: string, width: number): { width: number; height: number };
   initialize(context: SheetEmbeddedEditorContext): void;
   createRenderSession(context: SheetEmbeddedEditorContext): SheetRenderSession;
   createEditSession(

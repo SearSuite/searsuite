@@ -116,6 +116,20 @@ class ListPlan {
         const mapped = body && locate(body);
         return mapped && { ...point, path: [...mapped, point.path.at(-1)!] };
       };
+      const selections = this.#state.selectionState;
+      if (selections && selections.selections.length > 1 && this.#state.selectionRegistry) {
+        const items = selections.selections.flatMap((item) => {
+          if (!isDocTextSelection(item)) return [];
+          const anchor = project(item.anchor), head = project(item.head);
+          return anchor && head ? [{ ...item, anchor, head }] : [];
+        });
+        if (items.length === selections.selections.length) {
+          const registry = this.#state.selectionRegistry;
+          const primary = items.find((item) => item.id === selections.primary?.selectionId);
+          return tx.setSelection(registry.withPrimary(items, primary
+            ? { selectionId: primary.id, ...registry.bounds(primary) } : null));
+        }
+      }
       const anchor = project(range.anchor);
       const head = docPathsEqual(range.anchor.path, range.head.path)
         ? anchor && { ...anchor, offset: range.head.offset } : project(range.head);
@@ -132,12 +146,12 @@ class ListPlan {
     return tx.setTextSelection({ anchor, head: anchor });
   }
 
-  public wrap(kind: DocListKind, consume = false) {
+  public wrap(kind: DocListKind, consume = false, interval?: { from: number; to: number }) {
     const { pendingDoc: document, textRange: { anchor, head }, selectionState, nodes } = this.#state;
     const block = selectionState?.selections[0];
     if (!block || (isDocTextSelection(block) && block.draft) || (!isDocBlockSelection(block) &&
       (!isDocTextSelection(block) || anchor.path.length !== 2 || head.path.length !== 2))) return this.#transaction;
-    const whole = block && isDocBlockSelection(block) && !block.parentPath.length ? block : undefined;
+    const whole = interval ?? (isDocBlockSelection(block) && !block.parentPath.length ? block : undefined);
     const from = whole?.from ?? Math.min(anchor.path[0], head.path[0]);
     const later = anchor.path[0] > head.path[0] ? anchor : head;
     const excludeLast = later.path[0] > from && later.offset === 0 && later.path[1] === 0;
@@ -261,6 +275,12 @@ class ListPlan {
       const run = head.path.at(-1)!;
       const text = resolveTextContent(pendingDoc, head.path);
       const leaf = focus.content[run];
+      if (bodyIndex === 0 && head.offset === 0 && focus.content.slice(0, run).every(node => !Reflect.get(node, 'text'))) {
+        // Keep the parent's identity and all of its children together on the right.
+        const blank = this.#copy(focus, [this.#copy(leaf, [], { id: this.#state.createNodeId?.(), text: '' })],
+          { id: this.#state.createNodeId?.() });
+        return update([...left, this.#node(ListItemNode.nodeType, [blank]), first, ...right], focus);
+      }
       const before = this.#copy(focus, [...focus.content.slice(0, run), this.#copy(leaf, [], { text: text.slice(0, head.offset) })]);
       const after = this.#copy(focus, [
         this.#copy(leaf, [], { id: this.#state.createNodeId?.(), text: text.slice(head.offset) }), ...focus.content.slice(run + 1),
@@ -308,7 +328,23 @@ class ListPlan {
 /** Builds one reversible tree change for toolbar, keyboard or gesture owners. */
 export function listCommand(action: ListAction, boundary?: number, destinationPath?: readonly number[]): DocCommand {
   return (transaction, state) => {
-    if (!state.nodes || !state.selectionState || state.selectionState.selections.length !== 1) return transaction;
+    if (!state.nodes || !state.selectionState) return transaction;
+    const selected = state.selectionState.selections;
+    if (selected.length !== 1) {
+      if (action !== ListAction.Bullet && action !== ListAction.Ordered) return transaction;
+      if (!selected.length || !selected.every(isDocTextSelection)) return transaction;
+      const indexes = new Set<number>();
+      for (const item of selected) {
+        if (item.draft || item.anchor.path.length !== 2 || item.head.path.length !== 2) return transaction;
+        const from = Math.min(item.anchor.path[0], item.head.path[0]);
+        const to = Math.max(item.anchor.path[0], item.head.path[0]);
+        for (let row = from; row <= to; row++) indexes.add(row);
+      }
+      const first = Math.min(...indexes), last = Math.max(...indexes);
+      if (last - first + 1 !== indexes.size) return transaction;
+      return new ListPlan(transaction, state).wrap(
+        action === ListAction.Ordered ? DocListKind.Ordered : DocListKind.Bullet, false, { from: first, to: last + 1 });
+    }
     const range = listRange(state.pendingDoc, state.selectionState);
     const plan = new ListPlan(transaction, state);
     if (range) {

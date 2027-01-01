@@ -35,6 +35,8 @@ import { normalizeDocSelectionTargets } from './DocSelectionTargets';
 
 /** Immutable input for selection definitions. */
 export interface DocSelectionContext {
+  /** Optional paste diagnostic. The planner never writes to the host or clipboard. */
+  readonly onMergeConflict?: () => void;
   readonly document: RichDocNode[];
   readonly nodes: DocNodeRegistry;
 }
@@ -104,12 +106,14 @@ export interface DocSelectionDefinition {
     selection: BaseDocSelection,
     fragment: DocClipboardFragment,
     context: DocSelectionContext,
+    /** Destination rank in the same logical order used for capture. */
+    destination?: { readonly index: number; readonly count: number },
   ): readonly DocSelectionPasteUpdate[] | undefined;
   caret?(selection: BaseDocSelection, context: DocSelectionContext): DocCursorPos | undefined;
   selectAll?(selection: BaseDocSelection, context: DocSelectionContext): BaseDocSelection | undefined;
   navigate?(
     selection: BaseDocSelection,
-    delta: { readonly row: number; readonly column: number },
+    delta: { readonly row: number; readonly column: number; readonly lineEdge?: boolean },
     extend: boolean,
     context: DocSelectionContext,
   ): BaseDocSelection | undefined;
@@ -282,7 +286,7 @@ export class DocSelectionRegistry {
 
   public navigate(
     selection: BaseDocSelection,
-    delta: { row: number; column: number },
+    delta: { row: number; column: number; lineEdge?: boolean },
     extend: boolean,
     context: DocSelectionContext,
   ): BaseDocSelection | undefined {
@@ -293,6 +297,27 @@ export class DocSelectionRegistry {
     return this.#definition(selection).bounds(selection);
   }
 
+  #orderedSelections(state: DocSelectionState, context: DocSelectionContext): readonly BaseDocSelection[] {
+    const compare = (a: DocSelectionPoint, b: DocSelectionPoint): number => {
+      const cell = a.type === DocSelectionPointType.Cell ? a : b.type === DocSelectionPointType.Cell ? b : undefined;
+      const text = a.type === DocSelectionPointType.Text ? a : b.type === DocSelectionPointType.Text ? b : undefined;
+      if (cell && text) {
+        const node = resolveNode(context.document, [...cell.tablePath]);
+        const projected = node && this.#containers.get(node.type)?.resolvePoint(node, cell.tablePath, text);
+        if (projected)
+          return a === cell ? compareSelectionPoints(cell, projected) : compareSelectionPoints(projected, cell);
+      }
+      return compareSelectionPoints(a, b);
+    };
+    return [...state.selections].sort((a, b) => {
+      const bound = (item: BaseDocSelection) => {
+        const { anchor, head } = this.#definition(item).bounds(item);
+        return compare(anchor, head) <= 0 ? anchor : head;
+      };
+      return compare(bound(a), bound(b));
+    });
+  }
+
   /** Plans configured range pastes before any content mutations are accepted. */
   public paste(
     state: DocSelectionState,
@@ -301,8 +326,9 @@ export class DocSelectionRegistry {
   ): readonly DocSelectionPasteUpdate[] | undefined {
     if (!state.selections.length) return undefined;
     const updates = new Map<string, DocSelectionPasteUpdate>();
-    for (const item of state.selections) {
-      const planned = this.#definition(item).paste?.(item, fragment, context);
+    const destinations = this.#orderedSelections(state, context);
+    for (const [index, item] of destinations.entries()) {
+      const planned = this.#definition(item).paste?.(item, fragment, context, { index, count: destinations.length });
       if (!planned) return undefined;
       for (const update of planned) {
         const key = update.path.join('.');
@@ -324,24 +350,7 @@ export class DocSelectionRegistry {
   }
 
   public capture(state: DocSelectionState, context: DocSelectionContext): DocClipboardFragment {
-    const compare = (a: DocSelectionPoint, b: DocSelectionPoint): number => {
-      const cell = a.type === DocSelectionPointType.Cell ? a : b.type === DocSelectionPointType.Cell ? b : undefined;
-      const text = a.type === DocSelectionPointType.Text ? a : b.type === DocSelectionPointType.Text ? b : undefined;
-      if (cell && text) {
-        const node = resolveNode(context.document, [...cell.tablePath]);
-        const projected = node && this.#containers.get(node.type)?.resolvePoint(node, cell.tablePath, text);
-        if (projected)
-          return a === cell ? compareSelectionPoints(cell, projected) : compareSelectionPoints(projected, cell);
-      }
-      return compareSelectionPoints(a, b);
-    };
-    const ordered = [...state.selections].sort((a, b) => {
-      const bound = (item: BaseDocSelection) => {
-        const { anchor, head } = this.#definition(item).bounds(item);
-        return compare(anchor, head) <= 0 ? anchor : head;
-      };
-      return compare(bound(a), bound(b));
-    });
+    const ordered = this.#orderedSelections(state, context);
     const blocks: DocClipboardFragment['blocks'][number][] = [];
     const lines: string[] = [];
     for (const item of ordered) {
@@ -359,7 +368,18 @@ export class DocSelectionRegistry {
             .join('\n'),
       );
     }
-    return { blocks, plainText: lines.join('\n') };
+    const first = ordered[0], last = ordered.at(-1);
+    const whole = ordered.length && (ordered.every(isDocBlockSelection) || (
+      state.primary?.anchor.type === DocSelectionPointType.Boundary &&
+      state.primary.head.type === DocSelectionPointType.Boundary &&
+      ordered.some(isDocBlockSelection) && ordered.every(item => item.groupId === first.groupId)
+    ));
+    const continuous = first && last && isDocTextSelection(first) && isDocTextSelection(last) &&
+      ordered.every((item) => item.groupId === first.groupId);
+    return {
+      blocks, plainText: lines.join('\n'),
+      ...(whole ? { boundary: 'blocks' } : continuous ? { boundary: 'text' } : {}),
+    };
   }
 
   public selectGroup(

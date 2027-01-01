@@ -1,7 +1,7 @@
 import { type SheetCommandBus, type SheetQueryRegistry } from '@searsuite/sear-assembly-commands';
 import { TextInputKind } from '@searsuite/sear-domain-commands';
 import { HandleDocumentInputCommand, IsCellEditingQuery, CaptureSheetCellEditTextCommand, type SheetDocumentInputCommandInput } from '@searsuite/sear-plugin-cell-editor';
-import { CancelCutRangeCommand, CopyRangeCommand, CutRangeCommand, PasteRangeCommand, SheetPasteMode, type SheetClipboardPayload } from '@searsuite/sear-plugin-clipboard';
+import { sheetClipboardDraftText, CancelCutRangeCommand, CopyRangeCommand, CutRangeCommand, PasteRangeCommand, SheetPasteMode, type SheetClipboardPayload } from '@searsuite/sear-plugin-clipboard';
 import { SelectRangeCommand } from '@searsuite/sear-plugin-selection';
 
 /** The shared command actions for a Sheet clipboard, independent of the host transport. */
@@ -42,7 +42,7 @@ export function createSheetClipboardActions(
     isCurrent: () => boolean = isActive,
   ): void | Promise<void> {
     if (isEditing()) {
-      if (payload.plainText) input({ kind: TextInputKind.Text, text: payload.plainText });
+      if (payload.plainText) input({ kind: TextInputKind.Text, text: sheetClipboardDraftText(payload) });
       return;
     }
     if (!commands.has(PasteRangeCommand)) return;

@@ -24,13 +24,15 @@ import {
   type RichDocNode,
 } from '@searsuite/sear-domain-doc';
 import { RichDocOT } from '@searsuite/sear-domain-ot';
+import { resolveDocBoundary } from '../navigation/resolveDocBoundary';
+import { type DocDeleteIntent } from '../DocEditingIntent';
 import { DocTransaction } from '../DocTransaction';
 import { type DocCommand, type DocCommandContext } from '../DocCommand';
 import { mapDocSelectionSteps } from '../DocSelectionChangeMap';
 import { type DocStep } from '../DocStep';
 
 /** Executes a text editing intent across the normalized document selection in one transaction. */
-export function editDocSelection(textCommand: DocCommand, deleteCommand: DocCommand, replacement?: string): DocCommand {
+export function editDocSelection(textCommand: DocCommand, deleteCommand: DocCommand, replacement?: string, deletion?: DocDeleteIntent): DocCommand {
   return (transaction, context) => {
     const selection = context.selectionState,
       registry = context.selectionRegistry;
@@ -49,18 +51,48 @@ export function editDocSelection(textCommand: DocCommand, deleteCommand: DocComm
     const targets = normalizeDocSelectionTargets(
       [...groups.values()].flatMap((items): readonly DocSelectionTarget[] => {
         const texts = items.filter(isDocTextSelection);
+        // A separately selected paragraph is an independent replacement, unlike the structural
+        // middle of a continuous selection crossing multiple blocks.
+        const item = items[0];
+        if (replacement && groups.size > 1 && items.length === 1 && isDocBlockSelection(item) &&
+            item.to === item.from + 1 && selection.selections.some(isDocTextSelection)) {
+          const path = [...item.parentPath, item.from];
+          const block = resolveNode(context.pendingDoc, path);
+          if (block && nodes.textBlock(block.type)) {
+            const anchor = findSelectionTextPoint(block, path, 'start', targetContext);
+            const head = findSelectionTextPoint(block, path, 'end', targetContext);
+            if (anchor && head) return [{ type: DocSelectionTargetType.Text, range: { anchor, head } }];
+          }
+        }
         if (
-          texts.length === 2 &&
+          texts.length >= 2 &&
           items.some(isDocBlockSelection) &&
           items.every((item) => isDocTextSelection(item) || isDocBlockSelection(item))
         ) {
           const ordered = texts.map(normalizeSelection).sort((a, b) => compareCursor(a.start, b.start));
           const start = ordered[0].start,
-            end = ordered[1].end;
-          if (start.path.length === 2 && end.path.length === 2)
-            return [{ type: DocSelectionTargetType.Text, range: { anchor: start, head: end } }];
+            end = ordered[ordered.length - 1].end;
+          if (start.path.length === 2 && end.path.length === 2) {
+            // The joined text range consumes only blocks between the two text endpoints.
+            const outside = registry.targets({ selections: items.filter(isDocBlockSelection), primary: null }, targetContext)
+              .filter(target => target.type === DocSelectionTargetType.Block &&
+                (target.path[0] < start.path[0] || target.path[0] > end.path[0]));
+            return [...outside, { type: DocSelectionTargetType.Text, range: { anchor: start, head: end } }];
+          }
         }
-        return registry.targets({ selections: items, primary: selection.primary }, targetContext);
+        const targets = registry.targets({ selections: items, primary: selection.primary }, targetContext);
+        // Expand line and word deletions before normalization so overlapping prefixes are removed once.
+        const granularity = deletion?.granularity;
+        if (!granularity || granularity === 'grapheme') return targets;
+        return targets.flatMap((target): DocSelectionTarget[] => {
+          if (target.type !== DocSelectionTargetType.Text || !isCollapsed(target.range)) return [target];
+          const anchor = target.range.head;
+          const head = resolveDocBoundary({ ...context, textRange: target.range }, {
+            direction: deletion.direction === 'backward' ? 'left' : 'right', granularity,
+          });
+          if (!head) return [target];
+          return compareCursor(anchor, head) === 0 ? [] : [{ ...target, range: { anchor, head } }];
+        });
       }),
     );
     if (!targets.length) return transaction;
@@ -167,14 +199,17 @@ export function editDocSelection(textCommand: DocCommand, deleteCommand: DocComm
       }
       append(local, target);
     }
-    if (!document.length) {
+    const replaceRootBlocks = replacement !== undefined && primary && isDocBlockSelection(primary) &&
+      !primary.parentPath.length && targets.every((target) => target.type === DocSelectionTargetType.Block);
+    if (!document.length || replaceRootBlocks) {
+      const slot = replaceRootBlocks ? Math.min(primary.from, document.length) : 0;
       const paragraph = nodes.create({
         type: nodes.requireDefaultBlockType(),
         content: [{ type: nodes.requireDefaultTextType(), text: '' }],
       });
-      transaction.insertNode([0], paragraph);
-      document = [paragraph];
-      primaryCaret = { path: [0, 0], offset: 0 };
+      transaction.insertNode([slot], paragraph);
+      document = [...document.slice(0, slot), paragraph, ...document.slice(slot)];
+      primaryCaret = { path: [slot, 0], offset: 0 };
     }
     const preferred =
       primaryCaret ??

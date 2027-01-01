@@ -6,6 +6,7 @@
  */
 export const CellType = {
   Empty: 'empty',
+  Error: 'error',
   String: 'string',
   Number: 'number',
   Boolean: 'boolean',

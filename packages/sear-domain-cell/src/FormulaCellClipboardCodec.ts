@@ -1,5 +1,5 @@
 import { cloneCellClipboardValue } from '@searsuite/sear-domain-cell-types';
-import { FormulaNodeKind, type FormulaAST } from '@searsuite/sear-domain-formula-engine';
+import { moveFormulaReferences, FormulaNodeKind, type FormulaAST } from '@searsuite/sear-domain-formula-engine';
 import { FormulaFormatter, FormulaParser } from '@searsuite/sear-domain-formula-engine-ts';
 import { CellType, type CellClipboardCodecDefinition } from '@searsuite/sear-domain-cell-types';
 
@@ -27,6 +27,12 @@ export function createFormulaCellClipboardCodec(): CellClipboardCodecDefinition 
       if (!cell.formula || (context.rowDelta === 0 && context.columnDelta === 0)) return cell;
       try {
         const ast = parser.parse(cell.formula);
+        if (context.movedRange) {
+          const moved = moveFormulaReferences(ast, {
+            ...context.movedRange, rowOffset: context.rowDelta, columnOffset: context.columnDelta,
+          });
+          return moved === ast ? cell : { ...cell, formula: formatter.format(moved) };
+        }
         return { ...cell, formula: formatter.format(shiftFormulaAst(ast, context.rowDelta, context.columnDelta)) };
       } catch {
         return cell;
@@ -46,6 +52,18 @@ function shiftFormulaAst(ast: FormulaAST, rowDelta: number, columnDelta: number)
         ...ast,
         row: ast.absRow ? ast.row : ast.row + rowDelta,
         col: ast.absCol ? ast.col : ast.col + columnDelta,
+      };
+    case FormulaNodeKind.ColumnRange:
+      return {
+        ...ast,
+        startCol: ast.absStartCol ? ast.startCol : ast.startCol + columnDelta,
+        endCol: ast.absEndCol ? ast.endCol : ast.endCol + columnDelta,
+      };
+    case FormulaNodeKind.RowRange:
+      return {
+        ...ast,
+        startRow: ast.absStartRow ? ast.startRow : ast.startRow + rowDelta,
+        endRow: ast.absEndRow ? ast.endRow : ast.endRow + rowDelta,
       };
     case FormulaNodeKind.Range:
     case FormulaNodeKind.WorkbookRange:

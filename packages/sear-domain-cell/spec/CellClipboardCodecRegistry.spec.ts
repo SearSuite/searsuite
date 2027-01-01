@@ -1,3 +1,4 @@
+import { createFormulaCellClipboardCodec } from '../src/FormulaCellClipboardCodec';
 import { CellClipboardCodecRegistry, CellType } from '@searsuite/sear-domain-cell-types';
 import { BooleanCellTypeDefinition } from '../src/BooleanCellTypeDefinition';
 import { NumberCellTypeDefinition } from '../src/NumberCellTypeDefinition';
@@ -49,4 +50,14 @@ describe('CellClipboardCodecRegistry plain-text decoding', () => {
     disposeString();
     expect(registry.decodePlainText('TRUE')).toBeNull();
   });
+});
+
+it.each([
+  ['=SUM(A:A)', '=SUM(B:B)'],
+  ['=SUM($A:B)', '=SUM($A:C)'],
+  ['=SUM(1:$4)', '=SUM(2:$4)'],
+  ['=SUM(Other!A:A)', '=SUM(Other!B:B)'],
+])('BUG-1371 copies relative whole-axis references in %s', (formula, expected) => {
+  const rebase = createFormulaCellClipboardCodec().rebase!;
+  expect(rebase({ type: CellType.Formula, formula }, { rowDelta: 1, columnDelta: 1 }).formula).toBe(expected);
 });

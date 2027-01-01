@@ -19,7 +19,7 @@ import {
   type HistoryOwner,
   type SessionStateRegistry,
 } from '@searsuite/sear-assembly-plugin';
-import { type DocSelectionState, type RichDocNode, cloneDocSelectionState, captureDocSelectionState, createDocTextSelectionState } from '@searsuite/sear-domain-doc';
+import { getPrimaryDocSelection, isDocTextSelection, type DocSelectionState, type RichDocNode, cloneDocSelectionState, captureDocSelectionState, createDocTextSelectionState } from '@searsuite/sear-domain-doc';
 import { OTClone, OTTransformPriority, RichDocOT, RichDocTransactionOTRelation, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { createTransaction, type Transaction, TRANSACTION_ORIGIN_META_KEY, TransactionOrigin } from '@searsuite/sear-domain-transaction';
 import { Inject, Injectable } from '@searsuite/sear-foundation-di';
@@ -32,6 +32,8 @@ import { DocPlugin, type DocPluginRuntime, type DocPluginRuntimeContext, type Do
 
 import { DocSelectionSessionStateDefinition } from '../selection/DocSelectionPlugin';
 
+/** Routes a history action to the editor owning the current draft before committed history. */
+export const EditDocDraftHistoryCommand = defineDocCommand<'undo' | 'redo'>('doc.draft.history');
 /** Reverts the most recent committed document mutation. */
 export const UndoDocCommand = defineDocCommand<void>('doc.undo');
 /** Re-applies the most recently undone document mutation. */
@@ -253,6 +255,13 @@ export class DocHistoryPlugin extends DocPlugin<null> {
       id,
       execute(_context: DocCommandContext): DocCommandResult {
         const pipeline = new Pipeline(id);
+        const selectionOwner = getPrimaryDocSelection(plugin.#input.session.docSelection);
+        const commands = plugin.#requireRuntime().commands;
+        if (selectionOwner && isDocTextSelection(selectionOwner) && selectionOwner.draft &&
+            commands.has(EditDocDraftHistoryCommand)) {
+          commands.run(EditDocDraftHistoryCommand, action);
+          return { pipeline };
+        }
         const entry = plugin.#entries.peek(action);
         if (!entry) return { pipeline };
         const document = action === 'undo' ? entry.beforeDocument : entry.afterDocument;

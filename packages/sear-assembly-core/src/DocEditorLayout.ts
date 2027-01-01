@@ -51,6 +51,8 @@ export interface DocEditorRenderLayoutInput {
   readonly minContentWidth?: number;
   /** Whether the editable frame may grow horizontally to fit unwrapped content. */
   readonly fitContentWidth?: boolean;
+  /** Position each visual line inside the available content width. */
+  readonly horizontalAlign?: 'left' | 'center' | 'right';
   /** Vertical positioning inside the editable frame. Defaults to center for embedded cell editors. */
   readonly verticalAlign?: DocVerticalAlign;
   /** Optional IME composition provider installed by a feature plugin or embedded host. */
@@ -208,6 +210,7 @@ export class DocEditorLayout {
       editorHeight,
       padding,
       input.verticalAlign,
+      input.horizontalAlign,
     );
   }
 

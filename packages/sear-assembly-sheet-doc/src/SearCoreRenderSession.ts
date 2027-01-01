@@ -70,7 +70,8 @@ export class SearCoreRenderSession implements SheetRenderSession {
       this.#context.renderContext,
       createContextFont(this.#context, this.#runtime),
     );
-    const position = this.#runtime.layout.resolveCursorFromPoint(point.x, point.y, prepared.snapshot);
+    const offset = this.#runtime.displayOffsetY(this.#context, prepared);
+    const position = this.#runtime.layout.resolveCursorFromPoint(point.x, point.y - offset, prepared.snapshot);
     return {
       target: hasText(this.#document) ? 'text' : 'empty',
       position: { path: position.path, offset: position.offset },

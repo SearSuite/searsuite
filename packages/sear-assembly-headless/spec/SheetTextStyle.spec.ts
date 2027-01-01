@@ -122,3 +122,26 @@ it('BUGS-93 styles numeric, formula and blank cells without changing their data 
     expect(read().cellTextStyles?.getItem(0, 2)?.bold).toBe(true);
   } finally { editor.destroy(); }
 });
+
+it('groups formatting commands from one confirmation without joining the next edit', () => {
+  const state = createEmptySheetDocumentState(3, 3);
+  state.sheetData.addItem(0, 0, { type: 'string', value: 'Hi' });
+  const editor = createHeadlessEditor({ sheetState: state });
+  const read = () => editor.commands.run(ExportSheetStateCommand, undefined).sheetState;
+  const range = { anchor: [0, 0], focus: [0, 0] } as const;
+  try {
+    editor.commands.withHistoryGroup(() => {
+      editor.commands.run(SetRangeCellTextStyleCommand, { styles: [{ ...range, attrs: { fontSize: 18 } }] });
+      editor.commands.run(SetRangeTextWrapCommand, { ranges: [{ ...range, wrap: true }] });
+    });
+    editor.commands.run(SetRangeTextWrapCommand, { ranges: [{ ...range, wrap: false }] });
+    editor.commands.run(UndoSheetCommand, undefined);
+    expect(read().cellTextStyles?.getItem(0, 0)?.wrap).toBe(true);
+    editor.commands.run(UndoSheetCommand, undefined);
+    expect(read().sheetData.getItem(0, 0)).toEqual({ type: 'string', value: 'Hi' });
+    expect(read().cellTextStyles?.getItem(0, 0)?.wrap).toBeFalsy();
+    editor.commands.run(RedoSheetCommand, undefined);
+    expect(read().sheetData.getItem(0, 0)?.type).toBe('richtext');
+    expect(read().cellTextStyles?.getItem(0, 0)?.wrap).toBe(true);
+  } finally { editor.destroy(); }
+});

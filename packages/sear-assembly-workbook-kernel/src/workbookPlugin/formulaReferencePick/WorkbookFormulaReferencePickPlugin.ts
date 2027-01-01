@@ -10,7 +10,9 @@ import {
   RestoreFormulaEditDraftCommand,
   findTrailingSheetQualifierStart,
   formatPickedReference,
+  remapFormulaDraftSheets,
   type FormulaEditDraft,
+  type PickedReferenceKind,
 } from '@searsuite/sear-plugin-cell-editor';
 import { EnsureSelectionVisibleCommand } from '@searsuite/sear-plugin-selection';
 import { ActivateWorkbookSheetCommand } from '../../WorkbookCommands';
@@ -35,7 +37,7 @@ export class WorkbookFormulaReferencePickPlugin extends WorkbookPlugin implement
 
   public static readonly symbol = Symbol.for('WorkbookFormulaReferencePickPlugin');
   #context: WorkbookPluginContext | null = null;
-  #pending: { sourceId: string; draft: FormulaEditDraft; reference?: string } | null = null;
+  #pending: { sourceId: string; draft: FormulaEditDraft; bindings: ReadonlyMap<string, string>; reference?: string } | null = null;
   #returnTimer: number | null = null;
   #revealTimer: number | null = null;
 
@@ -51,7 +53,7 @@ export class WorkbookFormulaReferencePickPlugin extends WorkbookPlugin implement
   public registerCommands(commands: WorkbookCommandBus): void {
     commands.register(CaptureWorkbookFormulaDraftCommand, () => this.#captureDraft());
     commands.register(PickWorkbookFormulaReferenceCommand, (input) =>
-      this.#applyPickedReference(input.start, input.end),
+      this.#applyPickedReference(input.start, input.end, input.kind),
     );
     commands.register(CancelWorkbookFormulaReferencePickCommand, () => this.#cancelPick());
     commands.register(RestoreWorkbookFormulaDraftCommand, () => this.#restoreAtSource());
@@ -87,11 +89,11 @@ export class WorkbookFormulaReferencePickPlugin extends WorkbookPlugin implement
     return !!this.#pending && !!runtime && runtime.sheets.getActiveId() !== this.#pending.sourceId;
   }
 
-  public pick(start: Point, end: Point): void {
-    this.#context?.runtime.commands.run(PickWorkbookFormulaReferenceCommand, { start, end });
+  public pick(start: Point, end: Point, kind: PickedReferenceKind = 'cell'): void {
+    this.#context?.runtime.commands.run(PickWorkbookFormulaReferenceCommand, { start, end, kind });
   }
 
-  #applyPickedReference(start: Point, end: Point) {
+  #applyPickedReference(start: Point, end: Point, kind?: PickedReferenceKind) {
     this.#assertCommandBoundary();
     const pending = this.#pending;
     const runtime = this.#context?.runtime;
@@ -99,8 +101,10 @@ export class WorkbookFormulaReferencePickPlugin extends WorkbookPlugin implement
     const targetId = runtime.sheets.getActiveId();
     const target = runtime.document.getState().sheets.find((sheet) => sheet.id === targetId);
     if (!target) return { applied: false };
-    pending.reference = formatPickedReference(start, end, target.name);
-    if (pending.draft.selectionStart === pending.draft.selectionEnd) {
+    pending.reference = formatPickedReference(start, end, target.name, kind === 'column' ? kind : 'cell');
+    if (pending.draft.pickedReferenceStart !== undefined) {
+      pending.draft = { ...pending.draft, selectionStart: pending.draft.pickedReferenceStart };
+    } else if (pending.draft.selectionStart === pending.draft.selectionEnd) {
       const qualifierStart = findTrailingSheetQualifierStart(pending.draft.text, pending.draft.selectionStart);
       if (qualifierStart !== null) pending.draft = { ...pending.draft, selectionStart: qualifierStart };
     }
@@ -140,7 +144,8 @@ export class WorkbookFormulaReferencePickPlugin extends WorkbookPlugin implement
     const draft = editor.queries.run(ReadFormulaEditDraftQuery, void 0);
     if (!draft) return { applied: false };
     editor.commands.run(CancelCellEditCommand, void 0);
-    this.#pending = { sourceId: runtime.sheets.getActiveId(), draft };
+    const bindings = new Map(runtime.document.getState().sheets.map((sheet) => [sheet.name.toLowerCase(), sheet.id]));
+    this.#pending = { sourceId: runtime.sheets.getActiveId(), draft, bindings };
     return { applied: true };
   }
 
@@ -151,8 +156,13 @@ export class WorkbookFormulaReferencePickPlugin extends WorkbookPlugin implement
     if (!pending || !runtime || runtime.sheets.getActiveId() !== pending.sourceId) return { applied: false };
     const editor = runtime.sheets.getActiveClient();
     if (!editor.commands.has(RestoreFormulaEditDraftCommand)) return { applied: false };
+    const names = new Map(runtime.document.getState().sheets.map((sheet) => [sheet.id, sheet.name]));
+    const draft = remapFormulaDraftSheets(pending.draft, (name) => {
+      const id = pending.bindings.get(name.toLowerCase());
+      return id === undefined ? undefined : names.get(id);
+    });
     editor.commands.run(RestoreFormulaEditDraftCommand, {
-      draft: pending.draft,
+      draft,
       ...(pending.reference ? { reference: pending.reference } : {}),
     });
     if (this.#revealTimer !== null) this.#platform.clearTimeout(this.#revealTimer);

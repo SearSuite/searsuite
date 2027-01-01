@@ -1,4 +1,4 @@
-import { type XmlXPathEvaluator } from '@searsuite/sear-foundation-platform';
+import { type XmlXPathAdapter } from '@searsuite/sear-foundation-platform';
 import { type FormulaExternalServiceReader } from './FormulaExternalServiceReader';
 import { type FormulaEvaluationBudget } from './FormulaEvaluationBudget';
 import { type FormulaEvaluationScope } from './FormulaEvaluationScope';
@@ -35,7 +35,7 @@ export interface EvalContext {
   scope?: FormulaEvaluationScope;
   budget?: FormulaEvaluationBudget;
   metadata?: FormulaMetadataReader;
-  xmlXPath?: XmlXPathEvaluator;
+  xmlXPath?: XmlXPathAdapter;
   externalServices?: FormulaExternalServiceReader;
   aggregationCache?: IAggregationCache;
   isCellInBounds(row: number, col: number): boolean;

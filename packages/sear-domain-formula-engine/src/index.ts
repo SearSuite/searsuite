@@ -156,6 +156,7 @@ export { getStructureChangeAxis } from './getStructureChangeAxis';
 export { getStructureChangeKind } from './getStructureChangeKind';
 export { matrixOperationToStructureChange } from './matrixOperationToStructureChange';
 export { matrixOperationsToStructureChanges } from './matrixOperationsToStructureChanges';
+export { shiftStructureInterval } from './shiftStructureInterval';
 export { shiftStructureCoordinate } from './shiftStructureCoordinate';
 export { type ShiftedStructureCoordinate } from './ShiftedStructureCoordinate';
 
@@ -164,6 +165,7 @@ export { isFormulaErrorCode } from './isFormulaErrorCode';
 
 // Parser interface.
 export { IFormulaParser } from './IFormulaParser';
+export type { FormulaReferenceShiftOptions } from './FormulaReferenceShiftOptions';
 export { type Dependency } from './Dependency';
 
 // Evaluator interface.
@@ -175,6 +177,7 @@ export { IFormulaRichResultProvider } from './IFormulaRichResultProvider';
 
 // Formula source provider interface.
 export { IFormulaSourceProvider } from './IFormulaSourceProvider';
+export { withCurrentFormulaSource } from './withCurrentFormulaSource';
 
 // Formula status provider interface.
 export { IFormulaStatusProvider } from './IFormulaStatusProvider';

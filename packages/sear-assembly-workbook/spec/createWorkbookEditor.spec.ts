@@ -165,11 +165,12 @@ function createFakeFactory() {
   return { created, factory };
 }
 
-const adapters = {
-  platform: class WorkbookTestPlatform {
-    public warn(): void {}
-  },
-} as unknown as SheetEditorAdapters;
+@Injectable()
+class WorkbookTestPlatform {
+  public warn(): void {}
+}
+
+const adapters = { platform: WorkbookTestPlatform } as unknown as SheetEditorAdapters;
 
 const ThirdPartyWorkbookCommand = defineWorkbookCommand<void, string>('thirdPartyWorkbook.probe');
 const ThirdPartyWorkbookObservation = defineStateObservation<readonly string[]>('thirdPartyWorkbook.names');

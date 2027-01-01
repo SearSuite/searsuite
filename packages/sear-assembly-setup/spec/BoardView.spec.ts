@@ -17,6 +17,7 @@ import {
   RenderBoardCommand,
   BoardView,
   createBoardEditor,
+  createEmbeddedBoardViewFactory,
   PanBoardCameraCommand,
   ResizeBoardViewportCommand,
   ZoomBoardCameraCommand,
@@ -184,6 +185,29 @@ describe('Board visual composition', () => {
     expect(mount).toHaveBeenCalledTimes(2);
     editor.destroy();
     expect(destroyReplacement).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the original adapter and borrowed platform once when mounting a nested Board', () => {
+    const dispose = jest.fn();
+    const selected = Object.assign(new NodePlatform(), { dispose });
+    const instance = jest.fn(() => selected);
+    const adapters = jest.fn(() => ({
+      get platform(): never { throw new Error('disabled'); },
+      get platformInstance() { return instance(); },
+    }));
+    const factory = createEmbeddedBoardViewFactory({
+      configuration: () => ({ get adapters() { return adapters(); } }),
+      resolve: () => ({ nodes: [] }),
+    });
+    const view = factory.mount({
+      context: new HeadlessRenderContext(), ancestry: [], viewport: { width: 30, height: 30 },
+      reference: { type: BoardNodeType.Board, resourceId: 'child' },
+    });
+    try {
+      expect(adapters).toHaveBeenCalledTimes(1);
+      expect(instance).toHaveBeenCalledTimes(1);
+    } finally { view.destroy(); }
+    expect(dispose).not.toHaveBeenCalled();
   });
 
   it('rejects cycles before invoking a resource factory', () => {
@@ -493,6 +517,34 @@ describe('Board placement interaction composition', () => {
     });
     return { editor, render, container };
   }
+
+  it('BUG-1497 Escape releases a held pan before the space key goes up', () => {
+    const { editor, container } = setup();
+    try {
+      const keys = container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol);
+      keys.dispatch({ key: ' ', code: 'Space' });
+      editor.commands.run(HandleBoardPanGestureCommand, {
+        phase: BoardPanGesturePhase.Begin, pointerId: 5, point: { x: 60, y: 70 },
+      });
+      expect(keys.dispatch({ key: 'Escape' })).toBe(true);
+      expect(editor.observations.getSnapshot(BoardPanGestureObservation)).toEqual({ ready: false });
+      expect(container.resolve<DragPlugin>(DragPlugin.symbol).owner).toBeUndefined();
+    } finally { editor.destroy(); }
+  });
+
+  it.each(['BUG-1484', 'BUG-1498'])('%s does not commit a cancelled or below-threshold drag', id => {
+    const { editor, container } = setup();
+    try {
+      const view = { x:40, y:40 };
+      editor.commands.run(BeginBoardGestureCommand, { targetId:'d', view });
+      if (id === 'BUG-1498') editor.commands.run(PanBoardCameraCommand, { x:0, y:112 });
+      const point = id === 'BUG-1498' ? { x:41, y:40 } : { x:140, y:120 };
+      editor.commands.run(UpdateBoardGestureCommand, { view:point });
+      if (id === 'BUG-1484') container.resolve<ShortcutPlugin>(ShortcutPlugin.symbol).dispatch({ key:'Tab' });
+      editor.commands.run(EndBoardGestureCommand, { view:point });
+      expect(editor.queries.run(ReadBoardDocumentQuery, undefined).nodes[0]).toEqual(doc);
+    } finally { editor.destroy(); }
+  });
 
   it('ends a held pan through shortcuts without cancelling an unrelated surface or drag owner', () => {
     const first = setup();

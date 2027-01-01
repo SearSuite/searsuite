@@ -8,7 +8,7 @@ import { SheetClipboardCutSession, SheetClipboardSheetIdentity } from '@searsuit
 import { SheetDataPlugin } from '@searsuite/sear-plugin-sheet-data';
 import { SheetDataFieldNamespace, SheetDataMatrixFieldKey, SheetMatrix } from '@searsuite/sear-domain-sheet';
 import { SheetDataEngine } from '@searsuite/sear-domain-sheet';
-import { GetSelection } from '@searsuite/sear-plugin-selection';
+import { GetSelection, GetSelections } from '@searsuite/sear-plugin-selection';
 import { CellMergeMatrix, SheetCellMergeFieldKey, SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { NodePlatform as HeadlessPlatform } from '@searsuite/sear-node-adapters';
 import { SheetCellInputValidationRegistry } from '@searsuite/sear-domain-cell-types';
@@ -35,6 +35,9 @@ describe('DefaultSheetClipboardDataSource', () => {
 
     expect(source.target).toBe(SheetDataPlugin.pluginKey);
     expect(source.getSelection()).toEqual(selection);
+    // BUG-1383. The target must not collapse to the last of multiple selections.
+    queries.register(GetSelections, () => [selection, { start: [5, 1], end: [6, 1] }] as const);
+    expect(() => source.getSelection()).toThrow(/noncontiguous/i);
     expect(source.getRowCount()).toBe(0);
     expect(source.getColumnCount()).toBe(0);
     expect(source.readCell(0, 0)).toBeNull();

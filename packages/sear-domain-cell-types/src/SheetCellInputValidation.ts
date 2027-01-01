@@ -12,6 +12,7 @@ export type SheetCellInputValidator = (
   row: number,
   column: number,
   text: string,
+  kind?: 'literal' | 'input',
 ) => SheetCellInputValidationResult;
 
 /** Opts a validator into protection against clearing existing cell contents. */
@@ -93,12 +94,12 @@ export class SheetCellInputValidationRegistry {
     this.#tearingDown = true;
   }
 
-  public validate(row: number, column: number, text: string): SheetCellInputValidationResult {
+  public validate(row: number, column: number, text: string, kind?: 'literal' | 'input'): SheetCellInputValidationResult {
     const limit = SheetCellInputValidationRegistry.validateTextLimits(text);
     if (limit) return limit;
     let warning: SheetCellInputValidationResult | null = null;
     for (const { validator } of this.#validators.values()) {
-      const result = validator(row, column, text);
+      const result = kind ? validator(row, column, text, kind) : validator(row, column, text);
       if (result.reject) return result;
       if (!result.valid && !warning) warning = result;
     }

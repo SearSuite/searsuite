@@ -411,3 +411,29 @@ describe('SheetCellHighlightPlugin', () => {
     expect(evaluateCellHighlight(condition, '9', platform, 0, 5)).toBe(false);
   });
 });
+
+it.each([false, true])('BUG-1408 and BUG-1433 count each selected cell once regardless of case (disjoint=%s)', (disjoint) => {
+  const matrix = new CellHighlightMatrix(void 0, [3, 1]);
+  const base = { ...rule(1, 0), condition: { kind: CellHighlightKind.Duplicate } };
+  const values = ['aa', disjoint ? 'aa' : 'AA', 'AA'];
+  if (disjoint) {
+    const group = { ...base, comparisonGroup: 'shared' };
+    matrix.setItem(0, 0, [{ ...group, id: 'first', endRow: 0 }]);
+    matrix.setItem(2, 0, [{ ...group, id: 'last', endRow: 2 }]);
+  } else matrix.setItem(0, 0, [base]);
+  const plugin = new SheetCellHighlightPlugin({ cellHighlights: matrix }, {
+    readValue: (row) => values[row],
+    forEachValueInRange: (sr, _sc, er, _ec, visit) => values.slice(sr, er + 1).forEach(visit),
+    readNumericValue: () => null, forEachNumericValueInRange: () => {},
+    createId: () => 'next', platform: new HeadlessPlatform(),
+  });
+  try {
+    expect(plugin.readMatches(0, 0)).toHaveLength(1);
+    const last = disjoint ? 2 : 1;
+    values[last] = 'bb';
+    plugin.invalidateRangeStatistics([{ row: last, column: 0 }]);
+    expect(plugin.readMatches(0, 0)).toHaveLength(0);
+  } finally {
+    plugin.dispose();
+  }
+});

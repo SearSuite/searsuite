@@ -9,13 +9,16 @@ import { type CoordinateEngine } from '@searsuite/sear-render-coord';
 import { ViewExtensionBase, type EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { CellVisualLayerShape } from '@searsuite/sear-render-node';
 import { type CellProperties, type SheetCellVisualReaderRegistry } from '@searsuite/sear-render-registry';
+import { dropdownContentWidth } from '../dropdown/SheetDropdownView';
 import { numericValidationControlLayers, numericValidationControlValueAt } from './NumericValidationControlView';
 
 export interface SheetDataValidationViewOptions {
-  readonly source: Pick<SheetDataValidationPlugin, 'readIssue' | 'readNumericControl' | 'validate'>;
+  readonly source: Pick<SheetDataValidationPlugin, 'readIssue' | 'readNumericControl'>;
+  hasDropdownArrow?(row: number, column: number): boolean;
   readonly registry: SheetCellVisualReaderRegistry;
   readonly commands: SheetCommandBus;
   readonly coordinates: Pick<CoordinateEngine, 'screenToWorld'>;
+  deferToSelection?(): boolean;
   beforeChange(): boolean;
 }
 
@@ -62,16 +65,18 @@ export class SheetDataValidationView extends ViewExtensionBase<unknown, CellProp
           properties: ['hideText'],
           read: ({ rowIndex, columnIndex }) => {
             const control = options.source.readNumericControl(rowIndex, columnIndex);
-            return control
-              ? [
-                  {
-                    id: 'sheet.dataValidation.numericControl',
-                    priority: 0,
-                    properties: { hideText: true },
-                    layers: numericValidationControlLayers(control),
-                  },
-                ]
-              : [];
+            if (!control) return [];
+            const width = this.#controlWidth(rowIndex, columnIndex);
+            return [
+              {
+                id: 'sheet.dataValidation.numericControl',
+                priority: 0,
+                properties: { hideText: true },
+                layers: numericValidationControlLayers(control).map((layer) => ({
+                  ...layer, x: layer.x * width, width: layer.width * width,
+                })),
+              },
+            ];
           },
         }),
       );
@@ -79,6 +84,10 @@ export class SheetDataValidationView extends ViewExtensionBase<unknown, CellProp
       this.destroyView();
       throw error;
     }
+  }
+
+  #controlWidth(row: number, column: number): number {
+    return this.#options.hasDropdownArrow?.(row, column) ? dropdownContentWidth : 1;
   }
 
   public onMouseDown(_context: unknown, event: EventWithOffsetAndTarget<CellProperties>): boolean | void {
@@ -92,17 +101,18 @@ export class SheetDataValidationView extends ViewExtensionBase<unknown, CellProp
       row === undefined ||
       column === undefined ||
       (event.origin.button ?? 0) !== 0 ||
+      event.origin.shiftKey || event.origin.metaKey || event.origin.ctrlKey ||
       !commands.has(SetNumericValidationControlValueCommand)
     )
       return;
     const control = source.readNumericControl(row, column);
-    if (!control) return;
+    if (!control || this.#options.deferToSelection?.()) return;
     const point = this.#options.coordinates.screenToWorld(event.origin.offsetX, event.origin.offsetY);
-    const value = numericValidationControlValueAt(control, node, point.x, point.y);
+    const bounds = { x: node.x, y: node.y, width: node.width * this.#controlWidth(row, column), height: node.height };
+    const value = numericValidationControlValueAt(control, bounds, point.x, point.y);
     if (value === null) return;
     event.origin.preventDefault();
     if (!this.#options.beforeChange()) return false;
-    if (source.validate(row, column, String(value)).reject) return false;
     this.#ownsPointerRelease = true;
     if (commands.has(SelectRangeCommand))
       commands.run(SelectRangeCommand, { anchor: [row, column], focus: [row, column] });

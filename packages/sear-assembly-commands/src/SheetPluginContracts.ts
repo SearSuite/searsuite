@@ -24,7 +24,7 @@ import {
   type IFormulaRichResultProvider,
   type IFormulaSourceProvider,
 } from '@searsuite/sear-domain-formula-engine';
-import { type Platform, type XmlXPathEvaluator, type WebServiceClient } from '@searsuite/sear-foundation-platform';
+import { type Platform, type XmlXPathAdapter, type WebServiceClient } from '@searsuite/sear-foundation-platform';
 import { type Container } from '@searsuite/sear-foundation-di';
 import { type ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import {
@@ -82,7 +82,7 @@ export interface SheetPluginSetupRuntime {
     /** Persisted formula-source projections used by editing and evaluation. */
     readonly sources: SheetFormulaProviderRegistry<IFormulaSourceProvider>;
     /** Host-provided XML parsing and XPath evaluation capability. */
-    readonly xmlXPath: XmlXPathEvaluator;
+    readonly xmlXPath: XmlXPathAdapter;
     /** Host-provided asynchronous web-service transport. */
     readonly webService: WebServiceClient;
   };

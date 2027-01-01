@@ -14,6 +14,7 @@ import { LabelNode } from '@searsuite/sear-render-node';
 import { HeadlessRenderContext } from '@searsuite/sear-render-context';
 import { CursorToken, HeadlessCursorEngine } from '@searsuite/sear-render-cursor';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
+import { Platform } from '@searsuite/sear-foundation-platform';
 import {
   BaseView, BaseViewportObservation, type BaseViewSetupContext,
   BaseBookConnection,
@@ -69,6 +70,25 @@ function mountOptions({ commands, queries, observations }: BaseBookConnection, c
     adapters: { platform: NodePlatform, createRenderContext: () => context },
   };
 }
+
+test('uses the environment platform before creating the view surface', () => {
+  const book = fixture();
+  const chosen = new NodePlatform();
+  const createRenderContext = jest.fn(() => new HeadlessRenderContext());
+  const editor = createBaseBookEditor({
+    ...mountOptions(book),
+    adapters: {
+      get platform(): never { throw new Error('disabled platform'); },
+      registerEnvironment(container) { container.registerBorrowedInstance(Platform.symbol, chosen); },
+      createRenderContext,
+    },
+  });
+  try {
+    expect(createRenderContext).toHaveBeenCalledWith(chosen);
+    editor.commands.run(ClickBaseNavigationCommand, { x: 20, y: 112 });
+    expect(book.queries.run(ReadBaseNavigationQuery, undefined).tableId).toBe('b');
+  } finally { editor.destroy(); book.destroy(); }
+});
 
 test('the whole table row selects another table or toggles the active table', () => {
   const book = fixture();

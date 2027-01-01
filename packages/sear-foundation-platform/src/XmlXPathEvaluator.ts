@@ -1,20 +1,19 @@
+import { XmlXPathAdapter } from './XmlXPathAdapter';
 import { XmlXPathError, XmlXPathErrorCode } from './XmlXPathError';
 import { type XmlXPathEvaluation, type XmlXPathOptions } from './XmlXPathTypes';
 import { type XmlDocumentParser } from './XmlDocumentParser';
 import { type XmlXPathEngine } from './XmlXPathEngine';
 
 /** Platform-neutral XML/XPath execution boundary used by formula adapters. */
-export class XmlXPathEvaluator {
+export class XmlXPathEvaluator extends XmlXPathAdapter {
   readonly #parser: XmlDocumentParser;
   readonly #engine: XmlXPathEngine;
-
-  /** DI token for resolving the editor-local XML/XPath adapter. */
-  public static readonly symbol: symbol = Symbol.for('XmlXPathEvaluator');
 
   public constructor(
     parser: XmlDocumentParser,
     engine: XmlXPathEngine,
   ) {
+    super();
     this.#parser = parser;
     this.#engine = engine;
   }

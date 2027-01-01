@@ -1314,6 +1314,34 @@ describe('createDocEditor', () => {
     expect(destroyed).toHaveBeenCalledTimes(1);
   });
 
+  it('BUG-1493 keeps sticky header text attached when a horizontal scrollbar occupies the last strip', () => {
+    const table = DocNodeRegistry.create({
+      type: DocTableNodeType.Table,
+      content: [{ type: DocTableNodeType.Row, content: ['X','Y','Z'].map(value => ({
+        type: DocTableNodeType.Cell, content: [createRichDocument(value)[0]],
+      })) }],
+    });
+    const { editor, renderContext } = createRecordingDocEditor({
+      viewport: { width: 349, height: 250 }, paragraphs: [], document: [table],
+      plugins: [DocTableSheetAdapterPlugin], viewExtensions: [DocSheetTableView],
+    });
+    try {
+      const layout = container.resolve<SearCoreDoc>(SearCoreDoc.symbol).getDocRenderLayoutState()!;
+      const block = layout.layoutCache.getBlockByIndex(0)!;
+      const scene = container.resolve<SceneGraph<RichTextRenderNodeProperties>>(SceneGraph.symbol);
+      const node = scene.getNodeByNodeKey(block.id) as DocSheetTableBlockNode;
+      const sheet = node.adapter.getView();
+      sheet.commands.run(SelectRangeCommand, { anchor: [0,0], focus: [0,0] });
+      const visible = { x: 0, y: 0, width: node.width, height: node.height };
+      const overlay = sheet.renderViews(true, visible);
+      sheet.renderContent({ ...visible, width: 240, height: 45 });
+      const start = renderContext.calls.length;
+      for (const layer of overlay) for (const child of layer.nodes) child.drawScene(renderContext);
+      const labels = renderContext.calls.slice(start).filter(call => call.name === 'fillText').map(call => String(call.args[0]));
+      expect(labels).toEqual(expect.arrayContaining(['A','B','1']));
+    } finally { editor.destroy(); }
+  });
+
   it('translates shared Sheet and Doc cell commands without rebuilding the mounted Sheet', () => {
     const input = new EventTarget();
     const cell = (text: string, attrs = {}) => ({

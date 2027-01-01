@@ -57,6 +57,7 @@ import { type DocInputBindingRegistry } from '../../DocInputBindingRegistry';
 import { type DocViewRuntime } from '../../DocViewContracts';
 import {
   nativeDocTableHeaderHeight,
+  nativeDocTableCellPadding,
   nativeDocTableDefaultRowHeight,
   type NativeDocTableGeometry,
 } from './layoutDocTable';
@@ -77,7 +78,7 @@ const handleNativeTableGesture = defineDocCommand<NativeTableGestureInput>('doc.
 const headerWidth = defaultSheetConfig.sheetOffsetX;
 const headerHeight = nativeDocTableHeaderHeight;
 const handleTolerance = 4;
-const minimumSize = 1;
+const minimumEditableWidth = 2 * nativeDocTableCellPadding + 16;
 
 /** A native block and its measured grid in document-world coordinates. */
 export interface NativeDocTableFrame {
@@ -367,12 +368,19 @@ export class NativeDocTableInteraction {
     return { x: frame.x, y: frame.y, width: frame.block.rect.width, height: frame.geometry.contentHeight };
   }
 
+  #headersVisible(frame: NativeDocTableFrame): boolean {
+    if (frame.block.id === this.#hovered || this.#selections(frame).length > 0) return true;
+    const primary = getPrimaryDocSelection(this.runtime.queries.run(ReadDocSelectionQuery, undefined));
+    return !!primary && isDocTextSelection(primary) && !primary.draft && primary.head.path.length >= 3 &&
+      primary.head.path[0] === frame.block.index && primary.anchor.path[0] === frame.block.index;
+  }
+
   #hit(point: CoordinatePoint): NativeDocTableFrame | undefined {
     const frames = this.#frames();
     const scroll = this.runtime.scroll.manager.getState();
     const active = frames.find(
       (frame) =>
-        (frame.block.id === this.#hovered || this.#selections(frame).length > 0) &&
+        this.#headersVisible(frame) &&
         Object.values(headerRects(frame, scroll)).some((rect) => contains(rect, point)),
     );
     if (active) return active;
@@ -576,6 +584,7 @@ export class NativeDocTableInteraction {
     }
     const point = this.coordinates.viewToWorld(event.view);
     const delta = handle.axis === SheetResizeAxis.Row ? point.y - start.y : point.x - start.x;
+    const minimumSize = handle.axis === SheetResizeAxis.Column ? minimumEditableWidth : 1;
     if (release) {
       this.#clearResize();
       this.#resize(current, handle.axis, planAxisResize(handle.index, sizes, delta, minimumSize));
@@ -615,12 +624,7 @@ export class NativeDocTableInteraction {
 
   public render(moveOffset: (index: number) => Readonly<CoordinatePoint>): ViewportOverlayNode[] {
     return this.#frames()
-      .filter((frame) => {
-        if (frame.block.id === this.#hovered || this.#selections(frame).length > 0) return true;
-        const primary = getPrimaryDocSelection(this.runtime.queries.run(ReadDocSelectionQuery, undefined));
-        return !!primary && isDocTextSelection(primary) && !primary.draft && primary.head.path.length >= 3 &&
-          primary.head.path[0] === frame.block.index && primary.anchor.path[0] === frame.block.index;
-      })
+      .filter(frame => this.#headersVisible(frame))
       .map((frame) => {
         const offset = moveOffset(frame.block.index);
         const projected = { ...frame, x: frame.x + offset.x, y: frame.y + offset.y };

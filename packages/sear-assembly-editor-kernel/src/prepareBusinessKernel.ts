@@ -21,7 +21,7 @@ import {
   type SessionStateSnapshot,
 } from '@searsuite/sear-assembly-plugin';
 import { Container, Scope } from '@searsuite/sear-foundation-di';
-import { Platform } from '@searsuite/sear-foundation-platform';
+import { Platform, type PlatformBinding, registerPlatform } from '@searsuite/sear-foundation-platform';
 import { ObservationRegistry } from '@searsuite/sear-foundation-subscription';
 import { SearError } from '@searsuite/sear-foundation-error';
 import type { CommandDefinition } from '@searsuite/sear-foundation-common';
@@ -56,8 +56,7 @@ export interface BusinessOptions<Bus, Owner> {
   /** Feature constructors selected by the host for this instance. */
   readonly plugins?: readonly EditorPluginImplementation<Owner>[];
   /** Bind platform services before business features resolve. */
-  readonly adapters: {
-    readonly platform: new (...args: never[]) => Platform;
+  readonly adapters: PlatformBinding & {
     registerEnvironment?(container: Container): void;
   };
   /** Receive the public editor after assembly. */
@@ -109,7 +108,8 @@ export function prepareBusinessKernel<
   },
 ): PreparedBusinessKernel<Bus, Runtime, Kernel> {
   const { family, Commands, KernelType, documentKey, createDocument, capture, extend } = definition;
-  container.register(Platform.symbol, options.adapters.platform, Scope.Singleton);
+  registerPlatform(container, options.adapters);
+  options.adapters.registerEnvironment?.(container);
   const platform = container.resolve<Platform>(Platform.symbol);
   const commands = new Commands(platform);
   const queries = new QueryRegistry();
@@ -142,7 +142,6 @@ export function prepareBusinessKernel<
   lifecycle.add(() => capabilities.destroy());
   lifecycle.add(() => session.clear(sessionToken));
   lifecycle.add(() => kernel.destroy(kernelToken));
-  options.adapters.registerEnvironment?.(container);
   const implementations = options.plugins ?? [];
   registerPluginServices(container, implementations, family);
   const symbols = [documentKey, ...implementations.map((impl) => impl.symbol)];

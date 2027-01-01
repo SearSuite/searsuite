@@ -1,5 +1,4 @@
-import { type IFormulaSourceProvider } from '@searsuite/sear-domain-formula-engine';
-import { CellType } from '@searsuite/sear-domain-cell-types';
+import { type IFormulaSourceProvider, withCurrentFormulaSource } from '@searsuite/sear-domain-formula-engine';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { type PluginKey, type PluginManager } from '@searsuite/sear-assembly-plugin';
 import { type Transaction } from '@searsuite/sear-domain-transaction';
@@ -56,10 +55,8 @@ class ExportSheetStateSnapshotCommand implements SheetCommand<ExportSheetStateCo
     // Preserve the same bound source used by editing and evaluation when remounting or saving.
     if (this.#formulaSources) {
       sheetState.sheetData.forEachStored((cell, row, col) => {
-        if (cell.type !== CellType.Formula) return;
-        const formula = this.#formulaSources?.getFormulaSource(row, col);
-        if (formula !== undefined && formula !== cell.formula)
-          sheetState.sheetData.addItem(row, col, { ...cell, formula });
+        const current = withCurrentFormulaSource(cell, row, col, this.#formulaSources);
+        if (current !== cell) sheetState.sheetData.addItem(row, col, current);
       });
     }
     return { pipeline: new Pipeline(this.id), sheetState };

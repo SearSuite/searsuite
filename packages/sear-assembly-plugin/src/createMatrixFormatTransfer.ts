@@ -27,6 +27,8 @@ export function createMatrixFormatTransfer<Value>(
   id: string,
   target: PluginKey,
   readMatrix: () => SheetFormatMatrix<Value>,
+  /** Optional source projection. Target planning always reads the persisted matrix. */
+  captureSource?: SheetFormatMatrix<Value>['forEachStoredInRange'],
 ): Required<Omit<SheetFormatTransferContribution, 'singleCellFillStep'>> {
   return {
     id,
@@ -39,7 +41,9 @@ export function createMatrixFormatTransfer<Value>(
       const height = source.end[0] - source.start[0] + 1;
       const width = source.end[1] - source.start[1] + 1;
       const values = new Map<number, Value>();
-      readMatrix().forEachStoredInRange(...source.start, ...source.end, (value, row, column) => {
+      const matrix = readMatrix();
+      const scan = captureSource ?? matrix.forEachStoredInRange.bind(matrix);
+      scan(...source.start, ...source.end, (value, row, column) => {
         if (value != null) values.set((row - source.start[0]) * width + column - source.start[1], clone(value));
       });
       const portable: MatrixFormatCapture<Value> = { width, height, values: [...values] };

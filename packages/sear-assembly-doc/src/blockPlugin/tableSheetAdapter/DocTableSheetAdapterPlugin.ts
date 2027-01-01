@@ -2,6 +2,7 @@ import { defineDocCommand, type DocCommandBus, type DocCommandResult } from '@se
 import { Pipeline, PluginKey } from '@searsuite/sear-assembly-plugin';
 import { findDocTextPath } from '@searsuite/sear-domain-commands';
 import {
+  docTextPoint, DocSelectionUpdateMode, resolveDocSelectionGesture,
   DocTableNodeType,
   DocTableCellFormatAttribute,
   resolveDocTableGrid,
@@ -13,6 +14,7 @@ import {
   type RichDocNode,
   type TableAxisCSR,
 } from '@searsuite/sear-domain-doc';
+import { docTableSelectionContainer } from '../table/DocTableSelection';
 import { planDocTableFormatUpdates } from '../table/DocTableCellFormats';
 import { type UpdateCellOTOperation, RichDocOTActionName, type RichDocOTOperation } from '@searsuite/sear-domain-ot';
 import { type SheetMatrix } from '@searsuite/sear-domain-sheet';
@@ -79,6 +81,7 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
   /** DI token for resolving the adapter plugin. */
   public static readonly symbol = Symbol.for('DocTableSheetAdapterPlugin');
 
+  #releaseNavigation: (() => void) | undefined;
   #runtime: DocPluginSetupRuntime | null = null;
 
   /** Creates a stateless table data adapter. */
@@ -96,9 +99,23 @@ export class DocTableSheetAdapterPlugin extends DocPlugin<null> {
 
   public configure(context: DocPluginSetupContext): void {
     this.#runtime = context.runtime;
+    const { input, nodes } = context.runtime.document;
+    this.#releaseNavigation = input.registerEditRule((intent, state) => {
+      if (intent.kind !== 'navigate' || !state.selectionState) return;
+      const point = docTextPoint(intent.target.head), index = point.path[0];
+      const table = state.pendingDoc[index];
+      if (table?.type !== DocTableNodeType.Table) return;
+      const cell = docTableSelectionContainer.resolvePoint(table, [index], point);
+      if (!cell) return;
+      const registry = input.selectionRegistry, source = { document: state.pendingDoc, nodes };
+      const items = resolveDocSelectionGesture(cell, cell, registry, source);
+      const selection = registry.selectGroup(state.selectionState, items, cell, cell, DocSelectionUpdateMode.Replace, source);
+      return (tr) => tr.setSelection(selection);
+    });
   }
 
   public onEditorDestroy(): void {
+    this.#releaseNavigation?.();
     this.#runtime = null;
   }
 

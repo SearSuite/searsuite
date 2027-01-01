@@ -27,6 +27,7 @@ export interface DocCommandContext {
 
 /** Local runtime effects that document commands can request outside document state. */
 export type DocCommandEffect =
+  | { readonly type: 'paste-merge-conflict' }
   | {
       /** Moves keyboard focus to the document input adapter. */
       readonly type: 'focus-document';

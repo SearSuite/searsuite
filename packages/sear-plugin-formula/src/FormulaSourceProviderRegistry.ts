@@ -19,6 +19,9 @@ export class FormulaSourceProviderRegistry implements IFormulaSourceProvider {
     return this.#providers.register(
       Object.freeze({
         getFormulaSource: provider.getFormulaSource.bind(provider),
+        ...(provider.isLocalSheetReference && {
+          isLocalSheetReference: provider.isLocalSheetReference.bind(provider),
+        }),
       }),
       registration.priority,
     );
@@ -31,6 +34,10 @@ export class FormulaSourceProviderRegistry implements IFormulaSourceProvider {
 
   public unregister(id: number): void {
     this.#providers.unregister(id);
+  }
+
+  public isLocalSheetReference(row: number, col: number, qualifier: string): boolean | undefined {
+    return this.#providers.firstDefined((provider) => provider.isLocalSheetReference?.(row, col, qualifier));
   }
 
   public getFormulaSource(row: number, col: number): string | undefined {

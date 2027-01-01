@@ -23,7 +23,7 @@ export function bindBaseBookInput(
       if (kind === 'move' || kind === 'leave') commands.run(HoverBaseNavigationCommand, point);
       if (pointer.handles(kind)) pointer.dispatchInput({
         kind, position: kind === 'move' ? pointer.position ?? point : point,
-        button: event.button, clickCount: event.clickCount, shiftKey: event.shiftKey,
+        button: event.button, clickCount: event.clickCount ?? event.detail, shiftKey: event.shiftKey,
         altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
       });
     }));

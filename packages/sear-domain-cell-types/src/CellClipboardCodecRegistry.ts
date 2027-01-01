@@ -4,6 +4,8 @@ import { assertCellExtensionWrite } from './CellExtensionWriteBoundary';
 
 /** Context used by a cell type when a native clipboard cell is pasted elsewhere. */
 export interface CellClipboardDecodeContext {
+  /** Only references inside this moved block follow the destination, including absolute references. */
+  readonly movedRange?: { readonly start: readonly [number, number]; readonly end: readonly [number, number] };
   readonly rowDelta: number;
   readonly columnDelta: number;
 }

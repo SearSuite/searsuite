@@ -6,7 +6,7 @@ export * from './createSheetPluginSetupRuntime';
 export * from './DefaultSheetClipboardDataSource';
 export * from './findNestedAggregateFormulaName';
 export * from './registerDefaultSheetFeatures';
-export * from './registerSheetBaseServices';
+export { registerSheetBaseServices, registerSheetFormulaAdapters } from './registerSheetBaseServices';
 export * from './registerSheetClipboardTransfers';
 export * from './registerSheetRangeMoves';
 export * from './registerSheetRangeReorders';

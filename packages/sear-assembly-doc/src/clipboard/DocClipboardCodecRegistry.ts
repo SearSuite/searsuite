@@ -41,7 +41,7 @@ export class DocClipboardCodecRegistry {
     this.register({
       mimeType: DocClipboardMime.Fragment,
       priority: 100,
-      encode: (fragment) => JSON.stringify({ kind: 'searsuite.doc-fragment', version: 1, blocks: fragment.blocks }),
+      encode: (fragment) => JSON.stringify({ kind: 'searsuite.doc-fragment', version: 1, boundary: fragment.boundary, blocks: fragment.blocks }),
       decode: (text) => {
         const value: unknown = JSON.parse(text);
         if (
@@ -52,7 +52,11 @@ export class DocClipboardCodecRegistry {
           !Array.isArray(Reflect.get(value, 'blocks'))
         )
           return null;
-        return { blocks: Reflect.get(value, 'blocks') };
+        const boundary = Reflect.get(value, 'boundary');
+        return {
+          blocks: Reflect.get(value, 'blocks'),
+          ...(boundary === 'text' || boundary === 'blocks' ? { boundary } : {}),
+        };
       },
     });
   }
@@ -109,7 +113,9 @@ export class DocClipboardCodecRegistry {
       if (typeof value !== 'string') continue;
       try {
         if (codec.acceptsSelection && (!context.selection || !codec.acceptsSelection(context.selection))) continue;
-        const fragment = codec.decode(value, context);
+        const fragment = codec.decode(value, codec.mimeType === DocClipboardMime.Html
+          ? { ...context, plainText: data.formats[DocClipboardMime.Text] }
+          : context);
         if (fragment && accept(fragment)) return fragment;
       } catch {
         // Invalid optional formats fall back to another supplied representation before editing.

@@ -24,7 +24,6 @@ type FactoryFunction<T> = () => T;
 export class Container {
   /** Registered dependency tokens owned by this container. */
   public readonly types = new Map();
-  #singletons = new Map();
   readonly #owned = new Set<unknown>();
   #bindings = new Map();
   #resolvingStack: (string | symbol)[] = [];
@@ -46,10 +45,23 @@ export class Container {
 
   /** Registers the value. */
   register<T>(identifier: Identifier<T>, clazz: Constructor<T>, scope: Scope = Scope.Prototype): void {
+    this.#assertInjectable(clazz);
+    this.#bindings.set(identifier, { clazz, scope });
+  }
+
+  /** Resolve a host class on first use so an override never has to load the default implementation. */
+  registerLazyClass<T>(identifier: Identifier<T>, select: () => Constructor<T>): void {
+    this.registerFactory(identifier, () => {
+      const clazz = select();
+      this.#assertInjectable(clazz);
+      return this.#createInstance(clazz);
+    });
+  }
+
+  #assertInjectable(clazz: Constructor<unknown>): void {
     if (!Reflect.getMetadata(INJECTABLE_METADATA_KEY, clazz)) {
       throw new SearError(`Class ${clazz.name} is not injectable`);
     }
-    this.#bindings.set(identifier, { clazz, scope });
   }
 
   /** Registers the factory. */
@@ -68,9 +80,17 @@ export class Container {
     this.#bindings.set(identifier, { instance, scope: Scope.Singleton });
   }
 
+  /** Transfer disposal to a lifecycle with a custom teardown order. Borrowed instances stay with their owner. */
+  transferOwnership<T>(instance: T, acquire: (instance: T) => void): void {
+    if (!this.#owned.has(instance)) return;
+    acquire(instance);
+    this.#owned.delete(instance);
+  }
+
   /** Returns whether a singleton has already been materialized for an identifier. */
   public hasSingleton(identifier: string | symbol): boolean {
-    return this.#singletons.has(identifier);
+    const binding = this.#bindings.get(identifier);
+    return !!binding && Object.hasOwn(binding, 'singleton');
   }
 
   /** Returns whether this container has an explicit local binding for an identifier. */
@@ -96,28 +116,13 @@ export class Container {
         throw new SearError(`No binding found for identifier ${identifier.toString()}`);
       }
 
-      let instance: T;
-
+      if (Object.hasOwn(binding, 'instance')) return binding.instance;
+      // The cache belongs to this binding, including when a factory replaces itself during resolution.
+      if (Object.hasOwn(binding, 'singleton')) return binding.singleton;
+      const instance: T = Object.hasOwn(binding, 'factory') ? binding.factory() : this.#createInstance(binding.clazz);
       if (binding.scope === Scope.Singleton) {
-        if (!this.#singletons.has(identifier)) {
-          if ('factory' in binding) {
-            instance = binding.factory();
-          } else if ('instance' in binding) {
-            return binding.instance;
-          } else {
-            instance = this.#createInstance(binding.clazz);
-          }
-          this.#singletons.set(identifier, instance);
-          this.#owned.add(instance);
-        } else {
-          instance = this.#singletons.get(identifier);
-        }
-      } else {
-        if ('factory' in binding) {
-          instance = binding.factory();
-        } else {
-          instance = this.#createInstance(binding.clazz);
-        }
+        binding.singleton = instance;
+        this.#owned.add(instance);
       }
 
       return instance;
@@ -163,7 +168,6 @@ export class Container {
       }
     }
     this.types.clear();
-    this.#singletons.clear();
     this.#bindings.clear();
     this.#resolvingStack = [];
     this.#dependencies.clear();

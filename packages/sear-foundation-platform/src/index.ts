@@ -30,6 +30,7 @@
 
 export { RenderFrameScheduler } from './RenderFrameScheduler';
 export { Platform } from './Platform';
+export { type PlatformBinding, registerPlatform } from './PlatformBinding';
 export {
   PlatformEventName,
   type PlatformEventListenerOptions,
@@ -45,6 +46,7 @@ export { UnavailableWebServiceClient } from './UnavailableWebServiceClient';
 export { isHttpWebServiceUrl } from './WebServiceUrl';
 export { WebServiceError, WebServiceErrorCode } from './WebServiceError';
 export { type WebServiceCancellation, type WebServiceRequestOptions, type WebServiceResponse } from './WebServiceTypes';
+export { XmlXPathAdapter } from './XmlXPathAdapter';
 export { XmlXPathEvaluator } from './XmlXPathEvaluator';
 export { XmlXPathError, XmlXPathErrorCode } from './XmlXPathError';
 export { type XmlXPathEvaluation, type XmlXPathOptions } from './XmlXPathTypes';

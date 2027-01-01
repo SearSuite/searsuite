@@ -60,8 +60,10 @@ export class FormulaFormatter {
           ast.absStartCol,
         )}:${toCellRef(ast.end[0], ast.end[1], ast.absEndRow, ast.absEndCol)}`;
       case FormulaNodeKind.ColumnRange:
+        if (ast.startCol < 0 || ast.endCol < 0) return FormulaErrorCode.Reference;
         return `${formatColumnRef(ast.startCol, ast.absStartCol)}:${formatColumnRef(ast.endCol, ast.absEndCol)}`;
       case FormulaNodeKind.RowRange:
+        if (ast.startRow < 0 || ast.endRow < 0) return FormulaErrorCode.Reference;
         return `${ast.absStartRow ? '$' : ''}${ast.startRow + 1}:${ast.absEndRow ? '$' : ''}${ast.endRow + 1}`;
       case FormulaNodeKind.Call:
         return `${ast.name}(${ast.args.map((arg) => this.#formatNode(arg, 0, options)).join(',')})`;

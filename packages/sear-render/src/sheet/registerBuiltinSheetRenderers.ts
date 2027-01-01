@@ -7,6 +7,7 @@ import {
   BooleanCell,
   EditorCell,
   EmptyCell,
+  ErrorCell,
   FormulaCell,
   NumberCell,
   RichTextCell,
@@ -38,6 +39,7 @@ export function createBuiltinSheetCellView(
 function registerBuiltinSheetRenderers(coordinator: SheetRenderCoordinatorManager, types: CellTypeCatalog): () => void {
   const renderers = [
     defineCellRenderer(CellType.Empty, EmptyCell),
+    defineCellRenderer(CellType.Error, ErrorCell),
     defineCellRenderer(CellType.String, StringCell),
     defineCellRenderer(CellType.Number, NumberCell),
     defineCellRenderer(CellType.Boolean, BooleanCell),

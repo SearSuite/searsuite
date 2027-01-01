@@ -1,5 +1,7 @@
 import type { IFunctionRegistry, FormulaFunctionDescriptor } from '@searsuite/sear-domain-formula-engine';
 
+import { isColumnRangeAt } from './cycleFormulaReference';
+
 export interface FormulaSuggestion {
   readonly name: string;
   readonly summary?: string;
@@ -85,6 +87,9 @@ export function analyzeFormulaInput(text: string, caret: number, registry: IFunc
   if (!/^[A-Za-z_][A-Za-z0-9._]*$/.test(prefix) || !canStartFunction) {
     return { ...emptyAnalysis, signature };
   }
+  if ((previous === ':' || text[caret] === ':') && isColumnRangeAt(text, caret)) {
+    return { ...emptyAnalysis, signature };
+  }
   const normalized = prefix.toUpperCase();
   const suggestions = registry.list()
     .filter((name) => name.startsWith(normalized))
@@ -96,7 +101,9 @@ export function analyzeFormulaInput(text: string, caret: number, registry: IFunc
         ? { name, summary: descriptor.summary, category: descriptor.category, example: descriptor.example }
         : { name };
     });
-  return { suggestions, replaceStart: start, replaceEnd: caret, signature };
+  let replaceEnd = caret;
+  while (replaceEnd < text.length && /[A-Za-z0-9._]/.test(text[replaceEnd])) replaceEnd += 1;
+  return { suggestions, replaceStart: start, replaceEnd, signature };
 }
 
 function readFunctionName(text: string, openParen: number): string | null {

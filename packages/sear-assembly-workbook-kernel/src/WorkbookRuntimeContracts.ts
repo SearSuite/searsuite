@@ -70,3 +70,17 @@ export interface WorkbookEditor {
   /** Releases the active SheetEditor, plugins, observations, commands, and editor-local services. */
   destroy(): void;
 }
+
+type WorkbookCallbacks = Pick<WorkbookRuntimeConfiguration,
+  'captureSheetState' | 'captureSheetSessionState' | 'onCreated' | 'warn'>;
+
+/** Preserve prototype methods and private host state when layering Workbook configurations. */
+export function bindWorkbookCallbacks(host: WorkbookCallbacks): WorkbookCallbacks {
+  const { captureSheetState, captureSheetSessionState, onCreated, warn } = host;
+  return {
+    ...(captureSheetState && { captureSheetState: captureSheetState.bind(host) }),
+    ...(captureSheetSessionState && { captureSheetSessionState: captureSheetSessionState.bind(host) }),
+    ...(onCreated && { onCreated: onCreated.bind(host) }),
+    ...(warn && { warn: warn.bind(host) }),
+  };
+}

@@ -11,6 +11,8 @@ export interface SheetMoveRange {
 export interface SheetRangeMoveContext {
   readonly source: SheetMoveRange;
   readonly destination: SheetMoveRange;
+  /** Deletion of the strip between destination and source, with surviving cells shifted into it. */
+  readonly deleteShift?: 'left' | 'up';
 }
 
 /** Operations produced by one state owner without mutating its live state. */

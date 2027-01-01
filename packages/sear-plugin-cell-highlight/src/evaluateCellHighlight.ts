@@ -138,11 +138,13 @@ export function countCellHighlightOccurrences(
   endRow: number,
   endColumn: number,
   forEachValueInRange: CellHighlightValueRangeReader,
+  platform?: Pick<Platform, 'toLowerCase'>,
 ): Map<string, number> {
   const counts = new Map<string, number>();
   forEachValueInRange(startRow, startColumn, endRow, endColumn, (value) => {
     const text = cellHighlightText(value);
-    if (text !== '') counts.set(text, (counts.get(text) ?? 0) + 1);
+    const key = platform ? platform.toLowerCase(text) : text;
+    if (key !== '') counts.set(key, (counts.get(key) ?? 0) + 1);
   });
   return counts;
 }

@@ -24,6 +24,7 @@ import { SheetCommandBus, type SheetCommandDefinition } from '@searsuite/sear-as
 import { type SheetConfig } from '@searsuite/sear-assembly-config';
 import { createDragGuideNode, type Node } from '@searsuite/sear-render-node';
 import { PositionRect } from '@searsuite/sear-foundation-rect';
+import { ReconcileSelectionVisibilityCommand } from '@searsuite/sear-plugin-selection';
 import { registerSheetResizeDragCommands } from './SheetResizeCommandRegistration';
 import {
   ResizeSheetColumnsCommand,
@@ -42,7 +43,9 @@ import { CursorPlugin, CursorToken, PointerPlugin, DragPlugin, registerPointerTa
 import { type SheetPointerPosition, SheetPointerTarget } from '../grid/SheetGridPointerView';
 import { SheetSelectionPlugin } from '@searsuite/sear-plugin-selection';
 
-import { createFontDescriptor, TextShaper } from '@searsuite/sear-render-metrics';
+import { createSheetCellFont } from '@searsuite/sear-render-node';
+import { readSheetCellTextStyles } from '@searsuite/sear-plugin-cell-format';
+import { TextShaper } from '@searsuite/sear-render-metrics';
 import { SheetEmbeddedEditor } from '@searsuite/sear-sheet-editor-contract';
 import {
   BeginSheetResizeDragCommand,
@@ -192,6 +195,11 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     this.#registeredCommandBus = commands;
     registerSheetResizeDragCommands(commands, this);
     const dispose = this.#shortcuts?.bind('sheet.resize', 30, {
+      onEscape: () => {
+        if (!this.#dragState.isDragging) return false;
+        commands.run(EndSheetResizeDragCommand, undefined);
+        return true;
+      },
       onHideRows: () => this.#hideSelectedAxis('row'),
       onHideColumns: () => this.#hideSelectedAxis('column'),
     });
@@ -214,6 +222,8 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
     if (start < 0) return;
     if (axis === 'row') this.#registeredCommandBus.run(HideSheetRowsCommand, { index: start, count: end - start + 1 });
     else this.#registeredCommandBus.run(HideSheetColumnsCommand, { index: start, count: end - start + 1 });
+    if (this.#registeredCommandBus.has(ReconcileSelectionVisibilityCommand))
+      this.#registeredCommandBus.run(ReconcileSelectionVisibilityCommand, undefined);
   }
 
   /** Applies a command-owned resize drag start to local interaction state. */
@@ -318,6 +328,7 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
         handle.primaryIndex,
         this.#stateOwner.getState().dimensions,
         this.#selectionOwner?.readSelectionState(),
+        this.#selectionOwner?.getAdditionalSelections(),
       );
       const initialSizes = new Map<number, number>();
       const sheetFields = readResizeSheetFields(searCore, this.#stateOwner.getState().dimensions);
@@ -447,16 +458,15 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
 
     const { sheetData } = sheetFields;
     const config = searCore.configEngine?.getDefaultConfig?.() as Partial<SheetConfig> | undefined;
-    const font = createFontDescriptor({
-      fontSize: config?.sheetCellFontSize ?? 10,
-      fontFamily: config?.sheetCellFontFamily ?? 'sans-serif',
-    });
+    const styles = readSheetCellTextStyles(searCore.getDataEngine());
+    const defaultFont = createSheetCellFont(config ?? {});
     const selectedIndices = getSelectedIndices(
       searCore,
       handle.type,
       handle.primaryIndex,
       this.#stateOwner.getState().dimensions,
       this.#selectionOwner?.readSelectionState(),
+      this.#selectionOwner?.getAdditionalSelections(),
     );
     const indices = selectedIndices ?? [handle.primaryIndex];
     if (indices.length === 0) return;
@@ -474,9 +484,17 @@ export class SheetResizeView extends ViewExtensionBase<SheetPresentationContext,
         context,
       );
       if (!text) return null;
+      const style = styles?.getItem(row, col);
+      const font = style ? createSheetCellFont(config ?? {}, style) : defaultFont;
       const plainMetrics = this.#measureCellMetrics(text, font);
       return searCore.renderEngine.renderCoordinatorManager.measureCellContent(cellData, plainMetrics, {
-        measureRichText: (document) => this.#embeddedEditor?.measureUnwrapped?.(document, font),
+        measureRichText: (document) => {
+          if (handle.type === ResizeAxis.Row && this.#embeddedEditor?.measureWrapped) {
+            const width = sheetFields.columnSizes.getItem(0, col);
+            if (width !== null && width > 0) return this.#embeddedEditor.measureWrapped(document, font, width);
+          }
+          return this.#embeddedEditor?.measureUnwrapped?.(document, font);
+        },
       });
     };
 

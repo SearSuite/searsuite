@@ -214,3 +214,12 @@ describe('CellTypeDefinition', () => {
     expect(def.isStoredValue({})).toBe(true);
   });
 });
+
+it('BUG-1446 exposes the text section for a styled display without changing stored content', () => {
+  const provider = new RichTextCellTypeDefinition().createDisplayTextProvider();
+  const value = [{ type: 'text', text: 'ABC', attrs: { textStyle: { bold: true } } }];
+  expect(provider.getDisplayText({
+    type: CellType.RichText, value, format: { kind: 'excelCode', code: '0;0;0;"ID-"@' },
+  }, {} as CellDisplayContext)).toBe('ID-ABC');
+  expect(extractRichText(value)).toBe('ABC');
+});

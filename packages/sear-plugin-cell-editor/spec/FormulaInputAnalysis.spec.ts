@@ -42,6 +42,7 @@ describe('analyzeFormulaInput', () => {
       name: 'SUM', summary: 'Adds values.', category: 'Math', example: '=SUM(A1:A5)',
     }]);
     expect([result.replaceStart, result.replaceEnd]).toEqual([1, 3]);
+    expect(analyzeFormulaInput('=SUM(1,2)', 3, registry)).toMatchObject({ replaceStart: 1, replaceEnd: 4 });
     expect(analyzeFormulaInput('plain su', 8, registry).suggestions).toEqual([]);
     expect(analyzeFormulaInput('="SU"', 4, registry).suggestions).toEqual([]);
     expect(analyzeFormulaInput("='SU'!A1", 4, registry).suggestions).toEqual([]);
@@ -61,4 +62,14 @@ describe('analyzeFormulaInput', () => {
     expect(analyzeFormulaInput('=CUS', 4, registry).suggestions).toEqual([{ name: 'CUSTOM_TOTAL' }]);
     functions.pop();
   });
+});
+
+it('BUG-1381 keeps a column endpoint out of completion while retaining the enclosing signature', () => {
+  for (const reference of ['S:S', 'B:SU', "'Data 1'!$A:S"]) {
+    const text = '=SUM(' + reference + ')';
+    const result = analyzeFormulaInput(text, text.length - 1, registry);
+    expect(result.suggestions).toEqual([]);
+    expect(result.signature?.name).toBe('SUM');
+  }
+  expect(analyzeFormulaInput('=SUM(A1:SU', 10, registry).suggestions[0]?.name).toBe('SUM');
 });

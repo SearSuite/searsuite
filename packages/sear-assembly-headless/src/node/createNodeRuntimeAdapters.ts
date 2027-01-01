@@ -8,14 +8,10 @@ import { NodeXmlXPathEngine } from './NodeXmlXPathEngine';
 
 /** Bind calculation providers and the optional clock to a single Node runtime. */
 export function createNodeRuntimeAdapters(options: HeadlessHostOptions): SheetRuntimeAdapters {
-  class NodeClockPlatform extends NodePlatform {
-    public override currentDateTime(): number {
-      return options.currentDateTime?.() ?? super.currentDateTime();
-    }
-  }
+  const { currentDateTime, collabTransport } = options;
   return {
-    platform: options.currentDateTime ? NodeClockPlatform : NodePlatform,
-    ...(options.collabTransport ? { collabTransport: options.collabTransport } : {}),
+    platform: currentDateTime ? withClock(currentDateTime.bind(options)) : NodePlatform,
+    ...(collabTransport && { collabTransport }),
     createFunctionRegistry: createHeadlessFunctionRegistry,
     xmlDocumentParser: NodeXmlDocumentParser,
     xmlXPathEngine: NodeXmlXPathEngine,
@@ -26,5 +22,13 @@ export function createNodeRuntimeAdapters(options: HeadlessHostOptions): SheetRu
       if (options.iteration !== undefined)
         container.registerInstance(IFormulaIterationSettingsProvider.symbol, { getSettings: () => options.iteration });
     },
+  };
+}
+
+function withClock(clock: () => number): typeof NodePlatform {
+  return class NodeClockPlatform extends NodePlatform {
+    public override currentDateTime(): number {
+      return clock();
+    }
   };
 }

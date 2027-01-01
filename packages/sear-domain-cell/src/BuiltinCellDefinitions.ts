@@ -1,6 +1,7 @@
 import { CellTypeDefinition } from './CellTypeDefinition';
 import { CellTypeCatalog } from './CellTypeCatalog';
 
+import { ErrorCellTypeDefinition } from './ErrorCellTypeDefinition';
 import { EmptyCellTypeDefinition } from './EmptyCellTypeDefinition';
 import { FormulaCellTypeDefinition } from './FormulaCellTypeDefinition';
 import { NumberCellTypeDefinition } from './NumberCellTypeDefinition';
@@ -12,6 +13,7 @@ import { StringCellTypeDefinition } from './StringCellTypeDefinition';
 export function createBuiltinCellDefinitions(): readonly CellTypeDefinition[] {
   return [
     new EmptyCellTypeDefinition(),
+    new ErrorCellTypeDefinition(),
     new StringCellTypeDefinition(),
     new NumberCellTypeDefinition(),
     new BooleanCellTypeDefinition(),

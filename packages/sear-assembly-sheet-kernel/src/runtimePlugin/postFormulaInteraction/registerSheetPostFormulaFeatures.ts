@@ -7,8 +7,9 @@ export function registerSheetPostFormulaFeatures(
   container: Container,
   manager: PluginManager,
   dimensions: SheetResizeDimensions,
+  onRowVisibilityChanged?: () => void,
 ): void {
-  const resize = new SheetResizePlugin(dimensions);
+  const resize = new SheetResizePlugin(dimensions, onRowVisibilityChanged);
   container.registerInstance(SheetResizePlugin.symbol, resize);
   manager.registerPlugin(resize);
   manager.registerPlugin(container.resolve<SheetSelectionPlugin>(SheetSelectionPlugin.symbol));

@@ -1,4 +1,7 @@
-import { createDocTextSelectionState } from '@searsuite/sear-domain-doc';
+import {
+  createDocTextSelectionState, DocSelectionPointType, DocSelectionType,
+  DocTableSelectionMode, DocTableNodeType, paraText, resolveDocTableGrid,
+} from '@searsuite/sear-domain-doc';
 import { createDocKernelEditor } from '@searsuite/sear-assembly-doc-kernel';
 import { NodePlatform } from '@searsuite/sear-node-adapters';
 import { DocClipboardCodecRegistry } from '@searsuite/sear-assembly-doc';
@@ -219,5 +222,36 @@ it('keeps custom clipboard codecs local, command guarded and disposable', () => 
   } finally {
     editor.destroy();
     other.destroy();
+  }
+});
+
+it('BUG-1275 expands a paste at the trailing cell and undoes both axes with the data', () => {
+  const table = DocNodeRegistry.create({
+    type: DocTableNodeType.Table,
+    attrs: { rows: 1, columns: 1 },
+    content: [{ type: DocTableNodeType.Row, content: [{ type: DocTableNodeType.Cell, content: documentOf('old') }] }],
+  });
+  const editor = createHeadlessDocEditor({ documentState: { document: [table] } });
+  const read = () => editor.queries.run(ReadDocDocumentQuery, undefined).document[0];
+  try {
+    const point = { type: DocSelectionPointType.Cell, tablePath: [0], row: 0, column: 0 } as const;
+    const item = {
+      type: DocSelectionType.Table, mode: DocTableSelectionMode.Cells, id: 'grid', groupId: 'grid',
+      tablePath: [0], anchor: point, head: point,
+    } as const;
+    editor.commands.run(SetDocSelectionCommand, {
+      selection: { selections: [item], primary: { selectionId: item.id, anchor: point, head: point } },
+    });
+    const before = read();
+    editor.commands.run(PasteDocClipboardCommand, { data: { formats: { [DocClipboardMime.Text]: 'A\tB\nC\tD' } } });
+    const result = read();
+    expect(resolveDocTableGrid(result).columns).toBe(2);
+    expect(result.content!.map(row => row.content!.map(cell => paraText(cell.content![0])))).toEqual([['A','B'],['C','D']]);
+    editor.commands.run(UndoDocCommand, undefined);
+    expect(read()).toEqual(before);
+    editor.commands.run(RedoDocCommand, undefined);
+    expect(read()).toEqual(result);
+  } finally {
+    editor.destroy();
   }
 });

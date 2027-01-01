@@ -12,7 +12,7 @@ import {
 import { type SheetClipboardDataSource, type SheetClipboardPayload } from '../src/SheetClipboardContracts';
 import { SheetClipboardCutSession } from '../src/SheetClipboardCutSession';
 import { SheetClipboardError, SheetClipboardErrorCode } from '../src/SheetClipboardErrors';
-import { SheetCommandBus, type SheetCommandDefinition, type SheetCommandResult, type SheetCommandInput } from '@searsuite/sear-assembly-commands';
+import { createSheetTransaction, defineSheetCommand, LocalActionCommand, SheetCommandBus, type SheetCommandDefinition, type SheetCommandResult, type SheetCommandInput } from '@searsuite/sear-assembly-commands';
 import { Pipeline } from '@searsuite/sear-assembly-plugin';
 import { CellClipboardCodecRegistry, CellFormats, type CellFormat } from '@searsuite/sear-domain-cell-types';
 import { createFormulaCellClipboardCodec } from '@searsuite/sear-domain-cell';
@@ -569,4 +569,30 @@ describe('SheetClipboardPlugin', () => {
       expect(error).toMatchObject({ code: SheetClipboardErrorCode.TargetOutOfBounds });
     }
   });
+});
+
+it('BUG-1366 refuses to start a cut across suppressed rows while allowing visible-only copies', () => {
+  const source = createSource();
+  source.isRowVisible = row => row !== 1;
+  const commands = createCommands(source);
+  expect(() => commands.run(CutRangeCommand, undefined)).toThrow(/hidden|filtered/i);
+  expect(source.cutSession?.getPending()).toBeNull();
+  expect(commands.run(CopyRangeCommand, undefined).payload.structured?.rows).toHaveLength(1);
+});
+
+it('BUG-1374 invalidates pending moves only when their source changes', () => {
+  const source = createSource();
+  const commands = createCommands(source);
+  const plugin = new SheetClipboardPlugin(source, new DefaultSheetClipboardCodec(new CellClipboardCodecRegistry()));
+  commands.run(CutRangeCommand, undefined);
+  const clear = defineSheetCommand<number>('test.clipboard.clear');
+  commands.register(clear, row => new LocalActionCommand(clear.id, () => {
+    plugin.onTransactionCommitted(createSheetTransaction(source.target, [
+      createUpdateCellOTOperation([row, 0], null, source.readCell(row, 0)),
+    ]));
+  }));
+  commands.run(clear, 3);
+  expect(source.cutSession?.getPending()).not.toBeNull();
+  commands.run(clear, 0);
+  expect(source.cutSession?.getPending()).toBeNull();
 });

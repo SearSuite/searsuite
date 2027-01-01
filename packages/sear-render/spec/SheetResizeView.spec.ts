@@ -264,6 +264,7 @@ function createPlugin(
   platform?: { warn: jest.Mock },
   service?: ReturnType<typeof mountPointerPlugins>,
   pointerCapture: PointerCapture = new HeadlessPointerCapture(),
+  embedded?: { measureWrapped: jest.Mock },
 ): SheetResizeView {
   coordinates = createCoordinates();
   cursor = { mount: jest.fn(), apply: jest.fn(), unmount: jest.fn() };
@@ -289,7 +290,11 @@ function createPlugin(
     pointer,
     commands ?? void 0,
     platform as never,
-    { readSelectionState: () => (currentCore as any)?.getDataEngine?.()?.getDataType(SheetSelectionPlugin.pluginKey) } as never,
+    {
+      readSelectionState: () => (currentCore as any)?.getDataEngine?.()?.getDataType(SheetSelectionPlugin.pluginKey),
+      getAdditionalSelections: () => [],
+    } as never,
+    embedded as never,
   );
   if (commands) plugin.registerCommands(commands);
   return plugin;
@@ -1903,6 +1908,41 @@ describe('SheetResizePlugin', () => {
       value: 51,
       prev: 20,
     });
+  });
+
+  it('BUG-1506 measures rich row height at the persisted column width', () => {
+    const measureWrapped = jest.fn(() => ({ width: 80, height: 48 }));
+    const plugin = createPlugin(undefined, undefined, undefined, undefined, undefined, { measureWrapped });
+    const value = [{type:'paragraph',content:[{type:'text',text:'wide word'}]}];
+    const core = {
+      ...createCore(),
+      getDataEngine: () => createResizeDataEngine({
+        sheetData: {
+          forEachStoredInRow: (row: number, visit: (data: object, col: number) => void) =>
+            visit({ type: CellType.RichText, value }, 2),
+        },
+        columnSizes: { getItem: () => 80 },
+      }),
+      renderEngine: {
+        renderContext: {},
+        renderCoordinatorManager: { createCellContext: jest.fn(() => ({})), measureCellContent },
+      },
+    };
+    doubleClickHandle(plugin, core, { type: 'row', primaryIndex: 0, initialSizes: new Map([[0,24]]) });
+    expect(measureWrapped).toHaveBeenCalledWith(value, expect.any(String), 80);
+    expect(readResizeOperation(core.appliedTransactions[0])[MatrixOTActionName.ResizeRow].value).toBe(64);
+  });
+
+  it('BUG-1507 includes disjoint whole columns only when the hit is in the group', () => {
+    const core = { getDataEngine: () => createResizeDataEngine() };
+    const bounds = { getPoint: (index: number) => index ? [9,2] : [0,2] };
+    const indices = (index: number) => geometry.getSelectedIndices(
+      core as never, 'col' as never, index, null, [bounds as never, bounds as never],
+      [{ start: [0,0], end: [9,0] }, { start: [0,3], end: [2,3] }],
+    );
+    expect(indices(0)).toEqual([0,2]);
+    expect(indices(2)).toEqual([0,2]);
+    expect(indices(1)).toBeNull();
   });
 
   it('auto-fits a row from its stored cell heights', () => {

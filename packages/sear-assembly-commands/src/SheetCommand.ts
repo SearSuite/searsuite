@@ -75,11 +75,16 @@ export class SheetCommandDispatcher {
    * @throws SearError if the command returns no result or no pipeline. Errors
    * from command execution, the pipeline, or an effect propagate to the caller.
    */
-  execute<Result extends SheetCommandResult>(context: SheetCommandContext, command: SheetCommand<Result>): PublicCommandResult<Result, boolean | undefined> {
+  execute<Result extends SheetCommandResult>(
+    context: SheetCommandContext,
+    command: SheetCommand<Result>,
+    group?: CommandCommitContext['historyGroup'],
+  ): PublicCommandResult<Result, boolean | undefined> {
     const result = command.execute(context);
     if (!result) throw new SearError(`Command ${command.id} completed without a result.`);
     if (!result.pipeline) throw new SearError(`Command ${command.id} completed without a pipeline.`);
-    context.executePipeline(result.pipeline, { commandId: command.id, ...(result.historyGroup ? { historyGroup: result.historyGroup } : {}) });
+    const historyGroup = result.historyGroup ?? group;
+    context.executePipeline(result.pipeline, { commandId: command.id, ...(historyGroup ? { historyGroup } : {}) });
     result.effects?.forEach((effect) => context.applyEffect(effect));
     const receipt = describeCommandExecution(command.id, result.pipeline, result.effects?.map(effect => effect.kind) ?? []);
     if (!result.completion) return createPublicCommandResult(result, receipt);

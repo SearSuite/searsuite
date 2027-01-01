@@ -16,9 +16,12 @@ export function registerSheetCollaborationPlugin(
   manager: PluginManager,
   adapters: SheetRuntimeAdapters,
 ): void {
-  if (!adapters.collabTransport && !container.hasBinding(CollaborationChannelBinding.symbol)) return;
-  if (adapters.collabTransport) container.register(CollabTransport.symbol, adapters.collabTransport, Scope.Singleton);
   if (!container.hasBinding(CollaborationChannelBinding.symbol)) {
+    if (!container.hasBinding(CollabTransport.symbol)) {
+      const transport = adapters.collabTransport;
+      if (!transport) return;
+      container.register(CollabTransport.symbol, transport, Scope.Singleton);
+    }
     container.registerInstance(CollaborationChannelBinding.symbol, {
       channel: new CollaborationChannel(
         container.resolve<CollabTransport>(CollabTransport.symbol),

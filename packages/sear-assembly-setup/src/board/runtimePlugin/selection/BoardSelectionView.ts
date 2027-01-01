@@ -60,7 +60,7 @@ type MarqueeGesture = {
   readonly initialSelection: readonly string[];
   readonly extend: boolean;
 };
-type Gesture = TransformGesture | MarqueeGesture;
+type Gesture = (TransformGesture | MarqueeGesture) & { readonly startView: CoordinatePoint };
 type PointerEvent = EventWithOffsetAndTarget<NodeProperties>;
 
 /** Optional Board selection, marquee, placement movement and corner resizing. */
@@ -84,6 +84,7 @@ export class BoardSelectionView extends BoardView {
   #marquee: PositionRectProps | undefined;
   readonly #overlay = new RetainedRenderLayer();
   #dragged = false;
+  #lastPointer: BoardPointerPosition | undefined;
 
   public constructor(
     @Inject(CursorPlugin.symbol) cursor: CursorPlugin,
@@ -161,6 +162,17 @@ export class BoardSelectionView extends BoardView {
       const step = shift ? 10 : 1;
       this.#runtime.commands.run(MoveBoardSelectionCommand, { x: x * step, y: y * step });
     };
+    const cancelActive = () => {
+      if (this.#gesture) this.#runtime.commands.run(CancelBoardGestureCommand, undefined);
+    };
+    this.#rules.add(shortcuts.register({
+      key: this.key.key + ':focus', priority: 11,
+      handle: event => {
+        if (event.key === 'Tab') cancelActive();
+        return false;
+      },
+      release: event => { if (event.release === 'blur') cancelActive(); },
+    }));
     return shortcuts.bind(this.key.key, 10, {
       onEscape: () => {
         if (!this.#gesture && !this.#selected.length) return false;
@@ -274,10 +286,12 @@ export class BoardSelectionView extends BoardView {
     if (input.corner && !boardResizeCorners.some(({ corner }) => corner === input.corner))
       throw new SearError('Invalid Board resize corner.', { corner: input.corner });
     this.#clearGesture();
+    this.#lastPointer = input;
+    const startView = { ...input.view };
     const start = this.#world(input.view);
     const target = input.targetId && this.#core.readPlacement(input.targetId);
     if (input.corner && this.#readSelectedNodes().length) {
-      this.#gesture = { kind: 'resize', start, nodes: this.#readSelectedNodes(), corner: input.corner };
+      this.#gesture = { kind: 'resize', start, startView, nodes: this.#readSelectedNodes(), corner: input.corner };
     } else if (target) {
       const selected = this.#selected.includes(target.id);
       if (input.shiftKey) {
@@ -289,14 +303,14 @@ export class BoardSelectionView extends BoardView {
       } else if (!selected) this.#setSelection([target.id]);
       this.#gesture = {
         kind: 'move',
-        start,
+        start, startView,
         nodes: this.#readSelectedNodes(),
         ...(input.shiftKey ? {} : { clickId: target.id }),
       };
     } else {
       const initialSelection = this.#selected;
       if (!input.shiftKey) this.#setSelection([]);
-      this.#gesture = { kind: 'marquee', start, initialSelection, extend: input.shiftKey === true };
+      this.#gesture = { kind: 'marquee', start, startView, initialSelection, extend: input.shiftKey === true };
     }
     try {
       this.#releaseCapture = this.#drag.start({
@@ -323,9 +337,10 @@ export class BoardSelectionView extends BoardView {
     const gesture = this.#gesture;
     if (!gesture) return;
     this.#validatePoint(input.view);
+    this.#lastPointer = input;
     const point = this.#world(input.view);
     const delta = { x: point.x - gesture.start.x, y: point.y - gesture.start.y };
-    if (!this.#dragged && !dragThresholdReached(gesture.start, point, dragThreshold, this.#core.readFrame().camera.zoom)) return;
+    if (!this.#dragged && !dragThresholdReached(gesture.startView, input.view, dragThreshold)) return;
     this.#dragged = true;
     if (gesture.kind === 'marquee') {
       this.#marquee = boardMarqueeBounds(gesture.start, point);
@@ -357,7 +372,10 @@ export class BoardSelectionView extends BoardView {
     this.assertRuntimeWriteAllowed();
     const gesture = this.#gesture;
     if (!gesture) return;
-    this.#update(input, false);
+    // Camera changes can move the preview on screen without a pointer move.
+    const last = this.#lastPointer;
+    if (!last || input.view.x !== last.view.x || input.view.y !== last.view.y || !!input.shiftKey !== !!last.shiftKey)
+      this.#update(input, false);
     const preview = this.#preview;
     if (!this.#dragged && gesture.kind === 'move' && gesture.clickId) this.#setSelection([gesture.clickId]);
     this.#clearGesture();
@@ -386,6 +404,7 @@ export class BoardSelectionView extends BoardView {
     this.#preview = new Map();
     this.#marquee = undefined;
     this.#dragged = false;
+    this.#lastPointer = undefined;
   }
 
   #setSelection(ids: readonly string[]): void {

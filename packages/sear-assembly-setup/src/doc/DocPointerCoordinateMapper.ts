@@ -57,6 +57,17 @@ export class DocPointerCoordinateMapper implements DocInteractionRuntime {
     return this.#viewportEnvironment.readRootViewOffset();
   }
 
+  /** Do not expand words when the nearest caret is in a remote line or another block. */
+  public hitsText(input: PointerInput): boolean {
+    if (!this.#queries.has(ReadDocNavigationSnapshotQuery)) return false;
+    const snapshot = this.#queries.run(ReadDocNavigationSnapshotQuery, undefined);
+    const world = this.#coordinates.viewToWorld(input.position);
+    const rect = this.#viewportEnvironment.getContentRect();
+    const x = world.x - rect.x, y = world.y - rect.y;
+    return snapshot?.lines.some((line) => line.editable !== false && y >= line.y && y < line.y + line.height &&
+      x >= line.x && x <= line.x + line.chars.reduce((width, char) => width + char.width, 0)) ?? false;
+  }
+
   /** Resolves a pointer input to the nearest document cursor. */
   public resolveCursorFromPointer(input: PointerInput): DocCursorPos {
     const snapshot = this.#queries.has(ReadDocNavigationSnapshotQuery)

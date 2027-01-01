@@ -126,3 +126,32 @@ describe('@searsuite/sear-plugin-cell-format', () => {
     expect(queries.run(ReadSheetCellFormatQuery, void 0).getItem(1, 0)).toEqual(CellFormats.date);
   });
 });
+
+it('BUG-1416 applies a toolbar increment once to overlapping ranges', () => {
+  const ops = createAdjustCellFormatDecimalOperations({
+    overlap: 'once',
+    adjustments: [
+      { anchor: [0, 0], focus: [0, 1], delta: 1 },
+      { anchor: [0, 1], focus: [0, 2], delta: 1 },
+    ],
+  }, {
+    target: SheetCellFormatPlugin.pluginKey, getRowCount: () => 1, getColumnCount: () => 3,
+    readCellFormat: () => null,
+  });
+  expect(ops).toHaveLength(3);
+  for (const operation of ops)
+    expect(operation[MatrixOTActionName.UpdateCell]?.value).toMatchObject({ minimumFractionDigits: 1 });
+});
+
+it('BUG-1414 starts decimal adjustment at the precision of a General value', () => {
+  const source = {
+    target: SheetCellFormatPlugin.pluginKey, getRowCount: () => 1, getColumnCount: () => 2,
+    readCellFormat: () => null, readNumericValue: (_row: number, column: number) => column ? 12 : 1.2345,
+  };
+  const operations = createAdjustCellFormatDecimalOperations({
+    adjustments: [{ anchor: [0, 0], focus: [0, 1], delta: 1 }],
+  }, source);
+  expect(operations.map(op => op[MatrixOTActionName.UpdateCell]?.value)).toMatchObject([
+    { minimumFractionDigits: 5 }, { minimumFractionDigits: 1 },
+  ]);
+});

@@ -7,7 +7,7 @@ import { type PluginKey } from '@searsuite/sear-assembly-plugin';
 import { createUpdateCellOTOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { SearError } from '@searsuite/sear-foundation-error';
 import { type CellHighlightMatrix } from '../../CellHighlightMatrix';
-import { assertCellHighlightRule, type CellHighlightCondition, type CellHighlightRule, type CellHighlightStyle } from '../../CellHighlightRule';
+import { assertCellHighlightRule, CellHighlightKind, type CellHighlightCondition, type CellHighlightRule, type CellHighlightStyle } from '../../CellHighlightRule';
 import { createReplaceCellHighlightRuleOperations } from './CellHighlightRuleTransfer';
 
 export interface AddCellHighlightRuleInput extends SheetRangeInput {
@@ -21,7 +21,9 @@ export interface ClearCellHighlightRulesInput {
   readonly historyGroup?: SheetCommandResult['historyGroup'];
 }
 
-export const AddCellHighlightRuleCommand = defineSheetCommand<AddCellHighlightRuleInput>('cellHighlight.addRule');
+export const AddCellHighlightRuleCommand = defineSheetCommand<AddCellHighlightRuleInput & {
+  readonly additionalRanges?: readonly SheetRangeInput[];
+}>('cellHighlight.addRule');
 export const UpdateCellHighlightRuleCommand = defineSheetCommand<UpdateCellHighlightRuleInput>('cellHighlight.updateRule');
 export const RemoveCellHighlightRuleCommand = defineSheetCommand<RemoveCellHighlightRuleInput>('cellHighlight.removeRule');
 export const ClearCellHighlightRulesCommand = defineSheetCommand<ClearCellHighlightRulesInput>('cellHighlight.clearRules');
@@ -37,15 +39,25 @@ export interface CellHighlightCommandSource {
 export function registerCellHighlightCommands(commands: SheetCommandBus, source: CellHighlightCommandSource): void {
   commands.register(AddCellHighlightRuleCommand, (input) => {
     const matrix = source.readMatrix();
-    const [startRow, startColumn, endRow, endColumn] = normalizeRange(input, matrix);
-    const rule: CellHighlightRule = {
-      id: source.createId(),
-      priority: source.nextPriority?.() ?? matrix.getRules().reduce((max, entry) => Math.max(max, entry.rule.priority), 0) + 1,
-      endRow, endColumn, condition: { ...input.condition }, style: input.style,
-    };
-    assertCellHighlightRule(rule, startRow, startColumn, matrix.shape);
-    const previous = matrix.getItem(startRow, startColumn);
-    const operations = [createUpdateCellOTOperation([startRow, startColumn], [...(previous ?? []), rule], previous)];
+    const areas = [input, ...input.additionalRanges ?? []].map((area) => normalizeRange(area, matrix));
+    const shared = areas.length > 1 &&
+      (input.condition.kind === CellHighlightKind.Duplicate || input.condition.kind === CellHighlightKind.Unique);
+    const comparisonGroup = shared ? source.createId() : undefined;
+    const priority = source.nextPriority?.() ?? matrix.getRules().reduce((max, entry) => Math.max(max, entry.rule.priority), 0) + 1;
+    const changes = new Map<string, { row: number; column: number; rules: CellHighlightRule[] }>();
+    for (const [row, column, endRow, endColumn] of areas) {
+      const rule: CellHighlightRule = {
+        id: source.createId(), priority, ...(comparisonGroup ? { comparisonGroup } : {}),
+        endRow, endColumn, condition: { ...input.condition }, style: input.style,
+      };
+      assertCellHighlightRule(rule, row, column, matrix.shape);
+      const key = `${row}:${column}`;
+      const change = changes.get(key) ?? { row, column, rules: [...matrix.getItem(row, column) ?? []] };
+      change.rules.push(rule);
+      changes.set(key, change);
+    }
+    const operations = [...changes.values()].map(({ row, column, rules }) =>
+      createUpdateCellOTOperation([row, column], rules, matrix.getItem(row, column)));
     return new TransactionPipelineCommand(AddCellHighlightRuleCommand.id, createSheetTransaction(source.target, operations));
   });
   commands.register(UpdateCellHighlightRuleCommand, (input) => {
@@ -53,8 +65,10 @@ export function registerCellHighlightCommands(commands: SheetCommandBus, source:
     const previousRule = matrix.getRules().find(({ rule }) => rule.id === input.id);
     if (!previousRule) throw new SearError('Cell highlight rule does not exist.', { id: input.id });
     const [row, column, endRow, endColumn] = normalizeRange(input, matrix);
+    const { comparisonGroup, ...base } = previousRule.rule;
     const updatedRule: CellHighlightRule = {
-      ...previousRule.rule, endRow, endColumn, condition: { ...input.condition }, style: input.style,
+      ...base, ...(comparisonGroup && input.condition.kind === base.condition.kind ? { comparisonGroup } : {}),
+      endRow, endColumn, condition: { ...input.condition }, style: input.style,
     };
     assertCellHighlightRule(updatedRule, row, column, matrix.shape);
     const sameAnchor = previousRule.row === row && previousRule.column === column;

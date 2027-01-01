@@ -151,12 +151,18 @@ export class WorkbookFormulaEvaluationRuntime {
         // Invalid dynamic text remains an INDIRECT #REF! at evaluation time.
       }
     }
-    const extractedDependencies = [...this.#parser.extractDependencies(ast), ...indirectDependencies];
+    const extractedDependencies = this.#parser.extractDependencies(ast);
     const dependencies = extractedDependencies.map((dependency) =>
       this.#toWorkbookDependency(formulaCell.sheetId, dependency, workbookState.sheets, sheetBindings),
     );
+    // A literal INDIRECT address resolves by name on each metadata change, never by a saved sheet id.
+    for (const dependency of indirectDependencies) {
+      if ((dependency.kind === FormulaNodeKind.WorkbookCell || dependency.kind === FormulaNodeKind.WorkbookRange) &&
+          !findSheetByName(workbookState.sheets, dependency.sheetName)) continue;
+      dependencies.push(this.#toWorkbookDependency(formulaCell.sheetId, dependency, workbookState.sheets, new Map()));
+    }
     const hasWorkbookReferences =
-      bound.expanded ||
+      indirectText !== undefined || bound.expanded ||
       extractedDependencies.some(
         (dependency) =>
           dependency.kind === FormulaNodeKind.WorkbookCell || dependency.kind === FormulaNodeKind.WorkbookRange,
@@ -321,7 +327,7 @@ export class WorkbookFormulaEvaluationRuntime {
   ): string {
     const existing = sheetBindings.get(sheetName);
     if (existing) return existing;
-    const sheet = sheets.find((candidate) => candidate.name === sheetName);
+    const sheet = findSheetByName(sheets, sheetName);
     if (!sheet) throw new SearError(`Unknown workbook sheet referenced by formula: ${sheetName}`);
     sheetBindings.set(sheetName, sheet.id);
     return sheet.id;
@@ -376,7 +382,7 @@ export class WorkbookFormulaEvaluationRuntime {
     const workbookState = runtime.document.getState();
     const sheets = workbookState.sheets;
     const sheetIdForName = (name: string): string | undefined =>
-      compiled.sheetBindings.get(name) ?? sheets.find((sheet) => sheet.name === name)?.id;
+      compiled.sheetBindings.get(name) ?? findSheetByName(sheets, name)?.id;
     const readWorkbookCellValue = (sheetName: string, row: number, col: number): FormulaValue => {
       const sheetId = sheetIdForName(sheetName);
       if (!sheetId) return createFormulaError(FormulaErrorCode.Reference);
@@ -391,7 +397,7 @@ export class WorkbookFormulaEvaluationRuntime {
       currentCell: { row: formulaCell.row, col: formulaCell.col },
       metadata: {
         readCell: ({ row, col, sheetName }) => {
-          const target = sheetName === undefined ? currentSheet : sheets.find((sheet) => sheet.name === sheetName);
+          const target = sheetName === undefined ? currentSheet : findSheetByName(sheets, sheetName);
           if (!target) return undefined;
           const targetData = this.#readSheetData(target.id, runtime);
           const cell = targetData?.getItem(row, col);
@@ -545,4 +551,9 @@ export class WorkbookFormulaEvaluationRuntime {
     if (cell.type === CellType.Formula) return readStoredFormulaError(cell.value) ?? graph.getFormulaResult(reference) ?? 0;
     return this.#valueConverters.toFormulaValue(cell);
   }
+}
+
+function findSheetByName(sheets: readonly WorkbookSheetDescriptor[], name: string): WorkbookSheetDescriptor | undefined {
+  const key = name.toLowerCase();
+  return sheets.find((sheet) => sheet.name.toLowerCase() === key);
 }

@@ -20,6 +20,10 @@ export const ScrollBaseNavigationCommand = defineCommand<'baseBookView', number,
 export const RenderBaseCommand = defineCommand<'baseBookView', void, void>('base.render');
 /** Updates the highlighted row at a logical pointer position. */
 export const HoverBaseNavigationCommand = defineCommand<'baseBookView', CoordinatePoint, void>('base.navigation.hover');
+/** Track the origin of a native navigation gesture before the host synthesizes a click. */
+export const PressBaseNavigationCommand = defineCommand<'baseBookView', CoordinatePoint | null, void>(
+  'base.navigation.press',
+);
 /** Hit-tests the pane and dispatches the matching selection or expansion command. */
 export const ClickBaseNavigationCommand = defineCommand<'baseBookView', CoordinatePoint, void>('base.navigation.click');
 /** Reads the current dimensions, scale and scroll position of one mount. */

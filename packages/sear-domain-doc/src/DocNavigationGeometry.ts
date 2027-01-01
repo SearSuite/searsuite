@@ -89,13 +89,18 @@ export function docPointToCursor(px: number, py: number, snapshot: LayoutSnapsho
     return { path: [...lastLine.textNodePath], offset: getCharTextOffset(lastLine, lastLine.chars.length) };
   }
 
-  // Find the nearest line by Y distance
+  // Prefer the painted font box. With mixed sizes, the nearest baseline can belong to another line.
   let targetLine = snapshot.lines[0];
-  let minDist = Math.abs(snapshot.lines[0].y - py);
+  let minDist = Number.POSITIVE_INFINITY;
+  let inside = false;
   for (const line of snapshot.lines) {
+    const top = line.y - line.fontAscent;
+    const bottom = line.fontDescent === undefined ? top + line.height : line.y + line.fontDescent;
+    const contains = py >= top && py < bottom;
     const dist = Math.abs(line.y - py);
-    if (dist < minDist) {
+    if ((contains && !inside) || (contains === inside && dist < minDist)) {
       minDist = dist;
+      inside = contains;
       targetLine = line;
     }
   }

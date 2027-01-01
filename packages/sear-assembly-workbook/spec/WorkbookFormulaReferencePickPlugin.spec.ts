@@ -147,3 +147,26 @@ describe('WorkbookFormulaReferencePickPlugin', () => {
     dispose?.();
   });
 });
+
+it('BUG-1372 propagates the header kind without limiting a column to the current sheet size', () => {
+  const { callbacks, commands, dispose, sheetCommands } = createHarness();
+  commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+  const pick = { start: [0, 0] as [number, number], end: [199, 1] as [number, number], kind: 'column' as const };
+  commands.run(PickWorkbookFormulaReferenceCommand, pick);
+  callbacks.shift()?.();
+  expect(sheetCommands.run).toHaveBeenCalledWith(RestoreFormulaEditDraftCommand,
+    expect.objectContaining({ reference: 'Sheet2!A:B' }));
+  dispose?.();
+});
+
+it('BUG-1373 replaces the preceding local pointer choice when selecting on another sheet', () => {
+  const { callbacks, commands, dispose, draft, plugin, sheetCommands } = createHarness();
+  Object.assign(draft, { text: '=A1', selectionStart: 3, selectionEnd: 3, pickedReferenceStart: 1 });
+  commands.run(ActivateWorkbookSheetCommand, { sheetId: 'target' });
+  plugin.pick([0, 1], [0, 1]);
+  callbacks.shift()?.();
+  expect(sheetCommands.run).toHaveBeenCalledWith(RestoreFormulaEditDraftCommand, {
+    draft: expect.objectContaining({ selectionStart: 1, selectionEnd: 3 }), reference: 'Sheet2!B1',
+  });
+  dispose?.();
+});

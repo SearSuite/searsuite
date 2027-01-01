@@ -4,7 +4,7 @@ import { planTextIndentOperations, planTextWrapOperations, SetRangeTextIndentCom
 import { SheetCellTextStyleFieldKey } from './SheetCellTextStyleDataField';
 import { createCellFormatOperation } from './createCellFormatOperation';
 import { type SheetCellStyleRegistry } from '@searsuite/sear-domain-cell-types';
-import { createMatrixFormatTransfer, type SheetFormatTransferRegistry } from '@searsuite/sear-assembly-plugin';
+import { createMatrixFormatTransfer, type SheetFormatMatrix, type SheetFormatTransferRegistry } from '@searsuite/sear-assembly-plugin';
 import { SheetRangeMoveRegistry, SheetRangeReorderRegistry } from '@searsuite/sear-assembly-plugin';
 import { createMatrixRangeMoveOperations, hasMatrixRangeMoveConflict } from '@searsuite/sear-domain-matrix';
 import { Plugin, PluginKey, type PluginDocumentStateContribution } from '@searsuite/sear-assembly-plugin';
@@ -84,8 +84,11 @@ export class SheetCellTextStylePlugin extends Plugin<TextStyleState> {
     MatrixOTActionName.ColMove,
   ];
 
-  public constructor(state: TextStyleState) {
+  readonly #captureInline: SheetFormatMatrix<SheetCellTextStyle>['forEachStoredInRange'] | undefined;
+
+  public constructor(state: TextStyleState, captureInline?: SheetFormatMatrix<SheetCellTextStyle>['forEachStoredInRange']) {
     super({ key: pluginKey, state });
+    this.#captureInline = captureInline;
   }
 
   public registerCommands(commands: SheetCommandBus): void {
@@ -129,7 +132,16 @@ export class SheetCellTextStylePlugin extends Plugin<TextStyleState> {
 
   public registerFormatTransfers(registry: SheetFormatTransferRegistry): void {
     registry.register(
-      createMatrixFormatTransfer(SheetCellTextStyleFieldKey, this.key, () => this.getState().cellTextStyles),
+      createMatrixFormatTransfer<SheetCellTextStyle | null>(
+        SheetCellTextStyleFieldKey, this.key, () => this.getState().cellTextStyles,
+        (top, left, bottom, right, visit) => {
+          const styles = this.getState().cellTextStyles;
+          styles.forEachStoredInRange(top, left, bottom, right, visit);
+          this.#captureInline?.(top, left, bottom, right, (inline, row, column) => {
+            visit({ ...styles.getItem(row, column), ...inline }, row, column);
+          });
+        },
+      ),
     );
   }
 

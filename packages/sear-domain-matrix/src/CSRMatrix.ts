@@ -762,9 +762,10 @@ function cloneMutableStoredValue<T>(value: T, copies: WeakMap<object, unknown> =
     value.forEach((entry) => copy.add(cloneMutableStoredValue(entry, copies)));
     return copy as T;
   }
-  const copy = Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value));
+  const copy = Array.isArray(value) ? new Array(value.length) : Object.create(Object.getPrototypeOf(value));
   copies.set(value, copy);
   for (const key of Reflect.ownKeys(value)) {
+    if (Array.isArray(value) && key === 'length') continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !('value' in descriptor)) throw new SearError('Matrix values cannot contain accessors.');
     Object.defineProperty(copy, key, {

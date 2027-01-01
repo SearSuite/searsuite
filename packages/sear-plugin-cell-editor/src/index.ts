@@ -37,6 +37,7 @@ export {
   type SheetInlineStyleCommandInput,
   type SheetFormulaBarKeyInput,
 } from './SheetCellEditorCommands';
+export { sheetTextNavigation, sheetTextDeletion } from './SheetTextIntent';
 export { getCellEditableValue } from './CellEditableValue';
 export {
   SheetCellEditorExitReason,
@@ -69,3 +70,4 @@ export { type EditorState } from './EditorTypes';
 export { canStartFormulaReferencePick, type PickedReferenceKind } from './formulaAssist/formatPickedReference';
 
 export { readCellEditorSheetFields, type CellEditorSheetFields } from './readCellEditorSheetFields';
+export { remapFormulaDraftSheets } from './formulaAssist/remapFormulaDraftSheets';

@@ -85,6 +85,8 @@ function appendReplacement(
   } else if (previous?.type === CellType.RichText &&
     (input.content ?? SheetFindContent.Value) === SheetFindContent.Value) {
     next = replaceRichTextMatches(previous, richMatches, input.replacement);
+  } else if (previous?.type === CellType.String && previous.quotePrefix && updated !== '') {
+    next = { ...previous, value: updated };
   } else {
     next = source.commitStrategies.commit({ row, col: column, plainText: updated, richText: [], previous });
   }

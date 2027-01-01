@@ -1,3 +1,7 @@
+import { type SheetRangeBounds } from '@searsuite/sear-assembly-commands';
+import { readSheetFixedRows } from '@searsuite/sear-plugin-fixed-row';
+import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
+import { activeFixedRowOffsets, fixedRowAt } from '../SheetFreezeLayout';
 import { defaultSheetConfig, type SheetConfig } from '@searsuite/sear-assembly-config';
 import { type SheetPresentationContext } from '@searsuite/sear-assembly-core';
 import { SheetMatrix } from '@searsuite/sear-domain-sheet';
@@ -103,6 +107,7 @@ export function getSelectedIndices(
   draggedIndex: number,
   dimensions: SheetResizeDimensions | null,
   selectionState: [RectRange, RectRange] | null | undefined,
+  additional: readonly SheetRangeBounds[] = [],
 ): number[] | null {
   if (!selectionState) return null;
 
@@ -114,7 +119,15 @@ export function getSelectedIndices(
   const sheetFields = readResizeSheetFields(searCore, dimensions);
   if (!sheetFields) return null;
 
-  return getSelectedAxisIndices(type, draggedIndex, start, end, [sheetFields.rowSizes.shape[1], sheetFields.columnSizes.shape[1]]);
+  const shape = [sheetFields.rowSizes.shape[1], sheetFields.columnSizes.shape[1]] as const;
+  if (!additional.length) return getSelectedAxisIndices(type, draggedIndex, start, end, shape);
+  const axis = type === ResizeAxis.Row ? 0 : 1;
+  const indices = new Set<number>();
+  for (const range of [...additional, { start, end }]) {
+    const full = getSelectedAxisIndices(type, range.start[axis], range.start, range.end, shape);
+    if (full) for (const index of full) indices.add(index);
+  }
+  return indices.has(draggedIndex) ? [...indices].sort((a, b) => a - b) : null;
 }
 
 export function detectResizeHandle(
@@ -138,6 +151,17 @@ export function detectResizeHandle(
   const isColumnHeader = region === CellRegion.ColumnHeader || (view.y < headerHeight && view.x >= headerWidth);
 
   if (isRowHeader) {
+    const data = searCore.getDataEngine?.() ?? searCore.dataEngine;
+    const fixedRows = data && readSheetFixedRows(data);
+    if (data && fixedRows) {
+      const offsets = activeFixedRowOffsets(fixedRows, rowSizes, world.y - view.y, readSheetFreeze(data).rows, headerHeight);
+      const fixed = fixedRowAt(offsets, rowSizes, view.y, HANDLE_SIZE);
+      if (fixed) {
+        if (Math.abs(view.y - fixed.bottom) > HANDLE_SIZE) return null;
+        return { type: ResizeAxis.Row, primaryIndex: fixed.index,
+          initialSizes: new Map([[fixed.index, fixed.bottom - fixed.top]]) };
+      }
+    }
     const dataY = world.y - headerHeight;
     try {
       const rowIndex = rowSizes.getRightBoundaryColIndexByDimension(dataY);

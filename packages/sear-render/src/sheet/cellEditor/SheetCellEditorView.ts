@@ -13,6 +13,8 @@ import { ViewExtensionBase } from '@searsuite/sear-render-event-engine';
 import { DocEditModel } from '@searsuite/sear-assembly-doc';
 import {
   SheetCellEditorPlugin,
+  sheetTextNavigation,
+  sheetTextDeletion,
   SynchronizeCellEditModelCommand,
   type EditorState,
 } from '@searsuite/sear-plugin-cell-editor';
@@ -24,7 +26,7 @@ import {
 import { SearError } from '@searsuite/sear-foundation-error';
 
 
-import { DocCursorDirection } from '@searsuite/sear-domain-commands';
+import { DocCursorDirection, DocNavigationGranularity } from '@searsuite/sear-domain-commands';
 import { PluginKey } from '@searsuite/sear-assembly-plugin';
 import { EventWithOffsetAndTarget } from '@searsuite/sear-render-event-engine';
 import { PositionRect, Rect as RectRange, Point } from '@searsuite/sear-foundation-rect';
@@ -41,7 +43,7 @@ import { getSheetRangePositionRect } from '../getSheetRangePositionRect';
 import { SheetCellMergePlugin } from '@searsuite/sear-plugin-cell-merge';
 import { readSheetFixedRows } from '@searsuite/sear-plugin-fixed-row';
 import { readSheetFreeze } from '@searsuite/sear-plugin-freeze';
-import { SheetSelectionPlugin, EnsureSelectionVisibleCommand } from '@searsuite/sear-plugin-selection';
+import { SheetSelectionPlugin, SelectRangeCommand, EnsureSelectionVisibleCommand } from '@searsuite/sear-plugin-selection';
 
 import { type DataEngine } from '@searsuite/sear-domain-state';
 
@@ -134,7 +136,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
   #core: SheetCellEditorViewRuntime | null = null;
   #textShaper: TextShaper | undefined;
   #referencePickService: FormulaReferencePickService | undefined;
-  #crossSheetReferencePick: { readonly start: Point; end: Point } | null = null;
+  #crossSheetReferencePick: { readonly start: Point; end: Point; readonly kind: PickedReferenceKind } | null = null;
   // ─── Dependencies ─────────────────────────────────────────────────────
 
   readonly #blinker: EditorCursorBlinker;
@@ -304,6 +306,10 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     this.#commands!.run(HandleDocumentInputCommand, { kind: 'lineBoundary', boundary, shiftKey });
   }
   #handleEditorSuggestionBoundary(boundary: 'start' | 'end', shiftKey: boolean): void {
+    if (shiftKey) {
+      this.#moveEditorToLineBoundary(boundary, true);
+      return;
+    }
     this.#commands!.run(HandleFormulaBarKeyCommand, {
       action: boundary === 'start' ? 'suggestionHome' : 'suggestionEnd',
     });
@@ -345,6 +351,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     if (model === this.#activeModel) return;
     this.#editSession?.dispose();
     this.#editSession = null;
+    this.#embeddedContext = null;
     this.#activeModel = model;
     if (!model) {
       this.#blinker.stop();
@@ -398,6 +405,18 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
 
   #editHandlers(): ShortcutHandlers {
     return {
+      onTextDelete: (intent) => this.handleDocumentInput(sheetTextDeletion(intent)),
+      onTextNavigation: (intent) => {
+        const up = intent.direction === DocCursorDirection.Up;
+        const shift = intent.shiftKey ?? false;
+        if (intent.granularity === DocNavigationGranularity.Page) {
+          this.#handleEditorSuggestionPage(up ? -1 : 1, shift);
+        } else if (intent.granularity !== DocNavigationGranularity.Document && up) {
+          this.#handleEditorArrowUp(shift);
+        } else if (intent.granularity !== DocNavigationGranularity.Document && intent.direction === DocCursorDirection.Down) {
+          this.#handleEditorArrowDown(shift);
+        } else this.handleDocumentInput(sheetTextNavigation(intent));
+      },
       onDelete: this.#handleEditorDeleteKey.bind(this),
       onEnter: this.#handleEditorEnterKey.bind(this),
       onEscape: this.#handleEditorEscapeKey.bind(this),
@@ -489,6 +508,9 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     const row = Number(startRowIndex);
     const col = Number(startColIndex);
 
+    const active = this.#native?.selection.readSelectionState()[0].getPoint(0);
+    if (active && (active[0] !== row || active[1] !== col) && this.#commands?.has(SelectRangeCommand))
+      this.#commands.run(SelectRangeCommand, { anchor: [row, col], focus: [row, col] });
     this.#openCellEditor(searCore, row, col, false);
     return false;
   }
@@ -574,18 +596,12 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
         region === CellRegion.RowHeader ? 'row' : region === CellRegion.ColumnHeader ? 'column' : 'cell';
       if (!this.#isEditing && this.#referencePickService?.hasPendingPick()) {
         event.origin.preventDefault();
-        this.#crossSheetReferencePick = { start: selected.anchor, end: selected.anchor };
+        this.#crossSheetReferencePick = { start: selected.anchor, end: selected.anchor, kind: pickKind };
         return false;
       }
       const draft = this.#readFormulaDraft();
       const previousPick = this.#lastPickedReference;
-      const replacesPreviousPick = !!(
-        draft &&
-        previousPick &&
-        draft.selectionStart === draft.selectionEnd &&
-        draft.selectionEnd === previousPick.start + previousPick.text.length &&
-        draft.text.slice(previousPick.start, draft.selectionEnd) === previousPick.text
-      );
+      const replacesPreviousPick = draft?.pickedReferenceStart !== undefined;
       if (
         this.#isEditing &&
         draft &&
@@ -768,7 +784,7 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
       const pick = this.#crossSheetReferencePick;
       this.#crossSheetReferencePick = null;
       const selected = buildSelectionUpdate(_searCore, event);
-      this.#referencePickService?.pick(pick.start, selected?.focus ?? pick.end);
+      this.#referencePickService?.pick(pick.start, selected?.focus ?? pick.end, pick.kind);
       return false;
     }
     if (this.#referencePick) {
@@ -784,9 +800,9 @@ export class SheetCellEditorView extends ViewExtensionBase<SheetPresentationCont
     return false;
   }
 
-  /** Sheet-world bounds of the currently rendered editor surface. */
+  /** Sheet-world bounds for hit testing, including release before the first editor paint. */
   public getEditRect(): Readonly<{ x: number; y: number; width: number; height: number }> | undefined {
-    return this.#lastEditorRect ?? undefined;
+    return this.#embeddedContext?.geometry.cellRect;
   }
 
   /** Sheet-world caret position for a parent host's native IME placement. */

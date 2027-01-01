@@ -107,6 +107,10 @@ export function registerSheetFillRangeCommand(
         const sourceRow = source.start[0] + modulo(row - source.start[0], sourceHeight);
         const sourceCol = source.start[1] + modulo(col - source.start[1], sourceWidth);
         const sourceValue = cells.getItem(sourceRow, sourceCol);
+        if (!sourceValue) {
+          const protection = validation.validateClear(sourceRow, sourceCol);
+          if (protection.reject) throw new SearError(protection.message ?? 'Cannot fill from a protected cell.');
+        }
         const value =
           series && seriesAxis
             ? {

@@ -70,6 +70,8 @@ export class SheetHistoryPlugin extends SheetPlugin<null> implements SheetHistor
   #disposeExternalHistory: (() => void) | null = null;
   #localSequence = 0;
   readonly #historyState: HistoryOwner<SheetHistoryEntry>;
+  // A synchronous group ends with its command scope. Keep its identity out of session snapshots.
+  readonly #confirmationEntries = new WeakMap<NonNullable<SheetCommandResult['historyGroup']>, SheetHistoryEntry>();
   readonly #commands: SheetCommandBus;
 
   public constructor(
@@ -290,13 +292,18 @@ export class SheetHistoryPlugin extends SheetPlugin<null> implements SheetHistor
     const state = this.#historyState;
     const pending = state.undoStack.at(-1);
     const undoOrder = this.#nextOrder();
-    if (group?.phase === 'end' && pending && pending.groupId === group.id) {
+    const matches = group?.phase === 'append'
+      ? this.#confirmationEntries.get(group) === pending
+      : group?.phase === 'end' && pending?.groupId === group.id;
+    if (pending && matches) {
       pending.undo.unshift(...undo);
       pending.redo.push(...redo);
       pending.undoOrder = undoOrder;
-      delete pending.groupId;
+      if (group?.phase === 'end') delete pending.groupId;
     } else {
-      state.record({ undo, redo, undoOrder, ...(group?.phase === 'begin' ? { groupId: group.id } : {}) });
+      const entry = { undo, redo, undoOrder, ...(group?.phase === 'begin' ? { groupId: group.id } : {}) };
+      state.record(entry);
+      if (group?.phase === 'append') this.#confirmationEntries.set(group, entry);
     }
     this.#historyState.publish();
   }

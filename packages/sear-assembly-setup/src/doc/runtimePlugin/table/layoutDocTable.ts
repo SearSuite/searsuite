@@ -11,6 +11,8 @@ import {
   findDocTableGridCell,
   resolveDocTableGrid,
   type DocTableGrid,
+  type DocTableGridCell,
+  type ReadonlyDocNodeSchema,
   type DocTableColumnRange,
   parseRichTextParagraphSpacing,
   type LayoutLine,
@@ -43,6 +45,17 @@ export interface NativeDocTableGeometry extends Readonly<Record<string, unknown>
   readonly contentHeight: number;
 }
 
+/** Reads the same sparse or local background for layout and rich clipboard projections. */
+export function createDocTableBackgroundReader(table: ReadonlyDocNodeSchema, grid: DocTableGrid) {
+  const data = table.attrs?.[DocTableCellFormatAttribute.Fill] as CSRMatrixData<SheetCellFill> | undefined;
+  const fills = data && new CSRMatrix(data, [grid.rows.length, grid.columns]);
+  return ({ row, start, childIndex }: DocTableGridCell): string | undefined => {
+    const color = fills?.getItem(row, start)
+      ?? table.content?.[row]?.content?.[childIndex]?.attrs?.[DocTableCellAttribute.BackgroundColor];
+    return typeof color === 'string' ? color : undefined;
+  };
+}
+
 /** Measures native table anchors using shared geometry for ordinary and merged cells. */
 export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayout {
   const grid = resolveDocTableGrid(input.node);
@@ -54,9 +67,8 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
   const defaultRowHeight = nativeDocTableDefaultRowHeight;
   const rowSizes = rowData && createTableAxisDimensions(rowData, placements.length, defaultRowHeight);
   const shape: [number, number] = [placements.length, logicalColumns];
-  const fillData = attrs[DocTableCellFormatAttribute.Fill] as CSRMatrixData<SheetCellFill> | undefined;
+  const readBackground = createDocTableBackgroundReader(input.node, grid);
   const alignmentData = attrs[DocTableCellFormatAttribute.VerticalAlignment] as CSRMatrixData<SheetVerticalAlignment> | undefined;
-  const fills = fillData && new CSRMatrix(fillData, shape);
   const alignments = alignmentData && new CSRMatrix(alignmentData, shape);
   const availableWidth = Math.max(0, input.width);
   const columnWidth = availableWidth / Math.max(1, columns);
@@ -114,8 +126,7 @@ export function layoutDocTable(input: DocBlockLayoutInput): DocBlockContentLayou
   measuredRows.forEach((measured, rowIndex) => {
     for (const { cell, path, layout } of measured) {
       const box = cellBox(cell, rowIndex, cell.endRow);
-      const backgroundColor = fills?.getItem(rowIndex, cell.start)
-        ?? input.node.content[rowIndex].content[cell.childIndex].attrs[DocTableCellAttribute.BackgroundColor];
+      const backgroundColor = readBackground(cell);
       const alignment = alignments?.getItem(rowIndex, cell.start) ?? nativeDocTableDefaultVerticalAlignment;
       const contentY = box.y + resolveDocVerticalInset(box.height - layout.height, alignment);
       boxes.push({

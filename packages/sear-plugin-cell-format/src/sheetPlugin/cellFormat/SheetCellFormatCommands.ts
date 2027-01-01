@@ -33,12 +33,15 @@ export interface SheetSetRangeCellFormatInput {
 type DecimalRangeEdit = SheetRangeInput & { readonly delta: number };
 export interface SheetAdjustRangeCellFormatDecimalsInput {
   readonly adjustments: readonly DecimalRangeEdit[];
+  /** Ordered edits accumulate by default. A single selection gesture applies its first delta once per cell. */
+  readonly overlap?: 'accumulate' | 'once';
 }
 
 /** State access required by the cell-format command. */
 export interface SheetCellFormatCommandDataSource extends SheetCommandRangeDimensions {
   readonly target: PluginKey;
   readCellFormat(row: number, column: number): CellFormat | null;
+  readNumericValue?(row: number, column: number): number | null;
 }
 
 /** Registers the command owned by SheetCellFormatPlugin. */
@@ -89,6 +92,7 @@ export function createAdjustCellFormatDecimalOperations(
   input: SheetAdjustRangeCellFormatDecimalsInput,
   dataSource: SheetCellFormatCommandDataSource,
 ): UpdateCellOTOperation<CellFormat>[] {
+  const adjusted = input.overlap === 'once' ? new Set<string>() : undefined;
   return planSheetRangeCellUpdates(
     input.adjustments,
     (row, column) => dataSource.readCellFormat(row, column),
@@ -97,9 +101,15 @@ export function createAdjustCellFormatDecimalOperations(
       const delta = Number.isFinite(entry.delta) ? Math.trunc(entry.delta) : 0;
       const operations: UpdateCellOTOperation<CellFormat>[] = [];
       forEachSheetCommandCell(range, (row, column) => {
+        if (adjusted) {
+          const key = row + ',' + column;
+          if (adjusted.has(key)) return;
+          adjusted.add(key);
+        }
         const previous = read(row, column);
+        const value = !previous || previous.kind === 'general' ? dataSource.readNumericValue?.(row, column) : undefined;
         operations.push(
-          createUpdateCellOTOperation([row, column], adjustCellFormatDecimalPlaces(previous, delta), previous),
+          createUpdateCellOTOperation([row, column], adjustCellFormatDecimalPlaces(previous, delta, value), previous),
         );
       });
       return operations;

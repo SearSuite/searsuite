@@ -7,15 +7,17 @@ import {
   DocTableNodeType,
   isDocTableSelection,
   type DocClipboardFragment,
+  type DocTableGrid,
   type DocSelectionState,
   type Schema,
   type TableAttrs,
   type DocSelectionAttributeUpdate,
 } from '@searsuite/sear-domain-doc';
+import { CSRMatrix } from '@searsuite/sear-domain-matrix';
 import { MatrixOTActionName, isUpdateCellOperation, type UpdateCellOTOperation } from '@searsuite/sear-domain-ot';
 import { convertDocTableToSheet } from '../tableSheetAdapter/convertDocTableToSheet';
 import { decodeSheetClipboardFormats, encodeSheetClipboardFormats, SHEET_CLIPBOARD_MIME_TYPE, sheetClipboardFormatRanges,
-  type SheetClipboardDecodedRange } from '@searsuite/sear-plugin-clipboard';
+  type SheetClipboardDecodedRange, type SheetClipboardMergedRange } from '@searsuite/sear-plugin-clipboard';
 import { type DocClipboardCodecRegistry } from '../../clipboard/DocClipboardCodecRegistry';
 import { type DocTableClipboardCodec } from './DocTableClipboardCodec';
 import { createDocTableFormatOwners, docTableFormatOwners } from './DocTableFormatOwners';
@@ -44,6 +46,35 @@ function createFormatRegistry(attrs: TableAttrs, shape: [number, number]) {
   const registry = new SheetFormatTransferRegistry();
   for (const owner of createDocTableFormatOwners(attrs, shape)) owner.create().registerFormatTransfers(registry);
   return registry;
+}
+
+/** Place disjoint sparse owners and spans at the same offsets as their packed cell content. */
+export function packDocTableRanges(parts: readonly { block: Schema; grid: DocTableGrid }[],
+  horizontal: boolean, shape: [number, number]): SheetClipboardDecodedRange {
+  const attrs: TableAttrs = {};
+  const merges: SheetClipboardMergedRange[] = [];
+  const matrices = new Map<DocTableCellFormatAttribute, CSRMatrix<unknown>>();
+  let top = 0, left = 0;
+  for (const { block, grid } of parts) {
+    for (const attribute of Object.values(DocTableCellFormatAttribute)) {
+      const data = (block.attrs as TableAttrs | undefined)?.[attribute];
+      if (!data) continue;
+      const target = matrices.get(attribute) ?? new CSRMatrix<unknown>(undefined, shape);
+      const source = new CSRMatrix(data, [grid.rows.length, grid.columns]);
+      source.forEachStored((value, r, c) => target.addItem(top + r, left + c, value));
+      matrices.set(attribute, target);
+    }
+    if (grid.hasSpans) for (const { cells } of grid.rows) for (const cell of cells) {
+      if (cell.end === cell.start + 1 && cell.endRow === cell.row + 1) continue;
+      merges.push({ start: [top + cell.row, left + cell.start], end: [top + cell.endRow - 1, left + cell.end - 1] });
+    }
+    if (horizontal) left += grid.columns;
+    else top += grid.rows.length;
+  }
+  for (const [attribute, matrix] of matrices) attrs[attribute] = matrix.toCSRData();
+  const ownerFormats = createFormatRegistry(attrs, shape).capturePortable({ start: [0, 0], end: [shape[0] - 1, shape[1] - 1] });
+  // Content remains in the rich Doc source. The Sheet projection needs only the logical footprint.
+  return { rows: Array.from({ length: shape[0] }, () => Array<null>(shape[1]).fill(null)), ownerFormats, merges };
 }
 
 /** The selected table fragment is already projected to a local origin by the selection owner. */

@@ -21,6 +21,7 @@ import { parseSpreadsheetNumericLiteral } from '@searsuite/sear-domain-format';
  * Percent '%' is parsed as a postfix unary operator: =50% -> FormulaNodeKind.Unary.
  */
 
+import { shiftFormulaReference } from './shiftFormulaReference';
 import { excelGridLimits } from './functions/lookup/excelGridLimits';
 import { Injectable } from '@searsuite/sear-foundation-di';
 import {
@@ -30,13 +31,10 @@ import {
   FormulaErrorCode,
   FormulaNodeKind,
   type StructureChange,
-  StructureChangeAxis,
   IFormulaParser,
+  type FormulaReferenceShiftOptions,
+  mapFormulaReferenceNodes,
   type Dependency,
-  getStructureChangeAxis,
-  getStructureChangeKind,
-  StructureChangeKind,
-  shiftStructureCoordinate,
 } from '@searsuite/sear-domain-formula-engine';
 import { columnLabelToIndex, parseCellRef, type ParsedCellRef } from '@searsuite/sear-foundation-utils';
 
@@ -145,8 +143,8 @@ export class FormulaParser implements IFormulaParser {
    * Uses immutable updates: creates a new AST and never mutates the original.
    * If no reference needs shifting, returns the original AST by reference.
    */
-  shiftReferences(ast: FormulaAST, changes: StructureChange[]): FormulaAST {
-    return this.#shiftNode(ast, changes);
+  shiftReferences(ast: FormulaAST, changes: StructureChange[], options: FormulaReferenceShiftOptions = {}): FormulaAST {
+    return mapFormulaReferenceNodes(ast, (node) => shiftFormulaReference(node, changes, options));
   }
 
   // ─── Recursive-Descent Parse Methods ────────────────────
@@ -964,215 +962,6 @@ export class FormulaParser implements IFormulaParser {
     }
   }
 
-  // ─── Reference Shifting ──────────────────────────────────
-
-  /**
-   * Recursively shifts row/column references for all cell/range nodes in the AST.
-   *
-   * For each structural change type from MatrixOTActionName:
-   * - RowInsert(index, count): row >= index -> row += count.
-   * - RowDelete(index, count): row >= index + count -> row -= count;
-   *   index <= row < index + count -> #REF!.
-   * - ColInsert / ColDelete: same behavior for col.
-   * - RowMove / ColMove: source and destination coordinates are exchanged.
-   *
-   * Absolute references (absRow / absCol) do not shift for insert/delete.
-   * Absolute references remain fixed for every structure change kind.
-   */
-  #shiftNode(ast: FormulaAST, changes: StructureChange[]): FormulaAST {
-    switch (ast.kind) {
-      case FormulaNodeKind.Cell: {
-        let newRow = ast.row;
-        let newCol = ast.col;
-
-        for (const change of changes) {
-          const row = shiftStructureCoordinate({
-            coordinate: newRow,
-            axis: StructureChangeAxis.Row,
-            changes: [change],
-            absolute: ast.absRow,
-          });
-          const col = shiftStructureCoordinate({
-            coordinate: newCol,
-            axis: StructureChangeAxis.Col,
-            changes: [change],
-            absolute: ast.absCol,
-          });
-          if (row.deleted || col.deleted) return createDeletedCellReference();
-          newRow = row.value;
-          newCol = col.value;
-        }
-
-        // If nothing changed, return the original AST.
-        if (newRow === ast.row && newCol === ast.col) return ast;
-        return { ...ast, row: newRow, col: newCol };
-      }
-
-      case FormulaNodeKind.Range: {
-        let [startRow, startCol] = ast.start;
-        let [endRow, endCol] = ast.end;
-        let refError = false;
-
-        for (const change of changes) {
-          const axis = getStructureChangeAxis(change);
-          const deletion = getStructureChangeKind(change) === StructureChangeKind.Delete && 'index' in change
-            ? change : null;
-          if (deletion && axis === StructureChangeAxis.Row && !ast.absStartRow && !ast.absEndRow) {
-            const bounds = this.#shiftDeletedRange(startRow, endRow, deletion.index, deletion.count);
-            startRow = bounds.start;
-            endRow = bounds.end;
-            refError ||= bounds.refError;
-            continue;
-          }
-          if (deletion && axis === StructureChangeAxis.Col && !ast.absStartCol && !ast.absEndCol) {
-            const bounds = this.#shiftDeletedRange(startCol, endCol, deletion.index, deletion.count);
-            startCol = bounds.start;
-            endCol = bounds.end;
-            refError ||= bounds.refError;
-            continue;
-          }
-          if (axis === StructureChangeAxis.Row) {
-            const start = this.#shiftRangeCoordinate(startRow, ast.absStartRow, change, axis);
-            const end = this.#shiftRangeCoordinate(endRow, ast.absEndRow, change, axis);
-            startRow = start.value;
-            endRow = end.value;
-            refError ||= start.refError || end.refError;
-          } else if (axis === StructureChangeAxis.Col) {
-            const start = this.#shiftRangeCoordinate(startCol, ast.absStartCol, change, axis);
-            const end = this.#shiftRangeCoordinate(endCol, ast.absEndCol, change, axis);
-            startCol = start.value;
-            endCol = end.value;
-            refError ||= start.refError || end.refError;
-          }
-        }
-
-        if (refError) {
-          return {
-            kind: FormulaNodeKind.Range,
-            start: [-1, -1],
-            end: [-1, -1],
-            absStartRow: false,
-            absStartCol: false,
-            absEndRow: false,
-            absEndCol: false,
-          };
-        }
-        if (startRow === ast.start[0] && startCol === ast.start[1] && endRow === ast.end[0] && endCol === ast.end[1])
-          return ast;
-        return {
-          ...ast,
-          start: [Math.min(startRow, endRow), Math.min(startCol, endCol)],
-          end: [Math.max(startRow, endRow), Math.max(startCol, endCol)],
-        };
-      }
-
-      case FormulaNodeKind.ColumnRange:
-      case FormulaNodeKind.RowRange:
-      case FormulaNodeKind.WorkbookCell:
-      case FormulaNodeKind.WorkbookRange:
-        return ast;
-
-      case FormulaNodeKind.Spill: {
-        const reference = this.#shiftNode(ast.reference, changes);
-        if (reference.kind !== FormulaNodeKind.Cell && reference.kind !== FormulaNodeKind.WorkbookCell) return reference;
-        return reference === ast.reference ? ast : { ...ast, reference };
-      }
-
-      case FormulaNodeKind.Binary: {
-        const left = this.#shiftNode(ast.left, changes);
-        const right = this.#shiftNode(ast.right, changes);
-        if (left === ast.left && right === ast.right) return ast;
-        return { ...ast, left, right };
-      }
-      case FormulaNodeKind.Intersection: {
-        const left = this.#shiftNode(ast.left, changes);
-        const right = this.#shiftNode(ast.right, changes);
-        return left === ast.left && right === ast.right ? ast : { ...ast, left, right };
-      }
-
-      case FormulaNodeKind.Unary: {
-        const operand = this.#shiftNode(ast.operand, changes);
-        if (operand === ast.operand) return ast;
-        return { ...ast, operand };
-      }
-      case FormulaNodeKind.Tuple: {
-        let changed = false;
-        const items = ast.items.map((item) => {
-          const shifted = this.#shiftNode(item, changes);
-          changed ||= shifted !== item;
-          return shifted;
-        });
-        return changed ? { ...ast, items } : ast;
-      }
-
-      case FormulaNodeKind.Call: {
-        let anyChanged = false;
-        const args = ast.args.map((arg) => {
-          const shifted = this.#shiftNode(arg, changes);
-          if (shifted !== arg) anyChanged = true;
-          return shifted;
-        });
-        if (!anyChanged) return ast;
-        return { ...ast, args };
-      }
-
-      case FormulaNodeKind.Invoke: {
-        const callee = this.#shiftNode(ast.callee, changes);
-        let anyChanged = callee !== ast.callee;
-        const args = ast.args.map((arg) => {
-          const shifted = this.#shiftNode(arg, changes);
-          if (shifted !== arg) anyChanged = true;
-          return shifted;
-        });
-        return anyChanged ? { ...ast, callee, args } : ast;
-      }
-
-      case FormulaNodeKind.Array: {
-        let changed = false;
-        const rows = ast.rows.map((row) =>
-          row.map((item) => {
-            const shifted = this.#shiftNode(item, changes);
-            if (shifted !== item) changed = true;
-            return shifted;
-          }),
-        );
-        return changed ? { ...ast, rows } : ast;
-      }
-      case FormulaNodeKind.Name:
-        return ast;
-
-      // number, string, and boolean nodes are unaffected.
-      default:
-        return ast;
-    }
-  }
-
-  /** Retains surviving cells when a deletion intersects a range. */
-  #shiftDeletedRange(start: number, end: number, index: number, count: number): {
-    start: number; end: number; refError: boolean;
-  } {
-    const deletionEnd = index + count;
-    if (deletionEnd <= start) return { start: start - count, end: end - count, refError: false };
-    if (index > end) return { start, end, refError: false };
-    if (index <= start && deletionEnd > end) return { start: -1, end: -1, refError: true };
-    return {
-      start: index <= start ? index : start,
-      end: deletionEnd > end ? index - 1 : end - count,
-      refError: false,
-    };
-  }
-
-  /** Shifts one range endpoint while preserving its own absolute-reference flag. */
-  #shiftRangeCoordinate(
-    value: number,
-    isAbsolute: boolean,
-    change: StructureChange,
-    axis: StructureChangeAxis,
-  ): { value: number; refError: boolean } {
-    const shifted = shiftStructureCoordinate({ coordinate: value, axis, changes: [change], absolute: isAbsolute });
-    return { value: shifted.value, refError: shifted.deleted };
-  }
-
   // ─── Low-Level Character Operations ─────────────────────
 
   /** Gets the current character without advancing. */
@@ -1191,16 +980,6 @@ export class FormulaParser implements IFormulaParser {
       this.#pos++;
     }
   }
-}
-
-function createDeletedCellReference(): FormulaAST {
-  return {
-    kind: FormulaNodeKind.Cell,
-    row: -1,
-    col: -1,
-    absRow: false,
-    absCol: false,
-  };
 }
 
 function normalizedCellRange(first: ParsedCellRef, second: ParsedCellRef): {

@@ -7,14 +7,14 @@ import { RichTextVisualNode } from './RichTextVisualNode';
 
 /** Viewport overlay node that draws transient UI under an identity transform. */
 export class ViewportOverlayNode extends RichTextVisualNode {
-  public readonly layers: readonly RenderLayer[];
+  readonly #layers: readonly RenderLayer[] | (() => readonly RenderLayer[]);
   readonly #offset: CoordinatePoint | undefined;
 
   /** Creates a viewport overlay render node. */
   public constructor(input: {
     readonly nodeKey: string;
     readonly rect: PositionRectProps;
-    readonly layers: readonly RenderLayer[];
+    readonly layers: readonly RenderLayer[] | (() => readonly RenderLayer[]);
     readonly offset?: CoordinatePoint;
     readonly depth?: number;
     readonly role?: 'selection' | 'caret';
@@ -27,8 +27,13 @@ export class ViewportOverlayNode extends RichTextVisualNode {
       depth: input.depth ?? 10_000,
       isEdit: true,
     });
-    this.layers = input.layers;
+    this.#layers = input.layers;
     this.#offset = input.offset;
+  }
+
+  /** Resolve borrowed nodes after the content pass has reconciled their parents. */
+  public get layers(): readonly RenderLayer[] {
+    return typeof this.#layers === 'function' ? this.#layers() : this.#layers;
   }
 
   /** Draws overlay content; the node owns transform isolation for viewport-space plugins. */

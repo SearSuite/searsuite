@@ -2,9 +2,7 @@ import { type BoardDocumentState, BoardNodeType } from '@searsuite/sear-domain-b
 import {
   type EmbeddedEditorViewFactory,
   type RenderContext,
-  EmbeddedEditorAncestrySymbol,
 } from '@searsuite/sear-render-context';
-import { type Container } from '@searsuite/sear-foundation-di';
 import { createDocEditor, type DocEditorConfiguration } from '../doc/createDocEditor';
 import { ResizeDocViewportCommand, RenderDocViewportCommand } from '../doc/DocViewportCommands';
 import { createSheetEditor, type SheetEditorConfiguration } from '../sheet/createSheetEditor';
@@ -18,6 +16,7 @@ export interface EmbeddedDocViewOptions {
   resolve(
     resourceId: string,
   ): Omit<DocEditorConfiguration, 'adapters' | 'viewport' | 'renderOnly' | 'devicePixelRatio'>;
+  /** The visible target must be the supplied compositing surface. */
   adapters(context: RenderContext): DocEditorConfiguration['adapters'];
 }
 
@@ -25,6 +24,7 @@ export interface EmbeddedSheetViewOptions {
   resolve(
     resourceId: string,
   ): Omit<SheetEditorConfiguration, 'adapters' | 'viewport' | 'renderOnly' | 'devicePixelRatio'>;
+  /** The visible target must be the supplied compositing surface. */
   adapters(context: RenderContext): SheetEditorConfiguration['adapters'];
 }
 
@@ -51,14 +51,8 @@ export function createEmbeddedDocViewFactory(options: EmbeddedDocViewOptions): E
           viewport,
           renderOnly: true,
           devicePixelRatio: viewport.rasterScale,
-          adapters: {
-            ...adapters,
-            createRenderContext: () => context,
-            registerEnvironment(container: Container) {
-              adapters.registerEnvironment?.(container);
-              container.registerBorrowedInstance(EmbeddedEditorAncestrySymbol, request.ancestry);
-            },
-          },
+          ancestry: request.ancestry,
+          adapters,
         });
         return {
           resize: (size) => {
@@ -85,14 +79,7 @@ export function createEmbeddedSheetViewFactory(options: EmbeddedSheetViewOptions
           viewport,
           renderOnly: true,
           devicePixelRatio: viewport.rasterScale,
-          adapters: {
-            ...adapters,
-            createRenderContexts: () => ({
-              renderContext: context,
-              offScreenRenderContext: context.cloneNode(),
-              hitRenderContext: context.createHitNode(),
-            }),
-          },
+          adapters,
         });
         return {
           resize: (size) => {
@@ -111,7 +98,8 @@ export function createEmbeddedBoardViewFactory(options: EmbeddedBoardViewOptions
     type: BoardNodeType.Board,
     mount(request) {
       return mountEmbeddedEditorSurface(request, (context, viewport) => {
-        const configuration = options.configuration();
+        const { adapters, ...configuration } = options.configuration();
+        const { platformInstance } = adapters;
         const documentState = options.resolve(request.reference.resourceId);
         if (!documentState) throw new SearError('Unknown Board resource.', { reference: request.reference });
         const editor = createBoardEditor({
@@ -120,7 +108,12 @@ export function createEmbeddedBoardViewFactory(options: EmbeddedBoardViewOptions
           viewport,
           renderOnly: true,
           ancestry: request.ancestry,
-          adapters: { ...configuration.adapters, createRenderContext: () => context },
+          adapters: {
+            get platform() { return adapters.platform; },
+            ...(platformInstance && { platformInstance }),
+            registerEnvironment: (container) => adapters.registerEnvironment?.(container),
+            createRenderContext: () => context,
+          },
         });
         return {
           resize: (size) => {

@@ -86,6 +86,24 @@ test('layers clip before translating, respect node clips and keep borrowed nodes
   expect([moving, fixed, overlay].every((node) => node.randomColorKey === null)).toBe(true);
 });
 
+test('resolves borrowed overlays after the content pass replaces their nodes', () => {
+  const context = new HeadlessRenderContext();
+  const first = new CircleNode(5, 5, 4, { fill: 'red' });
+  const next = new CircleNode(5, 5, 4, { fill: 'blue' });
+  const oldDraw = jest.spyOn(first, 'drawScene');
+  const newDraw = jest.spyOn(next, 'drawScene');
+  let current = first;
+  const overlay = new ViewportOverlayNode({ nodeKey: 'header', rect, layers: () => [{ nodes: [current] }] });
+  current = next;
+  overlay.drawScene(context);
+  expect(oldDraw).not.toHaveBeenCalled();
+  expect(newDraw).toHaveBeenCalledTimes(1);
+  current = first;
+  overlay.drawScene(context);
+  expect(oldDraw).toHaveBeenCalledTimes(1);
+  expect(newDraw).toHaveBeenCalledTimes(1);
+});
+
 test('a failed layer restores its local transform and the enclosing viewport', () => {
   const context = new HeadlessRenderContext();
   const restore = jest.spyOn(context, 'restore');

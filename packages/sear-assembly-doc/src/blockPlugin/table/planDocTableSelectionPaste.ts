@@ -10,14 +10,14 @@ import {
   type DocSelectionPasteUpdate,
   type TableAttrs,
   type DocTableSelection,
-  type RichDocNode,
   type Schema,
+  type RichDocNode,
 } from '@searsuite/sear-domain-doc';
 import { assertClipboardMergedRanges, assertPasteMergeTarget, type SheetClipboardDecodedRange,
   type SheetClipboardMergedRange } from '@searsuite/sear-plugin-clipboard';
 import { docTableSpanAttributes } from './DocTableStructure';
 import { clearDocTableLocalFill } from './DocTableCellFormats';
-import { DocTableRangeFragment, hasDocTableFillTransfer, planDocTableRangeFormats } from './DocTableRangeClipboard';
+import { DocTableRangeFragment, hasDocTableFillTransfer, packDocTableRanges, planDocTableRangeFormats } from './DocTableRangeClipboard';
 import { resolveDocTableSelectionRange } from './DocTableSelection';
 
 /** Projects a portable table or text fragment onto existing Doc cell anchors. */
@@ -31,17 +31,22 @@ export function planDocTableSelectionPaste(
   const grid = resolveDocTableGrid(table);
   const target = resolveDocTableSelectionRange(selection, table, grid);
   if (!target) return undefined;
-  const source = readSource(fragment, context);
+  const packed = disjointTables(fragment, context);
+  const source = packed ? packed.rows : readSource(fragment, context);
   if (!source?.length) return undefined;
   const [from, to] = target.shape;
+  const width = source.reduce((max, row) => Math.max(max, row.length), 0);
+  // An axis header is the origin of a larger transfer, not a request to truncate it or repeat a partial row.
+  const placeOnce = (selection.mode === DocTableSelectionMode.Rows && source.length > to[0] - from[0] + 1) ||
+    (selection.mode === DocTableSelectionMode.Columns && width > to[1] - from[1] + 1);
+  if (placeOnce && (from[0] + source.length > grid.rows.length || from[1] + width > grid.columns)) return undefined;
   const endRow =
-    selection.mode === DocTableSelectionMode.Cells && from[0] === to[0]
+    placeOnce || (selection.mode === DocTableSelectionMode.Cells && from[0] === to[0])
       ? Math.min(grid.rows.length - 1, from[0] + source.length - 1)
       : to[0];
-  const width = source.reduce((max, row) => Math.max(max, row.length), 0);
   if (!width) return undefined;
   const endColumn =
-    selection.mode === DocTableSelectionMode.Cells && from[1] === to[1]
+    placeOnce || (selection.mode === DocTableSelectionMode.Cells && from[1] === to[1])
       ? Math.min(grid.columns - 1, from[1] + width - 1)
       : to[1];
   const rows = grid.rows.slice(from[0], endRow + 1);
@@ -49,8 +54,15 @@ export function planDocTableSelectionPaste(
   if (rows.some((row) => row.end <= endColumn || row.gaps.some((gap) => gap.start <= endColumn && gap.end > from[1])))
     return undefined;
   const updates: DocSelectionPasteUpdate[] = [];
-  const range = fragment instanceof DocTableRangeFragment ? fragment.range : undefined;
-  const projection = range && projectMerges(range, grid, from, [endRow, endColumn]);
+  let range = fragment instanceof DocTableRangeFragment ? fragment.range : undefined;
+  if (packed) {
+    try {
+      range = packDocTableRanges(packed.parts, packed.horizontal, [source.length, width]);
+    } catch {
+      return undefined;
+    }
+  }
+  const projection = range && projectMerges(range, grid, from, [endRow, endColumn], context.onMergeConflict);
   if (range && !projection) return undefined;
   for (const [offset, { cells }] of rows.entries()) {
     const transferFill = range && hasDocTableFillTransfer(range, offset);
@@ -90,7 +102,8 @@ export function planDocTableSelectionPaste(
 }
 
 /** Resolve every covered coordinate before changing any physical child indexes. */
-function projectMerges(range: SheetClipboardDecodedRange, grid: DocTableGrid, start: readonly number[], end: [number, number]) {
+function projectMerges(range: SheetClipboardDecodedRange, grid: DocTableGrid, start: readonly number[], end: [number, number],
+  onMergeConflict?: () => void) {
   const height = end[0] - start[0] + 1, width = end[1] - start[1] + 1;
   const rows = range.rows.length, columns = range.rows[0].length;
   const result = new Map<number, SheetClipboardMergedRange>();
@@ -124,19 +137,37 @@ function projectMerges(range: SheetClipboardDecodedRange, grid: DocTableGrid, st
     }
     return result;
   } catch {
+    onMergeConflict?.();
     return undefined;
   }
 }
 
-function readSource(fragment: DocClipboardFragment, context: DocSelectionContext): (readonly Schema[])[][] | undefined {
+function tableRows(table: RichDocNode, grid: DocTableGrid) {
+  return grid.rows.map(({ cells }) => {
+    const row = Array<readonly Schema[]>(grid.columns).fill([]);
+    for (const cell of cells) row[cell.start] = table.content[cell.row].content[cell.childIndex].content;
+    return row;
+  });
+}
+
+function disjointTables(fragment: DocClipboardFragment, context: DocSelectionContext) {
+  if (fragment.blocks.length < 2 || !fragment.blocks.every(block => block.type === DocTableNodeType.Table)) return;
+  const parts = fragment.blocks.map(block => {
+    const table = context.nodes.create(block);
+    const grid = resolveDocTableGrid(table);
+    return { block, grid, rows: tableRows(table, grid) };
+  });
+  const horizontal = parts.every(part => part.rows.length === parts[0].rows.length);
+  const rows = horizontal ? parts[0].rows.map((_, row) => parts.flatMap(part => part.rows[row])) : parts.flatMap(part => part.rows);
+  return { parts, horizontal, rows };
+}
+
+export function readSource(fragment: DocClipboardFragment, context: DocSelectionContext): (readonly Schema[])[][] | undefined {
+  const packed = disjointTables(fragment, context);
+  if (packed) return packed.rows;
   if (fragment.blocks.length === 1 && fragment.blocks[0].type === DocTableNodeType.Table) {
     const table = context.nodes.create(fragment.blocks[0]);
-    const grid = resolveDocTableGrid(table);
-    return grid.rows.map(({ cells }) => {
-      const row = Array<readonly Schema[]>(grid.columns).fill([]);
-      for (const cell of cells) row[cell.start] = table.content[cell.row].content[cell.childIndex].content;
-      return row;
-    });
+    return tableRows(table, resolveDocTableGrid(table));
   }
   if (!fragment.blocks.every((block) => block.content?.every((child) => context.nodes.isTextType(child.type))))
     return undefined;

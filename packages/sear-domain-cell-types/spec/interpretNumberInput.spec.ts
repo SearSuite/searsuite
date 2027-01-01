@@ -41,3 +41,12 @@ describe('interpretNumberInput existing percentages', () => {
     expect(interpretNumberInput('50%', { kind: 'percent' }, undefined, previous)).toEqual({ value: 0.5 });
   });
 });
+
+it('BUG-1423 keeps clock input numeric when editing a time-formatted cell', () => {
+  expect(interpretNumberInput('12:38', { kind: 'time', pattern: 'h:mm' })).toEqual({ value: 758 / 1440 });
+  expect(interpretNumberInput('12:65', { kind: 'time' })).toBeNull();
+});
+it('BUG-1424 applies the integer percent preset to input exactly once', () => {
+  expect(interpretNumberInput('12', { kind: 'excelCode', code: '0%' })).toEqual({ value: 0.12 });
+  expect(interpretNumberInput('12%', { kind: 'excelCode', code: '0%' })).toEqual({ value: 0.12 });
+});

@@ -22,7 +22,7 @@ import { SearError } from '@searsuite/sear-foundation-error';
 import { RecalcScheduler } from '@searsuite/sear-plugin-formula';
 import { createSheetPluginSetupRuntime } from './createSheetPluginSetupRuntime';
 import { registerDefaultSheetFeatures } from './registerDefaultSheetFeatures';
-import { registerSheetBaseServices } from './registerSheetBaseServices';
+import { registerSheetStateServices, registerSheetFormulaAdapters } from './registerSheetBaseServices';
 import { registerSheetRuntimeServices } from './registerSheetRuntimeServices';
 import { sealSheetKernelRuntime } from './sealSheetKernelRuntime';
 import { SheetKernel } from './SheetKernel';
@@ -36,17 +36,21 @@ export function prepareSheetKernel(
   options: SheetKernelConfiguration,
 ) {
   const { adapters } = options;
-  const base = registerSheetBaseServices(container, adapters, {
+  const base = registerSheetStateServices(container, adapters, {
     ...(options.devicePixelRatio === undefined ? {} : { devicePixelRatio: options.devicePixelRatio }),
     ...(options.cellFontSize === undefined ? {} : { sheetCellFontSize: options.cellFontSize }),
     ...(options.cellFontFamily === undefined ? {} : { sheetCellFontFamily: options.cellFontFamily }),
   });
   registerCollaborationCommitSource(container, base.registerPublicationConsumer, 'editor');
   adapters.registerEnvironment?.(container);
+  options.registerSheetServices?.(container);
+  registerSheetFormulaAdapters(container, adapters);
   if (!container.hasBinding(IFormulaDateSystemProvider.symbol))
     container.registerInstance(IFormulaDateSystemProvider.symbol, { getDateSystem: () => FormulaDateSystem.Excel1900 });
-  if (adapters.createFunctionRegistry && !container.hasBinding(IFunctionRegistry.symbol))
-    container.registerFactory(IFunctionRegistry.symbol, adapters.createFunctionRegistry, Scope.Singleton);
+  if (!container.hasBinding(IFunctionRegistry.symbol)) {
+    const createRegistry = adapters.createFunctionRegistry;
+    if (createRegistry) container.registerFactory(IFunctionRegistry.symbol, createRegistry.bind(adapters), Scope.Singleton);
+  }
   registerPluginServices(container, options.plugins ?? [], 'Sheet');
   const { pluginManager } = registerSheetRuntimeServices(container, adapters),
     ownsExternalServices = !container.hasBinding(IFormulaExternalServiceProvider.symbol);

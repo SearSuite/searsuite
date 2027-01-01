@@ -10,5 +10,14 @@ export type HeadlessBoardEditorOptions = Omit<BoardKernelConfiguration, 'adapter
 
 /** Shares Board business composition without allocating render or input services. */
 export function createHeadlessBoardEditor(options: HeadlessBoardEditorOptions): HeadlessBoardEditor {
-  return createBoardKernelEditor({ ...options, adapters: { platform: NodePlatform } });
+  const { onCreated } = options;
+  return createBoardKernelEditor({
+    documentState: options.documentState,
+    ...(options.sessionState && { sessionState: options.sessionState }),
+    ...(options.plugins && { plugins: options.plugins }),
+    ...(options.collaboration && { collaboration: options.collaboration }),
+    ...(onCreated && { onCreated: onCreated.bind(options) }),
+    ...(options.resourceReader && { resourceReader: options.resourceReader }),
+    adapters: { platform: NodePlatform },
+  });
 }

@@ -42,6 +42,8 @@ export class WorkbookFormulaCompanionSheetPlugin extends Plugin<null> {
     };
     this.#unregisterFormulaResultProvider = context.runtime.formula.results.register({ provider, priority: 100 });
     const sourceProvider: IFormulaSourceProvider = {
+      isLocalSheetReference: (row, col, qualifier) =>
+        this.#workbookFormula.isLocalSheetReference(this.#sheetId, row, col, qualifier),
       getFormulaSource: (row, col) => this.#workbookFormula.getSheetFormulaSource(this.#sheetId, row, col),
     };
     this.#unregisterFormulaSourceProvider = context.runtime.formula.sources.register({
